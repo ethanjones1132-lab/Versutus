@@ -65,7 +65,12 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: (...args: unknown[]) => mockEnv.push(...args) }) }));
-jest.mock('expo-router/drawer', () => ({ DrawerContentScrollView: 'DrawerContentScrollView' }));
+// The roster is re-judged when the drawer is REOPENED, not on a timer, so the
+// status the navigator reports is the signal under test.
+jest.mock('expo-router/drawer', () => ({
+  DrawerContentScrollView: 'DrawerContentScrollView',
+  useDrawerStatus: () => mockDrawerStatus,
+}));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
@@ -121,6 +126,9 @@ let mockEnv: {
   gateway: Record<string, unknown>;
 };
 
+/** What the navigator reports to the drawer content: shut until a test opens it. */
+let mockDrawerStatus: 'open' | 'closed' = 'closed';
+
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockEnv.gateway }));
 
 function bot(id: string): PublicBot {
@@ -152,6 +160,12 @@ async function redraw(gatewayPatch: Record<string, unknown>) {
     renderer?.update(createElement(SideDrawerContent, drawProps(gatewayPatch) as never));
   });
   await settle();
+}
+
+/** The operator opens the drawer: the navigator's status flips to `open`. */
+async function openDrawer() {
+  mockDrawerStatus = 'open';
+  await redraw({});
 }
 
 /** Let the microtask queue drain and let the effects that follow it come due. */
@@ -211,6 +225,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   mockCache = new Map();
   mockCacheReadGate = null;
+  mockDrawerStatus = 'closed';
   mockEnv = {
     push: jest.fn() as unknown as jest.Mock,
     listBots: jest.fn() as unknown as jest.Mock,
@@ -365,6 +380,46 @@ describe('the drawer roster read', () => {
     mockEnv.listBots.mockResolvedValue([bot('forge')]);
 
     await mount();
+    expect(mockEnv.listBots).toHaveBeenCalledTimes(1);
+    expect(texts(renderer!)).toContain('forge');
+  });
+
+  test('a Bot renamed on the PC is re-read when the drawer is reopened (DRAWER-1)', async () => {
+    // The read effect's keys are the gateway and `status`, and nothing moves
+    // while the connection holds — so the 20 s bound was never consulted on its
+    // own and a Bot renamed or deleted on the PC kept its row for the session.
+    // The re-open is when the operator looks at the list, so that is what wakes
+    // the judgement.
+    mockEnv.listBots.mockResolvedValue([bot('forge')]);
+    await mount();
+    expect(mockEnv.listBots).toHaveBeenCalledTimes(1);
+    expect(texts(renderer!)).toContain('forge');
+
+    // The drawer shuts and the copy ages well past the stale window. The Gate
+    // is NOT asked while nobody is looking: no timer polls on the session's
+    // behalf.
+    mockEnv.listBots.mockResolvedValue([bot('renamed')]);
+    await advance(DRAWER_ROSTER_STALE_MS * 3);
+    expect(mockEnv.listBots).toHaveBeenCalledTimes(1);
+
+    // The PC renamed the Bot; the operator opens the drawer again.
+    await openDrawer();
+
+    expect(mockEnv.listBots).toHaveBeenCalledTimes(2);
+    expect(texts(renderer!)).toContain('renamed');
+    expect(texts(renderer!)).not.toContain('forge');
+  });
+
+  test('reopening inside the stale window reads nothing', async () => {
+    // The open only lets `drawerRosterReadDue` judge again; it is not a read of
+    // its own, so flickering the drawer open does not cost a `/v1/bots`.
+    mockEnv.listBots.mockResolvedValue([bot('forge')]);
+    await mount();
+    expect(mockEnv.listBots).toHaveBeenCalledTimes(1);
+
+    await advance(1_000);
+    await openDrawer();
+
     expect(mockEnv.listBots).toHaveBeenCalledTimes(1);
     expect(texts(renderer!)).toContain('forge');
   });

@@ -86,6 +86,13 @@ export function TerminalScreen() {
   const { parallaxY, onScroll } = useAmbientParallaxScroll();
   const insets = useSafeAreaInsets();
   const sessionRef = useRef<TerminalSession | null>(null);
+  // Which start owns the ref. `openTerminalSession` can take up to 5 s to
+  // resolve (it polls for the session id), so two starts — a retry tap, a
+  // status blip, a gateway switch — used to both see `sessionRef.current ===
+  // null`, both await, and the later one overwrote the first without closing
+  // it: a leaked stream whose handlers then nulled the healthy session's ref.
+  // A generation makes a superseded start discard and close its own result.
+  const startTokenRef = useRef(0);
 
   const appendOutput = useCallback((chunk: string) => {
     setTerminalLines((previous) => appendTerminalChunk(previous, chunk));
@@ -93,27 +100,33 @@ export function TerminalScreen() {
 
   const startTerminal = useCallback(async () => {
     if (!activeGateway || status !== 'connected' || !shellReady) return;
+    const token = ++startTokenRef.current;
+    const gatewayUrl = activeGateway.url;
     sessionRef.current?.close();
     sessionRef.current = null;
     setTerminalLines([]);
     setTerminalError(null);
     setTerminalConnected(false);
 
+    const ownsRef = () => startTokenRef.current === token;
     try {
       const session = await openTerminalSession(
-        activeGateway.url,
+        gatewayUrl,
         {
           onOutput: appendOutput,
           onError: (message) => {
+            if (!ownsRef()) return;
             setTerminalError(message);
             setTerminalConnected(false);
           },
           onExit: (code) => {
+            if (!ownsRef()) return;
             appendOutput(`\n[exit ${code}]\n`);
             sessionRef.current = null;
             setTerminalConnected(false);
           },
           onClose: () => {
+            if (!ownsRef()) return;
             setTerminalError('Terminal stream closed');
             sessionRef.current = null;
             setTerminalConnected(false);
@@ -121,10 +134,17 @@ export function TerminalScreen() {
         },
         activeGateway.token,
       );
+      // A newer start claimed the ref while this one was opening: close what
+      // this one opened instead of installing it, or it would never be closed.
+      if (!ownsRef()) {
+        session.close();
+        return;
+      }
       sessionRef.current = session;
       setTerminalConnected(true);
       await haptics.success();
     } catch (error) {
+      if (!ownsRef()) return;
       const message = error instanceof Error ? error.message : String(error);
       setTerminalError(message);
       await haptics.error();
@@ -138,6 +158,9 @@ export function TerminalScreen() {
   // (reconnecting -> connected) must not kill a healthy stream.
   useEffect(() => {
     return () => {
+      // Retire any start still opening, so a session begun against the gateway
+      // the operator just left cannot land after the switch and be installed.
+      startTokenRef.current += 1;
       sessionRef.current?.close();
       sessionRef.current = null;
       setTerminalConnected(false);

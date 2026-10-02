@@ -21,7 +21,7 @@ export type EnvironmentRunView = {
   notes: string[];
 };
 
-const EMPTY_VIEW: EnvironmentRunView = {
+export const EMPTY_RUN_VIEW: EnvironmentRunView = {
   status: 'idle',
   replyText: '',
   stderrText: '',
@@ -105,7 +105,7 @@ export function reduceEnvironmentRunEvent(view: EnvironmentRunView, event: Envir
 // frame is O(n²) over a chatty run, so the last fold is kept and a call whose
 // list extends the cached one by reference folds only the new tail.
 let cachedEvents: readonly EnvironmentRunEvent[] | null = null;
-let cachedView: EnvironmentRunView = EMPTY_VIEW;
+let cachedView: EnvironmentRunView = EMPTY_RUN_VIEW;
 
 /** Whether `events` begins with exactly the cached events, by reference. */
 function extendsCache(events: readonly EnvironmentRunEvent[]): boolean {
@@ -119,13 +119,42 @@ function extendsCache(events: readonly EnvironmentRunEvent[]): boolean {
 /** Assemble the full event log into one view, folding only what is new. */
 export function environmentRunView(events: readonly EnvironmentRunEvent[]): EnvironmentRunView {
   const start = extendsCache(events) ? cachedEvents!.length : 0;
-  let view = start === 0 ? EMPTY_VIEW : cachedView;
+  let view = start === 0 ? EMPTY_RUN_VIEW : cachedView;
   for (let index = start; index < events.length; index += 1) {
     view = reduceEnvironmentRunEvent(view, events[index]);
   }
   cachedEvents = events;
   cachedView = view;
   return view;
+}
+
+/**
+ * Back one event's contribution out of a folded view, for a caller that keeps a
+ * bounded window of the log and drops its head. The reducer appends in arrival
+ * order, so the oldest kept event is where the head of each accumulated field
+ * came from. A terminal frame cannot be un-folded (terminal is one-way), and
+ * nothing after one was folded in, so once the view is terminal the trim is a
+ * no-op.
+ */
+export function trimEnvironmentRunView(
+  view: EnvironmentRunView,
+  event: EnvironmentRunEvent,
+): EnvironmentRunView {
+  if (view.status === 'completed' || view.status === 'failed' || view.status === 'cancelled') {
+    return view;
+  }
+  if (event.type === 'run.started') return view;
+  if (event.type === 'run.output') {
+    const payload = event.payload ?? {};
+    const text = eventText(payload);
+    if (!text) return { ...view, notes: view.notes.slice(1) };
+    if (payload.stream === 'stderr') return { ...view, stderrText: view.stderrText.slice(text.length) };
+    return { ...view, replyText: view.replyText.slice(text.length) };
+  }
+  // An approval request rendered as its own action card and folded nothing.
+  if (/approval/i.test(event.type)) return view;
+  // `run.note` and every unrecognised shape added exactly one note.
+  return { ...view, notes: view.notes.slice(1) };
 }
 
 export type EnvironmentRunBadge = { label: string; tone: 'accent' | 'success' | 'danger' | 'neutral' };

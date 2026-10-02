@@ -32,7 +32,11 @@ describe('activity refused run settles the provisional card', () => {
   test('the runTask throw path settles the tracked provisional as failed', () => {
     const src = readProvider();
     expect(src).toContain('patchRun(trackedId.current, {');
-    expect(src).toContain("status: 'failed',");
+    // The catch settles with a distinction: an operator abort lands as
+    // cancelled, the gateway's refusal this test pins as failed. The bare
+    // `status: 'failed',` the pin used to ride on lived in the wrong-gateway
+    // branch, which now reads `unresolved` instead.
+    expect(src).toContain("status: aborted ? 'cancelled' : 'failed',");
     expect(src).toContain('finishedAt: Date.now(),');
   });
 

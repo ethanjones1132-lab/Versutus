@@ -53,7 +53,10 @@ describe('terminal shell disconnect flag', () => {
 
   test('the onError and onExit false-setters stay byte-identical', () => {
     const src = readScreen();
-    expect(src).toContain('onError: (message) => {\n            setTerminalError(message);\n            setTerminalConnected(false);\n          }');
+    // TERM-1's generation guard sits ahead of each setter so a superseded
+    // session's handler cannot touch the live one's state; the setters
+    // themselves are unchanged behind it.
+    expect(src).toContain('onError: (message) => {\n            if (!ownsRef()) return;\n            setTerminalError(message);\n            setTerminalConnected(false);\n          }');
     expect(src).toContain('appendOutput(`\\n[exit ${code}]\\n`);\n            sessionRef.current = null;\n            setTerminalConnected(false);');
   });
 
@@ -66,7 +69,7 @@ describe('terminal shell disconnect flag', () => {
     const src = readScreen();
     expect(src).toContain('onClose: () => {');
     expect(src).toContain(
-      "onClose: () => {\n            setTerminalError('Terminal stream closed');\n            sessionRef.current = null;\n            setTerminalConnected(false);\n          },",
+      "onClose: () => {\n            if (!ownsRef()) return;\n            setTerminalError('Terminal stream closed');\n            sessionRef.current = null;\n            setTerminalConnected(false);\n          },",
     );
   });
 

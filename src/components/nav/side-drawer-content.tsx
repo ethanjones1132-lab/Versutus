@@ -1,6 +1,7 @@
 import {
   DrawerContentScrollView,
   type DrawerContentComponentProps,
+  useDrawerStatus,
 } from 'expo-router/drawer';
 import { useRouter } from 'expo-router';
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -596,6 +597,15 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
     };
   }, [gatewayId]);
 
+  // The read effect's only other keys are the gateway and `status`, and both
+  // hold still while the connection stays up — so `drawerRosterReadDue`'s 20 s
+  // bound was never consulted on its own and a Bot renamed or deleted on the PC
+  // kept its row for the session. The re-open is the moment the operator looks
+  // at the list, so it is a key of its own: the effect re-runs and judges the
+  // bound again, and a copy still inside the window reads nothing. No timer
+  // asks the Gate on a schedule — it answers one request at a time and the
+  // Chat screen already reads this same copy.
+  const drawerStatus = useDrawerStatus();
   useEffect(() => {
     if (!gatewayId) return;
     const now = Date.now();
@@ -637,7 +647,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
     return () => {
       cancelled = true;
     };
-  }, [gatewayId, listBots, retryTick, status]);
+  }, [gatewayId, listBots, retryTick, status, drawerStatus]);
 
   const retryTeam = useCallback(() => {
     rosterReadAtRef.current = null;

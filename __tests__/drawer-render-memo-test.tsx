@@ -65,7 +65,10 @@ jest.mock('react-native-reanimated', () => {
 // fresh object per call would make every `useCallback` in the drawer look
 // unstable and hide what these tests are about.
 jest.mock('expo-router', () => ({ useRouter: () => mockEnv.router }));
-jest.mock('expo-router/drawer', () => ({ DrawerContentScrollView: 'DrawerContentScrollView' }));
+jest.mock('expo-router/drawer', () => ({
+  DrawerContentScrollView: 'DrawerContentScrollView',
+  useDrawerStatus: () => mockDrawerStatus,
+}));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
@@ -149,6 +152,8 @@ jest.mock('@/components/connection-badge', () => {
 });
 
 let mockRenders: Renders;
+/** What the navigator reports to the drawer content; `drawProps` drives it. */
+let mockDrawerStatus: 'open' | 'closed' = 'closed';
 let mockEnv: {
   router: { push: (...args: unknown[]) => void };
   push: jest.Mock;
@@ -176,6 +181,9 @@ type StatePatch = { routes?: { name: string }[]; index?: number; history?: strin
 
 function drawProps(gatewayPatch: Record<string, unknown> = {}, statePatch: StatePatch = {}) {
   mockEnv.gateway = { ...mockEnv.gateway, ...gatewayPatch };
+  // The status the navigator would report through `useDrawerStatus`: the roster
+  // read re-judges itself on an open (DRAWER-1), so this is what flips it.
+  mockDrawerStatus = statePatch.status === 'opened' ? 'open' : 'closed';
   const routes = statePatch.routes ?? [{ name: 'chat' }];
   return {
     navigation: { closeDrawer: mockEnv.closeDrawer },

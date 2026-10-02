@@ -98,6 +98,15 @@ function mockGatewayState(id: string, status: string) {
   } as never);
 }
 
+/** A promise the test resolves by hand, so a start can be held open. */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe('terminal session survival', () => {
   let renderer: ReactTestRenderer;
   let session: { sid: string; close: jest.Mock };
@@ -147,6 +156,38 @@ describe('terminal session survival', () => {
     mockGatewayState('gw-2', 'connected');
     await act(async () => { renderer.update(createElement(TerminalScreen)); });
     expect(session.close).toHaveBeenCalledTimes(1);
+  });
+
+  test('a superseded start closes the session it opened (TERM-1)', async () => {
+    // `openTerminalSession` polls for up to 5 s, so two starts — a status blip
+    // that re-runs the auto-start effect while the first is still opening — both
+    // saw `sessionRef.current === null`, both awaited, and the later resolution
+    // overwrote the first without closing it: a leaked stream whose handlers
+    // then nulled the healthy session's ref.
+    const first = deferred<{ sid: string; close: jest.Mock }>();
+    const second = deferred<{ sid: string; close: jest.Mock }>();
+    const firstSession = { sid: 'sess-1', close: jest.fn() };
+    const secondSession = { sid: 'sess-2', close: jest.fn() };
+    jest.mocked(openTerminalSession).mockReset();
+    jest.mocked(openTerminalSession)
+      .mockImplementationOnce(() => first.promise as never)
+      .mockImplementationOnce(() => second.promise as never);
+
+    await mount('gw-1', 'connected');
+    expect(openTerminalSession).toHaveBeenCalledTimes(1);
+
+    // Still `null` while the first start is out, so the blip starts a second.
+    mockGatewayState('gw-1', 'reconnecting');
+    await act(async () => { renderer.update(createElement(TerminalScreen)); });
+    mockGatewayState('gw-1', 'connected');
+    await act(async () => { renderer.update(createElement(TerminalScreen)); });
+    expect(openTerminalSession).toHaveBeenCalledTimes(2);
+
+    // The newer start wins the ref; the first then lands superseded.
+    await act(async () => { second.resolve(secondSession); });
+    await act(async () => { first.resolve(firstSession); });
+
+    expect(firstSession.close).toHaveBeenCalledTimes(1);
   });
 
   test('a failed send restores the input text', async () => {

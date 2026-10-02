@@ -18,11 +18,14 @@ describe('run card retry affordance', () => {
     // The Activity tab wires Retry for failed / cancelled / unresolved runs.
     // The prop is optional so the existing live card and any other caller
     // stay byte-identical — Retry is opt-in and the finished affordance is
-    // gated on both status and prompt, not on the prop alone.
+    // gated on both status and prompt, not on the prop alone. `activeGatewayId`
+    // is the surface's own gateway, so the card can refuse the offer to a run
+    // that belongs to another one.
     const src = readSource('src', 'components', 'activity', 'run-card.tsx');
     expect(src).toMatch(/onRetry\?: \(prompt: string\) => void;/);
+    expect(src).toMatch(/activeGatewayId\?: string \| null;/);
     expect(src).toMatch(
-      /function RunCard\(\{ run, onStop, onOpenTranscript, onRetry(?:, highlighted = false)? \}/,
+      /function RunCard\(\{ run, onStop, onOpenTranscript, onRetry, activeGatewayId, highlighted = false \}/,
     );
   });
 
@@ -39,6 +42,17 @@ describe('run card retry affordance', () => {
     expect(src).toMatch(/accessibilityLabel="Retry run"/);
     expect(src).toMatch(/Retry run/);
     expect(src).toMatch(/onPress=\{async \(\) => \{[\s\S]*?onRetry\(run\.prompt\)/);
+  });
+
+  test('the Retry button also refuses a run that belongs to another gateway', () => {
+    // `retryRun` re-sends the prompt as `/run` to whichever gateway is active,
+    // so a row owned by a different gateway must not be offered it — the work
+    // it describes is still going on that PC and a second copy would land on
+    // the wrong one. The conjunct is last so the must-still guards above keep
+    // their own shape.
+    const src = readSource('src', 'components', 'activity', 'run-card.tsx');
+    expect(src).toMatch(/run\.gatewayId && activeGatewayId && run\.gatewayId !== activeGatewayId/);
+    expect(src).toMatch(/run\.prompt\.trim\(\)\s*&&\s*!belongsToAnotherGateway/);
   });
 
   test('the Retry button uses the established refresh glyph and accent color', () => {
@@ -81,12 +95,16 @@ describe('runs screen retry wiring', () => {
     // sendChatInput(`/run ${run.prompt}`) — the same path the Start-a-run
     // card uses. The arrow's body must call retryRun with item.run (and the
     // prompt it received from the card) so a future swap of the callback
-    // signature still fires the same slash command. V-1 since added the pending
-    // guard in front of that arrow, so the prop is now conditional on it.
+    // signature still fires the same slash command. The pending guard sits in
+    // front of that arrow, so the prop is now conditional on it; the card is
+    // also handed `activeGatewayId`, which its own gate reads.
     expect(screen).toMatch(
       /case 'finished':[\s\S]*?<RunCard[\s\S]*?onOpenTranscript=\{setOpenAgenticRunId\}[\s\S]*?onRetry=\{[^}]*\(prompt\)\s*=>\s*retryRun\(\{\s*\.\.\.item\.run,\s*prompt\s*\}\)[^}]*\}\s*\/>/,
     );
-    expect(screen).toMatch(/\[stopActivityRun, retryRun, focusedRunId, retryingRunId, retryNotes\]/);
+    expect(screen).toMatch(/activeGatewayId=\{activeGateway\?\.id\}/);
+    expect(screen).toMatch(
+      /\[stopActivityRun, retryRun, focusedRunId, retryingRunId, retryNotes, activeGateway\?\.id\]/,
+    );
   });
 
   test('retryRun trims an empty or whitespace-only prompt and never fires sendChatInput', () => {

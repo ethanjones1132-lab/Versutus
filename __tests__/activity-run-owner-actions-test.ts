@@ -154,8 +154,12 @@ describe('stopActivityRun refuses stale-owner actions', () => {
     expect(stopFn).toContain('activeGatewayRef.current');
     // Must refuse when gatewayId exists and doesn't match
     expect(stopFn).toContain('run?.gatewayId && run.gatewayId !== activeGatewayId');
-    // Must patch the run with a failure status and honest message
-    expect(stopFn).toContain('status: \'failed\'');
+    // The run is still going on the other gateway, so it must read `unresolved`
+    // ("the work may still be going"), never `failed` — a failed ring offered
+    // Retry, which routed a second copy of the same prompt into the active
+    // gateway.
+    expect(stopFn).toContain('status: \'unresolved\'');
+    expect(stopFn).not.toContain('status: \'failed\'');
     expect(stopFn).toContain('belongs to another gateway');
   });
 

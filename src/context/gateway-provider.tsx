@@ -708,6 +708,37 @@ function scopeCacheId(
 const DEREGISTER_TIMEOUT_MS = 3000;
 
 /**
+ * The bound on the whole cold-start read chain. Three of the four reads absorb
+ * their own rejections, but none has a timeout: a key-value store that hangs
+ * (busy SQLite, a previous process holding the DB) never resolves AND never
+ * rejects, so the old `Promise.all` parked forever and nothing ever set
+ * `isBootstrapped` — the app sat on "Starting Versutus…" for the session with no
+ * drawer, screen or deep link reachable. After this the app mounts with what it
+ * has rather than showing the splash forever.
+ */
+export const BOOTSTRAP_DEADLINE_MS = 8000;
+
+/** Sentinel: the deadline settled the race, not the work. */
+export const DEADLINE_EXPIRED = Symbol('deadline-expired');
+
+/**
+ * Settle `work` no later than `ms`. Resolves `DEADLINE_EXPIRED` when the bound
+ * wins, otherwise the work's own value. The work is not cancelled, only
+ * abandoned; the timer is always cleared so a settled work leaves none behind.
+ */
+export async function settleByDeadline<T>(work: Promise<T>, ms: number): Promise<T | typeof DEADLINE_EXPIRED> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<typeof DEADLINE_EXPIRED>((resolve) => {
+    timer = setTimeout(() => resolve(DEADLINE_EXPIRED), ms);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/**
  * Windows at which a turn interrupted by a dropped connection is looked for on
  * the Gate. The first is a radio that has only just dropped; the last is a Gate
  * that was restarted under the phone. Every window re-checks first, so the
@@ -3710,9 +3741,19 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (bootstrapStartedRef.current) return;
     bootstrapStartedRef.current = true;
-    void bootstrap();
+    // The bound the boot chain was missing: a read that never settles used to
+    // hold the splash forever. If the deadline wins, mount anyway with what has
+    // loaded and name the timeout; a bootstrap that finishes later still lands
+    // its own state (the flag is idempotent) and simply replaces this message.
+    void settleByDeadline(bootstrap(), BOOTSTRAP_DEADLINE_MS).then((settled) => {
+      if (settled !== DEADLINE_EXPIRED) return;
+      setIsBootstrapped(true);
+      applyConnectionPhase('failed');
+      setProbeMessage('Could not read saved settings in time. Tap retry or check your gateway address.');
+      scheduleAutoRetryRef.current(30000);
+    });
     return () => clientRef.current?.disconnect();
-  }, [bootstrap]);
+  }, [bootstrap, applyConnectionPhase]);
 
   const addGateway = useCallback(
     async (input: {
@@ -4918,13 +4959,17 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       const activeGatewayId = activeGatewayRef.current?.id;
 
       // If the run has a gatewayId and it doesn't match the active gateway,
-      // refuse honestly — we don't have the old gateway's client anymore.
+      // refuse honestly — we don't have the old gateway's client anymore. The
+      // run is untouched on the other gateway and still executing there, so it
+      // must read `unresolved` ("the work may still be going"), never `failed`:
+      // a failed ring offered Retry, which routed a second copy of the same
+      // prompt into a run on the *active* gateway.
       if (run?.gatewayId && run.gatewayId !== activeGatewayId) {
         const message = `This run belongs to another gateway (${run.gatewayId}). Reconnect to that gateway to stop it.`;
         patchActivityRuns((prev) =>
           prev.map((r) =>
             r.id === runId && (r.status === 'running' || r.status === 'waiting-approval')
-              ? { ...r, status: 'failed', finishedAt: Date.now(), summary: message.slice(0, 160) }
+              ? { ...r, status: 'unresolved', finishedAt: Date.now(), summary: message.slice(0, 160) }
               : r,
           ),
         );

@@ -84,6 +84,12 @@ export default function RunsScreen() {
 
   const [runPrompt, setRunPrompt] = useState('');
   const [starting, setStarting] = useState(false);
+  // The same "one send per turn" guard the retry path uses: state is not
+  // enough, because a second tap can be dispatched inside the same JS batch
+  // before `setStarting(true)` commits, and its closure still reads `starting`
+  // as false. The ref is set synchronously before any await, so two taps are
+  // one `/run` rather than two runs on the PC.
+  const startingRef = useRef(false);
   // What the last start attempt actually did, for the one outcome nothing else
   // on this screen can name (see RUN_QUEUED_COPY). Cleared by the next edit and
   // by the next attempt, so it can never outlive the words it is about.
@@ -187,7 +193,8 @@ export default function RunsScreen() {
 
   const startRun = async () => {
     const prompt = runPrompt.trim();
-    if (!prompt || !runsSupported || starting) return;
+    if (!prompt || !runsSupported || starting || startingRef.current) return;
+    startingRef.current = true;
     setStarting(true);
     // Belongs to the attempt that earned it; a new attempt replaces it.
     setStartNote(null);
@@ -209,6 +216,7 @@ export default function RunsScreen() {
       // queued run reads exactly like a refusal while a later flush starts it.
       setStartNote(outcome === 'queued' ? RUN_QUEUED_COPY : null);
     } finally {
+      startingRef.current = false;
       setStarting(false);
     }
   };
@@ -547,6 +555,7 @@ export default function RunsScreen() {
               <RunCard
                 run={item.run}
                 highlighted={item.id === focusedRunId}
+                activeGatewayId={activeGateway?.id}
                 onOpenTranscript={setOpenAgenticRunId}
                 onRetry={retrying ? undefined : (prompt) => retryRun({ ...item.run, prompt })}
               />
@@ -564,7 +573,7 @@ export default function RunsScreen() {
         }
       }
     },
-    [stopActivityRun, retryRun, focusedRunId, retryingRunId, retryNotes],
+    [stopActivityRun, retryRun, focusedRunId, retryingRunId, retryNotes, activeGateway?.id],
   );
 
   const listHeader = (

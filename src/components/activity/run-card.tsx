@@ -33,6 +33,14 @@ export type RunCardProps = {
    */
   onRetry?: (prompt: string) => void;
   /**
+   * The gateway this surface is talking to. Retry re-sends the prompt as a
+   * `/run` to the active gateway, so a run started on a different one is never
+   * offered it: the work it describes is still going on that PC and a second
+   * copy would land on the wrong one. Absent, or a run with no `gatewayId`,
+   * leaves the affordance exactly as it was.
+   */
+  activeGatewayId?: string | null;
+  /**
    * The row a notification tap named: the operator's eye is taken to this
    * card (the focus fold colors its edge; the card's own content is
    * unchanged). False by default, so a card without a focus is identical.
@@ -51,10 +59,18 @@ function LiveElapsed({ startedAt }: { startedAt: number }) {
 }
 
 /** Live run monitor card: status, elapsed, latest event, expandable event log. */
-export const RunCard = memo(function RunCard({ run, onStop, onOpenTranscript, onRetry, highlighted = false }: RunCardProps) {
+export const RunCard = memo(function RunCard({ run, onStop, onOpenTranscript, onRetry, activeGatewayId, highlighted = false }: RunCardProps) {
   const tokens = useTokens();
   const [expanded, setExpanded] = useState(false);
   const live = run.status === 'running' || run.status === 'waiting-approval';
+  /**
+   * The row is drawn on a surface bound to another gateway: `/run` would land
+   * on the active PC while this run keeps going on its own, so Retry is not
+   * an offer this card may make.
+   */
+  const belongsToAnotherGateway = Boolean(
+    run.gatewayId && activeGatewayId && run.gatewayId !== activeGatewayId,
+  );
   const latestEvent = run.events.length > 0 ? run.events[run.events.length - 1] : null;
   /**
    * The span this card may print, or `null` for a run this device never watched
@@ -195,7 +211,7 @@ export const RunCard = memo(function RunCard({ run, onStop, onOpenTranscript, on
             </Text>
           </PressableScale>
         ) : null}
-        {!live && onRetry && run.status !== 'complete' && run.prompt.trim() ? (
+        {!live && onRetry && run.status !== 'complete' && run.prompt.trim() && !belongsToAnotherGateway ? (
           <PressableScale
             onPress={async () => {
               await haptics.selection();
