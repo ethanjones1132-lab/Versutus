@@ -67,7 +67,9 @@ describe('terminal error card mode coverage', () => {
 
   test('the shell error setters stay byte-identical', () => {
     const src = readScreen();
-    expect(src).toContain('onError: (message) => {\n            setTerminalError(message);\n            setTerminalConnected(false);\n          }');
+    // TERM-1's generation guard runs first so a superseded session cannot set
+    // the live one's banner; the two setters are unchanged behind it.
+    expect(src).toContain('onError: (message) => {\n            if (!ownsRef()) return;\n            setTerminalError(message);\n            setTerminalConnected(false);\n          }');
     // The send catch derives the message once now — it also reads it to tell a
     // dead session from a blip — so the inline `setTerminalError(error …)` form
     // it used to call is gone by design, but the failure is still surfaced.

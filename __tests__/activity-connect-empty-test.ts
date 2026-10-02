@@ -76,10 +76,15 @@ describe('runs connect-to-start-runs empty state', () => {
     expect(empty).not.toMatch(/No runs yet[\s\S]*actionLabel="[^"]+"/);
   });
 
-  test('AgentTargets still connects the tapped gateway profile independently', () => {
+  test('AgentTargets connects the tapped gateway profile, and names a refusal (ACT-1)', () => {
     const src = readActivity();
     expect(src).toContain('<AgentTargets');
-    expect(src).toMatch(/onSelect=\{\(gateway\) => \{\s*void connectGateway\(gateway\);/);
+    // `connectGateway` rethrows an auth refusal by design, so the fire-and-forget
+    // tap must attach a handler or the refusal is an unhandled rejection with
+    // nothing on the tab (ACT-1).
+    expect(src).toMatch(
+      /onSelect=\{\(gateway\) => \{[\s\S]*void connectGateway\(gateway\)\.catch\([\s\S]*setRefreshError\(/,
+    );
   });
 });
 

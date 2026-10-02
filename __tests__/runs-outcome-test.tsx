@@ -237,10 +237,11 @@ function drawnText(): string[] {
     .filter((text) => text.length > 0);
 }
 
-function finishedCards(): { onRetry?: (prompt: string) => void }[] {
-  return renderer!.root
-    .findAllByType(RUN_CARD)
-    .map((node) => node.props as { onRetry?: (prompt: string) => void });
+function finishedCards(): { onRetry?: (prompt: string) => void; activeGatewayId?: string | null }[] {
+  return renderer!.root.findAllByType(RUN_CARD).map(
+    (node) =>
+      node.props as { onRetry?: (prompt: string) => void; activeGatewayId?: string | null },
+  );
 }
 
 /** Fire the card's own retry affordance, as a tap on it would. */
@@ -413,6 +414,41 @@ describe('the retry card answers its own send (V-1)', () => {
     // retried again, so the affordance is back.
     expect(drawnText().join(' ')).not.toMatch(/Retrying/);
     expect(typeof finishedCards()[0].onRetry).toBe('function');
+  });
+});
+
+describe('the card is told which gateway it is drawing for (V-2)', () => {
+  test('a finished card carries the id of the gateway this screen is bound to', async () => {
+    // The card gates Retry on it: without this wiring a row whose work belongs
+    // to ANOTHER gateway would still be offered a `/run` to the active one,
+    // which is the duplicate-work route V-2 is about.
+    mockGateway.activityRunsForActiveGateway = [
+      { ...FAILED_RUN, gatewayId: 'gw-2', status: 'unresolved' as const },
+    ];
+    await mount();
+
+    expect(finishedCards()[0].activeGatewayId).toBe('gw-1');
+    expect(typeof finishedCards()[0].onRetry).toBe('function');
+  });
+});
+
+describe('the Run task button sends once per turn (RUNS-1)', () => {
+  test('two taps in one JS batch start one run, not two', async () => {
+    await mount();
+    await typeInto('Run prompt', 'summarise the log');
+    const button = buttonWithLabel('Run task');
+
+    // Both presses land before React commits `starting`, so a state-only guard
+    // lets the second through: two `/run` turns reach the Gate and the PC runs
+    // the same task twice. The synchronous ref is what closes that window.
+    await act(async () => {
+      (button.onPress as () => void)();
+      (button.onPress as () => void)();
+    });
+    await settle();
+
+    expect(mockGateway.sendChatInput).toHaveBeenCalledTimes(1);
+    expect(mockGateway.sendChatInput).toHaveBeenCalledWith('/run summarise the log');
   });
 });
 

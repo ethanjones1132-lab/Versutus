@@ -26,16 +26,40 @@ function between(src: string, startMarker: string, endMarker: string): string {
 }
 
 describe('overlapping runs keep their own stop handle (V-1)', () => {
-  test('the finally clears a ref only when it still holds this call’s handle', () => {
+  test('the provider keeps one abort controller per run id, not a shared slot', () => {
     const src = readProvider();
-    // The whole runTask body up to the end of its dependency array.
+    // A single slot could not answer "which run is this stop about": a later
+    // /run aborted the earlier run's controller and took its place, so stopping
+    // A killed B.
+    expect(src).toContain('const runAbortControllersRef = useRef<Map<string, AbortController>>(new Map());');
+    expect(src).not.toContain('const runAbortControllerRef = useRef<AbortController | null>(null);');
+  });
+
+  test('the run is keyed by its provisional id, re-keyed when the real id arrives', () => {
+    const src = readProvider();
     const body = between(src, 'const runTask = useCallback(', '[patchActivityRuns, status],');
-    expect(body).toContain('if (runAbortControllerRef.current === abortController)');
+    // Installed under the provisional id...
+    expect(body).toContain('runAbortControllersRef.current.set(localId, abortController)');
+    // ...and moved to the id Activity renders once onStarted names it.
+    expect(body).toContain('runAbortControllersRef.current.delete(trackedId.current)');
+    expect(body).toContain('runAbortControllersRef.current.set(runId, abortController)');
+  });
+
+  test('the finally removes only the handle this call owns', () => {
+    const src = readProvider();
+    const body = between(src, 'const runTask = useCallback(', '[patchActivityRuns, status],');
+    expect(body).toContain('runAbortControllersRef.current.get(trackedId.current) === abortController');
     expect(body).toContain('if (activeRunTaskIdRef.current === trackedId.current)');
-    // An unconditional pair here is the defect: the later run's finally wipes
-    // the earlier run's handle and leaves it unstoppable.
-    const finallyBlock = between(body, '} finally {', '    },\n');
-    expect(finallyBlock).not.toMatch(/runAbortControllerRef\.current = null;\s*\n\s*activeRunTaskIdRef\.current = null;/);
+    // The map is keyed, so an abandoned run's unwind cannot wipe a later run's
+    // handle by clearing a shared reference.
+    expect(body).not.toContain('runAbortControllersRef.current = null');
+  });
+
+  test('stopActivityRun aborts the run the row names, not whatever is current', () => {
+    const src = readProvider();
+    const stopFn = between(src, 'const stopActivityRun = useCallback(', '},');
+    expect(stopFn).toContain('const controller = runAbortControllersRef.current.get(runId)');
+    expect(stopFn).toContain('controller.abort()');
   });
 });
 

@@ -701,6 +701,37 @@ function scopeCacheId(
 const DEREGISTER_TIMEOUT_MS = 3000;
 
 /**
+ * The bound on the whole cold-start read chain. Three of the four reads absorb
+ * their own rejections, but none has a timeout: a key-value store that hangs
+ * (busy SQLite, a previous process holding the DB) never resolves AND never
+ * rejects, so the old `Promise.all` parked forever and nothing ever set
+ * `isBootstrapped` — the app sat on "Starting Versutus…" for the session with no
+ * drawer, screen or deep link reachable. After this the app mounts with what it
+ * has rather than showing the splash forever.
+ */
+export const BOOTSTRAP_DEADLINE_MS = 8000;
+
+/** Sentinel: the deadline settled the race, not the work. */
+export const DEADLINE_EXPIRED = Symbol('deadline-expired');
+
+/**
+ * Settle `work` no later than `ms`. Resolves `DEADLINE_EXPIRED` when the bound
+ * wins, otherwise the work's own value. The work is not cancelled, only
+ * abandoned; the timer is always cleared so a settled work leaves none behind.
+ */
+export async function settleByDeadline<T>(work: Promise<T>, ms: number): Promise<T | typeof DEADLINE_EXPIRED> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<typeof DEADLINE_EXPIRED>((resolve) => {
+    timer = setTimeout(() => resolve(DEADLINE_EXPIRED), ms);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/**
  * Windows at which a turn interrupted by a dropped connection is looked for on
  * the Gate. The first is a radio that has only just dropped; the last is a Gate
  * that was restarted under the phone. Every window re-checks first, so the
@@ -1342,7 +1373,11 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   // are meant to survive re-renders — so it hangs off mount/unmount alone.
   useEffect(() => clearRunProgressThrottles, []);
   const runApprovalResolverRef = useRef<((approved: boolean, feedback?: string) => void) | null>(null);
-  const runAbortControllerRef = useRef<AbortController | null>(null);
+  // One controller PER run, keyed by the id Activity renders. A single slot
+  // could not answer "which run is this stop about": a later /run aborted the
+  // earlier run's controller and took its place, so stopping A killed B and A's
+  // own driver could no longer be reached at all.
+  const runAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const activeRunTaskIdRef = useRef<string | null>(null);
   const gatewayDownNotifiedRef = useRef(false);
   const authFailureRef = useRef(false);
@@ -3479,9 +3514,19 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (bootstrapStartedRef.current) return;
     bootstrapStartedRef.current = true;
-    void bootstrap();
+    // The bound the boot chain was missing: a read that never settles used to
+    // hold the splash forever. If the deadline wins, mount anyway with what has
+    // loaded and name the timeout; a bootstrap that finishes later still lands
+    // its own state (the flag is idempotent) and simply replaces this message.
+    void settleByDeadline(bootstrap(), BOOTSTRAP_DEADLINE_MS).then((settled) => {
+      if (settled !== DEADLINE_EXPIRED) return;
+      setIsBootstrapped(true);
+      applyConnectionPhase('failed');
+      setProbeMessage('Could not read saved settings in time. Tap retry or check your gateway address.');
+      scheduleAutoRetryRef.current(30000);
+    });
     return () => clientRef.current?.disconnect();
-  }, [bootstrap]);
+  }, [bootstrap, applyConnectionPhase]);
 
   const addGateway = useCallback(
     async (input: {
@@ -4461,8 +4506,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
 
       const abortController = new AbortController();
-      runAbortControllerRef.current?.abort();
-      runAbortControllerRef.current = abortController;
+      // Keyed by the provisional id first; onStarted re-keys it to the real
+      // gateway id so a Stop addressed to the row Activity shows finds it.
+      const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      runAbortControllersRef.current.set(localId, abortController);
 
       // Activity tracking: a provisional entry keyed by a local id until the
       // gateway returns the real run id (onStarted re-keys it). The entry also
@@ -4471,7 +4518,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // (D3); no later mutation writes it, because a run cannot change Bot.
       // The gatewayId stamps the owning gateway so stop/replay can refuse
       // stale-owner actions when the operator has switched gateways.
-      const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const startedAt = Date.now();
       const gatewayId = gateway.id;
       const patchRun = (runId: string, patch: Partial<ActivityRun>) => {
@@ -4492,6 +4538,12 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             patchActivityRuns((prev) =>
               prev.map((run) => (run.id === trackedId.current ? { ...run, id: runId } : run)),
             );
+            // Re-key the stop handle with the row so the id Activity renders is
+            // the id Stop consults.
+            if (runAbortControllersRef.current.get(trackedId.current) === abortController) {
+              runAbortControllersRef.current.delete(trackedId.current);
+              runAbortControllersRef.current.set(runId, abortController);
+            }
             trackedId.current = runId;
             activeRunTaskIdRef.current = runId;
           },
@@ -4595,13 +4647,12 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         if (aborted) throw asCommandAbort(error);
         throw error;
       } finally {
-        // Only clear what this call installed. An overlapping run installs its
-        // own controller and run id synchronously before any await, so an
-        // unconditional clear here would wipe the later run's handle — Stop
-        // would abort nothing, skip the server-side stop, and paint the row
-        // cancelled anyway.
-        if (runAbortControllerRef.current === abortController) {
-          runAbortControllerRef.current = null;
+        // Only remove what this call owns. The map is keyed by run id, so a
+        // later run's entry is a different key and this delete cannot wipe it —
+        // the abandoned run's unwind used to null the shared slot the live run
+        // was still using.
+        if (runAbortControllersRef.current.get(trackedId.current) === abortController) {
+          runAbortControllersRef.current.delete(trackedId.current);
         }
         if (activeRunTaskIdRef.current === trackedId.current) {
           activeRunTaskIdRef.current = null;
@@ -4619,30 +4670,38 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       const activeGatewayId = activeGatewayRef.current?.id;
 
       // If the run has a gatewayId and it doesn't match the active gateway,
-      // refuse honestly — we don't have the old gateway's client anymore.
+      // refuse honestly — we don't have the old gateway's client anymore. The
+      // run is untouched on the other gateway and still executing there, so it
+      // must read `unresolved` ("the work may still be going"), never `failed`:
+      // a failed ring offered Retry, which routed a second copy of the same
+      // prompt into a run on the *active* gateway.
       if (run?.gatewayId && run.gatewayId !== activeGatewayId) {
         const message = `This run belongs to another gateway (${run.gatewayId}). Reconnect to that gateway to stop it.`;
         patchActivityRuns((prev) =>
           prev.map((r) =>
             r.id === runId && (r.status === 'running' || r.status === 'waiting-approval')
-              ? { ...r, status: 'failed', finishedAt: Date.now(), summary: message.slice(0, 160) }
+              ? { ...r, status: 'unresolved', finishedAt: Date.now(), summary: message.slice(0, 160) }
               : r,
           ),
         );
         return;
       }
 
-      // Abort the local driver (denies any pending approval, stops the stream).
-      abortAndClear(runAbortControllerRef);
+      // Abort only THIS run's local driver (denies its pending approval, stops
+      // its stream). The map is keyed by run id, so stopping A never aborts a
+      // later run B's controller, and A's own driver stays reachable.
+      const controller = runAbortControllersRef.current.get(runId);
+      if (controller) {
+        runAbortControllersRef.current.delete(runId);
+        controller.abort();
+      }
       // Ask the gateway to stop the run server-side (best effort).
       void serverSideCancelForCommand(clientRef.current, runId);
-      patchActivityRuns((prev) =>
-        prev.map((run) =>
-          run.id === runId && (run.status === 'running' || run.status === 'waiting-approval')
-            ? { ...run, status: 'cancelled', finishedAt: Date.now() }
-            : run,
-        ),
-      );
+      // Do NOT paint a terminal `cancelled` here: the stop is best-effort, and
+      // the driver's own abort branch is what owns the outcome. It re-asks via
+      // `requestStop`, whose failure lands as `unresolved` with the gateway's
+      // refusal explained — leaving the row `running` until then is the honest
+      // read of a stop the Gate has not confirmed.
     },
     [patchActivityRuns],
   );
@@ -5229,8 +5288,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // Abort the fetch controller — this stops the local stream; the adapter
     // (OpenClaw) additionally issues session.abort via the signal listener.
     abortAndClear(abortControllerRef);
-    // Abort an in-flight agentic run (denies any pending approval).
-    abortAndClear(runAbortControllerRef);
+    // Abort every in-flight agentic run (each denies its own pending approval).
+    for (const controller of runAbortControllersRef.current.values()) controller.abort();
+    runAbortControllersRef.current.clear();
 
     // Keep the reply that was already on screen, finalized and marked stopped;
     // only a turn that streamed nothing at all leaves nothing behind. EVERY
@@ -5596,7 +5656,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // reads "cancelled" while the gateway keeps running, and its completion
     // then re-updates the very message the user cancelled.
     abortAndClear(abortControllerRef);
-    abortAndClear(runAbortControllerRef);
+    for (const controller of runAbortControllersRef.current.values()) controller.abort();
+    runAbortControllersRef.current.clear();
 
     // Best-effort server-side stop for agentic runs. Chat streams are stopped
     // by the abort signal above (adapters listen to it and call session.abort).

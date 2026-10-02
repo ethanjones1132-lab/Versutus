@@ -154,8 +154,12 @@ describe('stopActivityRun refuses stale-owner actions', () => {
     expect(stopFn).toContain('activeGatewayRef.current');
     // Must refuse when gatewayId exists and doesn't match
     expect(stopFn).toContain('run?.gatewayId && run.gatewayId !== activeGatewayId');
-    // Must patch the run with a failure status and honest message
-    expect(stopFn).toContain('status: \'failed\'');
+    // The run is still going on the other gateway, so it must read `unresolved`
+    // ("the work may still be going"), never `failed` — a failed ring offered
+    // Retry, which routed a second copy of the same prompt into the active
+    // gateway (V-2).
+    expect(stopFn).toContain('status: \'unresolved\'');
+    expect(stopFn).not.toContain('status: \'failed\'');
     expect(stopFn).toContain('belongs to another gateway');
   });
 
@@ -164,8 +168,10 @@ describe('stopActivityRun refuses stale-owner actions', () => {
     const stopFn = between(src, 'const stopActivityRun = useCallback(', '},');
     // Must still call serverSideCancelForCommand when allowed
     expect(stopFn).toContain('serverSideCancelForCommand');
-    // Must still patch to cancelled when allowed
-    expect(stopFn).toContain('status: \'cancelled\'');
+    // The stop is best-effort: the driver's own abort branch owns the outcome,
+    // so this must not paint a terminal `cancelled` before the Gate confirms
+    // (STOP-1). An optimistic terminal row claimed a stop that never landed.
+    expect(stopFn).not.toContain('status: \'cancelled\'');
   });
 
   test('stopActivityRun allows action for legacy runs without gatewayId (fallback behavior)', () => {

@@ -143,8 +143,11 @@ describe('agentic-run transcript wiring', () => {
     // The finished branch grew a block since (V-1 put the retry's pending state
     // and its result line under the card), so the handler is pinned by what the
     // card still carries rather than by the branch's shape.
+    // V-2 gates the retry affordance on the run's own gateway, so the finished
+    // card now carries activeGatewayId between highlighted and onOpenTranscript.
+    // The pin follows that one prop and keeps the adjacency it protects.
     expect(screen).toMatch(
-      /case 'finished':[\s\S]*?<RunCard\s+run=\{item\.run\}\s+highlighted=\{item\.id === focusedRunId\}\s+onOpenTranscript=\{setOpenAgenticRunId\}/,
+      /case 'finished':[\s\S]*?<RunCard\s+run=\{item\.run\}\s+highlighted=\{item\.id === focusedRunId\}\s+activeGatewayId=\{activeGateway\?\.id\}\s+onOpenTranscript=\{setOpenAgenticRunId\}/,
     );
     // Live cards keep the original shape — no onOpenTranscript passed.
     // A live card may carry the focus highlight (a notice or an Activity tap

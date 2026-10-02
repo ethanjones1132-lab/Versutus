@@ -9,7 +9,13 @@ import type {
   EnvironmentRunSummary,
   EnvironmentSnapshot,
 } from '@/lib/gateway/environment-types';
-import { environmentRunBadge, environmentRunView } from '@/lib/gateway/environment-run-view';
+import {
+  EMPTY_RUN_VIEW,
+  environmentRunBadge,
+  reduceEnvironmentRunEvent,
+  trimEnvironmentRunView,
+  type EnvironmentRunView,
+} from '@/lib/gateway/environment-run-view';
 import { operationNeedsPromptInput, resolveLauncherOperations } from '@/lib/gateway/environment-operations';
 import { formatRunFailure } from '@/lib/gateway/run-failures';
 
@@ -90,7 +96,14 @@ export function EnvironmentRunLauncher({
 }) {
   const [operation, setOperation] = useState('prompt');
   const [prompt, setPrompt] = useState('');
-  const [events, setEvents] = useState<EnvironmentRunEvent[]>([]);
+  // Folded as each frame arrives instead of re-folding the whole log on every
+  // render: a chatty CLI run used to copy the event array, re-reduce every kept
+  // event and rebuild the whole reply string per frame, so the sheet stalled for
+  // seconds on a few thousand frames. The window is still bounded (`eventsRef`),
+  // and dropping its head backs that event's contribution out of the view.
+  const [view, setView] = useState<EnvironmentRunView>(EMPTY_RUN_VIEW);
+  const [eventCount, setEventCount] = useState(0);
+  const eventsRef = useRef<EnvironmentRunEvent[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [approval, setApproval] = useState<{ id: string; summary: string } | null>(null);
@@ -106,7 +119,25 @@ export function EnvironmentRunLauncher({
   const runTokenRef = useRef(0);
   const lastEventTypeRef = useRef<string | null>(null);
 
-  const view = useMemo(() => environmentRunView(events), [events]);
+  /** Blank the transcript and its window — one fold's worth of state. */
+  const resetStream = useCallback(() => {
+    eventsRef.current = [];
+    setView(EMPTY_RUN_VIEW);
+    setEventCount(0);
+  }, []);
+
+  /** Fold one streamed frame, trimming the oldest event's text once the window
+   *  is full so the reply stays bounded without a per-frame re-fold. */
+  const foldEvent = useCallback((event: EnvironmentRunEvent) => {
+    const window = eventsRef.current;
+    window.push(event);
+    const gone = window.length > MAX_RUN_EVENTS ? window.shift() : undefined;
+    setView((current) => {
+      const next = reduceEnvironmentRunEvent(current, event);
+      return gone ? trimEnvironmentRunView(next, gone) : next;
+    });
+    setEventCount((count) => count + 1);
+  }, []);
 
   /**
    * Run history is best-effort: a gateway that cannot list runs must not
@@ -177,13 +208,13 @@ export function EnvironmentRunLauncher({
   const dismiss = useCallback((): void => {
     retire();
     lastEventTypeRef.current = null;
-    setEvents([]);
+    resetStream();
     setApproval(null);
     setActiveRunId(null);
     setDetached(false);
     setRunning(false);
     onClose();
-  }, [onClose, retire]);
+  }, [onClose, retire, resetStream]);
 
   /**
    * The transcript belongs to the sheet it was streamed into. Closing the sheet
@@ -196,7 +227,11 @@ export function EnvironmentRunLauncher({
   const [streamedFor, setStreamedFor] = useState(sheetKey);
   if (streamedFor !== sheetKey) {
     setStreamedFor(sheetKey);
-    setEvents([]);
+    // Derived during render so the old run's output never paints under a new
+    // target. The event window is cleared by the effect below (a ref is not a
+    // render-time value).
+    setView(EMPTY_RUN_VIEW);
+    setEventCount(0);
     setApproval(null);
     setActiveRunId(null);
     setDetached(false);
@@ -206,8 +241,9 @@ export function EnvironmentRunLauncher({
   useEffect(() => {
     // The external half of the same change: abort the stream the phone was
     // following and move the run token on, so its callbacks and `finally` stay
-    // inert even if the abort lands late. No state is written here — the reset
-    // above is derived during render.
+    // inert even if the abort lands late. No render state is written here — the
+    // reset above is derived during render — only the event window is dropped.
+    eventsRef.current = [];
     retire();
   }, [environment?.id, retire, visible]);
 
@@ -225,7 +261,7 @@ export function EnvironmentRunLauncher({
         (event) => {
           if (runTokenRef.current !== token) return;
           lastEventTypeRef.current = event.type;
-          setEvents((current) => capRunEvents([...current, event]));
+          foldEvent(event);
           const pending = approvalFrom(event);
           if (pending) setApproval(pending);
         },
@@ -253,7 +289,7 @@ export function EnvironmentRunLauncher({
     // to overwrite abortRef and leave the first stream unreachable.
     const token = retire();
     setError(null);
-    setEvents([]);
+    resetStream();
     setApproval(null);
     setRunning(true);
     try {
@@ -275,7 +311,7 @@ export function EnvironmentRunLauncher({
   async function attach(runId: string) {
     if (!environment || running) return;
     setError(null);
-    setEvents([]);
+    resetStream();
     setApproval(null);
     setActiveRunId(runId);
     await follow(environment.id, runId, retire());
@@ -302,7 +338,7 @@ export function EnvironmentRunLauncher({
     }
   }
 
-  const badge = detached ? { label: 'Detached', tone: 'neutral' as const } : environmentRunBadge(view, { starting: running && events.length === 0 });
+  const badge = detached ? { label: 'Detached', tone: 'neutral' as const } : environmentRunBadge(view, { starting: running && eventCount === 0 });
 
   return (
     <BaseSheet visible={visible} onClose={dismiss}>
@@ -384,7 +420,7 @@ export function EnvironmentRunLauncher({
                 {view.replyText}
               </Text>
             ) : (
-              <Text variant="caption">{running && events.length === 0 ? 'Starting…' : 'No output yet.'}</Text>
+              <Text variant="caption">{running && eventCount === 0 ? 'Starting…' : 'No output yet.'}</Text>
             )}
           </View>
           {view.stderrText ? (
