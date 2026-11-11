@@ -422,7 +422,7 @@ type RoomSheetProps = {
 
 type OpenRoomProps = { group: BotGroupRoom; onSend: (text: string, mentionedIds: string[]) => Promise<unknown> };
 
-type EmptyStateProps = { title: string; description?: string; actionLabel?: string };
+type EmptyStateProps = { title: string; body: string; action?: { label: string; onPress: () => void } };
 
 type HeaderProps = { groupName?: string; groupMemberIds?: string[]; backendLabel?: string };
 

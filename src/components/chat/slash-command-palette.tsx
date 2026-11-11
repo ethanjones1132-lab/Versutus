@@ -115,9 +115,8 @@ export function SlashCommandPalette({
         <EmptyState
           icon={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
           title="No matches"
-          description={`No command matches “${query.trim()}”.`}
-          actionLabel="Clear search"
-          onAction={() => setQuery('')}
+          body={`No command matches “${query.trim()}”.`}
+          action={{ label: 'Clear search', onPress: () => setQuery('') }}
         />
       ) : (
         <SectionList

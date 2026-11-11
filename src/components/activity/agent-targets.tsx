@@ -28,7 +28,7 @@ export function AgentTargets({ gateways, activeGatewayId, status, onSelect }: Ag
           <EmptyState
             icon={{ ios: 'person.2', android: 'group', web: 'group' }}
             title="No gateways saved"
-            description="Add a gateway to give your Bots a place to run."
+            body="Add a gateway to give your Bots a place to run."
           />
         ) : (
           gateways.map((gateway) => {

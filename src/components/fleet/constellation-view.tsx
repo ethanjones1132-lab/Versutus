@@ -70,7 +70,7 @@ export function ConstellationView({
       <EmptyState
         icon={{ ios: 'network', android: 'hub', web: 'hub' }}
         title={empty.title}
-        description={empty.description}
+        body={empty.description}
       />
     );
   }

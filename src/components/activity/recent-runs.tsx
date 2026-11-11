@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { PulsingDot } from '@/components/connection-badge';
-import { Icon, PressableScale, Text } from '@/components/ui';
+import { EmptyState, Icon, PressableScale, Text } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
 import { useTokens, type Tokens } from '@/hooks/use-tokens';
 import { formatRelativeTime } from '@/lib/format';
@@ -59,20 +59,21 @@ export function RecentRuns({
       // The Runs screen already refuses to promise runs here; the glance names
       // the same limitation in the same words rather than contradicting it.
       return (
-        <View style={[styles.group, styles.empty, styles.emptyNote, { backgroundColor: tokens.stagePanel }]}>
-          <Text variant="body">Runs not offered</Text>
-          <Text variant="caption" color="secondary">
-            {`${runsUnsupported.gatewayName} is chat-only (or has no run API). Chat still works; agentic runs need Hermes /v1/runs.`}
-          </Text>
-        </View>
+        <EmptyState
+          icon={{ ios: 'bolt', android: 'bolt', web: 'bolt' }}
+          title="Runs not offered"
+          body={`${runsUnsupported.gatewayName} is chat-only (or has no run API). Chat still works; agentic runs need Hermes /v1/runs.`}
+          style={[styles.group, styles.empty, { backgroundColor: tokens.stagePanel }]}
+        />
       );
     }
     return (
-      <View style={[styles.group, styles.empty, { backgroundColor: tokens.stagePanel }]}>
-        <Text variant="caption" color="secondary">
-          No runs yet. Ask a Bot to do something and it shows up here.
-        </Text>
-      </View>
+      <EmptyState
+        icon={{ ios: 'bolt', android: 'bolt', web: 'bolt' }}
+        title="No runs yet"
+        body="Ask a Bot to do something and it shows up here."
+        style={[styles.group, styles.empty, { backgroundColor: tokens.stagePanel }]}
+      />
     );
   }
 
@@ -133,11 +134,6 @@ const styles = StyleSheet.create({
   },
   empty: {
     padding: Spacing.three,
-  },
-  // Only the two-line limitation note has more than one child, so the group
-  // with the single "No runs yet" line is laid out exactly as before.
-  emptyNote: {
-    gap: Spacing.one + 2,
   },
   row: {
     flexDirection: 'row',

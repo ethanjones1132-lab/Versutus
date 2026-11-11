@@ -235,8 +235,7 @@ describe('the roster surface shows the distinct line when the read never ran', (
     renderer = await mount({ connected: true, loading: false, onRefresh: jest.fn() });
     const state = emptyStates(renderer)[0];
     expect(state.props.title).toBe("Bots aren't available here");
-    expect(state.props.actionLabel).toBeUndefined();
-    expect(state.props.onAction).toBeUndefined();
+    expect(state.props.action).toBeUndefined();
   });
 
   test('last-good rows are never replaced by the capability line', async () => {

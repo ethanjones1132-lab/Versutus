@@ -31,7 +31,7 @@ export function CompactGatewayList({
       <EmptyState
         icon={{ ios: 'network', android: 'hub', web: 'hub' }}
         title="No gateways saved"
-        description="Add your first gateway (Hermes, Gate, or OpenClaw) to unlock chat, tools, and commands."
+        body="Add your first gateway (Hermes, Gate, or OpenClaw) to unlock chat, tools, and commands."
       />
     );
   }

@@ -760,7 +760,7 @@ export default function RunsScreen() {
                   ? 'Connect to start runs'
                   : 'No runs yet'
           }
-          description={
+          body={
             !activeGateway
               ? 'Connect to a gateway that supports agentic runs, then start one here or with /run in chat.'
               : runsUnsupported
@@ -769,10 +769,9 @@ export default function RunsScreen() {
                   ? 'Reconnect, then start a run from this screen or Chat → overflow → Run task.'
                   : 'Start a run above, use Chat overflow → Run task, or type /run <prompt> in chat.'
           }
-          actionLabel={activeGateway && status !== 'connected' ? 'Reconnect' : undefined}
-          onAction={
+          action={
             activeGateway && status !== 'connected'
-              ? () => {
+              ? { label: 'Reconnect', onPress: () => {
                   // `connectGateway` rethrows an auth refusal by design and this
                   // action is fire-and-forget, so without a handler a refused
                   // key was an unhandled rejection with nothing on screen. The
@@ -782,7 +781,7 @@ export default function RunsScreen() {
                   void connectGateway(activeGateway).catch((caught: unknown) => {
                     setRefreshError(caught instanceof Error ? caught.message : String(caught));
                   });
-                }
+                } }
               : undefined
           }
         />
@@ -796,9 +795,8 @@ export default function RunsScreen() {
         <EmptyState
           icon={{ ios: 'bolt', android: 'bolt', web: 'bolt' }}
           title="Run API not reported yet"
-          description={`${activeGateway?.name ?? 'This gateway'} has not reported whether it offers agentic runs yet. Refresh to ask it again.`}
-          actionLabel="Refresh"
-          onAction={() => void onRefresh()}
+          body={`${activeGateway?.name ?? 'This gateway'} has not reported whether it offers agentic runs yet. Refresh to ask it again.`}
+          action={{ label: 'Refresh', onPress: () => void onRefresh() }}
         />
       ) : null}
 

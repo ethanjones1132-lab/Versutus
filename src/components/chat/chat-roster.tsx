@@ -525,9 +525,8 @@ function ChatRosterImpl({
             <EmptyState
               icon={{ ios: 'exclamationmark.triangle', android: 'warning', web: 'warning' }}
               title="Couldn't load your Bots"
-              description="Check the connection, then try again."
-              actionLabel="Retry"
-              onAction={handleRefresh}
+              body="Check the connection, then try again."
+              action={{ label: 'Retry', onPress: handleRefresh }}
             />
           ) : null}
           {onNewAgent || onImportAgent || onNewGroup ? (
@@ -574,30 +573,29 @@ function ChatRosterImpl({
             <EmptyState
               icon={{ ios: 'clock', android: 'schedule', web: 'schedule' }}
               title="Connecting…"
-              description="Your Bots will appear when the gateway is online."
+              body="Your Bots will appear when the gateway is online."
             />
           ) : null}
           {emptyView.kind === 'zero-bots' ? (
             <EmptyState
               icon={{ ios: 'person.crop.circle', android: 'person', web: 'person' }}
               title="No Bots yet"
-              description="Bots on this gateway appear here."
+              body="Bots on this gateway appear here."
             />
           ) : null}
           {emptyView.kind === 'uninventoried' ? (
             <EmptyState
               icon={{ ios: 'questionmark.circle', android: 'help', web: 'help' }}
               title="Bots aren't available here"
-              description="This gateway doesn't provide a Bot list."
+              body="This gateway doesn't provide a Bot list."
             />
           ) : null}
           {emptyView.kind === 'no-match' ? (
             <EmptyState
               icon={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
               title={`No Bots match "${emptyView.query}"`}
-              description="Try another name."
-              actionLabel="Clear search"
-              onAction={() => setQuery('')}
+              body="Try another name."
+              action={{ label: 'Clear search', onPress: () => setQuery('') }}
             />
           ) : null}
         </View>

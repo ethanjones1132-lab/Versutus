@@ -565,27 +565,25 @@ function SessionsSection({
         <EmptyState
           icon={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }}
           title="Reading sessions…"
-          description="The gateway is answering."
+          body="The gateway is answering."
         />
       ) : sessions.length === 0 ? (
         <EmptyState
           icon={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }}
           title={sessionsError ?? 'No sessions yet'}
-          description={
+          body={
             sessionsError
               ? undefined
               : 'Start a new session or send a message — the gateway creates one for you.'
           }
-          actionLabel={onNewSession ? 'New session' : undefined}
-          onAction={onNewSession ? () => void submitNewSession() : undefined}
+          action={onNewSession ? { label: 'New session', onPress: () => void submitNewSession() } : undefined}
         />
       ) : visibleSessions.length === 0 ? (
         <EmptyState
           icon={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
           title="No matches"
-          description={`Nothing in the session list matches “${query.trim()}”.`}
-          actionLabel="Clear search"
-          onAction={() => setQuery('')}
+          body={`Nothing in the session list matches “${query.trim()}”.`}
+          action={{ label: 'Clear search', onPress: () => setQuery('') }}
         />
       ) : (
         <FlatList
@@ -869,27 +867,25 @@ function ModelsSection({
         <EmptyState
           icon={{ ios: 'cpu', android: 'memory', web: 'memory' }}
           title="Reading models…"
-          description="The gateway is answering."
+          body="The gateway is answering."
         />
       ) : models.length === 0 ? (
         <EmptyState
           icon={{ ios: 'cpu', android: 'memory', web: 'memory' }}
           title={modelsError ?? 'No models found'}
-          description={
+          body={
             modelsError
               ? undefined
               : 'The gateway has not reported a model catalog yet. Refresh to ask again.'
           }
-          actionLabel={onRefresh ? 'Refresh catalog' : undefined}
-          onAction={onRefresh}
+          action={onRefresh ? { label: 'Refresh catalog', onPress: onRefresh } : undefined}
         />
       ) : visibleModels.length === 0 ? (
         <EmptyState
           icon={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
           title="No matches"
-          description={`Nothing in the catalog matches “${query.trim()}”.`}
-          actionLabel="Clear search"
-          onAction={() => setQuery('')}
+          body={`Nothing in the catalog matches “${query.trim()}”.`}
+          action={{ label: 'Clear search', onPress: () => setQuery('') }}
         />
       ) : (
         <SectionList
@@ -984,7 +980,7 @@ function BackendsSection({
         <EmptyState
           icon={{ ios: 'terminal', android: 'terminal', web: 'terminal' }}
           title="No chat backends"
-          description="Attach a CLI environment on the Gate — OpenCode, Codex or Claude Code — to converse through it."
+          body="Attach a CLI environment on the Gate — OpenCode, Codex or Claude Code — to converse through it."
         />
       ) : (
         <FlatList data={backends} keyExtractor={(item) => item.id} style={[styles.list, { maxHeight: listMaxHeight }]} renderItem={renderItem} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" removeClippedSubviews />

@@ -94,7 +94,7 @@ describe('thread config models loading', () => {
     expect(sheet).toContain('{models.length === 0 && !modelsLoaded && !modelsError ? (');
     expect(sheet).toContain("title={modelsError ?? 'No models found'}");
     expect(sheet).toMatch(
-      /description=\{\s*modelsError\s*\? undefined\s*: 'The gateway has not reported a model catalog yet\. Refresh to ask again\.'\s*\}/,
+      /body=\{\s*modelsError\s*\? undefined\s*: 'The gateway has not reported a model catalog yet\. Refresh to ask again\.'\s*\}/,
     );
   });
 
@@ -110,7 +110,7 @@ describe('thread config models loading', () => {
     expect(sheet).toContain('modelsError={modelsError}');
     expect(sheet).toContain('onRefresh={onRefreshModels}');
     expect(sheet).toContain('title="No matches"');
-    expect(sheet).toContain('actionLabel="Clear search"');
+    expect(sheet).toContain("action={{ label: 'Clear search'");
     const screen = readScreen();
     expect(screen).toMatch(
       /onRefreshModels=\{\(\) => \{\s*closeModelPicker\(\);\s*void openModelPicker\(modelPicker\.mode, modelPicker\.agentId\);\s*\}\}/,

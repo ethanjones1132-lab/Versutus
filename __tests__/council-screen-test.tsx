@@ -422,7 +422,7 @@ describe('the roster read is a state machine, not a wipe', () => {
     expect(findAll(SKELETON)).toHaveLength(0);
     const offline = findAll(EMPTY_STATE);
     expect(offline).toHaveLength(1);
-    expect(offline[0].props.description).toBe(COUNCIL_OFFLINE_COPY);
+    expect(offline[0].props.body).toBe(COUNCIL_OFFLINE_COPY);
     expect(offline[0].props.title).toMatch(/not connected/i);
     expect(findAll('ErrorCard' as ElementType)).toHaveLength(0);
     expect(state.listBots).not.toHaveBeenCalled();
@@ -438,7 +438,7 @@ describe('the roster read is a state machine, not a wipe', () => {
     state.status = 'disconnected';
     await render();
     expect(findAll(SKELETON)).toHaveLength(0);
-    expect(findAll(EMPTY_STATE)[0].props.description).toBe(COUNCIL_OFFLINE_COPY);
+    expect(findAll(EMPTY_STATE)[0].props.body).toBe(COUNCIL_OFFLINE_COPY);
 
     // Reconnecting reads again, and the roster lands.
     state.listBots.mockResolvedValue([scout, night]);

@@ -25,13 +25,13 @@ describe('roster load failure', () => {
     const failed = src.match(/emptyView\.kind === 'load-failed'[\s\S]*?\) : null/)?.[0];
     expect(failed).toBeDefined();
     expect(failed).toMatch(/title="Couldn't load your Bots"/);
-    expect(failed).toMatch(/actionLabel="Retry"/);
-    expect(failed).toMatch(/onAction=\{handleRefresh\}/);
+    expect(failed).toMatch(/action=\{\{ label: 'Retry'/);
+    expect(failed).toMatch(/onPress: handleRefresh/);
   });
 
   test('the retry is offered only when there is something to re-read', () => {
     // handleRefresh is undefined when onRefresh is absent (gateway not
-    // connected), and EmptyState renders no button without onAction — so
+    // connected), and EmptyState renders no button without an action — so
     // passing handleRefresh through is exactly "wired to onRefresh when
     // present" with no extra conditional.
     const src = readChatRosterSource();
@@ -43,8 +43,8 @@ describe('roster load failure', () => {
     const src = readChatRosterSource();
     const noMatch = src.match(/emptyView\.kind === 'no-match'[\s\S]*?\) : null/)?.[0];
     expect(noMatch).toBeDefined();
-    expect(noMatch).toMatch(/actionLabel="Clear search"/);
-    expect(noMatch).toMatch(/onAction=\{\(\) => setQuery\(''\)\}/);
+    expect(noMatch).toMatch(/action=\{\{ label: 'Clear search'/);
+    expect(noMatch).toMatch(/onPress: \(\) => setQuery\(''\)/);
   });
 
   test('a rooms blip still renders separately and never triggers the agents empty state', () => {

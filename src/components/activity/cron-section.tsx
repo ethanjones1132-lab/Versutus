@@ -241,7 +241,7 @@ export function CronSection({
         <EmptyState
           icon={{ ios: 'clock', android: 'schedule', web: 'schedule' }}
           title="No scheduled work on this gateway"
-          description="File scheduled work with the New scheduled job form below."
+          body="File scheduled work with the New scheduled job form below."
         />
       ) : null}
 

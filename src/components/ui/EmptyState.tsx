@@ -10,14 +10,13 @@ import { Text } from './Text';
 export type EmptyStateProps = {
   icon: IconName;
   title: string;
-  description?: string;
-  actionLabel?: string;
-  onAction?: () => void;
+  body: string;
+  action?: { label: string; onPress: () => void };
   style?: StyleProp<ViewStyle>;
 };
 
 /** Friendly empty surface: glyph, title, guidance, optional action. */
-export function EmptyState({ icon, title, description, actionLabel, onAction, style }: EmptyStateProps) {
+export function EmptyState({ icon, title, body, action, style }: EmptyStateProps) {
   return (
     <View style={[styles.root, style]}>
       <GlassSurface variant="chip" radius={Radius.full} padding={0} style={styles.iconHalo}>
@@ -26,13 +25,13 @@ export function EmptyState({ icon, title, description, actionLabel, onAction, st
       <Text variant="headline" style={styles.title}>
         {title}
       </Text>
-      {description ? (
+      {body ? (
         <Text variant="caption" color="secondary" style={styles.description}>
-          {description}
+          {body}
         </Text>
       ) : null}
-      {actionLabel && onAction ? (
-        <Button label={actionLabel} variant="primary" size="sm" onPress={onAction} style={styles.action} />
+      {action ? (
+        <Button label={action.label} variant="primary" size="sm" onPress={action.onPress} style={styles.action} />
       ) : null}
     </View>
   );

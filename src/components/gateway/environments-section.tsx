@@ -162,9 +162,8 @@ export function EnvironmentsSection() {
         <EmptyState
           icon={{ ios: 'terminal', android: 'terminal', web: 'terminal' }}
           title="No CLI environments yet"
-          description="Attach a CLI such as OpenCode, Codex or Claude Code to this Gate."
-          actionLabel={canRegister ? 'Add environment' : undefined}
-          onAction={canRegister ? () => setRegistering(true) : undefined}
+          body="Attach a CLI such as OpenCode, Codex or Claude Code to this Gate."
+          action={canRegister ? { label: 'Add environment', onPress: () => setRegistering(true) } : undefined}
         />
       ) : null}
 

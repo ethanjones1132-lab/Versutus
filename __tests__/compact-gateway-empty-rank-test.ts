@@ -33,7 +33,7 @@ describe('compact gateway list empty state and row rank', () => {
   test('the empty description copy is byte-kept on the EmptyState', () => {
     const src = readListSource();
     expect(src).toMatch(
-      /description="Add your first gateway \(Hermes, Gate, or OpenClaw\) to unlock chat, tools, and commands\."/,
+      /body="Add your first gateway \(Hermes, Gate, or OpenClaw\) to unlock chat, tools, and commands\."/,
     );
   });
 

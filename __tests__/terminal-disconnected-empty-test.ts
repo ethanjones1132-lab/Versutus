@@ -29,8 +29,7 @@ describe('terminal disconnected empty state', () => {
 
   test('the disconnected empty offers Reconnect wired to retryAutoConnect', () => {
     const src = readScreen();
-    expect(src).toContain('actionLabel="Reconnect"');
-    expect(src).toContain('onAction={() => void retryAutoConnect()}');
+    expect(src).toContain("action={{ label: 'Reconnect', onPress: () => void retryAutoConnect() }}");
   });
 
   test('the empty branches on connection status', () => {
@@ -38,7 +37,7 @@ describe('terminal disconnected empty state', () => {
     expect(src).toContain('ListEmptyComponent={');
     expect(src).toContain("status === 'connected' ? (");
     // The Reconnect action is gated to the disconnected branch only.
-    expect(src.indexOf('actionLabel="Reconnect"')).toBeGreaterThan(src.indexOf("status === 'connected' ? ("));
+    expect(src.indexOf("label: 'Reconnect'")).toBeGreaterThan(src.indexOf("status === 'connected' ? ("));
   });
 
   test('the disconnected copy names the offline state and the one action', () => {
@@ -54,8 +53,8 @@ describe('terminal disconnected empty state', () => {
     // The Reconnect action lives only in the disconnected branch — exactly
     // one Reconnect in the whole screen, so the connected branch renders
     // none. ('Use Commands' is the shell-unavailable empty's own action.)
-    expect(src.match(/actionLabel="Reconnect"/g)?.length).toBe(1);
-    expect(src).toContain('actionLabel="Use Commands"');
+    expect(src.match(/label: 'Reconnect'/g)?.length).toBe(1);
+    expect(src).toContain("label: 'Use Commands'");
   });
 
   // The connected-idle branch was a bare tertiary Text — less structure than
@@ -65,14 +64,14 @@ describe('terminal disconnected empty state', () => {
   test('the connected idle branch is an EmptyState, not a bare caption', () => {
     const src = readScreen();
     const connectedIdx = src.indexOf("status === 'connected' ? (");
-    const reconnectIdx = src.indexOf('actionLabel="Reconnect"', connectedIdx);
+    const reconnectIdx = src.indexOf("label: 'Reconnect'", connectedIdx);
     expect(connectedIdx).toBeGreaterThan(-1);
     expect(reconnectIdx).toBeGreaterThan(connectedIdx);
     const connectedBranch = src.slice(connectedIdx, reconnectIdx);
     expect(connectedBranch).toContain('<EmptyState');
     expect(connectedBranch).toContain('title="Choose a command above"');
     expect(connectedBranch).not.toContain('color="tertiary"');
-    expect(connectedBranch).not.toContain('actionLabel=');
+    expect(connectedBranch).not.toContain('action=');
   });
 
   test('the no-gateway ChatEmptyState wiring is untouched', () => {
@@ -81,8 +80,8 @@ describe('terminal disconnected empty state', () => {
     expect(src).toContain("onGoHome={() => router.replace('/home')}");
   });
 
-  test('EmptyState renders its button only when both action props are set', () => {
+  test('EmptyState renders its optional action object', () => {
     const src = readSource(['src', 'components', 'ui', 'EmptyState.tsx']);
-    expect(src).toContain('{actionLabel && onAction ? (');
+    expect(src).toContain('{action ? (');
   });
 });

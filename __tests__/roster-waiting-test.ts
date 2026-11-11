@@ -97,8 +97,7 @@ describe('the roster admits an unread inventory instead of claiming zero bots', 
   test('the waiting state offers no Retry — there is nothing to re-read yet', async () => {
     renderer = await mount({ connected: false });
     const waiting = renderer.root.findAllByType(EmptyState)[0];
-    expect(waiting.props.actionLabel).toBeUndefined();
-    expect(waiting.props.onAction).toBeUndefined();
+    expect(waiting.props.action).toBeUndefined();
   });
 });
 

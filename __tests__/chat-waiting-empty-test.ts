@@ -16,8 +16,8 @@ function readChatScreen(): string {
 }
 
 // The transcript EmptyState titles "Waiting for connection" and describes the
-// wait when status is not connected, yet it passed neither actionLabel nor
-// onAction. EmptyState already renders a button when both are set, and
+// wait when status is not connected, yet it passed no action. EmptyState renders
+// its button from one optional action object, and
 // retryAutoConnect is already in scope (LastErrorBanner and the no-gateway
 // ChatEmptyState use it). Offer Reconnect on that variant only.
 function readTranscriptEmpty(): string {
@@ -30,8 +30,8 @@ function readTranscriptEmpty(): string {
 describe('Bot Chat waiting-for-connection empty state', () => {
   test('the Waiting-for-connection empty state offers Reconnect wired to retryAutoConnect', () => {
     const empty = readTranscriptEmpty();
-    expect(empty).toMatch(/actionLabel="Reconnect"/);
-    expect(empty).toMatch(/onAction=\{[\s\S]*?void retryAutoConnect\(\)[\s\S]*?\}/);
+    expect(empty).toMatch(/action=\{\{ label: 'Reconnect'/);
+    expect(empty).toMatch(/onPress: \(\) => void retryAutoConnect\(\)/);
   });
 
   test('Reconnect is offered only while status is not connected', () => {
@@ -40,14 +40,13 @@ describe('Bot Chat waiting-for-connection empty state', () => {
     const src = readChatScreen();
     expect(src).toMatch(/\) : status === 'connected' \? \([\s\S]*?<ThreadWelcome[\s\S]*?\) : \([\s\S]*?"Waiting for connection"/);
     const empty = readTranscriptEmpty();
-    expect(empty).toContain('actionLabel="Reconnect"');
-    expect(empty).toContain('onAction={() => void retryAutoConnect()}');
+    expect(empty).toContain("action={{ label: 'Reconnect', onPress: () => void retryAutoConnect() }}");
   });
 
   test('the Waiting-for-connection title and description stay plain', () => {
     const empty = readTranscriptEmpty();
     expect(empty).toContain('title="Waiting for connection"');
-    expect(empty).toContain('description="The chat goes live as soon as the gateway connects."');
+    expect(empty).toContain('body="The chat goes live as soon as the gateway connects."');
   });
 
   test('a connected empty thread offers starters that fill the composer, never send', () => {
@@ -57,11 +56,10 @@ describe('Bot Chat waiting-for-connection empty state', () => {
     expect(src).not.toContain('Type /help to explore your gateway');
   });
 
-  test('EmptyState renders the action only when both actionLabel and onAction are set', () => {
+  test('EmptyState renders the optional action object', () => {
     const src = readSource(['src', 'components', 'ui', 'EmptyState.tsx']);
-    expect(src).toMatch(/actionLabel\?: string;/);
-    expect(src).toMatch(/onAction\?: \(\) => void;/);
-    expect(src).toContain('{actionLabel && onAction ? (');
+    expect(src).toMatch(/action\?: \{ label: string; onPress: \(\) => void \};/);
+    expect(src).toContain('{action ? (');
   });
 
   test('the no-gateway ChatEmptyState still wires onConnect to retryAutoConnect', () => {
@@ -73,7 +71,6 @@ describe('Bot Chat waiting-for-connection empty state', () => {
     const src = readChatScreen();
     const match = src.match(/<EmptyState[\s\S]*?'This room is gone'[\s\S]*?\/>/);
     expect(match).not.toBeNull();
-    expect(match![0]).toContain('actionLabel="Back to the roster"');
-    expect(match![0]).toContain('onAction={() => showSurface({ kind: \'roster\' })}');
+    expect(match![0]).toContain("action={{ label: 'Back to the roster', onPress: () => showSurface({ kind: 'roster' }) }}");
   });
 });

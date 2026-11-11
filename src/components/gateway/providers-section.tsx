@@ -299,9 +299,8 @@ export function ProvidersSection() {
         <EmptyState
           icon={{ ios: 'square.stack.3d.up', android: 'layers', web: 'layers' }}
           title="No providers yet"
-          description="Register a provider to give this Gate a model catalog."
-          actionLabel={canRegister ? 'Add provider' : undefined}
-          onAction={canRegister ? () => setRegistering(true) : undefined}
+          body="Register a provider to give this Gate a model catalog."
+          action={canRegister ? { label: 'Add provider', onPress: () => setRegistering(true) } : undefined}
         />
       ) : null}
 

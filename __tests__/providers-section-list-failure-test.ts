@@ -179,9 +179,9 @@ describe('providers section when the profile list fails', () => {
     await mount();
 
     expect(findAll(ERROR_CARD)).toHaveLength(0);
-    const empty = find(EMPTY_STATE).props as { title: string; actionLabel?: string };
+    const empty = find(EMPTY_STATE).props as { title: string; action?: { label: string } };
     expect(empty.title).toBe('No providers yet');
-    expect(empty.actionLabel).toBeUndefined();
+    expect(empty.action).toBeUndefined();
     expect(findButton('Add provider')).toBeUndefined();
   });
 

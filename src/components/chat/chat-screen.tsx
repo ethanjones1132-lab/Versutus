@@ -3286,13 +3286,12 @@ export function ChatScreen() {
             <EmptyState
               icon={{ ios: 'person.3', android: 'groups', web: 'groups' }}
               title={openGroup?.kind === 'unread' ? 'Rooms could not be read' : 'This room is gone'}
-              description={
+              body={
                 openGroup?.kind === 'unread'
                   ? "The Gate's group rooms could not be listed. The room may still be there."
                   : 'The Gate no longer lists this group room.'
               }
-              actionLabel="Back to the roster"
-              onAction={() => showSurface({ kind: 'roster' })}
+              action={{ label: 'Back to the roster', onPress: () => showSurface({ kind: 'roster' }) }}
             />
           )}
         </View>
@@ -3347,9 +3346,8 @@ export function ChatScreen() {
               <EmptyState
                 icon={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }}
                 title="Waiting for connection"
-                description="The chat goes live as soon as the gateway connects."
-                actionLabel="Reconnect"
-                onAction={() => void retryAutoConnect()}
+                body="The chat goes live as soon as the gateway connects."
+                action={{ label: 'Reconnect', onPress: () => void retryAutoConnect() }}
               />
             )
           }

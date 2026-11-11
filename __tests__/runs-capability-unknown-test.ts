@@ -176,9 +176,8 @@ async function mount(): Promise<void> {
 
 type EmptyStateProps = {
   title?: string;
-  description?: string;
-  actionLabel?: string;
-  onAction?: () => void;
+  body?: string;
+  action?: { label: string; onPress: () => void };
 };
 
 /** Every EmptyState this screen is drawing, in tree order. */
@@ -233,12 +232,12 @@ test('a connected gateway with an unknown agent capability names the unread snap
   expect(state.title).toBe('Run API not reported yet');
   // The gateway is named, and the sentence says what is actually true: nothing
   // has asked it yet.
-  expect(state.description).toBe(
+  expect(state.body).toBe(
     'Home PC has not reported whether it offers agentic runs yet. Refresh to ask it again.',
   );
   // The empty-list claim is gone, in either of its two shapes.
   expect(state.title).not.toBe('No runs yet');
-  expect(state.description).not.toBe(
+  expect(state.body).not.toBe(
     'Start a run above, use Chat overflow → Run task, or type /run <prompt> in chat.',
   );
 });
@@ -248,12 +247,12 @@ test('the unknown variant offers the screen\'s existing refresh', async () => {
   await mount();
 
   const [state] = emptyStates();
-  expect(state.actionLabel).toBe('Refresh');
-  expect(typeof state.onAction).toBe('function');
+  expect(state.action?.label).toBe('Refresh');
+  expect(typeof state.action?.onPress).toBe('function');
 
   // The same pull-to-refresh read: capabilities and gateways, once.
   await act(async () => {
-    state.onAction!();
+    state.action!.onPress();
     await jest.advanceTimersByTimeAsync(500);
   });
   expect(mockGateway.refreshCapabilities).toHaveBeenCalledTimes(1);
@@ -267,11 +266,11 @@ test('a ready agent capability keeps today\'s "No runs yet" copy exactly', async
   const states = emptyStates();
   expect(states).toHaveLength(1);
   expect(states[0].title).toBe('No runs yet');
-  expect(states[0].description).toBe(
+  expect(states[0].body).toBe(
     'Start a run above, use Chat overflow → Run task, or type /run <prompt> in chat.',
   );
   // No action of its own, exactly as before.
-  expect(states[0].actionLabel).toBeUndefined();
+  expect(states[0].action).toBeUndefined();
 });
 
 test('an unsupported agent capability keeps "Runs not offered" byte-identical', async () => {
@@ -281,10 +280,10 @@ test('an unsupported agent capability keeps "Runs not offered" byte-identical', 
   const states = emptyStates();
   expect(states).toHaveLength(1);
   expect(states[0].title).toBe('Runs not offered');
-  expect(states[0].description).toBe(
+  expect(states[0].body).toBe(
     'Home PC is chat-only (or has no run API). Chat still works; agentic runs need Hermes /v1/runs.',
   );
-  expect(states[0].actionLabel).toBeUndefined();
+  expect(states[0].action).toBeUndefined();
 });
 
 test('an unknown agent group while not connected keeps today\'s reconnect copy', async () => {
@@ -297,7 +296,7 @@ test('an unknown agent group while not connected keeps today\'s reconnect copy',
   const states = emptyStates();
   expect(states).toHaveLength(1);
   expect(states[0].title).toBe('Connect to start runs');
-  expect(states[0].actionLabel).toBe('Reconnect');
+  expect(states[0].action?.label).toBe('Reconnect');
 });
 
 test('an absent agent group keeps today\'s "No runs yet" copy', async () => {

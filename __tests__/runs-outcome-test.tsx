@@ -496,7 +496,7 @@ describe('the Reconnect action cannot leave a rejection unhandled', () => {
 
     const empty = renderer!.root.findByType(EMPTY_STATE);
     await act(async () => {
-      ((empty.props as { onAction?: () => void }).onAction as () => void)();
+      ((empty.props as { action?: { onPress: () => void } }).action!.onPress)();
     });
     await settle();
 
@@ -513,7 +513,7 @@ describe('the Reconnect action cannot leave a rejection unhandled', () => {
 
     const empty = renderer!.root.findByType(EMPTY_STATE);
     await act(async () => {
-      ((empty.props as { onAction?: () => void }).onAction as () => void)();
+      ((empty.props as { action?: { onPress: () => void } }).action!.onPress)();
     });
     await settle();
 

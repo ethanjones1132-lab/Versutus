@@ -469,7 +469,7 @@ export default function CouncilScreen() {
                 <EmptyState
                   icon={{ ios: 'antenna.radiowaves.left.and.right.slash', android: 'signal_wifi_off', web: 'wifi_off' }}
                   title="Not connected to a gateway"
-                  description={COUNCIL_OFFLINE_COPY}
+                  body={COUNCIL_OFFLINE_COPY}
                 />
               ) : !rosterOwned || (rosterState === 'loading' && roster.length === 0) ? (
                 // A new gateway's roster is loading even before its read starts:
@@ -484,7 +484,7 @@ export default function CouncilScreen() {
                 <EmptyState
                   icon={{ ios: 'person.2', android: 'group', web: 'group' }}
                   title="No bots on this gateway"
-                  description="A council compares answers from Bots on this gateway — none are available yet."
+                  body="A council compares answers from Bots on this gateway — none are available yet."
                 />
               ) : (
                 <View style={styles.chips}>

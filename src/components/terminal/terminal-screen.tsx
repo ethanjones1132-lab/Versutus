@@ -249,7 +249,7 @@ export function TerminalScreen() {
       <Screen>
         <ChatEmptyState
           title="Tools"
-          description="Connect to your PC to use its tools."
+          body="Connect to your PC to use its tools."
           onConnect={() => void retryAutoConnect()}
           onGoHome={() => router.replace('/home')}
         />
@@ -315,9 +315,9 @@ export function TerminalScreen() {
         <View style={styles.commandContent}>
           <EmptyState
             icon={{ ios: 'terminal', android: 'terminal', web: 'terminal' }}
-            {...describeShellUnavailable(shellSupport, activeGateway.name)}
-            actionLabel="Use Commands"
-            onAction={() => setMode('rpc')}
+            title={describeShellUnavailable(shellSupport, activeGateway.name).title}
+            body={describeShellUnavailable(shellSupport, activeGateway.name).description}
+            action={{ label: 'Use Commands', onPress: () => setMode('rpc') }}
           />
         </View>
       ) : mode === 'shell' ? (
@@ -443,6 +443,7 @@ export function TerminalScreen() {
               <EmptyState
                 icon={{ ios: 'terminal', android: 'terminal', web: 'terminal' }}
                 title="Choose a command above"
+                body="Select a command to see its output here."
               />
             ) : (
               // Same shape as the Activity 'Connect to start runs' empty: the
@@ -451,9 +452,8 @@ export function TerminalScreen() {
               <EmptyState
                 icon={{ ios: 'terminal', android: 'terminal', web: 'terminal' }}
                 title="Gateway offline"
-                description="Reconnect to run a command."
-                actionLabel="Reconnect"
-                onAction={() => void retryAutoConnect()}
+                body="Reconnect to run a command."
+                action={{ label: 'Reconnect', onPress: () => void retryAutoConnect() }}
               />
             )
           }

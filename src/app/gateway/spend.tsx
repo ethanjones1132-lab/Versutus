@@ -413,9 +413,8 @@ export default function GatewaySpendScreen() {
           <EmptyState
             icon={{ ios: 'network', android: 'hub', web: 'hub' }}
             title="Connect to read spend"
-            description="Spend is folded from the session catalogue this device reads over the live connection."
-            actionLabel="Reconnect"
-            onAction={() => void retryAutoConnect()}
+            body="Spend is folded from the session catalogue this device reads over the live connection."
+            action={{ label: 'Reconnect', onPress: () => void retryAutoConnect() }}
           />
         ) : (
           <Card variant="surface" padding={Spacing.three} style={styles.card}>

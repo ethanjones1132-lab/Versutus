@@ -34,4 +34,35 @@ module.exports = defineConfig([
       "react-hooks/rules-of-hooks": "off",
     },
   },
+  {
+    files: ["src/components/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": ["warn",
+        {
+          selector: "Property[key.name=/^(shadowColor|shadowOffset|shadowOpacity|shadowRadius|textShadow|textShadowColor|textShadowOffset|textShadowRadius)$/]",
+          message: "Use boxShadow / textShadow instead of legacy shadow style props.",
+        },
+        {
+          selector: "Literal[value=/^(#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\\()/]",
+          message: "Use a semantic color token instead of a raw color literal.",
+        },
+      ],
+    },
+  },
+  {
+    // These surfaces draw user-selected/avatar or shader/terminal colors by
+    // design; keep the shadow guard while allowing their color vocabulary.
+    files: [
+      "src/components/avatar/**/*.{ts,tsx}",
+      "src/components/layout/AmbientCanvas.web.tsx",
+      "src/components/layout/ambient-fallback.tsx",
+      "src/components/terminal/terminal-output.tsx",
+    ],
+    rules: {
+      "no-restricted-syntax": ["warn", {
+        selector: "Property[key.name=/^(shadowColor|shadowOffset|shadowOpacity|shadowRadius|textShadow|textShadowColor|textShadowOffset|textShadowRadius)$/]",
+        message: "Use boxShadow / textShadow instead of legacy shadow style props.",
+      }],
+    },
+  },
 ]);

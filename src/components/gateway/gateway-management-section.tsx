@@ -1,9 +1,9 @@
 import { Link } from 'expo-router';
-import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { DiscoveredGatewayRow } from '@/components/discovered-gateway-row';
 import { CompactGatewayList } from '@/components/gateway/compact-gateway-list';
-import { Button, Card, ConfirmSheet, Divider, ErrorCard, Text } from '@/components/ui';
+import { Button, Card, ConfirmSheet, Divider, ErrorCard, SwitchRow, Text } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
 import { gatewayRemovalMessage, useGatewaySettingsScreen } from '@/hooks/use-gateway-settings-screen';
 import { useTokens } from '@/hooks/use-tokens';
@@ -61,20 +61,14 @@ export function GatewayManagementSection() {
             <Text variant="eyebrow" color="tertiary" style={styles.eyebrow}>
               Startup
             </Text>
-            <Text variant="headline">Automatic connection</Text>
           </View>
-          <Switch
-            value={settings.autoConnect}
-            onValueChange={(value) => void setAutoConnect(value)}
-            trackColor={{ true: tokens.accent, false: tokens.controlTrackOff }}
-            thumbColor={tokens.textPrimary}
-            accessibilityLabel="Connect automatically on launch"
-            accessibilityState={{ checked: settings.autoConnect }}
-          />
         </View>
-        <Text variant="caption" color="secondary">
-          Versutus probes saved profiles, Tailscale, and local discovery when the app opens.
-        </Text>
+        <SwitchRow
+          title="Automatic connection"
+          body="Versutus probes saved profiles, Tailscale, and local discovery when the app opens."
+          value={settings.autoConnect}
+          onValueChange={(value) => void setAutoConnect(value)}
+        />
       </Card>
 
       <View style={styles.sectionHeader}>

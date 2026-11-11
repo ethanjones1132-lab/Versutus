@@ -86,7 +86,7 @@ describe('thread config models error', () => {
     const sheet = readSheet();
     expect(sheet).toContain("title={modelsError ?? 'No models found'}");
     expect(sheet).toMatch(
-      /description=\{\s*modelsError\s*\? undefined\s*: 'The gateway has not reported a model catalog yet\. Refresh to ask again\.'\s*\}/,
+      /body=\{\s*modelsError\s*\? undefined\s*: 'The gateway has not reported a model catalog yet\. Refresh to ask again\.'\s*\}/,
     );
     expect(sheet).toContain('modelsError?: string;');
   });
@@ -108,8 +108,8 @@ describe('thread config models error', () => {
   test('the loaded-but-filtered "No matches" copy stays untouched', () => {
     const sheet = readSheet();
     expect(sheet).toContain('title="No matches"');
-    expect(sheet).toContain('description={`Nothing in the catalog matches');
-    expect(sheet).toContain('actionLabel="Clear search"');
-    expect(sheet).toContain('onAction={() => setQuery(\'\')}');
+    expect(sheet).toContain('body={`Nothing in the catalog matches');
+    expect(sheet).toContain("action={{ label: 'Clear search'");
+    expect(sheet).toContain("action={{ label: 'Clear search', onPress: () => setQuery('') }}");
   });
 });

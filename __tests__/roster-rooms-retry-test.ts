@@ -54,8 +54,8 @@ describe('roster rooms retry', () => {
     const failed = src.match(/emptyView\.kind === 'load-failed'[\s\S]*?\) : null/)?.[0];
     expect(failed).toBeDefined();
     expect(failed).toMatch(/title="Couldn't load your Bots"/);
-    expect(failed).toMatch(/actionLabel="Retry"/);
-    expect(failed).toMatch(/onAction=\{handleRefresh\}/);
+    expect(failed).toMatch(/action=\{\{ label: 'Retry'/);
+    expect(failed).toMatch(/onPress: handleRefresh/);
   });
 
   test('a rooms blip still never triggers the agents empty state', () => {
