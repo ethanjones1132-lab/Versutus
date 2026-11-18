@@ -62,6 +62,8 @@ export declare class HandsfreeVoiceModule extends NativeModule<HandsfreeVoiceMod
    * `gate` event reaching JS. Absent on iOS and on builds that predate it.
    */
   gateMediaFramesReceived?(): number;
+  /** DIAG: "module=<id> media=<id> frames=<n> stopped=<bool>" for the link JS is reading. */
+  gateMediaDebug?(): string;
   /**
    * Whether the microphone is muted right now, as the service and the capture
    * hold it. Answers without waiting on the capture thread, so a mute the Gate

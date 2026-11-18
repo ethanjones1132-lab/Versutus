@@ -105,6 +105,23 @@ import {
 import type { HandsfreeAvailability, HandsfreeStartOutcome } from '../../modules/handsfree-voice';
 
 /** How long a silence-triggered final is held before it sends. */
+
+// DIAG (2026-11-18): an intermittent start on the A54 lost every Gate event and
+// read a 0 native frame count while the native link had counted 3. These lines
+// say which native module and media link JS is talking to when that happens.
+function diagModule(module: HandsfreeNativeModule | null | undefined): string {
+  if (!module) return 'null';
+  try {
+    return module.gateMediaDebug?.() ?? 'no-debug-fn';
+  } catch (err) {
+    return `debug-threw:${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+function logLinkDiag(where: string, module: HandsfreeNativeModule | null | undefined, listeners: number, phase: string, frames: number): void {
+  console.warn(`[handsfree-diag] proof-timeout where=${where} moduleRef=${module ? 'set' : 'null'} listeners=${listeners} phase=${phase} nativeFrames=${frames} native=${diagModule(module)}`);
+}
+
 export const HANDSFREE_GRACE_MS = 600;
 
 /** How long a sent turn may wait for its reply before the call fails. */
@@ -625,17 +642,17 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
     speakBusyRef.current = false;
   }, []);
 
-  const unsubscribe = useCallback(() => {
-    if (subscriptionsRef.current.length > 0) {
-      console.warn(`[handsfree-gate] removing ${subscriptionsRef.current.length} listeners`);
-    }
+  const unsubscribe = useCallback((reason: string = 'unspecified') => {
+    // DIAG (2026-11-18): every listener teardown names its caller, so a start
+    // whose listeners vanish says who removed them.
+    console.warn(`[handsfree-diag] unsubscribe reason=${reason} removing=${subscriptionsRef.current.length} phase=${sessionRef.current.phase}`);
     for (const subscription of subscriptionsRef.current) subscription.remove();
     subscriptionsRef.current = [];
   }, []);
 
   const subscribe = useCallback(
     (module: HandsfreeNativeModule) => {
-      unsubscribe();
+      unsubscribe('subscribe-phone');
       const onTranscript = (text: string) => {
         const next = dispatch({ type: 'partial', text });
         const thread = threadRef.current;
@@ -777,7 +794,7 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
 
   const subscribeGate = useCallback(
     (module: HandsfreeNativeModule) => {
-      unsubscribe();
+      unsubscribe('subscribe-gate');
       // The Gate's spoken turn, kept the way the phone engine keeps it: a `final`
       // is persisted under this thread so a call that dies before the turn lands
       // hands the words back in the composer, and the `turn` frame that says the
@@ -927,6 +944,7 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
               armLinkProof: () => gateLinkRef.current.arm(),
               proveLink: async (budgetMs) => {
                 const proof = await gateLinkRef.current.prove(budgetMs, nativeGateFrames);
+                if (proof === 'timeout') logLinkDiag('reconnect', moduleRef.current, subscriptionsRef.current.length, sessionRef.current.phase, nativeGateFrames());
                 return nativeGateFrames() < 0 ? 'failed' : proof;
               },
               isAborted: () =>
@@ -964,6 +982,7 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
         gateBannerRef.current = adopted;
         setGateBanner(adopted);
       }
+      console.warn(`[handsfree-diag] subscribe-gate module=${diagModule(module)}`);
       subscriptionsRef.current = [
         module.addListener('gate', (event) => {
           if (framesSeen < 3) {
@@ -1052,7 +1071,7 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
     // A proof the call never finished proving settles nothing now: the link it
     // was waiting on is being closed underneath it.
     gateLinkRef.current.release();
-    unsubscribe();
+    unsubscribe('teardown');
     const wasGate = gateModeRef.current;
     const gateSessionId = gateSessionIdRef.current;
     gateModeRef.current = false;
@@ -1534,7 +1553,7 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
   // its own fact — `start-timeout` — and a `start-refused` first would move the
   // reducer out of `starting` and make the timeout event inert.
   const abandonGateStart = useCallback(() => {
-    unsubscribe();
+    unsubscribe('abandon-gate-start');
     clearGateMute();
     gateLinkRef.current.release();
     gateModeRef.current = false;
@@ -1687,6 +1706,7 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
         // start instead of reporting a call that can hear nothing.
         proveLink: async (budgetMs) => {
           const proof = await gateLinkRef.current.prove(budgetMs, nativeGateFrames);
+          if (proof === 'timeout') logLinkDiag('start', moduleRef.current, subscriptionsRef.current.length, sessionRef.current.phase, nativeGateFrames());
           return gateStartFailedRef.current || nativeGateFrames() < 0 ? 'failed' : proof;
         },
       }).finally(() => budget.dispose());
@@ -1853,7 +1873,7 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
       } catch (err) {
         deadline.dispose();
         if (isStartTimeout(err)) {
-          unsubscribe();
+          unsubscribe('phone-start-timeout');
           moduleRef.current = null;
           targetRef.current = null;
           threadRef.current = undefined;
@@ -1874,7 +1894,7 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
       }
       deadline.dispose();
       if (outcome !== 'started') {
-        unsubscribe();
+        unsubscribe('phone-start-refused');
         moduleRef.current = null;
         targetRef.current = null;
         threadRef.current = undefined;

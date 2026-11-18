@@ -45,10 +45,12 @@ class HandsfreeVoiceModule : Module() {
     )
 
     OnCreate {
+      android.util.Log.i("HandsfreeVoice", "DIAG module created ${diagId(this@HandsfreeVoiceModule)}")
       HandsfreeEventBridge.attach(this@HandsfreeVoiceModule)
     }
 
     OnDestroy {
+      android.util.Log.i("HandsfreeVoice", "DIAG module destroyed ${diagId(this@HandsfreeVoiceModule)}")
       HandsfreeEventBridge.detach()
       gateMedia?.stop()
       gateMedia = null
@@ -254,12 +256,13 @@ class HandsfreeVoiceModule : Module() {
         val n = emitted.incrementAndGet()
         try {
           sendEvent("gate", mapOf("frame" to frame))
-          if (n <= 3) android.util.Log.i("HandsfreeVoice", "gate event $n sent to JS (${frame.length} chars)")
+          if (n <= 3) android.util.Log.i("HandsfreeVoice", "gate event $n sent to JS (${frame.length} chars) module=${diagId(this@HandsfreeVoiceModule)} media=${diagId(gateMedia)}")
         } catch (error: Exception) {
           android.util.Log.e("HandsfreeVoice", "gate event $n could not reach JS", error)
         }
       }, initiallyMuted = HandsfreeGateMediaOwner.isMuted(), resumeLastSeq = lastSeq)
       gateMedia = media
+      android.util.Log.i("HandsfreeVoice", "DIAG startGateMedia module=${diagId(this@HandsfreeVoiceModule)} media=${diagId(media)}")
       val started = media.start(url, token, voiceSessionId)
       // After start: start() begins with stop(), which detaches whatever the owner held.
       if (started) HandsfreeGateMediaOwner.attach(media)
@@ -270,6 +273,13 @@ class HandsfreeVoiceModule : Module() {
     // link even when a `gate` event never reaches it.
     Function("gateMediaFramesReceived") {
       gateMedia?.framesReceived ?: 0
+    }
+
+    // DIAG (2026-11-18): which module and media link JS is reading, for the
+    // intermittent start that lost every Gate event.
+    Function("gateMediaDebug") {
+      val media = gateMedia
+      "module=${diagId(this@HandsfreeVoiceModule)} media=${diagId(media)} frames=${media?.framesReceived} stopped=${media?.isStopped()}"
     }
 
     // The microphone's mute state, answered without touching a socket or
@@ -361,3 +371,6 @@ class HandsfreeVoiceModule : Module() {
     private const val RESUME_SETTLE_MS = 250L
   }
 }
+
+private fun diagId(value: Any?): String =
+  if (value == null) "null" else Integer.toHexString(System.identityHashCode(value))

@@ -310,7 +310,7 @@ describe('starting a call cannot strand the provider', () => {
     expect(start).toMatch(/if \(isStartTimeout\(err\)\) \{[\s\S]*?return \{ result: 'start-timed-out'/);
     expect(start).toContain("outcome = 'unavailable'");
     expect(start).toContain("dispatch({ type: 'start-refused' })");
-    expect(start).toContain('unsubscribe()');
+    expect(start).toContain("unsubscribe('phone-start-refused')");
   });
 
   test('a session that a fatal event already ended is not reported as started', () => {
@@ -530,7 +530,7 @@ describe('a start that never answers is abandoned on both transports', () => {
     expect(gateStart).not.toMatch(/refuseGateStart\(\);[\s\S]{0,200}?start-timeout/);
     // The reset helper detaches listeners and refs but never dispatches.
     const abandon = between(provider, 'const abandonGateStart = useCallback(', 'const refuseGateStart = useCallback(');
-    expect(abandon).toContain('unsubscribe()');
+    expect(abandon).toContain("unsubscribe('abandon-gate-start')");
     expect(abandon).not.toContain('dispatch(');
     // The normal refusal path is preserved.
     expect(provider).toContain("dispatch({ type: 'start-refused' })");
