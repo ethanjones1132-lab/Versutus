@@ -43,7 +43,6 @@ function between(src: string, startMarker: string, endMarker: string): string {
 }
 
 const provider = readSource('src', 'context', 'handsfree-voice-provider.tsx');
-const screen = readSource('src', 'components', 'chat', 'chat-screen.tsx');
 
 const readySpeech: HandsfreeStartAvailability = {
   recognition: true,
@@ -157,12 +156,6 @@ describe('the Call offer and the start path share one transport decision', () =>
     expect(canStart).toMatch(
       /handsfreeDeviceCanOfferCall\(\s*availability,\s*nativeModuleLoaded,\s*transport,?\s*\)/,
     );
-  });
-
-  test('the start path uses the provider’s transport instead of re-deciding it', () => {
-    const start = between(screen, 'const startCallWith = useCallback(', '}, [activeGateway');
-    expect(start).toContain('const decidedTransport = handsfree.transport ?? transport');
-    expect(start).toContain('transport: decidedTransport');
   });
 
   test('a newly connected gateway never inherits the previous gateway’s engine', () => {

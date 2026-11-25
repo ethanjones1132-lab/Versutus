@@ -193,6 +193,7 @@ import {
   handsfreeConsentKey,
   handsfreeConsentStoreFromUnknown,
   handsfreeCallsOffered,
+  handsfreeTransportForCall,
   hasHandsfreeConsent,
   logHandsfreeStart,
   type HandsfreeCallConsentStore,
@@ -1835,10 +1836,11 @@ export function ChatScreen() {
     }
     setCallBusy(true);
     setCallError(undefined);
-    // The provider's decision is authoritative; this local expression is only
-    // a fallback for a context that does not carry it.
-    const transport = choice && choice.engine !== 'phone' ? 'gate' : 'phone';
-    const decidedTransport = handsfree.transport ?? transport;
+    // A link or the sheet can choose a different engine for this call. Use the
+    // provider's saved transport only while this call has no resolved choice.
+    const transport = choice || preference === 'phone'
+      ? handsfreeTransportForCall(choice?.engine, preference)
+      : handsfree.transport ?? 'phone';
     // A chat with nothing sent in it has no session yet. That is not a refusal:
     // the session is resolved (or opened) here, bounded, and a chat that cannot
     // be prepared still starts — the Gate opens the conversation then, and the
@@ -1862,14 +1864,14 @@ export function ChatScreen() {
         model: resolveSendModel(activeGateway, selectedBackendId, selectedBotId).model,
         label: callTargetLabel,
         voice: botVoice ?? {},
-        transport: decidedTransport,
+        transport,
         voiceEngine: preference,
       });
       if (attempt.result === 'started') {
         // Consent belongs to the engine AND transport that actually opened. An
         // unresolved choice records nothing, so the next call asks again.
         if (choice) {
-          void rememberHandsfreeConsent(choice.engine, decidedTransport);
+          void rememberHandsfreeConsent(choice.engine, transport);
         }
         setCallSheetVisible(false);
         // The Gate opened the chat this call answers in (the thread had none),
