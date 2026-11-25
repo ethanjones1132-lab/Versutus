@@ -514,7 +514,12 @@ function PairingRequiredBanner({ onShow }: { onShow: () => void }) {
 export function ChatScreen() {
   const router = useRouter();
   const navigation = useNavigation();
-  const params = useLocalSearchParams<{ call?: string; engine?: string }>();
+  const params = useLocalSearchParams<{
+    call?: string;
+    callRequest?: string;
+    callBot?: string;
+    engine?: string;
+  }>();
   const tokens = useTokens();
   const {
     activeGateway,
@@ -1988,19 +1993,36 @@ export function ChatScreen() {
   // its deps read that binding. The param is handled once so a re-render cannot
   // reopen the sheet after the operator dismisses it.
   const callEntry = params.call;
+  const callRequest = params.callRequest;
+  const callBot = params.callBot;
   const callEntryHandledRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!callPlatformSupported || !isFocused || callEntry !== '1' || !draftThread) return undefined;
-    if (callEntryHandledRef.current === callEntry) return undefined;
+    if (!callPlatformSupported || !isFocused || callEntry !== '1' || status !== 'connected') return undefined;
+    const request = callRequest ?? callEntry;
+    if (callEntryHandledRef.current === request) return undefined;
     // Marked handled when the sheet opens, not when the timer is scheduled: a
     // re-render that clears the timer before it fires must leave the link free
     // to open the sheet on the next pass.
     const timer = setTimeout(() => {
-      callEntryHandledRef.current = callEntry;
+      if (callBot && (surface.kind !== 'bot' || surface.botId !== callBot)) {
+        if (selectedBotId === callBot) showSurface({ kind: 'bot', botId: callBot });
+        return;
+      }
+      if (!draftThread) {
+        if (callRequest && !callBot) {
+          clearBot();
+          showSurface({ kind: 'configurable' });
+        }
+        return;
+      }
+      callEntryHandledRef.current = request;
       openCallSheetFromLink();
     }, 0);
     return () => clearTimeout(timer);
-  }, [callPlatformSupported, isFocused, callEntry, draftThread, openCallSheetFromLink]);
+  }, [
+    callPlatformSupported, isFocused, callEntry, callRequest, callBot, status, surface, selectedBotId, draftThread,
+    clearBot, showSurface, openCallSheetFromLink,
+  ]);
 
   const handleChangeEngine = useCallback(() => {
     const index = CALL_ENGINE_ORDER.indexOf(callPreference);
