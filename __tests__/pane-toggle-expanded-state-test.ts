@@ -90,8 +90,9 @@ describe('pane toggle expanded state', () => {
     }
   });
 
-  test('Button.ios.tsx stays untouched with no expanded half', () => {
+  test('Button.ios.tsx forwards the expanded half', () => {
     const src = readSource(['src', 'components', 'ui', 'Button.ios.tsx']);
-    expect(src).not.toContain('expanded');
+    expect(src).toContain('expanded,');
+    expect(src).toContain('accessibilityValueFor({ busy, expanded, selected })');
   });
 });

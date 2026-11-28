@@ -59,8 +59,11 @@ describe('gateway settings offers Copy for the device id', () => {
     expect(src).not.toContain('settings.privateKey');
   });
 
-  test('PairingPanel DeviceIdRow usage stays byte-identical', () => {
+  test('PairingPanel still hands the device id its own copy row', () => {
     const src = readSource(['src', 'components', 'pairing-panel.tsx']);
-    expect(src).toContain('<DeviceIdRow deviceId={deviceId} copied={copied} onCopy={copyText} />');
+    expect(src).toContain('<DeviceIdRow');
+    expect(src).toContain('deviceId={deviceId}');
+    expect(src).toContain("copied={copied === 'id' ? 'id' : null}");
+    expect(src).toContain("onCopy={(text) => void copyText(text, 'id')}");
   });
 });

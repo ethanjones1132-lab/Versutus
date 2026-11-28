@@ -74,12 +74,14 @@ export function CommandLogSheet({
             </View>
           </View>
 
+          {/* The sheet needs the kind to pick the scroll host; handing the
+              parsed model down keeps CommandResultView from parsing again. */}
           {model.kind === 'text' ? (
             <ScrollView contentContainerStyle={styles.logScroll}>
-              <CommandResultView log={log} />
+              <CommandResultView log={log} model={model} />
             </ScrollView>
           ) : (
-            <CommandResultView log={log} />
+            <CommandResultView log={log} model={model} />
           )}
         </View>
       </View>

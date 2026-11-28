@@ -1,5 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { DeviceIdRow } from '@/components/device-id-row';
@@ -9,7 +9,10 @@ import { useTokens } from '@/hooks/use-tokens';
 import type { PairingDetails } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
 
-type CopyKind = 'id' | 'cmd';
+// One kind per row: the list and approve commands used to share 'cmd', so
+// copying either lit "Copied" on both rows. The device id keeps 'id', the kind
+// DeviceIdRow reports.
+type CopyKind = 'id' | 'cmdList' | 'cmdApprove';
 
 type CopyRowProps = {
   label: string;
@@ -49,6 +52,7 @@ export function PairingPanel({
 }) {
   const tokens = useTokens();
   const [copied, setCopied] = useState<CopyKind | null>(null);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const gatePairing = pairingDetails?.remediationHint?.includes('node gate/cli.mjs') ?? false;
   const approveCommand = pairingDetails?.requestId && /^[A-Za-z0-9_-]+$/.test(pairingDetails.requestId)
     ? gatePairing
@@ -61,9 +65,23 @@ export function PairingPanel({
   const copyText = useCallback(async (text: string, kind: CopyKind) => {
     await Clipboard.setStringAsync(text);
     await haptics.light();
+    // The newest copy owns the reset: a second copy inside the 2 s window used
+    // to be cleared early by the first timer, and a timer left running past
+    // unmount called setState on a gone component.
+    if (resetTimerRef.current !== null) clearTimeout(resetTimerRef.current);
     setCopied(kind);
-    setTimeout(() => setCopied(null), 2000);
+    resetTimerRef.current = setTimeout(() => {
+      resetTimerRef.current = null;
+      setCopied(null);
+    }, 2000);
   }, []);
+
+  useEffect(
+    () => () => {
+      if (resetTimerRef.current !== null) clearTimeout(resetTimerRef.current);
+    },
+    [],
+  );
 
   return (
     <Card
@@ -93,7 +111,7 @@ export function PairingPanel({
             label="List pending devices"
             value={gatePairing ? 'node gate/cli.mjs pair list' : 'openclaw devices list'}
             copied={copied}
-            kind="cmd"
+            kind="cmdList"
             onCopy={copyText}
           />
         </View>
@@ -106,7 +124,7 @@ export function PairingPanel({
             label="Approve this device"
             value={approveCommand}
             copied={copied}
-            kind="cmd"
+            kind="cmdApprove"
             onCopy={copyText}
           />
           {!pairingDetails?.requestId ? (
@@ -120,7 +138,11 @@ export function PairingPanel({
           <Text variant="caption" color="accent">
             3
           </Text>
-          <DeviceIdRow deviceId={deviceId} copied={copied} onCopy={copyText} />
+          <DeviceIdRow
+            deviceId={deviceId}
+            copied={copied === 'id' ? 'id' : null}
+            onCopy={(text) => void copyText(text, 'id')}
+          />
         </View>
       </View>
 

@@ -402,7 +402,7 @@ describe('CommandLogSheet hosts', () => {
     // renders the result directly so JsonView's FlatList owns the scroll.
     expect(source.match(/<ScrollView/g)?.length ?? 0).toBe(1);
     expect(source).toMatch(/model\.kind === 'text' \? \(/);
-    expect(source.match(/<CommandResultView log=\{log\} \/>/g)?.length ?? 0).toBe(2);
+    expect(source.match(/<CommandResultView log=\{log\} model=\{model\} \/>/g)?.length ?? 0).toBe(2);
   });
 });
 

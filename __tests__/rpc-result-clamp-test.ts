@@ -26,7 +26,8 @@ describe('RPC inline text result preview', () => {
     // The bare 8-line clamp is gone -- the rest of the dump is reachable on the
     // phone, not silently truncated.
     expect(source).not.toMatch(/RPC_RESULT_PREVIEW_LINES/);
-    expect(source).toMatch(/preview = false \}: \{ log: string; preview\?: boolean \}\)/);
+    expect(source).toMatch(/preview = false,\n  model: parsed,/);
+    expect(source).toMatch(/model\?: CommandResultModel;/);
   });
 
   test('the inline usage opts into the preview while the sheet keeps the full render', () => {
@@ -37,7 +38,7 @@ describe('RPC inline text result preview', () => {
     expect(screen).toMatch(/onOpenOutput=\{\(\) => setLogSheetVisible\(true\)\}/);
 
     const sheet = readSource('components/terminal/command-log-sheet.tsx');
-    expect(sheet.match(/<CommandResultView log=\{log\} \/>/g)?.length ?? 0).toBe(2);
+    expect(sheet.match(/<CommandResultView log=\{log\} model=\{model\} \/>/g)?.length ?? 0).toBe(2);
     expect(sheet).not.toMatch(/preview/);
   });
 });

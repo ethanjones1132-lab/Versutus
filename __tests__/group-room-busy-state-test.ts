@@ -98,8 +98,10 @@ describe('group room busy state', () => {
     expect(src).toContain('busy={disbanding}');
   });
 
-  test('Button.ios.tsx stays untouched with no busy half', () => {
+  test('Button.ios.tsx carries the busy half as a spoken value', () => {
     const src = readSource(['src', 'components', 'ui', 'Button.ios.tsx']);
-    expect(src).not.toContain('busy');
+    expect(src).toContain('busy,');
+    expect(src).toContain('accessibilityValueFor({ busy, expanded, selected })');
+    expect(src).toContain('accessibilityValue(stateValue)');
   });
 });

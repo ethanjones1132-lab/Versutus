@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/ui';
 import { FontFamily, Radius, Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
-import { describeCommandResult } from '@/lib/terminal/json-tree';
+import { describeCommandResult, type CommandResultModel } from '@/lib/terminal/json-tree';
 
 import { JsonView } from './json-view';
 
@@ -15,9 +15,22 @@ import { JsonView } from './json-view';
 const RPC_RESULT_PREVIEW_MAX_HEIGHT = 240;
 
 /** Shared structured/plain render for a command log (inline card + sheet). */
-export function CommandResultView({ log, preview = false }: { log: string; preview?: boolean }) {
+export function CommandResultView({
+  log,
+  preview = false,
+  model: parsed,
+}: {
+  log: string;
+  preview?: boolean;
+  /**
+   * The result already parsed by a host that also needs the kind (the output
+   * sheet). Passing it keeps the log parsed once instead of twice.
+   */
+  model?: CommandResultModel;
+}) {
   const tokens = useTokens();
-  const model = useMemo(() => describeCommandResult(log), [log]);
+  // `??` short-circuits, so a host-supplied model means no second parse.
+  const model = useMemo(() => parsed ?? describeCommandResult(log), [log, parsed]);
 
   if (model.kind === 'empty') return null;
 

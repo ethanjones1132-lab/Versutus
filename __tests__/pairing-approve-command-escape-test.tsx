@@ -14,6 +14,7 @@ describe('pairing approval command safety', () => {
 
   it('keeps the other pairing copy rows', () => {
     expect(src).toContain('openclaw devices list');
-    expect(src).toContain('<DeviceIdRow deviceId={deviceId} copied={copied} onCopy={copyText} />');
+    expect(src).toContain("copied={copied === 'id' ? 'id' : null}");
+    expect(src).toContain("onCopy={(text) => void copyText(text, 'id')}");
   });
 });

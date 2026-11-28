@@ -73,8 +73,9 @@ describe('new-agent key-mode selected state', () => {
     expect(src).toContain('busy={busy}');
   });
 
-  test('Button.ios.tsx stays byte-identical (no selected half)', () => {
+  test('Button.ios.tsx carries the selected half as the isSelected trait', () => {
     const src = readButtonIos();
-    expect(src).not.toContain('selected');
+    expect(src).toContain('selected,');
+    expect(src).toContain("selectedTraitFor(selected) ? [accessibilityAddTraits(['isSelected'])] : []");
   });
 });
