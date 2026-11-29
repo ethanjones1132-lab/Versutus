@@ -518,6 +518,7 @@ if (leakedHosts.length > 0) {
 //    human promotes deliberately.
 // ---------------------------------------------------------------------------
 type EasJson = {
+  cli?: { appVersionSource?: string };
   build?: Record<string, { android?: { buildType?: string } }>;
   submit?: Record<string, { android?: { track?: string; releaseStatus?: string } }>;
 };
@@ -562,6 +563,93 @@ if (eas) {
     fail(
       'eas-submit-release-status',
       `submit.production.android.releaseStatus is ${JSON.stringify(prodReleaseStatus)}, not "draft"`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 9. The Play open-testing path must be written down, and the runbook must agree
+//    with eas.json.
+//
+//    The three checks above prove the profile is safe today; none of them says
+//    what the profile is FOR, so the release path lived in operators' heads. The
+//    runbook (`docs/release/android-production-build.md`) is now the written path
+//    and it declares the same facts in a table this check parses. If eas.json
+//    changes and the doc does not (or the doc describes a path eas.json does not
+//    implement), the release plan is fiction - which is how a submission lands on
+//    the wrong track. Both files must move together.
+// ---------------------------------------------------------------------------
+const RELEASE_RUNBOOK = join(root, 'docs', 'release', 'android-production-build.md');
+
+/** The facts the runbook must state, and where each lives in eas.json. */
+const RELEASE_CLAIMS: { key: string; read: (json: EasJson) => unknown }[] = [
+  { key: 'build.production.android.buildType', read: (json) => json.build?.production?.android?.buildType },
+  { key: 'submit.production.android.track', read: (json) => json.submit?.production?.android?.track },
+  { key: 'submit.production.android.releaseStatus', read: (json) => json.submit?.production?.android?.releaseStatus },
+  { key: 'cli.appVersionSource', read: (json) => json.cli?.appVersionSource },
+];
+
+/**
+ * Rows of the runbook's machine-checked table, written as
+ * "| config.path | value | why |". Only a first cell that looks like a config
+ * path counts, so ordinary prose tables in the runbook are ignored.
+ */
+function documentedClaims(doc: string): Map<string, string> {
+  const claims = new Map<string, string>();
+  for (const line of doc.split('\n')) {
+    const cells = line.split('|').map((cell) => cell.trim().replace(/`/g, ''));
+    if (cells.length < 4) continue;
+    const key = cells[1] ?? '';
+    const value = cells[2] ?? '';
+    if (!/^[A-Za-z][\w]*(\.[\w]+)+$/.test(key) || !value) continue;
+    claims.set(key, value);
+  }
+  return claims;
+}
+
+if (!existsSync(RELEASE_RUNBOOK)) {
+  fail(
+    'release-path-documented',
+    'docs/release/android-production-build.md is missing; the Play open-testing path is tribal knowledge',
+  );
+} else if (!eas) {
+  fail('release-path-documented', 'eas.json did not parse, so the runbook cannot be checked against it');
+} else {
+  const runbook = readFileSync(RELEASE_RUNBOOK, 'utf8');
+  const claims = documentedClaims(runbook);
+  const problems: string[] = [];
+
+  for (const claim of RELEASE_CLAIMS) {
+    const actual = claim.read(eas);
+    const documented = claims.get(claim.key);
+    if (documented === undefined) {
+      problems.push(`the runbook does not state \`${claim.key}\` = ${JSON.stringify(actual)}`);
+    } else if (documented !== String(actual)) {
+      problems.push(
+        `the runbook says \`${claim.key}\` = ${JSON.stringify(documented)} but eas.json has ${JSON.stringify(actual)}`,
+      );
+    }
+  }
+
+  // The table alone is not a runbook: it must still name the commands, the
+  // version source and the human promotion step in prose.
+  if (!/version source/i.test(runbook)) problems.push('the runbook does not name the version source');
+  if (!/promot/i.test(runbook) || !/open testing/i.test(runbook) || !/play console/i.test(runbook)) {
+    problems.push('the runbook does not name the promotion step (Play Console → open testing)');
+  }
+  if (!/eas build --platform android --profile production/.test(runbook)) {
+    problems.push('the runbook does not name the production build command');
+  }
+  if (!/eas submit --platform android --profile production/.test(runbook)) {
+    problems.push('the runbook does not name the submission command');
+  }
+
+  if (problems.length > 0) {
+    fail('release-path-documented', problems.join('; '));
+  } else {
+    pass(
+      'release-path-documented',
+      `${RELEASE_CLAIMS.length} documented claims match eas.json; version source and promotion step named`,
     );
   }
 }

@@ -24,21 +24,25 @@ service-account key value belongs in this repository or in `eas.json`.
 | Preview / development | unchanged, still `apk` for device testing | `eas.json:7-19` |
 | App identity | `com.versutus.app`, version `1.0.0` | `app.json:25`, `app.json:4` |
 | EAS project | project id and owner | `app.json:139`, `app.json:142` |
-| Config guard | three checks below | `scripts/verify-config.mts:509-567` |
+| Config guard | four checks: the three profile guards below, plus the runbook cross-check in §7 | `scripts/verify-config.mts:509-568` |
 
 `eas.json` is a 34-line file containing no credentials, no keystore path and no
 service-account path. Keep it that way.
 
-The guard in `scripts/verify-config.mts:509-567` is what stops the profile quietly
+The guard in `scripts/verify-config.mts:509-568` is what stops the profile quietly
 becoming dangerous. It asserts:
 
 - `eas-production-build-type` — `build.production.android.buildType` is `app-bundle`;
 - `eas-submit-play-track` — `submit.production.android.track` is `internal`, so a
   routine submit can never target the production track;
 - `eas-submit-release-status` — `submit.production.android.releaseStatus` is
-  `draft`, so even an internal upload needs a deliberate promotion click.
+  `draft`, so even an internal upload needs a deliberate promotion click;
+- `release-path-documented` — the table in §7 still matches `eas.json`, and this
+  page still names the version source and the promotion step. The profile being
+  safe is not the same as the path being written down; that check is the one that
+  fails when this page and the config drift apart.
 
-Any edit to `eas.json` must keep those three statements true, or `npm run
+Any edit to `eas.json` must keep those four statements true, or `npm run
 verify:config` exits non-zero. `npm run verify` runs that check first
 (`package.json:83`).
 
@@ -230,13 +234,41 @@ separate procedure (`RELEASE-PLAN.md` §6).
 
 ## 6. Changing this configuration
 
-- `npm run verify:config` must stay green. The three checks read the exact strings
-  `app-bundle`, `internal` and `draft` (`scripts/verify-config.mts:537-566`); a
-  "helpful" retarget of the submit profile to production fails the build.
+- `npm run verify:config` must stay green. The three profile checks read the exact
+  strings `app-bundle`, `internal` and `draft` (`scripts/verify-config.mts:538-567`);
+  a "helpful" retarget of the submit profile to production fails the build. The
+  fourth one (`release-path-documented`) reads the table in §7, so changing
+  `eas.json` without updating it fails too.
 - `preview` and `development` stay APK profiles (`eas.json:7-19`). Local device
   testing depends on them.
 - Credentials belong in EAS credentials or the operator's environment, never in
   `eas.json` and never in this page.
+
+## 7. Machine-checked path
+
+`npm run verify:config` reads the table below (`release-path-documented` in
+`scripts/verify-config.mts`) and fails if any documented value disagrees with
+`eas.json`. The three profile checks prove the config is safe; this one proves the
+written path is the path the config actually implements, so an edit to either file
+must land with the other.
+
+| Config path | Documented value | Why it matters |
+| --- | --- | --- |
+| `build.production.android.buildType` | `app-bundle` | Play accepts an App Bundle, not an APK |
+| `submit.production.android.track` | `internal` | a routine submit can never target the production track |
+| `submit.production.android.releaseStatus` | `draft` | the upload waits for a human in Play Console |
+| `cli.appVersionSource` | `remote` | EAS stores and supplies the Android `versionCode` (§4) |
+
+The same check also requires this page to keep naming:
+
+- the version source: `remote` — EAS-owned `versionCode`, explained in §4;
+- the promotion step: a human in Play Console promoting the internal-track draft to
+  open testing (§3.7, §5), never an `eas submit` flag;
+- the two commands the path depends on: `eas build --platform android --profile production`
+  (§3.3) and `eas submit --platform android --profile production` (§3.6).
+
+If the table and `eas.json` disagree, `verify:config` exits non-zero before any
+build runs. Fix whichever side is wrong; do not delete a row to silence it.
 
 ## Sources
 
