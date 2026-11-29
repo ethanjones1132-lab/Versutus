@@ -283,7 +283,9 @@ def test_a_confident_turn_judge_marks_an_early_end_before_the_final():
 
     methods = [method for method, _params in events]
     assert methods.index("voice.earlyEnd") < methods.index("voice.final")
-    assert events[methods.index("voice.earlyEnd")][1]["text"] == "hello there"
+    early_end = events[methods.index("voice.earlyEnd")][1]
+    assert "text" not in early_end
+    assert "eosMs" in early_end and "positionMs" in early_end
 
 
 def test_end_of_speech_is_emitted_while_the_final_decode_is_still_running():
@@ -293,6 +295,9 @@ def test_end_of_speech_is_emitted_while_the_final_decode_is_still_running():
 
     def transcribe(_pcm, beam_size):
         if beam_size == 5:
+            # The decoder must not begin until the early endpoint has reached
+            # the event sink; a post-decode notification would fail here.
+            assert [method for method, _params in events].count("voice.earlyEnd") == 1
             final_started.set()
             assert release_final.wait(5)
         return "hello there"
@@ -310,6 +315,7 @@ def test_end_of_speech_is_emitted_while_the_final_decode_is_still_running():
     assert final_started.wait(5)
     methods = [method for method, _params in events]
     assert "voice.endOfSpeech" in methods
+    assert methods.count("voice.earlyEnd") == 1
     assert "voice.final" not in methods
 
     release_final.set()
@@ -317,8 +323,17 @@ def test_end_of_speech_is_emitted_while_the_final_decode_is_still_running():
     methods = [method for method, _params in events]
     assert methods.index("voice.endOfSpeech") < methods.index("voice.final")
     assert methods.index("voice.earlyEnd") < methods.index("voice.final")
+    assert methods.count("voice.earlyEnd") == 1
+    assert methods.count("voice.final") == 1
     assert events[methods.index("voice.final")][1]["text"] == "hello there"
-    assert events[methods.index("voice.earlyEnd")][1]["text"] == "hello there"
+    final = events[methods.index("voice.final")][1]
+    assert final["decodeMs"] >= 0
+    assert final["positionMs"] > 0
+    assert "eosMs" in final
+    early_end = events[methods.index("voice.earlyEnd")][1]
+    assert "text" not in early_end
+    assert "eosMs" in early_end and "positionMs" in early_end
+    assert early_end["eosMs"] == final["eosMs"]
 
 
 def test_an_unsure_turn_judge_does_not_mark_an_early_end():

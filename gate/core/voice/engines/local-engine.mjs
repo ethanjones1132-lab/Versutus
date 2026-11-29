@@ -282,7 +282,11 @@ export class LocalEngine extends EventEmitter {
       eosMs: params.eosMs,
       ...(Number.isFinite(params.positionMs) ? { positionMs: params.positionMs } : {}),
     });
-    else if (method === 'voice.earlyEnd') this.emit('earlyEnd', { text: params.text });
+    else if (method === 'voice.earlyEnd') this.emit('earlyEnd', {
+      ...(typeof params.text === 'string' ? { text: params.text } : {}),
+      ...(Number.isFinite(params.eosMs) ? { eosMs: params.eosMs } : {}),
+      ...(Number.isFinite(params.positionMs) ? { positionMs: params.positionMs } : {}),
+    });
     else if (method === 'voice.speechAudio') {
       const chunk = params.chunk ?? {};
       this.emit('speechAudio', {

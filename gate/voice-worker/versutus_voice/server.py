@@ -475,9 +475,8 @@ class VoicePipeline:
         # sending it is what made calls "send prematurely".
         if len(pcm) < self._min_utterance_bytes:
             return
-        # The endpoint is already known here, on the audio loop. Keep the
-        # text-bearing earlyEnd contract for the eventual transcript, but let
-        # the Gate begin its settle while Whisper decodes the final.
+        # The endpoint is already known here, on the audio loop. Notify the
+        # Gate now so its settle can overlap the final decode.
         self._emit(
             "voice.endOfSpeech",
             {
@@ -485,6 +484,16 @@ class VoicePipeline:
                 "positionMs": self._call_started_ms + self._audio_ms,
             },
         )
+        if early_end:
+            # This is an endpoint notification, not a transcript: the Gate
+            # can start its settle before the final decode begins.
+            self._emit(
+                "voice.earlyEnd",
+                {
+                    "eosMs": eos_ms,
+                    "positionMs": self._call_started_ms + self._audio_ms,
+                },
+            )
         self._queue_recognition(("final", self._utterance, pcm, early_end, eos_ms))
 
     def speak(self, params):
@@ -744,7 +753,7 @@ class VoicePipeline:
                 self._sync_hearing()
 
     def _recognise_job(self, job):
-        kind, _utterance, pcm, early_end, eos_ms = job
+        kind, _utterance, pcm, _early_end, eos_ms = job
         epoch = self._epoch
         decode_started = time.perf_counter()
         try:
@@ -775,8 +784,6 @@ class VoicePipeline:
             self._emit("voice.partial", {"text": text})
         else:
             decode_ms = (time.perf_counter() - decode_started) * 1000.0
-            if early_end:
-                self._emit("voice.earlyEnd", {"text": text})
             payload = {"text": text, "decodeMs": decode_ms}
             with self._hearing_lock:
                 # The Gate waits for its settle past `eosMs` in this audio, not

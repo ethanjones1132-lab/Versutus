@@ -189,15 +189,16 @@ test('a userSpeechStart notification becomes an engine userSpeechStart', async (
   assert.equal(started[0].gen, 3);
 });
 
-test('an earlyEnd notification becomes an engine earlyEnd', async () => {
+test('an earlyEnd notification carries endpoint timing before its transcript', async () => {
   const { engine, children } = await opened();
 
   const ends = [];
   engine.on('earlyEnd', (event) => ends.push(event));
-  notify(children[0], 'voice.earlyEnd', { text: 'hello' });
+  notify(children[0], 'voice.earlyEnd', { eosMs: 1234, positionMs: 1300 });
 
   assert.equal(ends.length, 1);
-  assert.equal(ends[0].text, 'hello');
+  assert.equal(ends[0].text, undefined);
+  assert.deepEqual({ eosMs: ends[0].eosMs, positionMs: ends[0].positionMs }, { eosMs: 1234, positionMs: 1300 });
 });
 
 test('an endOfSpeech notification carries its endpoint position to the engine', async () => {
