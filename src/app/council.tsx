@@ -428,7 +428,7 @@ export default function CouncilScreen() {
         title="Council"
         leading={
           <PressableScale
-            onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/chat'))}
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel="Back to Gate">

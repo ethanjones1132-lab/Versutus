@@ -14,7 +14,7 @@ function readSource(...parts: string[]): string {
 const activity = () => readSource('src', 'app', '(tabs)', 'activity.tsx');
 const runs = () => readSource('src', 'app', 'runs.tsx');
 const layout = () => readSource('src', 'app', '_layout.tsx');
-const home = () => readSource('src', 'app', '(tabs)', 'home.tsx');
+const gatewayStatus = () => readSource('src', 'components', 'gateway', 'gateway-status-section.tsx');
 const gatewaySettings = () => readSource('src', 'app', 'gateway', 'settings.tsx');
 const jobSheet = () => readSource('src', 'components', 'activity', 'cron-job-sheet.tsx');
 const cronModel = () => readSource('src', 'lib', 'gateway', 'cron.ts');
@@ -47,7 +47,7 @@ describe('Activity defaults to Today and preserves Routines', () => {
     expect(src).not.toContain('<SpendEntryRow');
     expect(gatewaySettings()).toContain('approvalAuditCopy');
     expect(gatewaySettings()).toContain('<SpendEntryRow />');
-    expect(home()).toContain('refreshGateways');
+    expect(gatewayStatus()).toContain('refreshGateways');
   });
 
   test('the Runs destination carries the run surface', () => {

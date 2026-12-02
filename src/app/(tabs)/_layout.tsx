@@ -14,11 +14,10 @@ const renderDrawerContent = (props: DrawerContentComponentProps) => <SideDrawerC
  * Navigation IA per docs/visual-direction-2026-09.md + CHARTER (LOCKED
  * 2026-09-24): side drawer, **zero** bottom tabs. Chat is the product
  * surface; Activity, Tools, settings, and a thin Gate/connect status live in
- * the drawer. Home stays routable at `/home` for deep links and the residual
- * Gate dashboard, but it is not a co-equal drawer pillar.
+ * the drawer. `/home` is retained only as a legacy redirect to Chat.
  *
  * The `(tabs)` group name is historical — Expo Router group folders do not
- * affect URLs, so `/chat`, `/activity`, `/terminal`, and `/home` keep working.
+ * affect URLs, so `/chat`, `/activity`, and `/terminal` keep working.
  */
 export default function TabsLayout() {
   return (
@@ -60,7 +59,6 @@ export default function TabsLayout() {
       <Drawer.Screen
         name="home"
         options={{
-          title: 'Gate',
           drawerItemStyle: { display: 'none' },
         }}
       />

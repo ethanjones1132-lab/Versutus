@@ -684,12 +684,12 @@ export default function GatewaySettingsScreen() {
       />
       <ScrollView contentContainerStyle={styles.content} onScroll={onScroll} scrollEventThrottle={16}>
         <View style={styles.section}>
-          <SectionHeader title="Gateway" />
+          <SectionHeader title="Gateways" />
           <RowGroup>
             <Link href="/gateway/setup" asChild>
               <RowGroupRow
-                title="Models and connections"
-                subtitle="Set up models and saved gateways."
+                title="Gateways"
+                subtitle="Connection status, setup, and saved gateways."
                 icon={{ ios: 'server.rack', android: 'dns', web: 'dns' }}
                 chevron
               />

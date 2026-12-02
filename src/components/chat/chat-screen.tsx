@@ -3006,7 +3006,7 @@ export function ChatScreen() {
           onConnect={() => retryAutoConnect()}
           attempting={connectionPhase === 'searching' || connectionPhase === 'connecting'}
           onSetup={() => router.push('/onboarding')}
-          onGoHome={() => router.replace('/home')}
+          onGateways={() => router.push('/gateway/setup' as Href)}
           onSettings={() => router.push('/gateway/settings')}
         />
       </Screen>
@@ -3410,7 +3410,7 @@ export function ChatScreen() {
           heldShareCopy={composeRequestHoldCopy(requestedComposeRequest, activeGateway?.id)}
           gatewayName={settings.pcName ?? activeGateway.name}
           status={status}
-          onGatePress={() => router.push('/home')}
+           onGatePress={() => router.push('/gateway/setup' as Href)}
           onSelectConfigurable={() => {
             clearBot();
             showSurface({ kind: 'configurable' });

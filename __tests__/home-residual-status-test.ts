@@ -11,34 +11,34 @@ function readSource(...parts: string[]): string {
     .replace(/\r\n/g, '\n');
 }
 
-function home(): string {
+function legacyHomeRoute(): string {
   return readSource('src', 'app', '(tabs)', 'home.tsx');
+}
+
+function gatewayStatus(): string {
+  return readSource('src', 'components', 'gateway', 'gateway-status-section.tsx');
 }
 
 function dashboard(): string {
   return readSource('src', 'components', 'gateway', 'gateway-home-dashboard.tsx');
 }
 
-// CHARTER priority 3 / docs/visual-direction-2026-09.md: Home is demoted to a
-// thin status residual — not a co-equal command-center dashboard. The header
-// names the live connection instead of branding "Command center"; the old
-// StatTile metric grid collapses onto one hairline strip; the power-user
-// panes (health, devices, capability hive/list) stack behind a single
-// overflow so the default read is status + entry points.
-describe('Home is a residual status strip, not a command center', () => {
-  test('the header no longer brands Command center', () => {
-    expect(home()).not.toContain('Command center');
-    expect(home()).toContain('<AppHeader');
-    expect(home()).toContain('title="Home"');
-    expect(home()).toContain("'Connect your PC'");
+// The charter retires Home as a destination. Its retained Gateway status
+// surface keeps the metrics, Diagnostics, and connection actions in Settings.
+describe('Home is retired; Gateway status remains under Settings', () => {
+  test('the legacy /home route replaces directly with Chat', () => {
+    expect(legacyHomeRoute()).toContain('<Redirect href="/chat" />');
+    expect(legacyHomeRoute()).not.toContain('GatewayHomeDashboard');
   });
 
-  test('the header subtitle carries the live connection status', () => {
-    const src = home();
-    expect(src).toContain("'Connected'");
-    expect(src).toContain("'Approve this device'");
-    expect(src).toContain("'Offline'");
-    expect(src).toMatch(/gateways\.length === 0\s*\?\s*'Connect your PC'/);
+  test('Gateway settings exposes the moved status surface and Settings entry', () => {
+    const settings = readSource('src', 'app', 'gateway', 'settings.tsx');
+    const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
+    expect(settings).toContain('title="Gateways"');
+    expect(settings).toContain('href="/gateway/setup"');
+    expect(setup).toContain("label: 'Status'");
+    expect(setup).toContain('<GatewayStatusSection');
+    expect(gatewayStatus()).toContain('<GatewayHomeDashboard');
   });
 
   test('the StatTile grid is gone — counts live on one flat status strip', () => {
@@ -76,7 +76,7 @@ describe('Home is a residual status strip, not a command center', () => {
     ]) {
       expect(block).toContain(needle);
     }
-    // They no longer render as loose top-level cards on the residual screen.
+    // They no longer render as loose top-level cards on the status surface.
     const outside = src.slice(0, start) + src.slice(end + '</GlassCollapsible>'.length);
     expect(outside).not.toContain('<HealthChecksPane');
     expect(outside).not.toContain('<PairedDevicesPane');
@@ -84,13 +84,16 @@ describe('Home is a residual status strip, not a command center', () => {
     expect(outside).not.toContain('<GatewayCapabilities');
   });
 
-  test('connect-gateway and settings entries stay within reach of the residual', () => {
-    expect(home()).toContain("router.push('/gateway/settings')");
+  test('Gateway setup and status actions stay within reach under Settings > Gateways', () => {
+    expect(legacyHomeRoute()).not.toContain("router.push('/gateway/settings')");
     const src = dashboard();
-    // Empty-state connect CTA (one tap from Chat root via Home).
+    // The formerly Home-only connect and chat actions remain in Gateway status.
     expect(src).toContain('onConnect={() => void retryAutoConnect()}');
     expect(src).toContain("onOpenChat={() => router.push('/chat')}");
-    // Saved-gateway retry stays on the status card.
     expect(src).toContain('label="Reconnect"');
+    expect(src).toContain('Refresh features');
+    expect(src).toContain('<PairingPanel');
+    expect(src).toContain('<HealthChecksPane');
+    expect(src).toContain('<PairedDevicesPane');
   });
 });

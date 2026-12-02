@@ -1,4 +1,4 @@
-// ─── Gate setup layout ─────────────────────────────────────────────────────
+// ─── Gateway settings layout ────────────────────────────────────────────────
 // The setup screen shares Settings' content gutters and rhythm, carries one
 // screen title in its own body (the card headings sit at headline level, like
 // every Settings card), and each tab's intro caption is grouped with the
@@ -40,7 +40,8 @@ test('the screen body carries exactly one title-level heading', () => {
   const titles = src.match(/variant="title"/g) ?? [];
   expect(titles).toHaveLength(0);
   expect((src.match(/<AppHeader/g) ?? []).length).toBe(1);
-  expect(src).toContain('title="Gate setup"');
+  expect(src).toContain('title="Gateways"');
+  expect(src).toContain("label: 'Status'");
 });
 
 test('each tab intro is grouped in a panel with the section it describes', () => {

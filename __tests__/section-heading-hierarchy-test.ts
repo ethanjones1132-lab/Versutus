@@ -141,7 +141,7 @@ describe('Gate setup child card headings sit at headline under the one screen ti
     const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
     expect(countTitles(setup)).toBe(0);
     expect((setup.match(/<AppHeader/g) ?? []).length).toBe(1);
-    expect(setup).toContain('title="Gate setup"');
+    expect(setup).toContain('title="Gateways"');
     expect(setup).toContain('<GatewayIdentitySection />');
     expect(setup).toContain('<ProvidersSection />');
     expect(setup).toContain('<EnvironmentsSection />');

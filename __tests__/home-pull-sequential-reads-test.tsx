@@ -4,7 +4,7 @@
 // at a time, so the spinner waited on contention rather than on the work.
 // Activity's pull was already changed to read in series for the same reason
 // (__tests__/activity-pull-sequential-reads-test.tsx); these mount the real
-// HomeScreen and pin the same order, one read per stage, and that a refused
+// Gateway status and pin the same order, one read per stage, and that a refused
 // stage still names itself, still holds the spinner, and still recovers on
 // Retry/Dismiss.
 //
@@ -33,10 +33,13 @@ jest.mock('@/components/ui', () => ({
   Text: 'Text',
 }));
 
-// The dashboard is the residual surface, not what this test is about; it reads
+// The dashboard is the status surface, not what this test is about; it reads
 // the provider through many more fields than a refresh needs.
 jest.mock('@/components/gateway/gateway-home-dashboard', () => ({
   GatewayHomeDashboard: 'GatewayHomeDashboard',
+}));
+jest.mock('@/components/gateway/gateway-identity-section', () => ({
+  GatewayIdentitySection: 'GatewayIdentitySection',
 }));
 jest.mock('@/components/nav/drawer-menu-button', () => ({ DrawerMenuButton: 'DrawerMenuButton' }));
 
@@ -102,16 +105,16 @@ import {
   type ReactTestRenderer,
 } from 'react-test-renderer';
 
-import HomeScreen from '@/app/(tabs)/home';
+import { GatewayStatusSection } from '@/components/gateway/gateway-status-section';
 
 let renderer: ReactTestRenderer | null = null;
 
 async function mount(): Promise<void> {
   await act(async () => {
-    renderer = create(createElement(HomeScreen));
+    renderer = create(createElement(GatewayStatusSection, { onModelSetup: () => undefined }));
   });
   // One tick, like the Activity pull test: let any mount-time effect settle
-  // before the test counts reads (Home reads nothing on arrival).
+  // before the test counts reads (status reads nothing on arrival).
   await act(async () => {
     await jest.advanceTimersByTimeAsync(1);
   });
@@ -189,7 +192,7 @@ afterEach(async () => {
 
 test('a pull reads the capabilities, then the roster, then the history — one at a time', async () => {
   await mount();
-  // Arriving on Home reads nothing; the pull is the only trigger.
+  // Arriving on Gateway status reads nothing; the pull is the only trigger.
   expect(calls).toEqual({ capabilities: 0, gateways: 0, history: 0 });
 
   await pull();

@@ -105,12 +105,11 @@ test('the section reads the already-held manifest with no new fetch', () => {
   expect(src).not.toContain('backends');
 });
 
-test('the identity block sits above the section tabs on the Gate setup screen', () => {
+test('the identity block remains visible in the Settings > Gateways status surface', () => {
   const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
-  expect(setup).toContain('GatewayIdentitySection');
-  expect(setup.indexOf('<GatewayIdentitySection')).toBeLessThan(
-    setup.indexOf('<SegmentedControl'),
-  );
+  const status = readSource('src', 'components', 'gateway', 'gateway-status-section.tsx');
+  expect(setup).toContain('<GatewayStatusSection');
+  expect(status).toContain('<GatewayIdentitySection />');
 });
 
 test('the backend picker and capability sections stay untouched', () => {

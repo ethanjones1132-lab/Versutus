@@ -19,7 +19,7 @@ export function ChatEmptyState({
   title,
   description,
   onConnect: requestConnect,
-  onGoHome,
+  onGateways,
   onSettings,
   onSetup,
   attempting,
@@ -27,7 +27,7 @@ export function ChatEmptyState({
   title: string;
   description: string;
   onConnect: () => void | Promise<unknown>;
-  onGoHome: () => void;
+  onGateways: () => void;
   /** Optional settings door so this empty never forces a Home detour. */
   onSettings?: () => void;
   /** Optional setup door the failed attempt offers beside Try again. */
@@ -64,7 +64,7 @@ export function ChatEmptyState({
       ) : (
         <Button label="Connect to gateway" onPress={onConnect} />
       )}
-      <SwiftButton label="Go to Home" onPress={onGoHome} />
+      <Button label="Gateways" variant="ghost" onPress={onGateways} />
       {onSettings ? <Button label="Settings" variant="ghost" onPress={onSettings} /> : null}
     </View>
   );

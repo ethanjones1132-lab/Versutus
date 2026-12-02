@@ -131,7 +131,7 @@ describe('the council route sends through the existing group round', () => {
   });
 });
 
-describe('the council is a Stack destination with one entry on Home', () => {
+describe('the council is a Stack destination with one entry in Gateway status', () => {
   const rootLayout = () => readSource('src', 'app', '_layout.tsx');
   const homeDashboard = () =>
     readSource('src', 'components', 'gateway', 'gateway-home-dashboard.tsx');
@@ -143,8 +143,14 @@ describe('the council is a Stack destination with one entry on Home', () => {
     expect(council.slice(0, council.indexOf('/>'))).not.toContain("presentation: 'modal'");
   });
 
-  test("Home's connection hero carries the council entry", () => {
+  test("Gateway status carries the council entry under Settings > Gateways", () => {
     expect(homeDashboard()).toContain("router.push('/council')");
+    const settings = readSource('src', 'app', 'gateway', 'settings.tsx');
+    const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
+    expect(settings).toContain('href="/gateway/setup"');
+    expect(setup).toContain('<GatewayStatusSection');
+    expect(councilRoute()).toContain("router.replace('/chat')");
+    expect(councilRoute()).not.toContain("router.replace('/home')");
   });
 });
 

@@ -37,24 +37,27 @@ describe('S6 side drawer structural end-state', () => {
     expect(screen).toContain("surface.kind === 'roster'");
   });
 
-  test('Activity, Tools, and Gate mount a drawer menu control', () => {
+  test('Activity and Tools mount a drawer menu; Gateway status remains a settings entry', () => {
     expect(readSource(['src', 'app', '(tabs)', 'activity.tsx'])).toContain('DrawerMenuButton');
     expect(readSource(['src', 'components', 'terminal', 'terminal-screen.tsx'])).toContain(
       'DrawerMenuButton',
     );
-    expect(readSource(['src', 'app', '(tabs)', 'home.tsx'])).toContain('DrawerMenuButton');
+    const drawer = readSource(['src', 'components', 'nav', 'side-drawer-content.tsx']);
+    expect(drawer).toContain("presses['/gateway/setup']()");
+    expect(drawer).not.toContain("go('/home')");
   });
 
-  test('top-level screens take the bottom safe-area edge (hasDock: true)', () => {
+  test('top-level screens and Gateway status respect the bottom safe area', () => {
     for (const rel of [
       ['src', 'components', 'chat', 'chat-screen.tsx'],
       ['src', 'components', 'terminal', 'terminal-screen.tsx'],
       ['src', 'app', '(tabs)', 'activity.tsx'],
-      ['src', 'app', '(tabs)', 'home.tsx'],
     ]) {
       const src = readSource(rel);
       expect(src).toMatch(/hasDock:\s*true/);
       expect(src).not.toMatch(/hasDock:\s*false/);
     }
+    const status = readSource(['src', 'components', 'gateway', 'gateway-status-section.tsx']);
+    expect(status).toContain('tabContentPaddingBottom({ platform: Platform.OS, insetBottom: insets.bottom })');
   });
 });

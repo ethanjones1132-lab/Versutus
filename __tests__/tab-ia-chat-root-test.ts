@@ -22,8 +22,8 @@ const readDrawerContent = () => readSource(['src', 'components', 'nav', 'side-dr
  * Contract test for the side-drawer IA (CHARTER / visual-direction LOCKED
  * 2026-09-24): Chat is the root land, NativeTabs are gone, the drawer holds
  * chats/Activity/Tools/settings + thin Gate status, and deep links to the
- * former tab destinations stay named. Home remains routable at `/home` but
- * is not a co-equal drawer pillar.
+ * former tab destinations stay named. `/home` is a compatibility redirect,
+ * not a user-facing destination.
  */
 describe('Side drawer IA — Chat root, zero bottom tabs', () => {
   test('the index route hands / to Chat instead of the old dashboard', () => {
@@ -35,12 +35,16 @@ describe('Side drawer IA — Chat root, zero bottom tabs', () => {
     expect(src).not.toContain('ScreenHeader');
   });
 
-  test('the Home/Gate dashboard lives behind its own /home route', () => {
+  test('/home redirects to Chat and the retained status surface lives in Gateways', () => {
     const src = readHome();
-    expect(src).toContain('export default function HomeScreen');
-    expect(src).toContain('<GatewayHomeDashboard');
-    expect(src).toContain('<AppHeader');
-    expect(src).toContain('refreshError');
+    expect(src).toContain("from 'expo-router'");
+    expect(src).toContain('<Redirect href="/chat" />');
+    const settings = readSource(['src', 'app', 'gateway', 'settings.tsx']);
+    expect(settings).toContain('title="Gateways"');
+    expect(settings).toContain('href="/gateway/setup"');
+    const setup = readSource(['src', 'app', 'gateway', 'setup.tsx']);
+    expect(setup).toContain("label: 'Status'");
+    expect(setup).toContain('<GatewayStatusSection');
   });
 
   test('the (tabs) layout is a Drawer with zero NativeTabs', () => {
@@ -53,13 +57,14 @@ describe('Side drawer IA — Chat root, zero bottom tabs', () => {
     expect(src).not.toContain('NativeTabs.Trigger');
   });
 
-  test('drawer screens keep deep-link destinations for chat/activity/tools/home', () => {
+  test('drawer keeps Chat/Activity/Tools and hides the legacy /home route', () => {
     const src = readTabsLayout();
     for (const name of ['chat', 'activity', 'terminal', 'home']) {
       expect(src).toContain(`name="${name}"`);
     }
-    // Home is routable but hidden from the default drawer item list.
+    // `/home` remains registered only so legacy links can redirect to Chat.
     expect(src).toMatch(/name="home"[\s\S]*drawerItemStyle:\s*\{\s*display:\s*'none'/);
+    expect(readHome()).toContain('<Redirect href="/chat" />');
   });
 
   test('drawer content lists chats, Activity, Tools, settings, and Gate status', () => {
@@ -68,9 +73,10 @@ describe('Side drawer IA — Chat root, zero bottom tabs', () => {
     expect(src).toContain("href: '/activity'");
     expect(src).toContain("href: '/terminal'");
     expect(src).toContain("href: '/gateway/settings'");
-    expect(src).toContain("go('/home')");
+    expect(src).toContain("go('/gateway/setup')");
     expect(src).toContain('Gate status');
     expect(src).toContain('statusLabel(status)');
+    expect(src).not.toContain("go('/home')");
   });
 
   test('selected chrome never falls back to metallic gold', () => {
@@ -82,9 +88,11 @@ describe('Side drawer IA — Chat root, zero bottom tabs', () => {
     expect(drawer).not.toContain('#D4AF37');
   });
 
-  test('Go to Home targets the demoted /home route, not the root redirect', () => {
-    expect(readChatScreen()).toContain("onGoHome={() => router.replace('/home')}");
-    expect(readTerminal()).toContain("onGoHome={() => router.replace('/home')}");
+  test('the Chat and Tools Gateway doors open Gateway settings, never Home', () => {
+    expect(readChatScreen()).toContain("onGateways={() => router.push('/gateway/setup' as Href)}");
+    expect(readTerminal()).toContain("onGateways={() => router.push('/gateway/setup')}");
+    expect(readChatScreen()).not.toContain("router.replace('/home')");
+    expect(readTerminal()).not.toContain("router.replace('/home')");
     expect(readChatScreen()).not.toContain("router.replace('/')}");
     expect(readTerminal()).not.toContain("router.replace('/')}");
   });

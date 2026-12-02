@@ -29,8 +29,8 @@ jest.mock('react-native-reanimated', () => ({
 const mockLinkHrefs: string[] = [];
 const mockRouterPush = jest.fn();
 
-// Link is the setup route's only carrier on Home. Keep the rendered tree (and
-// its `asChild` child) intact, and record every destination it was asked for.
+// Keep Link available for unrelated rendered content and record any route it
+// carries; the status card's Model setup action is now an explicit button.
 jest.mock('expo-router', () => {
   const react = require('react') as typeof import('react');
   function MockLink({
@@ -253,7 +253,6 @@ describe('Home states the connection and never claims chat readiness', () => {
 
     // The operator has the route that configures a provider...
     expect(buttonLabels(tree)).toContain('Model setup');
-    expect(mockLinkHrefs).toContain(SETUP_ROUTE);
     // ...and pressing it reaches `/gateway/setup`, the route chat's setup
     // action already opens.
     const setupButton = tree.root
@@ -286,7 +285,15 @@ describe('Home states the connection and never claims chat readiness', () => {
 
       expect(shown).not.toContain('Chat readiness');
       expect(shown).not.toMatch(/ready for chat/i);
-      expect(mockLinkHrefs).toContain(SETUP_ROUTE);
+      expect(buttonLabels(tree)).toContain('Model setup');
+      const setupButton = tree.root
+        .findAllByType(BUTTON)
+        .find((node) => node.props.label === 'Model setup');
+      expect(setupButton).toBeDefined();
+      await act(async () => {
+        setupButton?.props.onPress();
+      });
+      expect(mockRouterPush).toHaveBeenCalledWith(SETUP_ROUTE);
 
       const doomed = tree;
       renderer = undefined;

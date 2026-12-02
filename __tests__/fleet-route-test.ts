@@ -134,7 +134,7 @@ describe('the fleet route projects the fleet and adds no protocol', () => {
   });
 });
 
-describe('the fleet is a Stack destination with one entry on Home', () => {
+describe('the fleet is a Stack destination with one entry in Gateway status', () => {
   test('the Stack registers a full-screen (not modal) fleet route', () => {
     const src = rootLayout();
     expect(src).toContain('<Stack.Screen');
@@ -143,9 +143,15 @@ describe('the fleet is a Stack destination with one entry on Home', () => {
     expect(fleet.slice(0, fleet.indexOf('/>'))).not.toContain("presentation: 'modal'");
   });
 
-  test("Home's connection hero carries the entry button", () => {
+  test("Gateway status carries the entry button and is under Settings > Gateways", () => {
     const src = homeDashboard();
     expect(src).toContain("router.push('/fleet')");
+    const settings = readSource('src', 'app', 'gateway', 'settings.tsx');
+    const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
+    expect(settings).toContain('href="/gateway/setup"');
+    expect(setup).toContain('<GatewayStatusSection');
+    expect(fleetRoute()).toContain("router.replace('/chat')");
+    expect(fleetRoute()).not.toContain("router.replace('/home')");
   });
 });
 

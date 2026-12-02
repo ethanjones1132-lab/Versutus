@@ -64,7 +64,7 @@ describe('Empty states lead with bright-white hierarchy and violet CTAs', () => 
   it('its CTAs stay the violet primary Connect plus the accent ghost', () => {
     const src = readSource('src', 'components', 'chat', 'chat-empty-state.tsx');
     expect(src).toContain('<Button label="Connect to gateway" onPress={onConnect} />');
-    expect(src).toContain('<Button label="Go to Home" variant="ghost" onPress={onGoHome} />');
+    expect(src).toContain('<Button label="Gateways" variant="ghost" onPress={onGateways} />');
   });
 
   it('the composer quick actions rest on the brand accent; focus/stream keep the brighter tint', () => {

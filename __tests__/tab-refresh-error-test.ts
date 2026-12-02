@@ -19,8 +19,12 @@ function readRuns(): string {
   return readSource(['src', 'app', 'runs.tsx']);
 }
 
-function readHome(): string {
-  return readSource(['src', 'app', '(tabs)', 'home.tsx']);
+function readGatewayStatus(): string {
+  return readSource(['src', 'components', 'gateway', 'gateway-status-section.tsx']);
+}
+
+function readGatewaySetup(): string {
+  return readSource(['src', 'app', 'gateway', 'setup.tsx']);
 }
 
 function onRefreshBody(src: string): string {
@@ -33,14 +37,14 @@ const REFRESH_STATE = "const [refreshError, setRefreshError] = useState<string |
 
 // A pull-to-refresh folds every rejection into `undefined` and then ends the
 // spinner unconditionally, so the operator sees the refresh "succeed" on a
-// failed read. Each of the three tab screens must capture the refusal, clear
+// failed read. Each of the two tabs and the Gateway status surface capture the refusal, clear
 // it on the next success, and surface it below the header as the repo's
 // ErrorCard — while the 400 ms spinner hold and the reload-signal bumps stay.
 describe('tab pull-to-refresh failure is surfaced', () => {
   test.each([
     ['activity', readActivity],
     ['runs', readRuns],
-    ['home', readHome],
+    ['Gateway status', readGatewayStatus],
   ])('%s declares a refreshError state', (_name, read) => {
     expect(read()).toContain(REFRESH_STATE);
   });
@@ -48,7 +52,7 @@ describe('tab pull-to-refresh failure is surfaced', () => {
   test.each([
     ['activity', readActivity],
     ['runs', readRuns],
-    ['home', readHome],
+    ['Gateway status', readGatewayStatus],
   ])('%s onRefresh captures the rejection instead of swallowing it', (_name, read) => {
     const body = onRefreshBody(read());
     expect(body).not.toMatch(/\.catch\(\(\) => undefined\)/);
@@ -59,7 +63,7 @@ describe('tab pull-to-refresh failure is surfaced', () => {
   test.each([
     ['activity', readActivity],
     ['runs', readRuns],
-    ['home', readHome],
+    ['Gateway status', readGatewayStatus],
   ])('%s renders an ErrorCard gated on refreshError', (_name, read) => {
     const src = read();
     expect(src).toMatch(/refreshError \? \(\s*<ErrorCard/);
@@ -94,18 +98,21 @@ describe('tab pull-to-refresh failure is surfaced', () => {
     expect(startAt).toBeGreaterThan(errorAt);
   });
 
-  test('the Home notice renders below the header and above the dashboard', () => {
-    const src = readHome();
-    const headerAt = src.indexOf('<AppHeader');
+  test('the Gateway status notice stays below the page title and before the dashboard', () => {
+    const src = readGatewayStatus();
+    const setup = readGatewaySetup();
+    const headerAt = setup.indexOf('<AppHeader');
+    const statusAt = setup.indexOf('<GatewayStatusSection');
     const errorAt = src.indexOf('refreshError ? (');
     const dashAt = src.indexOf('<GatewayHomeDashboard');
     expect(headerAt).toBeGreaterThanOrEqual(0);
-    expect(errorAt).toBeGreaterThan(headerAt);
+    expect(statusAt).toBeGreaterThan(headerAt);
+    expect(errorAt).toBeGreaterThanOrEqual(0);
     expect(dashAt).toBeGreaterThan(errorAt);
   });
 
   test('all three keep the 400 ms minimum spinner hold', () => {
-    for (const read of [readActivity, readRuns, readHome]) {
+    for (const read of [readActivity, readRuns, readGatewayStatus]) {
       expect(onRefreshBody(read())).toContain('400 - elapsed');
     }
   });
@@ -121,7 +128,7 @@ describe('tab pull-to-refresh failure is surfaced', () => {
     expect(onRefreshBody(readRuns())).toContain('setRunsReloadSignal((n) => n + 1);');
   });
 
-  test('Home still folds reloadHistory into the same refresh', () => {
-    expect(onRefreshBody(readHome())).toContain('reloadHistory()');
+  test('Gateway status still folds reloadHistory into the same refresh', () => {
+    expect(onRefreshBody(readGatewayStatus())).toContain('reloadHistory()');
   });
 });

@@ -75,10 +75,11 @@ describe('terminal disconnected empty state', () => {
     expect(connectedBranch).not.toContain('actionLabel=');
   });
 
-  test('the no-gateway ChatEmptyState wiring is untouched', () => {
+  test('the no-gateway connect action stays and the Gateways door avoids Home', () => {
     const src = readScreen();
     expect(src).toContain('onConnect={() => void retryAutoConnect()}');
-    expect(src).toContain("onGoHome={() => router.replace('/home')}");
+    expect(src).toContain("onGateways={() => router.push('/gateway/setup')}");
+    expect(src).not.toContain("router.replace('/home')");
   });
 
   test('EmptyState renders its button only when both action props are set', () => {

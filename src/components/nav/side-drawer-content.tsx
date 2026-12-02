@@ -26,7 +26,7 @@ import type { ActivityRun } from '@/lib/gateway/runs';
 import type { ConnectionStatus } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
 
-type NavHref = '/chat' | '/activity' | '/terminal' | '/gateway/settings' | '/home';
+type NavHref = '/chat' | '/activity' | '/terminal' | '/gateway/settings' | '/gateway/setup';
 
 /** One press per destination, created once and handed down whole. */
 type NavPresses = Record<NavHref, () => void>;
@@ -496,7 +496,7 @@ const DrawerFooter = memo(function DrawerFooter({
       <PressableScale
         onPress={async () => {
           await haptics.selection();
-          presses['/home']();
+          presses['/gateway/setup']();
         }}
         accessibilityRole="button"
         accessibilityLabel={`Gate status: ${statusLabel(status)}. ${gateName ?? gateSubtitle}. Open Gate details.`}
@@ -523,8 +523,8 @@ const DrawerFooter = memo(function DrawerFooter({
 /**
  * Side drawer IA per CHARTER / visual-direction (LOCKED): chats, Activity,
  * Tools, settings entry, and a thin Gate/connect status. Home is not a
- * co-equal destination — Gate status here is the residual, with a quiet tap
- * through to `/home` for the full dashboard when needed. Zero bottom tabs.
+ * co-equal destination — Gate status here opens its retained controls under
+ * Gateways settings. Zero bottom tabs.
  *
  * Nocturne adds the team: the Bots the operator talks to are one tap from
  * anywhere, the way a messages app keeps your people in its sidebar.
@@ -725,7 +725,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
       '/activity': () => go('/activity'),
       '/terminal': () => go('/terminal'),
       '/gateway/settings': () => go('/gateway/settings'),
-      '/home': () => go('/home'),
+      '/gateway/setup': () => go('/gateway/setup'),
     }),
     [go],
   );

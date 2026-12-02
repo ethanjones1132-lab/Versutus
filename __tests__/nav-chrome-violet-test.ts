@@ -12,7 +12,7 @@ function readSource(rel: string[]): string {
 }
 
 const readNavTheme = () => readSource(['src', 'constants', 'navigation-theme.ts']);
-const readHome = () => readSource(['src', 'app', '(tabs)', 'home.tsx']);
+const readGatewayStatus = () => readSource(['src', 'components', 'gateway', 'gateway-status-section.tsx']);
 const readTabsLayout = () => readSource(['src', 'app', '(tabs)', '_layout.tsx']);
 const readTokens = () => readSource(['src', 'constants', 'tokens.ts']);
 
@@ -38,8 +38,8 @@ describe('System chrome reads one brand violet at rest', () => {
     expect(src).toContain('border: Palette.border,');
   });
 
-  test('Home pull-to-refresh tints brand accent, not the focus tint', () => {
-    const src = readHome();
+  test('Gateway status pull-to-refresh tints brand accent, not the focus tint', () => {
+    const src = readGatewayStatus();
     expect(src).toContain('tintColor={tokens.accent}');
     expect(src).toContain('colors={[tokens.accent]}');
     expect(src).toContain('progressBackgroundColor={tokens.backgroundElevated}');
@@ -59,9 +59,9 @@ describe('System chrome reads one brand violet at rest', () => {
     expect(tokens).toContain("accent: '#8B7CFF'");
     expect(tokens).toContain("gold: '#D4AF37'");
     const theme = readNavTheme();
-    const home = readHome();
+    const status = readGatewayStatus();
     expect(theme).not.toContain("'#D4AF37'");
-    expect(home).not.toContain("'#D4AF37'");
-    expect(home).not.toContain('Palette.gold');
+    expect(status).not.toContain("'#D4AF37'");
+    expect(status).not.toContain('Palette.gold');
   });
 });

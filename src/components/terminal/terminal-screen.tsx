@@ -274,7 +274,7 @@ export function TerminalScreen() {
           title="Tools"
           description="Connect to your PC to use its tools."
           onConnect={() => void retryAutoConnect()}
-          onGoHome={() => router.replace('/home')}
+          onGateways={() => router.push('/gateway/setup')}
         />
       </Screen>
     );

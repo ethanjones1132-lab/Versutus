@@ -46,7 +46,7 @@ type EmptyProps = {
   title: string;
   description: string;
   onConnect: () => void | Promise<unknown>;
-  onGoHome: () => void;
+  onGateways: () => void;
   onSettings?: () => void;
   onSetup?: () => void;
   attempting?: boolean;
@@ -83,7 +83,7 @@ const PLATFORMS: { name: string; Component: EmptyComponent }[] = [
 const IDLE_COPY = 'Versutus will connect to your PC automatically. You can also tap below.';
 
 const mockConnect = jest.fn();
-const mockGoHome = jest.fn();
+const mockGateways = jest.fn();
 const mockSettings = jest.fn();
 const mockSetup = jest.fn();
 
@@ -94,7 +94,7 @@ function emptyProps(overrides: Partial<EmptyProps> = {}): EmptyProps {
     title: 'Not connected yet',
     description: IDLE_COPY,
     onConnect: mockConnect,
-    onGoHome: mockGoHome,
+    onGateways: mockGateways,
     onSettings: mockSettings,
     onSetup: mockSetup,
     ...overrides,
@@ -189,12 +189,12 @@ describe.each(PLATFORMS)('$name empty state', ({ Component }) => {
     expect(control(view, 'Try again')).toBeDefined();
     expect(control(view, 'Set up PC address')).toBeDefined();
     // The quiet doors survive the failure.
-    expect(control(view, 'Go to Home')).toBeDefined();
+    expect(control(view, 'Gateways')).toBeDefined();
     expect(control(view, 'Settings')).toBeDefined();
 
     await press(view, 'Set up PC address');
     expect(mockSetup).toHaveBeenCalledTimes(1);
-    expect(mockGoHome).not.toHaveBeenCalled();
+    expect(mockGateways).not.toHaveBeenCalled();
     expect(mockSettings).not.toHaveBeenCalled();
   });
 
@@ -211,6 +211,13 @@ describe.each(PLATFORMS)('$name empty state', ({ Component }) => {
 
     await press(view, 'Set up PC address');
     expect(mockSetup).toHaveBeenCalledTimes(1);
+  });
+
+  test('the Gateways door opens the retained Gateway settings surface', async () => {
+    const view = await mount(Component);
+    await press(view, 'Gateways');
+    expect(mockGateways).toHaveBeenCalledTimes(1);
+    expect(mockSettings).not.toHaveBeenCalled();
   });
 
   test('a second press while the attempt is pending starts nothing', async () => {
@@ -327,8 +334,8 @@ describe.each(PLATFORMS)('$name empty state', ({ Component }) => {
  * what makes that press land on the setup route, so the failed first attempt
  * leads somewhere instead of ending on the empty screen.
  */
-test('the screen wires the failed attempt’s setup control to onboarding', () => {
+test('the screen wires setup and Gateways controls to their retained routes', () => {
   const empty = readChatScreen().match(/<ChatEmptyState[\s\S]*?\/>/)?.[0] ?? '';
   expect(empty).toContain("onSetup={() => router.push('/onboarding')}");
+  expect(empty).toContain("onGateways={() => router.push('/gateway/setup' as Href)}");
 });
-

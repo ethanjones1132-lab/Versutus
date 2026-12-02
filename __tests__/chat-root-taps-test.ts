@@ -18,7 +18,8 @@ const readChatRoster = () => readSource(['src', 'components', 'chat', 'chat-rost
 const readEmpty = () => readSource(['src', 'components', 'chat', 'chat-empty-state.tsx']);
 const readEmptyIos = () => readSource(['src', 'components', 'chat', 'chat-empty-state.ios.tsx']);
 const readActivity = () => readSource(['src', 'app', '(tabs)', 'activity.tsx']);
-const readHome = () => readSource(['src', 'app', '(tabs)', 'home.tsx']);
+const readLegacyHome = () => readSource(['src', 'app', '(tabs)', 'home.tsx']);
+const readGatewaySettings = () => readSource(['src', 'app', 'gateway', 'settings.tsx']);
 const readRootLand = () => readSource(['src', 'app', '(tabs)', 'index.tsx']);
 
 /**
@@ -28,7 +29,7 @@ const readRootLand = () => readSource(['src', 'app', '(tabs)', 'index.tsx']);
  * path on Chat/Activity chrome itself. Settings was the one path that still
  * forced a Home detour (Home's trailing gear was its only door); Chat now
  * carries its own settings entries in the header's one menu and in the
- * not-connected empty, while the Home gear stays as the residual's own entry.
+  * not-connected empty, while Gateway status and setup live under Settings.
  */
 describe('Every high-value action is ≤3 taps from the Chat root', () => {
   test('the cold-start root still lands on the Chat roster', () => {
@@ -92,8 +93,10 @@ describe('Every high-value action is ≤3 taps from the Chat root', () => {
     expect(screen).toContain('const handleHeaderSettingsPress = useCallback(() => {');
     expect(screen).toContain("router.push('/gateway/settings');");
     expect(screen).toContain('onSettingsPress={handleHeaderSettingsPress}');
-    // Empty-state door: the disconnected Chat root never needs Home either.
+    // Empty-state door: the disconnected Chat root opens Gateways directly.
     expect(screen).toContain('onSettings={() => router.push(\'/gateway/settings\')}');
+    expect(screen).toContain("onGateways={() => router.push('/gateway/setup' as Href)}");
+    expect(screen).toContain("onGatePress={() => router.push('/gateway/setup' as Href)}");
     // Neither door routes through /home first.
     expect(screen).not.toMatch(/onSettings[^=]*=\{[^}]*\/home/);
 
@@ -101,14 +104,16 @@ describe('Every high-value action is ≤3 taps from the Chat root', () => {
       expect(src).toContain('onSettings?: () => void;');
       expect(src).toContain('<Button label="Settings" variant="ghost" onPress={onSettings} />');
     }
-    // The existing Connect + Go to Home CTAs stay byte-identical.
+    // Connect is unchanged; the former Home door now opens Gateway settings.
     const empty = readEmpty();
     expect(empty).toContain('<Button label="Connect to gateway" onPress={onConnect} />');
-    expect(empty).toContain('<Button label="Go to Home" variant="ghost" onPress={onGoHome} />');
+    expect(empty).toContain('<Button label="Gateways" variant="ghost" onPress={onGateways} />');
   });
 
-  test('the demoted Home residual keeps its own settings gear too', () => {
-    const src = readHome();
-    expect(src).toContain("onTrailingPress={() => router.push('/gateway/settings')}");
+  test('Settings exposes Gateway setup and status directly', () => {
+    const settings = readGatewaySettings();
+    expect(settings).toContain('title="Gateways"');
+    expect(settings).toContain('href="/gateway/setup"');
+    expect(readLegacyHome()).toContain('<Redirect href="/chat" />');
   });
 });

@@ -30,7 +30,11 @@ import type { GatewayProfile } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
 import { describeHomeEmptyState } from '@/lib/home/home-empty-state';
 
-export function GatewayHomeDashboard() {
+export function GatewayHomeDashboard({
+  onModelSetup,
+}: {
+  onModelSetup?: () => void;
+} = {}) {
   const router = useRouter();
   const tokens = useTokens();
   const {
@@ -324,14 +328,13 @@ export function GatewayHomeDashboard() {
             : 'Saved on this device. Connect when it’s online.'}
         </Text>
         {connected ? (
-          <Link href="/gateway/setup" asChild>
-            <Button
-              label="Model setup"
-              variant="secondary"
-              size="sm"
-              style={styles.providerAction}
-            />
-          </Link>
+          <Button
+            label="Model setup"
+            onPress={onModelSetup ?? (() => router.push('/gateway/setup'))}
+            variant="secondary"
+            size="sm"
+            style={styles.providerAction}
+          />
         ) : null}
 
         {/* Full width: connection failures name a host and a reason, and the
@@ -520,7 +523,7 @@ export function GatewayHomeDashboard() {
         onDelete={confirmDelete}
       />
 
-      {/* Power-user panes stack behind one overflow so the residual Home
+      {/* Power-user panes stack behind one overflow so the Gateway status
           reads as status + entry points, not a co-equal command center. */}
       <GlassCollapsible title="Diagnostics">
         <HealthChecksPane />
