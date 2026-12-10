@@ -112,6 +112,45 @@ describe('a card carries the run duration it can back', () => {
   });
 });
 
+describe('a card’s rows and facts are folded once per read, never inside the render map', () => {
+  test('the fold that walks the runs sits above the map that draws the cards', () => {
+    const src = section();
+    const memo = src.indexOf('const cardFacts = useMemo(');
+    const rows = src.indexOf('const rows = filterRunsByBot(runs, { botId: card.botId });');
+    const facts = src.indexOf('const facts = { fates, success, timed, approvals, routines, spend };');
+    const draw = src.indexOf('cards.map(');
+
+    expect(memo).toBeGreaterThanOrEqual(0);
+    // The walk over the run list — one `filterRunsByBot` per card, and the
+    // duration and approval folds over its answer — is composed in the memo,
+    // not where the card is painted: it used to run once per card on every
+    // render, including the renders the runs never changed in (VS-016).
+    expect(rows).toBeGreaterThan(memo);
+    expect(facts).toBeGreaterThan(rows);
+    expect(draw).toBeGreaterThan(facts);
+    // One entry per card, in the cards' own order, keyed to exactly the reads a
+    // fact is derived from: the cards, the routine buckets, and the runs.
+    expect(src).toContain('  }, [cards, routineHealth, runs]);');
+    expect(src).toContain('for (const card of cards) {');
+  });
+
+  test('the render map draws the memo’s facts and folds nothing of its own', () => {
+    const src = section();
+    const draw = src.indexOf('cards.map(');
+    const body = src.slice(draw, src.indexOf('<ListRow', draw));
+
+    // The card reads its facts off the memo by the order it was folded in; the
+    // map itself no longer touches the run list.
+    expect(body).toContain('const facts = cardFacts[index];');
+    expect(body).not.toContain('filterRunsByBot');
+    expect(body).not.toContain('medianRunMs');
+    expect(body).not.toContain('scorecardFateCopy');
+    expect(body).not.toContain('scorecardApprovals');
+    expect(body).not.toContain('scorecardSpendCopy');
+    expect(body).not.toContain('scorecardRoutineCopy');
+  });
+});
+
 describe('a card the drawn line cannot hold in full is still announced in full', () => {
   test('the announcement is the module’s unbounded fold, over the same facts', () => {
     const src = section();

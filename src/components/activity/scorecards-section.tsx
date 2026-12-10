@@ -144,6 +144,7 @@ import {
   withSpend,
   SCORECARD_FOOTER_COPY,
   SCORECARD_SHOWING_LABEL,
+  type ScorecardCardParts,
   type ScorecardFilter,
 } from '@/lib/fleet/scorecard';
 
@@ -181,6 +182,46 @@ export function ScorecardsSection({
   // so one card's line can never carry another Bot's routines. The count is
   // gateway-side and never a run count.
   const routineHealth = useMemo(() => scorecardRoutineHealth(jobs), [jobs]);
+
+  // Every fact a card prints, folded ONCE per read rather than where the card
+  // is painted. `filterRunsByBot` and the folds it feeds walk the run list, so
+  // composing a card's facts inside the render map walked that list once per
+  // card on every render — including the renders the runs never changed in.
+  // This memo answers one entry per card, in the cards' own order; the map
+  // below only draws what it composed, so a paint folds nothing.
+  const cardFacts = useMemo(() => {
+    const folded: ScorecardCardParts[] = [];
+    for (const card of cards) {
+      // The card's line: the counts it folded, the share of them that
+      // succeeded, and — when its own runs can back them — the median span
+      // they ended on and the approval pressure they recorded. The rows come
+      // through the fold's own attribution rule, once, so one card's line can
+      // never borrow another card's runs; each part is the module's own
+      // wording, and the module composes the line — dropping a fact this card
+      // does not hold, and dropping whole facts least-important-first when the
+      // one line cannot hold them all. The routine verdict is the gateway's own
+      // and keeps its own words, looked up by this card's bucket, and the spend
+      // is P5's read merged onto this card — each keeps its own words, and a
+      // card the spend read holds no row for says nothing about spend rather
+      // than a zero.
+      const rows = filterRunsByBot(runs, { botId: card.botId });
+      const fates = scorecardFateCopy(card.fates);
+      const success = scorecardSuccessCopy(scorecardSuccessRate(card.fates));
+      const timed = scorecardDurationCopy(medianRunMs(rows));
+      const approvals = scorecardApprovalCopy(scorecardApprovals(rows));
+      const routines = scorecardRoutineCopy(routineHealth.get(card.botId));
+      const spend = scorecardSpendCopy(card.spend);
+      // One set of facts, two sentences: the module composes the line this row
+      // DRAWS, to the room one clipped caption line has, and the whole card
+      // this row ANNOUNCES — the row reads aloud the string it draws, so a fact
+      // the budget dropped would be missing from what a screen reader says as
+      // well. One object because they are the same facts, so the two can never
+      // be composed from different ones.
+      const facts = { fates, success, timed, approvals, routines, spend };
+      folded.push(facts);
+    }
+    return folded;
+  }, [cards, routineHealth, runs]);
 
   // Off until the stored flag says otherwise: D3's weekly report is opt-in and
   // a device that never asked holds no flag at all.
@@ -294,7 +335,7 @@ export function ScorecardsSection({
       ) : null}
 
       {hasCards
-        ? cards.map((card) => {
+        ? cards.map((card, index) => {
             // The card's own state, not ListRow's `selected` — that one is the
             // backend picker's announced state and
             // `list-row-selected-state-test.ts` keeps that pass scoped to it.
@@ -305,39 +346,16 @@ export function ScorecardsSection({
             // this one card ends up promising no list its tap cannot show, and
             // drawing no step towards one either.
             const showing = filter ? card.botId === filter.botId : false;
-            // The card's line: the counts it folded, the share of them that
-            // succeeded, and — when its own runs can back them — the median
-            // span they ended on and the approval pressure they recorded. The
-            // rows come through the fold's own
-            // attribution rule, once, so one card's line can never borrow
-            // another card's runs; each part is the module's own wording, and
-            // the module composes the line — dropping a fact this card does not
-            // hold, and dropping whole facts least-important-first when the one
-            // line cannot hold them all. The routine verdict is the gateway's
-            // own and keeps its own words, looked up by this card's bucket, and
-            // the spend is P5's read merged onto this card — each keeps its own
-            // words, and a card the spend read holds no row for says nothing
-            // about spend rather than a zero.
-            const rows = filterRunsByBot(runs, { botId: card.botId });
-            const fates = scorecardFateCopy(card.fates);
-            const success = scorecardSuccessCopy(scorecardSuccessRate(card.fates));
-            const timed = scorecardDurationCopy(medianRunMs(rows));
-            const approvals = scorecardApprovalCopy(scorecardApprovals(rows));
-            const routines = scorecardRoutineCopy(routineHealth.get(card.botId));
-            const spend = scorecardSpendCopy(card.spend);
-            // One set of facts, two sentences: the module composes the line
-            // this row DRAWS, to the room one clipped caption line has, and the
-            // whole card this row ANNOUNCES — the row reads aloud the string it
-            // draws, so a fact the budget dropped would be missing from what a
-            // screen reader says as well. One object because they are the same
-            // facts, so the two can never be composed from different ones. The
-            // card's own state is handed to the announcement on top of them: the
-            // badge draws it, and the sentence says it. The hint is the other
-            // question — what the tap does next — and the module decides it from
-            // the same `showing`, so the filtered card is handed none at all;
-            // its chevron, the same promise drawn rather than spoken, comes off
-            // that one state too.
-            const facts = { fates, success, timed, approvals, routines, spend };
+            // The facts this card draws and announces were folded above, once,
+            // for this exact card of this exact read — the memo answers one
+            // entry per card, in the cards' own order, and this map draws them
+            // in that order. The card's own state rides the announcement on top
+            // of them: the badge draws it, and the sentence says it. The hint
+            // is the other question — what the tap does next — and the module
+            // decides it from the same `showing`, so the filtered card is handed
+            // none at all; its chevron, the same promise drawn rather than
+            // spoken, comes off that one state too.
+            const facts = cardFacts[index];
             return (
               <ListRow
                 key={card.botId ?? 'unattributed'}

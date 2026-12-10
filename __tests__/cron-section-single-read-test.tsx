@@ -1,12 +1,26 @@
 // The cron roster was read twice in the same tick on mount — once from the
 // section's own mount effect and once from the focus effect — and every later
 // caller (a return to the tab, a pull-to-refresh's reload signal) issued its
-// own independent read with no in-flight guard and no record of which read owns
-// the rows on screen, so a slow older read could paint over a newer list.
+// own independent read, so a slow older one could paint over a newer list.
 // These pin: exactly one read per focus, a second caller joining the read in
-// flight, and the newest list on screen. The create form's phone-side notice
-// is pinned too: a gateway-level job names no Bot, so there is no notice to
-// schedule and the call that claimed otherwise did nothing.
+// flight, and the newest list on screen — the single-flight join is what makes
+// the read that answers the only one that can paint, so no generation has to
+// guard the paint. The create form's phone-side notice is pinned too: a
+// gateway-level job names no Bot, so there is no notice to schedule and the
+// call that claimed otherwise did nothing.
+
+declare const __dirname: string;
+
+const SEP = __dirname.includes('\\') ? '\\' : '/';
+const nodeFs = jest.requireActual('fs') as {
+  readFileSync(path: string, encoding: string): string;
+};
+
+function readCronSource(): string {
+  return nodeFs
+    .readFileSync([__dirname, '..', 'src', 'components', 'activity', 'cron-section.tsx'].join(SEP), 'utf8')
+    .replace(/\r\n/g, '\n');
+}
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -50,18 +64,25 @@ jest.mock('expo-router', () => {
 
 type Job = { id: string; title: string };
 
+/** A read the test holds open: it answers only when the test says how. */
+type ParkedRead = {
+  promise: Promise<Job[]>;
+  resolve: (jobs: Job[]) => void;
+  reject: (cause: unknown) => void;
+};
+
 const mockCron: {
   available: boolean;
   /** Every `cron.list()` call, in order. */
   listCalls: number[];
-  parks: ({ promise: Promise<Job[]>; resolve: (jobs: Job[]) => void } | null)[];
+  parks: (ParkedRead | null)[];
   answer: Job[];
   fails: boolean;
 } = {
   available: true,
   listCalls: [],
   /** Resolves the read parked at this index; null answers at once. */
-  parks: [] as ({ promise: Promise<Job[]>; resolve: (jobs: Job[]) => void } | null)[],
+  parks: [] as (ParkedRead | null)[],
   answer: [] as Job[],
   fails: false,
 };
@@ -121,18 +142,21 @@ const BUTTON = 'Button' as ElementType;
 const TEXT_FIELD = 'TextField' as ElementType;
 const LIST_ROW = 'ListRow' as ElementType;
 const ERROR_CARD = 'ErrorCard' as ElementType;
+const SKELETON = 'Skeleton' as ElementType;
 
 function job(id: string): Job {
   return { id, title: `Job ${id}` };
 }
 
-function park(index: number): { promise: Promise<Job[]>; resolve: (jobs: Job[]) => void } {
+function park(index: number): ParkedRead {
   let resolve: (jobs: Job[]) => void = () => undefined;
-  const promise = new Promise<Job[]>((settle) => {
+  let reject: (cause: unknown) => void = () => undefined;
+  const promise = new Promise<Job[]>((settle, fail) => {
     resolve = settle;
+    reject = fail;
   });
-  mockCron.parks[index] = { promise, resolve };
-  return mockCron.parks[index] as { promise: Promise<Job[]>; resolve: (jobs: Job[]) => void };
+  mockCron.parks[index] = { promise, resolve, reject };
+  return mockCron.parks[index] as ParkedRead;
 }
 
 function stringsIn(node: unknown): string[] {
@@ -288,10 +312,11 @@ describe('a second caller joins the read in flight', () => {
 });
 
 describe('the newest read owns the rows on screen', () => {
-  // Two reads can no longer overlap, so a stale list cannot arrive late: the
-  // caller that arrives while a read is out joins it, and the read that joins
-  // is the one that paints. What the request generation guards is the paint
-  // itself — a read that a newer generation has superseded never writes.
+  // Two reads cannot overlap, so a stale list cannot arrive late: the caller
+  // that arrives while a read is out joins it, and the read that joins is the
+  // one that paints. That is the whole of the ownership rule — there is no
+  // generation compared at the paint, because no read can be superseded while
+  // it is out.
   it('a read that is still out when the pull arrives is the read that paints', async () => {
     park(0);
     await mount();
@@ -315,6 +340,51 @@ describe('the newest read owns the rows on screen', () => {
 
     const titles = renderer?.root.findAllByType(LIST_ROW).map((node) => String(node.props.title));
     expect(titles).toEqual(['Job newer']);
+  });
+});
+
+describe('the single-flight read keeps no generation guard', () => {
+  it('drops no answer behind a guard no caller can reach', () => {
+    const src = readCronSource();
+    const load = src.indexOf('const load = useCallback(');
+
+    expect(load).toBeGreaterThanOrEqual(0);
+    // The join at the top of `load` is the whole of the coalescing: a caller
+    // arriving while a read is out returns that read's promise, and the next
+    // read cannot start until the last one has written its answer. A generation
+    // bumped by each read could therefore only ever be compared with ITSELF — a
+    // guard that can never fire, whose only possible outcome is discarding an
+    // answer the screen was owed (VS-016).
+    expect(src).not.toContain('requestId');
+    expect(src).not.toContain('id !== ');
+    expect(src).not.toContain('id === ');
+    // The single flight itself is untouched: a caller still joins the read in
+    // flight, and the slot is still released on both outcomes, which is what
+    // lets a refused read be followed by a fresh one.
+    expect(src).toContain('if (running && !running.settled) return running.promise;');
+    expect(src).toContain('ticket.settled = true;');
+  });
+
+  it('a joined read that is refused still says why, and stops spinning', async () => {
+    const read = park(0);
+    await mount();
+    await refocus();
+
+    // Two callers, one read: the refocus joined it rather than starting a
+    // second, so no generation moved under it.
+    expect(mockCron.listCalls).toEqual([0]);
+
+    await act(async () => {
+      read.reject(new Error('cron refused'));
+      await Promise.resolve();
+    });
+
+    // The answer paints because it is the only answer there is: the refusal is
+    // named and the skeleton the section draws until its first answer is gone.
+    // A guard that treated the joined read as stale would drop both.
+    const card = renderer?.root.findAllByType(ERROR_CARD)[0];
+    expect(String(card?.props.cause)).toBe('cron refused');
+    expect(renderer?.root.findAllByType(SKELETON)).toHaveLength(0);
   });
 });
 

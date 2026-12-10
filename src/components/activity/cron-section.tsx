@@ -77,16 +77,20 @@ export function CronSection({
   // to answer both. The second caller now JOINS the read in flight; `settled`
   // is what keeps a caller arriving in the same turn a read answers in from
   // joining one that has already finished.
+  //
+  // Joining is also what makes the paint safe, and why there is no request
+  // generation here. This ref is released only AFTER the read it holds has
+  // written its answer, so two reads are never out at once: the read that
+  // answers is by construction the newest one, and no caller can start a read
+  // an older one would have to be measured against. A generation token could
+  // therefore only ever compare a read with itself — and a guard that can never
+  // fire is a guard that can only some day discard an answer that was owed to
+  // the screen.
   const inFlight = useRef<{ settled: boolean; promise: Promise<void> } | null>(null);
-  // Which read owns the rows on screen. A slow read that a newer one has
-  // superseded must not paint: its list is older than what the operator just
-  // did (a job paused, run or removed since it went out).
-  const requestId = useRef(0);
 
   const load = useCallback((): Promise<void> => {
     const running = inFlight.current;
     if (running && !running.settled) return running.promise;
-    const id = ++requestId.current;
     const ticket = { settled: false, promise: Promise.resolve() };
     inFlight.current = ticket;
     ticket.promise = (async () => {
@@ -100,14 +104,12 @@ export function CronSection({
         }
         try {
           const next = await cron.list();
-          if (id !== requestId.current) return;
           setJobs(next);
           setError(null);
         } catch (caught) {
-          if (id !== requestId.current) return;
           setError(caught instanceof Error ? caught.message : String(caught));
         } finally {
-          if (id === requestId.current) setLoaded(true);
+          setLoaded(true);
         }
       } finally {
         // Released on both outcomes, so a refused read never wedges the section
