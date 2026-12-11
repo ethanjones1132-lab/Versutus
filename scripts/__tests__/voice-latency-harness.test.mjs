@@ -44,32 +44,59 @@ function fakeWebSocketClass(script) {
   };
 }
 
-test('a measured call records end of speech on the sample and yields a small positive delta', async () => {
+/**
+ * A clock the test moves, so a measured call's timestamps do not depend on when
+ * the scheduler happens to run a timer. The delta is then exactly the time the
+ * test put between the `final` frame and the first audio frame.
+ */
+function fakeClock(start = 1_000_000) {
+  let at = start;
+  return { now: () => at, advance: (ms) => { at += ms; } };
+}
+
+const CLOCK_START = 1_000_000;
+const END_OF_SPEECH_DELAY_MS = 120;
+const FIRST_AUDIO_DELAY_MS = 42;
+
+test('a measured call records end of speech, then the first audio after it, and reports that delta', async () => {
+  const clock = fakeClock(CLOCK_START);
+  const realNow = Date.now;
+  // The harness times frames with Date.now(). A controlled clock keeps the
+  // recorded delta exact, so a stalled or reordered timer under a loaded full
+  // suite can neither shrink it towards zero nor stretch it past a threshold.
+  Date.now = () => clock.now();
   let socket = null;
-  const WebSocket = fakeWebSocketClass((ws) => {
-    socket = ws;
-    // A binary frame before the final is not the answer: the harness must not
-    // count it as the first audio.
-    setTimeout(() => ws.emit('message', Buffer.from([0, 0]), true), 5);
-    setTimeout(() => ws.emit('message', Buffer.from('{"t":"final"}'), false), 10);
-    setTimeout(() => ws.emit('message', Buffer.from([0, 0]), true), 40);
-  });
+  try {
+    const WebSocket = fakeWebSocketClass((ws) => {
+      socket = ws;
+      // A binary frame before the final is not the answer: the harness must not
+      // count it as the first audio.
+      ws.emit('message', Buffer.from([0, 0]), true);
+      clock.advance(END_OF_SPEECH_DELAY_MS);
+      ws.emit('message', Buffer.from('{"t":"final"}'), false);
+      clock.advance(FIRST_AUDIO_DELAY_MS);
+      ws.emit('message', Buffer.from([0, 0]), true);
+    });
 
-  const sample = await measureOne({
-    WebSocket,
-    url: 'ws://gate.test/v1/voice/stream?voiceSessionId=vs-1',
-    token: 'tok',
-    fixture: Buffer.alloc(640 * 2),
-  });
+    const sample = await measureOne({
+      WebSocket,
+      url: 'ws://gate.test/v1/voice/stream?voiceSessionId=vs-1',
+      token: 'tok',
+      fixture: Buffer.alloc(640 * 2),
+    });
 
-  assert.equal(typeof sample.endOfSpeechAt, 'number');
-  assert.equal(typeof sample.firstAudioAt, 'number');
-  const delta = sample.firstAudioAt - sample.endOfSpeechAt;
-  // The bug left endOfSpeechAt null, so the delta was an epoch timestamp.
-  assert.ok(delta > 0 && delta < 1000, `expected a small positive delta, got ${delta}`);
-  assert.ok(Math.abs(summarize([sample]).p50 - delta) < 1e-9);
-  assert.equal(socket.closed, true);
-  assert.equal(socket.options.headers.Authorization, 'Bearer tok');
+    // The bug left endOfSpeechAt null, so the delta was an epoch timestamp.
+    assert.equal(sample.endOfSpeechAt, CLOCK_START + END_OF_SPEECH_DELAY_MS);
+    assert.equal(sample.firstAudioAt, CLOCK_START + END_OF_SPEECH_DELAY_MS + FIRST_AUDIO_DELAY_MS);
+    assert.ok(sample.firstAudioAt > sample.endOfSpeechAt, 'first audio is recorded after the end of speech');
+    const delta = sample.firstAudioAt - sample.endOfSpeechAt;
+    assert.equal(delta, FIRST_AUDIO_DELAY_MS);
+    assert.deepEqual(summarize([sample]), { count: 1, p50: delta, p95: delta });
+    assert.equal(socket.closed, true);
+    assert.equal(socket.options.headers.Authorization, 'Bearer tok');
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 test('percentile is exact on a known series', () => {
