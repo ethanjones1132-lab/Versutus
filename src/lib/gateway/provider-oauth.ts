@@ -9,6 +9,25 @@ export type OAuthBeginDisplay = {
 export const OAUTH_ATTEMPT_POLL_MS = 3000;
 
 /**
+ * Consecutive attempt-read failures the sheet tolerates before it stops
+ * polling and hands recovery to the operator. A transient Gate outage used to
+ * leave the sheet polling forever; this bound keeps it from owning a timer
+ * that never ends. The sheet offers an explicit retry once the bound is hit.
+ */
+export const OAUTH_ATTEMPT_MAX_POLL_FAILURES = 4;
+
+/**
+ * Delay before the next attempt read after `consecutiveFailures` failures. The
+ * shared interval doubles per consecutive failure (3s, 6s, 12s, …), capped at
+ * 30s so a short outage still resumes promptly. A successful read resets the
+ * count, so recovery returns to the shared interval rather than staying slow.
+ */
+export function oauthAttemptPollDelay(consecutiveFailures: number): number {
+  const failures = Math.max(1, Math.floor(consecutiveFailures));
+  return Math.min(OAUTH_ATTEMPT_POLL_MS * 2 ** Math.min(failures - 1, 4), 30_000);
+}
+
+/**
  * The begin answer names the browser URL the operator must visit. A Gate that
  * predates the URL field (or an answer with only whitespace) leaves the phone
  * with nothing to open, so this resolves to null and the caller keeps the

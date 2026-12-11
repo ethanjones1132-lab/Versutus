@@ -8,11 +8,14 @@ export function OauthProgressSheet({
   visible,
   message,
   authorizationUrl,
+  onRetry,
   onClose,
 }: {
   visible: boolean;
   message: string;
   authorizationUrl?: string;
+  /** Offered when polling stopped at its failure bound; resumes the wait. */
+  onRetry?: () => void;
   onClose: () => void;
 }) {
   return (
@@ -33,6 +36,7 @@ export function OauthProgressSheet({
             />
           </>
         ) : null}
+        {onRetry ? <Button label="Retry" onPress={onRetry} /> : null}
       </View>
     </BaseSheet>
   );

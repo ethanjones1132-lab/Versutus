@@ -11,8 +11,9 @@ import { createProviderClient, type CreateProviderInput } from '@/lib/gateway/pr
 import {
   isOAuthAttemptPollUnsupported,
   isUnknownOAuthAttempt,
-  OAUTH_ATTEMPT_POLL_MS,
+  OAUTH_ATTEMPT_MAX_POLL_FAILURES,
   oauthAttemptExpired,
+  oauthAttemptPollDelay,
   resolveOAuthBeginDisplay,
 } from '@/lib/gateway/provider-oauth';
 import type { ProviderProfile, ProviderSnapshot } from '@/lib/gateway/provider-types';
@@ -53,6 +54,10 @@ export function ProvidersSection() {
   const [oauthMessage, setOauthMessage] = useState('');
   const [oauthUrl, setOauthUrl] = useState<string | null>(null);
   const [oauthAttemptId, setOauthAttemptId] = useState<string | null>(null);
+  /** The poll hit its failure bound and is waiting for an explicit retry. */
+  const [oauthPollPaused, setOauthPollPaused] = useState(false);
+  /** Bumped by Retry to restart the poll with a fresh failure count. */
+  const [oauthPollGeneration, setOauthPollGeneration] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -103,16 +108,24 @@ export function ProvidersSection() {
   // (`unknown attempt`) or its budget runs out, reload providers so the new
   // credential shows and name the outcome in the sheet. A Gate that predates
   // the attempt read keeps the fire-and-forget copy — no polling, no error.
+  // A transient read failure backs off instead of hammering the Gate, and after
+  // a finite run of them the poll stops in a named recovery state: only the
+  // operator's Retry (which bumps `oauthPollGeneration`) starts it again.
   useEffect(() => {
     if (!oauthAttemptId) return;
     const attemptId = oauthAttemptId;
     let cancelled = false;
+    let consecutiveFailures = 0;
     async function pollOnce(): Promise<boolean> {
       try {
         const attempt = await client.authAttempt(attemptId);
         if (cancelled) return false;
+        // A readable attempt is progress: the next read returns to the shared
+        // interval even if earlier reads failed.
+        consecutiveFailures = 0;
         if (oauthAttemptExpired(attempt)) {
           setOauthMessage('Authorization expired before it completed. Try again.');
+          setOauthPollPaused(false);
           setOauthAttemptId(null);
           void load();
           return false;
@@ -122,31 +135,46 @@ export function ProvidersSection() {
         if (cancelled) return false;
         if (isUnknownOAuthAttempt(caught)) {
           setOauthMessage('Authorization finished. Providers reloaded.');
+          setOauthPollPaused(false);
           setOauthAttemptId(null);
           void load();
           return false;
         }
         if (isOAuthAttemptPollUnsupported(caught)) return false;
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= OAUTH_ATTEMPT_MAX_POLL_FAILURES) {
+          setOauthPollPaused(true);
+          setOauthMessage('Could not check authorization. Retry to keep waiting.');
+          return false;
+        }
         return true;
       }
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
-    function schedule() {
+    function schedule(delayMs: number) {
       if (cancelled) return;
       timer = setTimeout(() => {
         void pollOnce().then((keepGoing) => {
-          if (keepGoing) schedule();
+          if (keepGoing) schedule(oauthAttemptPollDelay(consecutiveFailures));
         });
-      }, OAUTH_ATTEMPT_POLL_MS);
+      }, delayMs);
     }
     void pollOnce().then((keepGoing) => {
-      if (keepGoing) schedule();
+      if (keepGoing) schedule(oauthAttemptPollDelay(consecutiveFailures));
     });
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [oauthAttemptId, client, load]);
+  }, [oauthAttemptId, client, load, oauthPollGeneration]);
+
+  /** Restart a paused poll with a fresh failure count, without a second timer. */
+  function retryOauthPoll() {
+    if (!oauthAttemptId) return;
+    setOauthPollPaused(false);
+    setOauthMessage('Continue authorization in the desktop browser.');
+    setOauthPollGeneration((generation) => generation + 1);
+  }
 
   async function register(input: CreateProviderInput) {
     setBusy(true);
@@ -325,12 +353,14 @@ export function ProvidersSection() {
                 // Only a begin answer with something to open starts the
                 // attempt poll; anything else keeps the fire-and-forget copy.
                 setOauthAttemptId(display?.attemptId ?? null);
+                setOauthPollPaused(false);
                 setOauthMessage('Continue authorization in the desktop browser.');
               } catch (caught) {
                 // A begin refusal (oauth not configured on the Gate) surfaces
                 // as an error, not the progress sheet.
                 setOauthUrl(null);
                 setOauthAttemptId(null);
+                setOauthPollPaused(false);
                 setOauthMessage('');
                 setError(caught instanceof Error ? caught.message : String(caught));
               }
@@ -353,7 +383,13 @@ export function ProvidersSection() {
         visible={!!oauthMessage}
         message={oauthMessage}
         authorizationUrl={oauthUrl ?? undefined}
-        onClose={() => { setOauthMessage(''); setOauthUrl(null); setOauthAttemptId(null); }}
+        onRetry={oauthPollPaused ? retryOauthPoll : undefined}
+        onClose={() => {
+          setOauthMessage('');
+          setOauthUrl(null);
+          setOauthAttemptId(null);
+          setOauthPollPaused(false);
+        }}
       />
     </>
   );

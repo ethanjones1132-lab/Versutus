@@ -2,8 +2,10 @@ import { createProviderClient } from '@/lib/gateway/provider-client';
 import {
   isOAuthAttemptPollUnsupported,
   isUnknownOAuthAttempt,
+  OAUTH_ATTEMPT_MAX_POLL_FAILURES,
   OAUTH_ATTEMPT_POLL_MS,
   oauthAttemptExpired,
+  oauthAttemptPollDelay,
 } from '@/lib/gateway/provider-oauth';
 
 declare const __dirname: string;
@@ -65,6 +67,16 @@ describe('attempt read failures', () => {
   it('polls on a shared interval', () => {
     expect(OAUTH_ATTEMPT_POLL_MS).toBe(3000);
   });
+
+  it('backs off per consecutive failure and stops after a finite bound', () => {
+    expect(OAUTH_ATTEMPT_MAX_POLL_FAILURES).toBe(4);
+    expect(oauthAttemptPollDelay(0)).toBe(OAUTH_ATTEMPT_POLL_MS);
+    expect(oauthAttemptPollDelay(1)).toBe(OAUTH_ATTEMPT_POLL_MS);
+    expect(oauthAttemptPollDelay(2)).toBe(OAUTH_ATTEMPT_POLL_MS * 2);
+    expect(oauthAttemptPollDelay(3)).toBe(OAUTH_ATTEMPT_POLL_MS * 4);
+    // Capped so a long outage still resumes within half a minute.
+    expect(oauthAttemptPollDelay(12)).toBe(30_000);
+  });
 });
 
 describe('provider client authAttempt', () => {
@@ -86,7 +98,11 @@ test('the Providers section polls the attempt until it resolves, then reloads', 
   const src = readSource(['src', 'components', 'gateway', 'providers-section.tsx']);
   // The poll reads the new client method on the shared interval.
   expect(src).toContain('client.authAttempt(attemptId)');
-  expect(src).toContain('OAUTH_ATTEMPT_POLL_MS');
+  expect(src).toContain('oauthAttemptPollDelay(consecutiveFailures)');
+  // Repeated transient failures are bounded, and the sheet names the recovery.
+  expect(src).toContain('OAUTH_ATTEMPT_MAX_POLL_FAILURES');
+  expect(src).toContain('Could not check authorization. Retry to keep waiting.');
+  expect(src).toContain('retryOauthPoll');
   // Completion (attempt gone) and expiry both reload providers and name the outcome.
   expect(src).toContain('Authorization finished. Providers reloaded.');
   expect(src).toContain('Authorization expired before it completed. Try again.');
