@@ -61,6 +61,30 @@ const CAPABILITY_SNAPSHOT = buildCapabilitySnapshot(
   CAPABILITIES,
 );
 
+/**
+ * The Hermes profile's skills catalogue: what a Gate's GET /v1/skills reports
+ * per entry, `{ name, description, category }`. A bare `{}` is a failed read in
+ * `skills.ts` — not an empty catalogue — so answering `{}` made the showcase
+ * Skills screen claim it could not read skills (VS-208).
+ */
+const SKILL_DATA = [
+  {
+    name: 'daily-brief',
+    description: 'Summarise the sessions, runs and approvals since the last brief.',
+    category: 'Briefing',
+  },
+  {
+    name: 'release-notes',
+    description: 'Draft the changelog for a version from its merged pull requests.',
+    category: 'Writing',
+  },
+  {
+    name: 'repo-audit',
+    description: 'Walk a repository for stale TODOs, failing jobs and unused exports.',
+    category: 'Engineering',
+  },
+];
+
 const idle = () => undefined;
 const settle = async () => undefined;
 
@@ -223,6 +247,12 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
             usedToday: { localMinutes: 12 },
             lastError: null,
           } as T;
+        }
+        // A fresh envelope each read, so no caller can edit the shared
+        // catalogue. skills.list reaches here from both the Bot Chat skills
+        // effect and the `/skills` command's capability read.
+        if (method === 'skills.list') {
+          return { object: 'list', data: SKILL_DATA.map((skill) => ({ ...skill })) } as T;
         }
         return {} as T;
       },
