@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { memo, useRef, type ReactNode } from 'react';
 import { StyleSheet, View, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
@@ -85,8 +85,12 @@ function sector(c: number, inner: number, outer: number, from: number, to: numbe
  * the angle itself — the open violets sit at the top of the wheel, where the
  * thumb rests most — and the three seams are left dark, each marked with the
  * status colour it keeps for the app.
+ *
+ * None of this depends on the chosen hues, and it is 240 path strings to build,
+ * so it is memoised on the size alone: a drag repaints the thumbs above it and
+ * leaves the rings untouched.
  */
-function WheelArt({ size }: { size: number }) {
+const WheelArt = memo(function WheelArt({ size }: { size: number }) {
   const rings = wheelRings(size);
   const segments: ReactNode[] = [];
   // The frosted seams sit over a dark bed, so they read as glass, not as the sheet.
@@ -127,7 +131,7 @@ function WheelArt({ size }: { size: number }) {
       })}
     </Svg>
   );
-}
+});
 
 /**
  * The colour wheel: the stone's lit hue on the outer ring, the hue it falls
