@@ -147,7 +147,16 @@ export async function readCached<T>(
   try {
     raw = await keyValueStorage.getItem(storageKey);
   } catch {
-    return null;
+    raw = null;
+  }
+  // A write can land while this disk read is in flight. Its copy is newer than
+  // anything this read could return, so it wins: a stale read that remembered
+  // itself here would overwrite the newer entry and every later read would
+  // serve it until the disk was read again.
+  const raced = memory.get(storageKey);
+  if (raced) {
+    remember(storageKey, raced);
+    return { value: raced.value as T, savedAt: raced.savedAt };
   }
   if (!raw) return null;
   let parsed: unknown;

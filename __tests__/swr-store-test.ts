@@ -194,6 +194,50 @@ describe('writes are serialized per key', () => {
   });
 });
 
+describe('a stale disk read never overwrites a newer copy', () => {
+  test('a write that lands mid-read wins, in the memory front and the next read', async () => {
+    const storageKey = 'versutus:swr:roster:gw-1:bots';
+    // The copy already on disk when the read starts.
+    backing.set(storageKey, JSON.stringify({ v: 1, savedAt: 1, value: ['older'] }));
+
+    // Park the disk read after it has captured the bytes it will return, so the
+    // test releases those stale bytes at a moment of its choosing.
+    let releaseRead!: () => void;
+    const readParked = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    let markReadStarted!: () => void;
+    const readStarted = new Promise<void>((resolve) => {
+      markReadStarted = resolve;
+    });
+    mockGet.mockImplementationOnce(async (key: string) => {
+      const staleBytes = backing.get(key) ?? null;
+      markReadStarted();
+      await readParked;
+      return staleBytes;
+    });
+
+    const staleRead = store.readCached<string[]>('roster', 'gw-1', 'bots');
+    await readStarted;
+
+    // While the read is parked, a newer value is written through the store.
+    // Its disk write completes before the stale read is released.
+    await store.writeCached('roster', 'gw-1', 'bots', ['newer']);
+
+    // The parked read now resolves with the bytes it saw before that write.
+    releaseRead();
+
+    expect((await staleRead)?.value).toEqual(['newer']);
+    // The newer copy survived in memory, so the next read serves it without
+    // consulting the disk again.
+    mockGet.mockClear();
+    expect((await store.readCached<string[]>('roster', 'gw-1', 'bots'))?.value).toEqual(['newer']);
+    expect(mockGet).not.toHaveBeenCalled();
+    // The disk holds the newer copy too.
+    expect(JSON.parse(backing.get(storageKey) ?? '').value).toEqual(['newer']);
+  });
+});
+
 describe('nothing secret is ever written', () => {
   test('credential-shaped fields are recognised by word', () => {
     for (const name of ['token', 'api_key', 'listenKey', 'authToken', 'password', 'SECRET', 'apiKey']) {
