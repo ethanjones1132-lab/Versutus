@@ -312,6 +312,27 @@ export class CliEnvironmentService {
   }
 
   /**
+   * A stopped environment takes no new runs.
+   *
+   * Stop is the operator's deliberate decision, and `check`/`start` are the
+   * only paths that move an environment off `stopped` — the completion path
+   * already refuses to overwrite it. Run admission did not: it wrote `busy`
+   * unconditionally, so the next POST `/runs` silently restarted an
+   * environment the operator had shut down. The refusal names the operation
+   * that does restart it. It is checked again after the last await of a start
+   * (see startRunReserved), because a Stop that lands while the probe or the
+   * credential vault is answering has the same authority as this one.
+   */
+  assertNotStopped(id) {
+    if (this.environmentState.get(id)?.state !== 'stopped') return;
+    const error = new Error(
+      `environment is stopped \u2014 start it first (Setup \u2192 Environments \u2192 Start, or /env start ${id})`,
+    );
+    error.code = 'environment_stopped';
+    throw error;
+  }
+
+  /**
    * The runs still in flight on one environment, in start order. Sourced from
    * the live index rather than by filtering the whole runs map: a Gate with
    * weeks of history answers "is this environment busy" on every start, and
@@ -367,6 +388,11 @@ export class CliEnvironmentService {
 
   async startRunReserved(request, reservation) {
     const record = await this.require(request.environmentId);
+    // Before the probe and the workspace work, so a stopped environment is
+    // refused by name rather than spending a probe (which could write a
+    // `not_installed` over the state the operator set) on a run that cannot
+    // be admitted.
+    this.assertNotStopped(record.id);
     const active = this.activeRuns(request.environmentId);
     if (active.length + this.startsAhead(reservation) >= (record.lifecycle?.maxConcurrentRuns ?? 1)) {
       // No live run but an earlier start is still between its reservation and
@@ -416,6 +442,14 @@ export class CliEnvironmentService {
     // is built, while a dead reference can still be named on the stream
     // before anything runs.
     const { credentials, unresolved } = await this.resolveRunCredentials(record);
+    // The last await before anything is registered, archived or spawned. A
+    // Stop that landed while the probe or the vault was reading is the same
+    // decision as one that arrives before this call returns: refuse here,
+    // before a run id is registered for anyone to cancel and before the event
+    // log exists to replay. Past this point registration is synchronous, so
+    // the `busy` write below cannot overtake a stop — it either sees this
+    // refusal or the stop sees the tracked run and cancels it.
+    this.assertNotStopped(record.id);
     // record() truncates the archive file, and runs.set would hand this id's
     // bookkeeping to the new run. Refuse an id that already names a run, in
     // memory or on disk. An id the Gate just generated, or a caller id that
@@ -477,6 +511,11 @@ export class CliEnvironmentService {
     // step: there is no await between this line and the return, so no other
     // start can see both the run and its still-pending ticket.
     this.releaseStartSlot(reservation);
+    // This is the write that used to restart an environment behind the
+    // operator's back. Admission is proven at this exact synchronous point:
+    // `assertNotStopped` ran after the last await and nothing since has
+    // yielded, so a Stop either already refused this start or arrives later
+    // and sees the tracked run to cancel.
     this.environmentState.set(record.id, { state: 'busy' });
     log.emit({ type: 'run.started', payload: { operation: request.operation, sandbox: request.sandbox } });
     // A dead binding is not fatal (model routing can ride invocation tokens)

@@ -45,6 +45,30 @@ function toggleAdapter() {
   };
 }
 
+/**
+ * An adapter whose probe holds until the test releases it, so a Stop can land
+ * while a start is between its admission check and its registration — the
+ * window in which admission used to write `busy` over the operator's stop.
+ */
+function gatedAdapter() {
+  let enter;
+  let release;
+  const entered = new Promise((resolve) => { enter = resolve; });
+  const held = new Promise((resolve) => { release = resolve; });
+  return {
+    entered,
+    release,
+    adapter: {
+      ...stubAdapter,
+      async probe() {
+        enter();
+        await held;
+        return { state: 'ready', version: '9.9.9' };
+      },
+    },
+  };
+}
+
 function fakeChild() {
   const child = new EventEmitter();
   child.pid = 4242;
@@ -134,6 +158,69 @@ test('stopping an environment with a live run keeps the state the caller set', a
     // And the environment is not stuck: a probe is what moves it off `stopped`.
     await service.check(ENVIRONMENT_ID);
     assert.equal(service.environmentState.get(ENVIRONMENT_ID).state, 'ready');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('a stopped environment refuses a new run and names the start that reopens it', async () => {
+  const { service, spawned, cleanup } = await makeService();
+  try {
+    await service.stop(ENVIRONMENT_ID);
+
+    // Stop is the operator's decision; a run is not an implicit restart. The
+    // refusal has to name the operation that is (`start`, the Environments
+    // screen's Start, `/env start`), or the phone shows a dead end.
+    await assert.rejects(startLiveRun(service), (error) => {
+      assert.equal(error.code, 'environment_stopped');
+      assert.match(error.message, /start it first/);
+      assert.match(error.message, new RegExp(`/env start ${ENVIRONMENT_ID}`));
+      return true;
+    });
+    assert.equal(service.environmentState.get(ENVIRONMENT_ID).state, 'stopped', 'the refusal leaves the stop alone');
+    assert.equal(service.liveRunCount(), 0, 'a refused start leaks no slot or run');
+    assert.equal(spawned.length, 0, 'nothing spawned');
+
+    // The explicit start is what moves it off `stopped`, and a run after it
+    // is admitted as before — the refusal must not have wedged the slot.
+    const started = await service.start(ENVIRONMENT_ID);
+    assert.equal(started.state, 'ready');
+    const live = await startLiveRun(service);
+    assert.equal(service.environmentState.get(ENVIRONMENT_ID).state, 'busy');
+
+    spawned[0].emit('close', 0);
+    await live.completed;
+    assert.equal(service.environmentState.get(ENVIRONMENT_ID).state, 'ready');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('a stop while a run is starting is not erased by that run\u2019s admission', async () => {
+  const gate = gatedAdapter();
+  const { service, spawned, cleanup } = await makeService({ adapter: gate.adapter });
+  try {
+    // The run is admitted up to its probe, then the operator stops the
+    // environment before the probe answers. Admission used to win that race
+    // and write `busy`, so the stop the caller was told about was gone.
+    const starting = startLiveRun(service);
+    await gate.entered;
+    const stopped = await service.stop(ENVIRONMENT_ID);
+    assert.equal(stopped.state, 'stopped');
+
+    gate.release();
+    await assert.rejects(starting, (error) => {
+      assert.equal(error.code, 'environment_stopped');
+      assert.match(error.message, /start it first/);
+      return true;
+    });
+    assert.equal(
+      service.environmentState.get(ENVIRONMENT_ID).state,
+      'stopped',
+      'the stop that landed mid-start still owns the state',
+    );
+    assert.equal(service.liveRunCount(), 0, 'the refused start is not a live run');
+    assert.equal(spawned.length, 0, 'no child was spawned for a refused start');
   } finally {
     await cleanup();
   }
