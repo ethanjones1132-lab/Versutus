@@ -63,6 +63,60 @@ test('a lookalike host on the profile\'s domain is refused too', async () => {
   );
 });
 
+// `URL` reports an IPv6 host with brackets: `new URL('http://[::1]:8080/v1').hostname`
+// is '[::1]', not '::1'. The loopback exception compared against the bare form,
+// so a provider on the IPv6 loopback was refused as if it were a remote origin.
+test('an IPv6 loopback endpoint is loopback, brackets and all', async () => {
+  const seen = [];
+  const adapter = createProfileAdapter({
+    profileId: 'openai',
+    providerId: 'openai-main',
+    baseUrl: 'http://[::1]:8080/v1',
+    credential: 'the-key',
+    // Deliberately not the endpoint: the loopback exception, not the allowlist,
+    // is what must let this through.
+    allowedOrigins: ['https://api.openai.com'],
+    fetchImpl: async (url) => {
+      seen.push(String(url));
+      return new Response(JSON.stringify({ data: [{ id: 'local-model' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+
+  const models = await adapter.listModels();
+  assert.deepEqual(models.map((model) => model.id), ['local-model']);
+  assert.deepEqual(seen, ['http://[::1]:8080/v1/models']);
+});
+
+// The exception must not widen: a non-loopback IPv6 literal is still a remote
+// origin, so the allowlist decides.
+test('a non-loopback IPv6 host is still subject to the allowlist', async () => {
+  let fetched = false;
+  const adapter = createProfileAdapter({
+    profileId: 'openai',
+    providerId: 'openai-main',
+    baseUrl: 'http://[2001:db8::1]:8080/v1',
+    credential: 'the-key',
+    allowedOrigins: ['https://api.openai.com'],
+    fetchImpl: async () => {
+      fetched = true;
+      return new Response('{}', { status: 200 });
+    },
+  });
+
+  await assert.rejects(
+    () => adapter.listModels(),
+    /origin http:\/\/\[2001:db8::1\]:8080 is not allowed/,
+  );
+  await assert.rejects(
+    () => adapter.chat({ model: 'gpt-4o', messages: [] }),
+    /origin http:\/\/\[2001:db8::1\]:8080 is not allowed/,
+  );
+  assert.equal(fetched, false, 'a refused origin is never contacted');
+});
+
 test('openai-compatible keeps the operator\'s own endpoint as its boundary', async () => {
   assert.deepEqual(openaiCompatibleProfile.origins, [], 'this profile pins nothing by design');
   // `.invalid` never resolves, so this fails on the network rather than on the

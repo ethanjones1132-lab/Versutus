@@ -131,6 +131,23 @@ export function createProfileAdapter({
   };
 }
 
+/**
+ * Whether a WHATWG hostname names this machine.
+ *
+ * `URL` serializes an IPv6 host with its brackets, so `http://[::1]:8080/v1`
+ * reports `[::1]` and a comparison against the bare `::1` never matched: a
+ * provider could not be registered on the IPv6 loopback even though one on
+ * `127.0.0.1` could. Both spellings are accepted; the brackets are only
+ * stripped, never interpreted, so any other literal (`[2001:db8::1]`) still
+ * goes through the allowlist unchanged.
+ */
+function isLoopbackHostname(hostname) {
+  const bare = hostname.startsWith('[') && hostname.endsWith(']')
+    ? hostname.slice(1, -1)
+    : hostname;
+  return bare === '127.0.0.1' || bare === 'localhost' || bare === '::1';
+}
+
 function assertAllowedOrigin(baseUrl, origins) {
   let parsed;
   try {
@@ -138,7 +155,7 @@ function assertAllowedOrigin(baseUrl, origins) {
   } catch {
     throw new Error('origin is not allowed');
   }
-  if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '::1') {
+  if (isLoopbackHostname(parsed.hostname)) {
     return;
   }
   const allowed = origins.some((origin) => parsed.origin === new URL(origin).origin);
