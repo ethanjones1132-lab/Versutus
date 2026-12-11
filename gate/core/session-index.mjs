@@ -22,6 +22,11 @@
  * debounced, so a burst of write-through upserts costs one write. Every write
  * path swallows its own failures: a Gate that cannot write this cache must still
  * serve sessions.
+ *
+ * `close()` is what makes the copy safe to shut down: it lands the coalesced
+ * write and then refuses to start another, because a refill that was still on
+ * the wire when the Gate closed would otherwise schedule one into a home whose
+ * Gate (and, in a test, whose temp directory) is already gone.
  */
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -123,6 +128,18 @@ export function createSessionIndex({
   /** Payloads waiting for the next write, keyed the same way. */
   const pending = new Map();
   let writeTimer = null;
+  /**
+   * Where shutdown is in its ordering. `open` arms the debounce; `closing`
+   * records what a write-through lands but arms no timer, because the last
+   * write is the one shutdown is about to make; `closed` records nothing — a
+   * write begun after close resolved races whatever removes the directory it
+   * would write into.
+   */
+  let phase = 'open';
+  /** The writes, serialized: each one waits for the one before it. */
+  let writing = Promise.resolve();
+  /** `close()` itself, so a second call joins it rather than starting over. */
+  let closing = null;
 
   function fileFor(key) {
     return join(dir, fileNameFor(key));
@@ -157,18 +174,39 @@ export function createSessionIndex({
   function schedule(key) {
     const entry = entries.get(key);
     if (!entry) return;
+    // Nothing may be armed or recorded once shutdown has finished: the copy's
+    // directory is not the Gate's to write into any more.
+    if (phase === 'closed') return;
     pending.set(key, {
       sessions: entry.sessions,
       fetchedLimit: entry.fetchedLimit,
       refreshedAt: entry.refreshedAt,
     });
-    if (writeTimer) return;
+    // While closing, the payload is kept for the final write `close()` is
+    // already making; arming a timer here is exactly the write that used to
+    // land after shutdown returned.
+    if (writeTimer || phase === 'closing') return;
     writeTimer = setTimeout(() => {
       writeTimer = null;
-      void writePending();
+      if (phase !== 'open') return;
+      void startWrite();
     }, writeDelayMs);
     // A pending write is never a reason for the Gate to stay alive.
     writeTimer.unref?.();
+  }
+
+  /**
+   * Run one coalesced write, after the one before it.
+   *
+   * Serialized because shutdown awaits this chain: a timer that fired a moment
+   * before `close()`, and the write `close()` itself makes, must not land two
+   * batches over the same file at once.
+   */
+  function startWrite() {
+    // A logger that throws must not turn the copy's write chain into a rejection
+    // nothing is waiting on; the write path already reports its own failures.
+    writing = writing.then(writePending, writePending).catch(() => undefined);
+    return writing;
   }
 
   async function writePending() {
@@ -267,6 +305,18 @@ export function createSessionIndex({
    */
   function note(key, writeThrough) {
     collecting.get(key)?.push(writeThrough);
+  }
+
+  /** Write the coalesced changes now, unless shutdown has already finished. */
+  async function flushNow() {
+    // After shutdown there is nothing left to write: a flush here would put a
+    // file back into a home whose Gate is gone.
+    if (phase === 'closed') return;
+    if (writeTimer) {
+      clearTimeout(writeTimer);
+      writeTimer = null;
+    }
+    await startWrite();
   }
 
   const api = {
@@ -435,12 +485,46 @@ export function createSessionIndex({
     },
 
     /** Write the coalesced changes now (shutdown, or a test that wants them). */
-    async flush() {
+    flush: flushNow,
+
+    /**
+     * Land the last coalesced write, then refuse to start another.
+     *
+     * `flush()` alone is not enough at shutdown: a refill that was still on the
+     * wire when the Gate closed lands its rows, replays the write-throughs that
+     * raced it, and SCHEDULES a write after the flush has returned. That write
+     * then lands in a home the Gate has already let go of — in the route tests,
+     * one whose temp directory was being removed, which failed the teardown with
+     * ENOTEMPTY over a test whose own assertions had passed. Closing removes the
+     * possibility rather than the symptom: after this returns no write can
+     * start, whatever lands.
+     *
+     * A write-through already running when close is called is part of the last
+     * write, not after it — the operator's own create, delete or rename must
+     * still survive a restart. What a refill lands afterwards is only the
+     * cache's rows, arriving too late to be the last word, and is dropped
+     * rather than written into a directory nobody owns any more.
+     */
+    async close() {
+      if (closing) return closing;
+      phase = 'closing';
       if (writeTimer) {
         clearTimeout(writeTimer);
         writeTimer = null;
       }
-      await writePending();
+      closing = (async () => {
+        // A write-through that has not reached `schedule()` yet would miss the
+        // write below. Its own work is local (it never asks the backend), so
+        // this waits on a file load, not on a slow host.
+        while (mutating.size) await Promise.allSettled([...mutating.values()]);
+        await flushNow();
+      })().finally(() => {
+        phase = 'closed';
+        // Anything a late refill recorded while the last write ran has no
+        // directory left to land in, and gets no second write.
+        pending.clear();
+      });
+      return closing;
     },
   };
   return api;

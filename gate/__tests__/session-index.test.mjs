@@ -425,3 +425,47 @@ test('a write that cannot land never reaches the caller', async () => {
   assert.equal((await unwritable.get('hermes-local|')).sessions[0].id, 's2');
   assert.ok(warnings.length > 0, 'and it says so rather than failing silently');
 });
+
+test('a refill that lands after close schedules no write into the directory', async () => {
+  const dir = await tempDir();
+  const index = createSessionIndex({ dir, writeDelayMs: 5 });
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const refreshing = index.refresh('hermes-local|', async () => {
+    await held;
+    return [row('late')];
+  }, { limit: 10 });
+
+  // The read is on the wire when the Gate closes — the shape that used to flush,
+  // return, and then have the refill schedule its write into a home whose temp
+  // directory was already being removed (ENOTEMPTY, in a test whose own
+  // assertions had passed).
+  await index.close();
+  release();
+  const filled = await refreshing;
+  assert.deepEqual(filled.sessions.map((entry) => entry.id), ['late'], 'the read still fills the copy in memory');
+
+  // Longer than the debounce: a write the late refill armed would have started
+  // by now. It must not, and a flush afterwards must not start one either.
+  await new Promise((resolve) => { setTimeout(resolve, 80); });
+  assert.deepEqual(await readdir(dir), [], 'no write was started after close');
+  await index.flush();
+  assert.deepEqual(await readdir(dir), [], 'and a flush after close writes nothing either');
+});
+
+test('close writes out a write-through that is still running when it is called', async () => {
+  const dir = await tempDir();
+  const index = createSessionIndex({ dir, writeDelayMs: 60_000 });
+  // A Gate shutting down right after the operator's own create: the write-through
+  // has not reached the debounce yet, so the shutdown write is the only thing
+  // that can still land it — and a change the operator just made must survive
+  // the restart, or the next list shows what they deleted/created away again.
+  const upserting = index.upsert('hermes-local|', row('ses_1'));
+  await index.close();
+  await upserting;
+
+  const names = await readdir(dir);
+  assert.equal(names.length, 1, `expected the write-through on disk, found ${names.join(', ') || 'nothing'}`);
+  const stored = JSON.parse(await readFile(join(dir, names[0]), 'utf8'));
+  assert.deepEqual(stored.sessions.map((entry) => entry.id), ['ses_1']);
+});

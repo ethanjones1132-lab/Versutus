@@ -5534,12 +5534,16 @@ export async function createGate(config = {}) {
     async close() {
       environmentService.approvals.close();
       await routineRegistry.stopAll();
-      // A coalesced index write must not be lost to a restart: a delete the
-      // operator just made would otherwise live only in this process, and the
-      // next list would answer from the copy and show it again. Bounded, because
-      // a filesystem that will not answer must not hold a shutdown open.
+      // Closing the copy lands its coalesced write and then seals it: a refill
+      // that was still on the wire when shutdown began would otherwise land its
+      // rows and schedule the write AFTER this returned, into a home the Gate had
+      // already let go of. A coalesced index write must not be lost to a restart
+      // either: a delete the operator just made would otherwise live only in this
+      // process, and the next list would answer from the copy and show it again.
+      // Bounded, because a filesystem that will not answer must not hold a
+      // shutdown open.
       await Promise.race([
-        sessionListIndex.flush(),
+        sessionListIndex.close(),
         new Promise((resolve) => {
           const timer = setTimeout(resolve, DEFAULT_SESSION_INDEX_FLUSH_MS);
           timer.unref?.();

@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rm, copyFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, copyFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,13 +20,13 @@ const settleCopies = [];
 
 afterEach(async () => {
   // A Gate's copy writes on a debounce, and a background refill lands its rows
-  // AND schedules that write AFTER `gate.close()` has returned: the read was
-  // already on the wire when shutdown flushed the copy. Removing the temp home
-  // here used to race that write — Windows hands the removal a directory that
-  // has just been given a file back, so the teardown failed with ENOTEMPTY over
-  // a test whose own assertions had passed. The harness waits for each copy to
-  // be quiet and lands its coalesced write BEFORE the home is removed; that
-  // ordering is the fix, and the assertions below are untouched.
+  // AND schedules that write. `gate.close()` seals the copy so that write can no
+  // longer start after it returns — that ordering is the fix, and it lives in
+  // session-index.mjs. This settle is the backstop: for a gate whose shutdown hit
+  // its bound with a read still held, and for a test that failed before it closed
+  // at all. Removing the temp home used to race the write — Windows hands the
+  // removal a directory that has just been given a file back, so the teardown
+  // failed with ENOTEMPTY over a test whose own assertions had passed.
   for (const settle of settleCopies.splice(0)) await settle();
   // `maxRetries` is a backstop, not the ordering: after a flush Windows can
   // still hold the directory for a moment while the rename over the write's
@@ -230,16 +230,14 @@ async function makeGate({
 }
 
 /**
- * Wait for one Gate's copy to be quiet, then land the write it scheduled.
+ * Wait for one Gate's copy to be quiet, then land any write it still holds.
  *
- * `gate.close()` flushes the copy, but it cannot flush what has not happened
- * yet: a refill the backend still owes lands its rows, replays the write-throughs
- * that raced it and schedules the coalesced write *after* close has returned.
- * The temp home used to be removed underneath that write, so the copy recreated
- * files inside a directory the teardown was deleting (ENOTEMPTY). This waits for
- * the reads the Gate started to come back — a read a test left held is let go
- * first, because a failed test never reaches its own `release()` — and only then
- * flushes, so the last thing the copy does happens before the home is removed.
+ * `gate.close()` closes the copy, which is what guarantees no write starts after
+ * it returns; this is the backstop for the cases shutdown cannot order — a read
+ * a test left held (a failed test never reaches its own `release()`), and a
+ * shutdown that hit its bound. It waits for the reads the Gate started to come
+ * back, then flushes, so the last thing the copy does happens before the home is
+ * removed.
  *
  * Bounded: a gate whose backend never answers must not hold teardown open.
  */
@@ -687,6 +685,45 @@ test('the copy is written out on shutdown, not left in the debounce window', asy
   const written = await readdir(join(gateHome, 'state', 'session-index'));
   assert.equal(written.length, 1, `expected the window on disk, found ${written.join(', ') || 'nothing'}`);
   assert.match(written[0], /\.json$/);
+});
+
+test('a refill that lands after close starts no write in the home', async () => {
+  // A short debounce, so a write the late refill scheduled would land inside
+  // this test rather than a minute after it. The test is about the ORDER, not
+  // about a delay hiding the write.
+  const { gate, hermes, gateHome } = await makeGate({
+    sessionReadBoundMs: 60,
+    sessionRefreshTimeoutMs: 5_000,
+    indexWriteDelayMs: 10,
+  });
+  const stateDir = join(gateHome, 'state', 'session-index');
+  const held = hermes.hold();
+  hermes.setRows([ROW('ses_late')]);
+
+  const cold = await listSessions(gate, '&limit=20');
+  assert.equal(cold.status, 502, 'the screen gave up while the refill stayed on the wire');
+  assert.equal(hermes.readsInFlight(), 1, 'and exactly that one read is still owed');
+
+  // Close with the read still on the wire: the refill lands its rows AFTER this
+  // returns, and that is the moment it used to schedule its coalesced write.
+  await gate.close();
+
+  // What close left on disk is the copy's last word. Now the refill lands, as one
+  // does when the backend finally answers. Any write it starts here is a write
+  // that started after the Gate returned.
+  const before = await readdir(stateDir).catch(() => []);
+  held.release();
+  await waitFor(() => hermes.readsInFlight() === 0, 'the held read to come back');
+  // Longer than the debounce: a write armed by the landing refill has fired.
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+
+  const after = await readdir(stateDir).catch(() => []);
+  assert.deepEqual(after, before, `a refill that lands after close must not write into the home: ${after.join(', ') || 'nothing'}`);
+  // And it is not there quietly under an existing window: no write of the late
+  // row happened at all.
+  for (const name of after) {
+    assert.equal((await readFile(join(stateDir, name), 'utf8')).includes('ses_late'), false);
+  }
 });
 
 test('a delete lands in the copy after a restart, where nothing is loaded yet', async () => {
