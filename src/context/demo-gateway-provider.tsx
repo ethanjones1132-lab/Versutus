@@ -88,34 +88,50 @@ function showcaseRoom(groupId: string): BotGroupRoom {
 export function DemoGatewayProvider({ children }: { children: React.ReactNode }) {
   const [selectedBotId, setSelectedBotId] = useState<string | undefined>(undefined);
   const [transcripts, setTranscripts] = useState<Record<string, ChatMessage[]>>(SHOWCASE_TRANSCRIPTS);
-  const [streamingId, setStreamingId] = useState<string | null>(null);
+  const [streamingByThread, setStreamingByThread] = useState<Record<string, string>>({});
   const [requestedSurface, setRequestedSurface] = useState<Value['requestedSurface']>(null);
   const [modelPicker, setModelPicker] = useState<Value['modelPicker']>({ visible: false, mode: 'default' });
   const [sessionSelector, setSessionSelector] = useState({ visible: false });
   const [currentSessionId, setCurrentSessionId] = useState<string | undefined>('s-brief');
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  // The think beat, held apart from the interval: while it is pending there is
-  // no interval to clear, so Stop and unmount need their own handle (DEMO-1).
-  const beat = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const streams = useRef<
+    Record<
+      string,
+      {
+        replyId: string;
+        timer: ReturnType<typeof setInterval> | null;
+        beat: ReturnType<typeof setTimeout> | null;
+      }
+    >
+  >({});
   const threadKey = selectedBotId ?? 'chat';
 
   useEffect(() => () => {
-    if (beat.current) clearTimeout(beat.current);
-    if (timer.current) clearInterval(timer.current);
+    for (const stream of Object.values(streams.current)) {
+      if (stream.beat) clearTimeout(stream.beat);
+      if (stream.timer) clearInterval(stream.timer);
+    }
+    streams.current = {};
   }, []);
 
-  const finishStream = useCallback(() => {
-    if (beat.current) clearTimeout(beat.current);
-    beat.current = null;
-    if (timer.current) clearInterval(timer.current);
-    timer.current = null;
-    setStreamingId(null);
-    setTranscripts((all) => {
-      const next: Record<string, ChatMessage[]> = {};
-      for (const [key, list] of Object.entries(all)) {
-        next[key] = list.map((message) => (message.streaming ? { ...message, streaming: false } : message));
-      }
+  const finishStream = useCallback((key: string) => {
+    const stream = streams.current[key];
+    if (!stream) return;
+    if (stream.beat) clearTimeout(stream.beat);
+    if (stream.timer) clearInterval(stream.timer);
+    delete streams.current[key];
+    setStreamingByThread((active) => {
+      const next = { ...active };
+      delete next[key];
       return next;
+    });
+    setTranscripts((all) => {
+      const list = all[key] ?? [];
+      return {
+        ...all,
+        [key]: list.map((message) =>
+          message.id === stream.replyId ? { ...message, streaming: false } : message,
+        ),
+      };
     });
   }, []);
 
@@ -123,14 +139,19 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
     async (text) => {
       const trimmed = text.trim();
       if (!trimmed) return 'empty';
-      // The beat is as much "busy" as the interval: a second send that enters
-      // before the first interval exists would otherwise both append a reply
-      // and overwrite the single timer ref, leaking the first interval (DEMO-2).
-      if (timer.current || beat.current) return 'busy';
+      // The beat is as much "busy" as the interval. Keep that guard per
+      // transcript so independent Bots can stream at the same time.
       const key = threadKey;
+      if (streams.current[key]) return 'busy';
       const now = Date.now();
       const replyId = `showcase-reply-${now}`;
       const words = chunks(SHOWCASE_REPLIES[key] ?? SHOWCASE_REPLIES.chat);
+      const stream = {
+        replyId,
+        timer: null as ReturnType<typeof setInterval> | null,
+        beat: null as ReturnType<typeof setTimeout> | null,
+      };
+      streams.current[key] = stream;
       setTranscripts((all) => ({
         ...all,
         [key]: [
@@ -139,14 +160,13 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
           { id: replyId, role: 'assistant', text: '', timestamp: now + 1, streaming: true },
         ],
       }));
-      setStreamingId(replyId);
+      setStreamingByThread((active) => ({ ...active, [key]: replyId }));
       let shown = 0;
-      // A short beat before the first word, like a model thinking. Held in a
-      // ref so Stop during the beat cancels it instead of letting a reply
-      // stream into a bubble the operator already settled (DEMO-1).
-      beat.current = setTimeout(() => {
-        beat.current = null;
-        timer.current = setInterval(() => {
+      // Each Bot owns its beat and interval, so switching surfaces doesn't
+      // transfer or cancel another Bot's pending response.
+      stream.beat = setTimeout(() => {
+        stream.beat = null;
+        stream.timer = setInterval(() => {
           shown += 2;
           const body = words.slice(0, shown).join('');
           setTranscripts((all) => ({
@@ -155,7 +175,7 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
               message.id === replyId ? { ...message, text: body } : message,
             ),
           }));
-          if (shown >= words.length) finishStream();
+          if (shown >= words.length) finishStream(key);
         }, 70);
       }, 650);
       return 'sent';
@@ -311,7 +331,7 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       connectGateway: settle,
       disconnectGateway: idle,
       sendChatInput,
-      stopStreaming: async () => finishStream(),
+      stopStreaming: async () => finishStream(threadKey),
       reloadHistory: settle,
       setupFromPcAddress: async () => ({ kind: 'connected' }),
       retryAutoConnect: settle,
@@ -396,10 +416,10 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
   const chat = useMemo<ChatSurfaceContextValue>(
     () => ({
       messages: transcripts[threadKey] ?? [],
-      isSending: streamingId !== null,
+      isSending: Boolean(streamingByThread[threadKey]),
       isCommandRunning: false,
     }),
-    [streamingId, threadKey, transcripts],
+    [streamingByThread, threadKey, transcripts],
   );
 
   return (
