@@ -121,8 +121,10 @@ test('a resolution that threw is never cached', async () => {
 
   assert.equal(await resolveVoiceBackend(manager, { sessionId: 's1', botId: 'scout' }, options), null);
   assert.equal(await resolveVoiceBackend(manager, { sessionId: 's1', botId: 'scout' }, options), null);
-  assert.equal(manager.calls.list, 4);
-  assert.equal(gets, 6, 'each attempt asked again, so a repaired environment is seen');
+  // A Bot resolution walks the environments that could own it once; there is
+  // no second, first-listed fallback to ask (VS-217).
+  assert.equal(manager.calls.list, 2);
+  assert.equal(gets, 4, 'each attempt asked again, so a repaired environment is seen');
 });
 
 test('clearing the cache forces the next resolution', async () => {

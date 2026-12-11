@@ -27,6 +27,13 @@ import { selectDefaultBackend } from '../backend-resolution.mjs';
 // operator stopped talking). So a call's thread is located first (`locate`):
 // the caller says which environment holds the session, and only a session no
 // environment claims falls through to the default.
+//
+// A Bot is not a default either. It names its environment (ADR 0016), so a
+// thread that asks for one is answered only by an environment whose `forBot`
+// accepts it; no owner is a refusal. The first-listed fallback is the bug
+// VS-217 cites: Claude Code sorts first on a typical Gate, has no Bots, and was
+// handed the call for a Hermes profile — a turn routed to a backend that does
+// not own the Bot in the request.
 
 /** Month names, so a call's title reads the same on a host without full ICU. */
 const TITLE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -114,8 +121,10 @@ export function clearVoiceBackendCache(backendManager) {
  *   the injected clock and lease length, for tests; `selection` is the Gate's
  *   readiness view, which makes an unscoped thread pick default-then-ready
  * @returns {Promise<object | null>} null when a pinned or Bot thread cannot
- *   resolve; an unscoped thread with `selection` and nothing ready throws a
- *   `no_voice_backend` error whose message names each candidate's state
+ *   resolve — including a Bot no attached environment owns, which is a refusal
+ *   and never the first-listed backend; an unscoped thread with `selection` and
+ *   nothing ready throws a `no_voice_backend` error whose message names each
+ *   candidate's state
  */
 export async function resolveVoiceBackend(backendManager, thread = {}, options = {}) {
   return (await resolveVoiceBackendScope(backendManager, thread, options))?.backend ?? null;
@@ -330,18 +339,7 @@ async function environmentHoldsSession(backendManager, id, sessionId) {
 /** The resolution itself: which backend a thread speaks to. */
 async function selectVoiceBackend(backendManager, { botId, backendId }, selection) {
   if (!backendId && !botId && selection) return selectReadyVoiceBackend(backendManager, selection);
-  if (botId && !backendId) {
-    for (const entry of await backendManager.list()) {
-      const candidate = await backendManager.get(entry.id).catch(() => null);
-      if (candidate && typeof candidate.forBot === 'function') {
-        try {
-          return { backend: await candidate.forBot(botId), backendId: entry.id };
-        } catch {
-          // try the next environment that can own the Bot
-        }
-      }
-    }
-  }
+  if (botId && !backendId) return selectBotVoiceBackend(backendManager, botId);
   if (!backendId && !botId) {
     // Without a readiness view (a caller that has no environment service):
     // the backend that sends and streams a turn in one call (Hermes) is the
@@ -361,6 +359,44 @@ async function selectVoiceBackend(backendManager, { botId, backendId }, selectio
   } catch {
     return null;
   }
+}
+
+/**
+ * The environment that owns a Bot, or a refusal — never a guess.
+ *
+ * The typed resolver asks the same question the same way (`findBotOwner`): an
+ * environment that answers `unknown_bot` does not own the Bot and the walk
+ * continues; any other refusal means it does own it but cannot route to it
+ * (no listen key, a model it will not run), so its own answer is the honest one
+ * and no sibling environment may answer instead.
+ *
+ * `null` when no attached environment accepts the Bot. That is a refusal, not a
+ * reason to try the first-listed backend: on a typical Gate that is Claude
+ * Code, which has no Bots at all, and answering a Hermes profile's call there
+ * sent the turn to a backend that does not own it (VS-217).
+ */
+async function selectBotVoiceBackend(backendManager, botId) {
+  for (const entry of await backendManager.list()) {
+    // A Bot-capable environment is asked; one that cannot have Bots is not
+    // started just to be told so. An unknown answer still gets its `forBot`
+    // checked, matching what the typed resolver does.
+    if (typeof backendManager.methodsOf === 'function') {
+      const methods = await backendManager.methodsOf(entry.id).catch(() => null);
+      if (methods && !methods.has('forBot')) continue;
+    }
+    const candidate = await backendManager.get(entry.id).catch(() => null);
+    if (!candidate || typeof candidate.forBot !== 'function') continue;
+    try {
+      return { backend: await candidate.forBot(botId), backendId: entry.id };
+    } catch (error) {
+      if (error?.code === 'unknown_bot') continue;
+      throw noVoiceBackend(
+        `${entry.id} owns Bot "${botId}" but could not route to it: ${error?.message ?? error}`,
+        error?.code ?? 'bot_refused',
+      );
+    }
+  }
+  return null;
 }
 
 /** Whether an environment can send and stream a turn in one call, learned
