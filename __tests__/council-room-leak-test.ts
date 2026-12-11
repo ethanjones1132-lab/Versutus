@@ -675,6 +675,49 @@ describe('the council screen never sends without a durable room record', () => {
     expect(mountedState.botGroups.deleteGroup).toHaveBeenCalledWith('late-room');
   });
 
+  test('a late room from a stopped round cannot take the second round\u2019s room', async () => {
+    await readyCouncil();
+    let resolveStale!: (value: { id: string; name: string; memberIds: string[] }) => void;
+    mountedState.botGroups.create.mockReturnValueOnce(new Promise((resolve) => { resolveStale = resolve; }));
+    // Round one is stopped while its create is still in flight, so its room
+    // only exists once a second round already has a room of its own.
+    await pressMounted('Compare');
+    await pressMounted('Stop');
+    await flushCouncil();
+    expect(mountedState.botGroups.deleteGroup).not.toHaveBeenCalled();
+
+    mountedState.botGroups.create.mockResolvedValueOnce({
+      id: 'room-2',
+      name: 'Council',
+      memberIds: ['scout', 'night'],
+    });
+    mountedState.botGroups.send.mockReturnValueOnce(new Promise<MountedRound>(() => undefined));
+    await pressMounted('Compare');
+    await flushCouncil();
+    expect(mountedState.botGroups.send).toHaveBeenCalledWith('room-2', { text: 'Compare notes.' });
+    expect(mountedLedger().map((record) => record.roomId)).toEqual(['room-2']);
+
+    // The first round's create resolves only now, while the second is sending.
+    await act(async () => {
+      resolveStale({ id: 'room-1', name: 'Council', memberIds: ['scout', 'night'] });
+    });
+    await flushCouncil();
+
+    // The stale round never sends, and its own room is cleaned rather than
+    // overwriting or clearing the room the second round is using.
+    expect(mountedState.botGroups.send).toHaveBeenCalledTimes(1);
+    expect(mountedState.botGroups.send).not.toHaveBeenCalledWith('room-1', expect.anything());
+    expect(mountedState.botGroups.deleteGroup).toHaveBeenCalledWith('room-1');
+    expect(mountedLedger().map((record) => record.roomId)).toEqual(['room-2']);
+
+    // The second round is still running, and Stop still takes its room back.
+    expect(mountedButton('Stop')).toBeTruthy();
+    await pressMounted('Stop');
+    await flushCouncil();
+    expect(mountedState.botGroups.deleteGroup).toHaveBeenCalledWith('room-2');
+    expect(mountedLedger()).toEqual([]);
+  });
+
   test('a full ledger refuses visibly, deletes the new room, and sends nothing', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {

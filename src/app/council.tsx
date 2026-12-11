@@ -136,8 +136,10 @@ export default function CouncilScreen() {
   // late failure and its late room from touching the screen.
   const roundRef = useRef(0);
   // The room a running round created, so Stop can delete it without waiting for
-  // a request it has already stopped listening to.
-  const liveRoomRef = useRef<string | undefined>(undefined);
+  // a request it has already stopped listening to. The round token travels with
+  // the room, so a stopped round's late create can never overwrite or clear a
+  // newer round's room (VS-205).
+  const liveRoomRef = useRef<{ token: number; roomId: string } | undefined>(undefined);
   // Reads carry a generation: a slow one that lands after a newer read is
   // dropped instead of overwriting it. A gateway switch takes one too, so a
   // read the previous gateway still owes never lands under the new one.
@@ -302,6 +304,24 @@ export default function CouncilScreen() {
     roundRef.current = token;
     const mine = () => roundRef.current === token;
     let roomId: string | undefined;
+    // Whether this round took the live-room slot. A round that was stopped (or
+    // bounded out) while its room was being created must not take or clear that
+    // slot — a newer round may already own it — but it still owes its own room's
+    // delete, which `settleRoom` below does.
+    let roomOwned = false;
+    let roomSettled = false;
+    // The room's delete belongs to the round that created it, exactly once.
+    // `roomOwned` tells the two ways the slot can already be somebody else's
+    // apart: this round handed the room to Stop (which deleted it), or the
+    // round had already been stopped when its room arrived (and no one else
+    // knows the room). Only the matching token may ever clear the slot.
+    const settleRoom = (id: string) => {
+      if (roomSettled) return;
+      roomSettled = true;
+      if (roomOwned && liveRoomRef.current?.token !== token) return;
+      if (liveRoomRef.current?.token === token) liveRoomRef.current = undefined;
+      dropRoom(id);
+    };
 
     // The bound. It cannot un-send the round, so it settles the screen: the
     // columns that landed stay, the rest say they have no answer, and the round
@@ -319,21 +339,29 @@ export default function CouncilScreen() {
             memberIds: targets.map((target) => target.botId),
           });
           roomId = room.id;
-          liveRoomRef.current = room.id;
+          // The slot is taken before the admission await, so Stop during that
+          // await still finds the room. Only a round that is still current may
+          // take it: a stale create landing after a newer round started must not
+          // overwrite that round's room, or the newer room becomes unstoppable.
+          roomOwned = mine();
+          if (roomOwned) liveRoomRef.current = { token, roomId: room.id };
           // Written before the send, so a process the OS kills mid-round leaves
           // a note the next mount can act on. A full ledger or a failed read or
           // write means the room is NOT durably recorded: the round must not be
           // sent, because a killed process would leak a room nothing sweeps.
           const admission = await notePendingRoom(roomLedger, room.id);
           if (!admission.recorded) {
+            // A round that never took the slot may already be past its own
+            // finally (a late create after Stop or the bound), so nothing else
+            // would delete the room it just made.
+            if (!roomOwned) settleRoom(room.id);
             throw new CouncilRoomNotRecordedError(admission.reason);
           }
           // Stopped (or bounded out) while the room was being created: nothing
-          // will read this round, so it is never sent and the room goes now
-          // rather than waiting to be swept.
+          // will read this round, so it is never sent. Its own room is still
+          // this round's to delete; the live slot, if any, is not.
           if (!mine()) {
-            liveRoomRef.current = undefined;
-            dropRoom(room.id);
+            settleRoom(room.id);
             return councilNoAnswerColumns(targets);
           }
           const round = await botGroups.send(room.id, { text });
@@ -379,10 +407,7 @@ export default function CouncilScreen() {
         inFlightRef.current = false;
       }
       const created = roomId;
-      if (created && liveRoomRef.current === created) {
-        liveRoomRef.current = undefined;
-        dropRoom(created);
-      }
+      if (created) settleRoom(created);
       void sweepPendingRooms(
         roomLedger,
         (id) => botGroups.deleteGroup(id),
@@ -402,9 +427,9 @@ export default function CouncilScreen() {
     inFlightRef.current = false;
     setSending(false);
     setNote(COUNCIL_STOPPED_NOTE);
-    const room = liveRoomRef.current;
+    const live = liveRoomRef.current;
     liveRoomRef.current = undefined;
-    if (room) dropRoom(room);
+    if (live) dropRoom(live.roomId);
   };
 
   const handlePressColumn = (column: CouncilColumn) => {
