@@ -16,9 +16,24 @@ import { createGate, createGateSessionIndex } from '../core/server.mjs';
 
 const kindModulePath = fileURLToPath(new URL('../core/capabilities/provider/kind.mjs', import.meta.url));
 const roots = [];
+const settleCopies = [];
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  // A Gate's copy writes on a debounce, and a background refill lands its rows
+  // AND schedules that write AFTER `gate.close()` has returned: the read was
+  // already on the wire when shutdown flushed the copy. Removing the temp home
+  // here used to race that write — Windows hands the removal a directory that
+  // has just been given a file back, so the teardown failed with ENOTEMPTY over
+  // a test whose own assertions had passed. The harness waits for each copy to
+  // be quiet and lands its coalesced write BEFORE the home is removed; that
+  // ordering is the fix, and the assertions below are untouched.
+  for (const settle of settleCopies.splice(0)) await settle();
+  // `maxRetries` is a backstop, not the ordering: after a flush Windows can
+  // still hold the directory for a moment while the rename over the write's
+  // `*.tmp` sibling settles. backend-model-route.test.mjs retries its removal
+  // for the same reason.
+  await Promise.all(roots.splice(0).map((root) =>
+    rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })));
 });
 
 const ROW = (id, extra = {}) => ({
@@ -56,16 +71,24 @@ function controllableBackend({ kind = 'hermes', bots = ['atlas'], listDelayMs = 
   const calls = [];
   const rows = [];
   let held = null;
+  // Session reads the Gate has started and not yet got back. A refill that is
+  // still on the wire is a copy that has not finished writing.
+  let readsInFlight = 0;
 
   const backend = {
     kind,
     async listSessions(limit, options = {}) {
       calls.push({ listSessions: limit ?? null, timeoutMs: options.timeoutMs });
-      if (held) await held.promise;
-      // A catalogue read that takes real time, which is the shape the exact-id
-      // lookup is not allowed to pay for.
-      if (listDelayMs) await new Promise((resolve) => { setTimeout(resolve, listDelayMs); });
-      return typeof limit === 'number' ? rows.slice(0, limit) : rows.slice();
+      readsInFlight += 1;
+      try {
+        if (held) await held.promise;
+        // A catalogue read that takes real time, which is the shape the exact-id
+        // lookup is not allowed to pay for.
+        if (listDelayMs) await new Promise((resolve) => { setTimeout(resolve, listDelayMs); });
+        return typeof limit === 'number' ? rows.slice(0, limit) : rows.slice();
+      } finally {
+        readsInFlight -= 1;
+      }
     },
     async createSession({ title } = {}) {
       calls.push({ createSession: title ?? null });
@@ -103,9 +126,27 @@ function controllableBackend({ kind = 'hermes', bots = ['atlas'], listDelayMs = 
     hold() {
       let release;
       const promise = new Promise((resolve) => { release = resolve; });
-      held = { promise };
-      return { release: () => { held = null; release(); } };
+      const handle = {
+        release: () => {
+          if (held?.promise === promise) held = null;
+          release();
+        },
+      };
+      held = { promise, release: handle.release };
+      return handle;
     },
+    /**
+     * Let go of a read a test left held, so the copy behind it can finish.
+     *
+     * Teardown only: a test that failed mid-assertion never reaches its own
+     * `release()`, and a read parked forever is a copy that keeps the temp home
+     * open behind it.
+     */
+    releaseHeld() {
+      held?.release();
+    },
+    /** How many session reads the Gate has started and not got back. */
+    readsInFlight: () => readsInFlight,
     /**
      * True while a held read is still open. An answer taken while this is true
      * did not wait on the backend: the copy answered it, and a path that asked
@@ -184,7 +225,41 @@ async function makeGate({
     sessionIndex,
     ...gateOptions,
   });
+  settleCopies.push(() => settleCopy({ hermes, index: sessionIndex }));
   return { gate, hermes, index: sessionIndex, environmentId, root, gateHome };
+}
+
+/**
+ * Wait for one Gate's copy to be quiet, then land the write it scheduled.
+ *
+ * `gate.close()` flushes the copy, but it cannot flush what has not happened
+ * yet: a refill the backend still owes lands its rows, replays the write-throughs
+ * that raced it and schedules the coalesced write *after* close has returned.
+ * The temp home used to be removed underneath that write, so the copy recreated
+ * files inside a directory the teardown was deleting (ENOTEMPTY). This waits for
+ * the reads the Gate started to come back — a read a test left held is let go
+ * first, because a failed test never reaches its own `release()` — and only then
+ * flushes, so the last thing the copy does happens before the home is removed.
+ *
+ * Bounded: a gate whose backend never answers must not hold teardown open.
+ */
+async function settleCopy({ hermes, index }) {
+  hermes.releaseHeld();
+  let quiet = 0;
+  for (let attempt = 0; attempt < 400 && quiet < 2; attempt += 1) {
+    // A macrotask barrier: the refill's continuation runs on microtasks, so a
+    // read that just returned has already scheduled its write by the time an
+    // immediate fires.
+    await new Promise((resolve) => setImmediate(resolve));
+    quiet = hermes.readsInFlight() === 0 ? quiet + 1 : 0;
+    if (!quiet) await new Promise((resolve) => { setTimeout(resolve, 5); });
+  }
+  // No timer is left waiting on a directory that is about to go.
+  await index.flush();
+  // And once more after a barrier: a write-through queued behind the copy can
+  // finish inside the flush above and schedule a write of its own.
+  await new Promise((resolve) => setImmediate(resolve));
+  await index.flush();
 }
 
 function auth(gate) {
