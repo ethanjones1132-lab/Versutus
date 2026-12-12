@@ -2696,6 +2696,34 @@ export async function createGate(config = {}) {
   }
 
   /**
+   * The models a provider itself declares, for a turn that names none.
+   *
+   * The v2 record is authoritative when the Gate has one: its legacy twin is a
+   * stale bootstrap copy whose `models[]` must never win (see `dispatchChat`).
+   * Only a provider with no v2 record reads its registry entry's list.
+   *
+   * A row the provider marks runnable is preferred, but a catalogue whose rows
+   * are all unavailable is still this provider's catalogue: the caller named
+   * this provider, so its own refusal is the honest answer — never another
+   * provider's model. Keyless and disabled providers are included for the same
+   * reason; their turn then fails on their own credentials, not someone else's.
+   */
+  function declaredModelsFor(providerId, snapshots) {
+    const snapshot = snapshots.find((item) => item?.id === providerId);
+    if (snapshot) {
+      const rows = snapshot.catalog?.models ?? [];
+      const runnable = rows
+        .filter((model) => model?.id && model.available !== false)
+        .map((model) => model.id);
+      return runnable.length > 0
+        ? runnable
+        : rows.map((model) => model?.id).filter(Boolean);
+    }
+    const legacy = state.providers.find((item) => item?.id === providerId);
+    return (legacy?.config?.models ?? []).filter((model) => typeof model === 'string' && model);
+  }
+
+  /**
    * Send a chat request to whichever component actually owns the provider's
    * credentials.
    *
@@ -5153,9 +5181,10 @@ export async function createGate(config = {}) {
 
         const snapshots = await listProvidersOrEmpty();
         // Only a provider that can answer contributes a model here: this list
-        // decides which provider the turn below is sent to, and a keyless one
-        // would turn a model-less send into a guaranteed 409. The snapshot
-        // already carries that verdict (see `providerOffersModels`).
+        // decides which provider an explicitly named model is sent to, and a
+        // keyless one would turn that turn into a guaranteed 409. The snapshot
+        // already carries that verdict (see `providerOffersModels`). It is not
+        // the source for a model-less turn; `declaredModelsFor` is.
         const advertised = snapshots
           .filter((snapshot) => providerOffersModels(snapshot))
           .flatMap((snapshot) => (
@@ -5192,8 +5221,15 @@ export async function createGate(config = {}) {
             }
           }
         }
-        if (!body.model && advertised[0]) {
-          body.model = advertised[0].modelId;
+        // A turn that names no model takes one from the provider it named, and
+        // from that provider's catalogue alone. Filling it from the first model
+        // ANY provider advertised is how a provider-scoped turn was answered by
+        // another provider's model before routing began (VS-214). A named
+        // provider whose catalogue declares nothing selects nothing here; the
+        // refusal below says so instead of borrowing a model.
+        if (!body.model && body.providerId) {
+          const declared = declaredModelsFor(body.providerId, snapshots);
+          if (declared.length > 0) body.model = declared[0];
         }
         const matches = advertised.filter((entry) => entry.modelId === body.model);
         if (body.providerId) {
@@ -5206,8 +5242,23 @@ export async function createGate(config = {}) {
             res.writeHead(404, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({
               error: {
-                message: `Model "${body.model}" is not on this Gate's providers or any of its environments. Pick another model.`,
+                message: body.model
+                  ? `Model "${body.model}" is not on this Gate's providers or any of its environments. Pick another model.`
+                  : `Provider "${body.providerId}" is not one of this Gate's providers, and this chat names no model to route through an attached environment. Pick a model.`,
                 code: 'unknown_provider',
+              },
+            }));
+            return;
+          }
+          // A named provider with an empty catalogue has nothing to send. A
+          // turn cannot be borrowed from another provider's first model — that
+          // is the cross-provider answer VS-214 fixed — so say what is missing.
+          if (!body.model) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+              error: {
+                message: `Provider "${body.providerId}" declares no model to send this chat to. Pick a model.`,
+                code: 'model_required',
               },
             }));
             return;
