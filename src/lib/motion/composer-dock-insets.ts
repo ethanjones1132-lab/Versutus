@@ -20,9 +20,3 @@ export function composerDockPaddingBottom(input: {
   const lift = hasKeyboard ? Math.max(0, keyboardHeight - inset) : inset;
   return safeBase + lift;
 }
-
-export function composerKeyboardLiftForTest(keyboardHeight: number, bottomInset: number): number {
-  const inset = Number.isFinite(bottomInset) && bottomInset > 0 ? bottomInset : 0;
-  if (!Number.isFinite(keyboardHeight) || keyboardHeight <= 0) return inset;
-  return Math.max(0, keyboardHeight - inset);
-}

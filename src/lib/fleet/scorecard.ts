@@ -223,7 +223,7 @@ export function filterRunsByBot(
  * - A finish past `now` is a placeholder rather than an end this device
  *   reached, and a finish at or before its own start is no span at all — the
  *   same discipline `buildHomeBriefing` applies to a finish that lies past its
- *   clock (`briefing.ts:47-49`).
+ *   clock (`src/lib/home/briefing.ts`, the `run.finishedAt <= now` guard).
  * - A `startedAt`/`finishedAt` a read cannot trust as a number is not a span
  *   either, so a half-shaped row cannot put a `NaN` into the answer.
  *

@@ -8,30 +8,20 @@
 // sheetMaxHeight minus header/search chrome keeps it scrollable inside the
 // sheet, matching the slash palette fix.
 
-import { sheetMaxHeight } from './sheet-height';
+import { sheetListMaxHeight, type SheetListHeightInput } from './sheet-list-height';
 
 export const THREAD_CONFIG_LIST_MAX_HEIGHT = 380;
 export const THREAD_CONFIG_LIST_MIN_HEIGHT = 120;
 // Chrome inside the sheet that the list must leave room for:
 // eyebrow (~26) + title (~28) + switcher row (~32 + gap 8) + search/newRow
-// TextField (~48 + margin) + gaps/padding (~20) ≈ 130. Use 120 as a
-// conservative round that still leaves breathing room on 640+IME.
-export const THREAD_CONFIG_CHROME = 120;
+// TextField (~48 + margin) + gaps/padding (~20) ≈ 130. The whole estimate is
+// the budget: the old 120 let the list run 10px under the sheet's lower edge.
+export const THREAD_CONFIG_CHROME = 130;
 
-export function threadConfigListMaxHeight(input: {
-  windowHeight: number;
-  insetTop?: number;
-  insetBottom?: number;
-  keyboardHeight?: number;
-}): number {
-  const { windowHeight, insetTop = 0, insetBottom = 0, keyboardHeight = 0 } = input;
-  const sheet = sheetMaxHeight({
-    windowHeight,
-    insetTop,
-    insetBottom,
-    keyboardHeight,
+export function threadConfigListMaxHeight(input: SheetListHeightInput): number {
+  return sheetListMaxHeight(input, {
+    chrome: THREAD_CONFIG_CHROME,
+    minimum: THREAD_CONFIG_LIST_MIN_HEIGHT,
+    maximum: THREAD_CONFIG_LIST_MAX_HEIGHT,
   });
-  const available = sheet - THREAD_CONFIG_CHROME;
-  const bounded = Math.min(THREAD_CONFIG_LIST_MAX_HEIGHT, available);
-  return Math.max(THREAD_CONFIG_LIST_MIN_HEIGHT, Math.round(bounded));
 }

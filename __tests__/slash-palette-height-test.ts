@@ -4,6 +4,7 @@ import {
   PALETTE_LIST_MIN_HEIGHT,
   paletteListMaxHeight,
 } from '@/lib/motion/slash-palette-height';
+import { sheetMaxHeight } from '@/lib/motion/sheet-height';
 
 declare const __dirname: string;
 
@@ -50,6 +51,29 @@ test('palette list bounded by windowHeight minus keyboard and chrome', () => {
   // chrome leaves breathing room; list must not push past sheet ceiling
   expect(h).toBeLessThanOrEqual(windowHeight - keyboardHeight - 50);
   void PALETTE_CHROME;
+});
+
+test('palette list leaves the sheet its full chrome, not six pixels less', () => {
+  // The chrome estimate is the list's budget: 116 left the list 6px past the
+  // sheet's lower edge, clipping its last row while the keyboard was open.
+  expect(PALETTE_CHROME).toBe(122);
+  const sheet = sheetMaxHeight({ windowHeight: 640, insetTop: 24, insetBottom: 42, keyboardHeight: 270 });
+  expect(paletteListMaxHeight({ windowHeight: 640, insetTop: 24, insetBottom: 42, keyboardHeight: 270 })).toBe(
+    sheet - PALETTE_CHROME,
+  );
+});
+
+test('both sheet lists share one clamping rule', () => {
+  // A hand-copied body is how the two chrome budgets drifted apart; the rule
+  // lives in sheet-list-height.ts and each list supplies only its constants.
+  for (const file of ['slash-palette-height.ts', 'thread-config-list-height.ts']) {
+    const src = readSource('src', 'lib', 'motion', file);
+    expect(src).toContain('sheetListMaxHeight(');
+    expect(src).toContain("from './sheet-list-height'");
+    // The old body imported and called sheetMaxHeight itself: the comment may
+    // name it, the import may not.
+    expect(src).not.toContain("from './sheet-height'");
+  }
 });
 
 test('palette list never collapses below minimum on tiny or bad window', () => {

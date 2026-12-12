@@ -1,4 +1,4 @@
-import { COMPOSER_DOCK_BASE_PADDING, composerDockPaddingBottom, composerKeyboardLiftForTest } from '@/lib/motion/composer-dock-insets';
+import { COMPOSER_DOCK_BASE_PADDING, composerDockPaddingBottom } from '@/lib/motion/composer-dock-insets';
 import { composerKeyboardLift } from '@/lib/motion/keyboard-lift';
 
 test('android inset 42 hidden => dock >=50 (8 + inset)', () => {
@@ -8,7 +8,6 @@ test('android inset 42 hidden => dock >=50 (8 + inset)', () => {
   expect(composerDockPaddingBottom({ platform: 'android', insetBottom: 42 })).toBeGreaterThanOrEqual(50);
   // lift itself when hidden is the inset
   expect(composerKeyboardLift(0, 42)).toBe(42);
-  expect(composerKeyboardLiftForTest(0, 42)).toBe(42);
 });
 
 test('android hidden with zero or invalid inset stays at base', () => {
@@ -54,6 +53,16 @@ test('invalid base falls back to default', () => {
   expect(composerDockPaddingBottom({ platform: 'android', insetBottom: 10, base: -5 })).toBe(
     COMPOSER_DOCK_BASE_PADDING + 10,
   );
+});
+
+test('the dock lift has no test-only copy; the production export is what is tested', () => {
+  const fs = require('fs');
+  const src = fs.readFileSync('src/lib/motion/composer-dock-insets.ts', 'utf8');
+  // A line-for-line copy under a ForTest name exercises the copy, not the
+  // worklet production calls, and the two can drift.
+  expect(src).not.toMatch(/ForTest/);
+  expect(composerKeyboardLift(270, 42)).toBe(228);
+  expect(composerKeyboardLift(16, 42)).toBe(0);
 });
 
 test('composer file wires lift via ComposerKeyboardLift with dock styles', () => {

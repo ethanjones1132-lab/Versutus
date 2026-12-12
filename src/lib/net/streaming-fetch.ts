@@ -102,7 +102,16 @@ function urlOf(input: RequestInfo | URL): string {
 }
 
 export const streamingFetch: typeof globalThis.fetch = (input, init) => {
-  const fetchImpl = resolveFetch();
+  let fetchImpl: typeof globalThis.fetch;
+  try {
+    fetchImpl = resolveFetch();
+  } catch (error) {
+    // `resolveFetch` reports a misconfiguration by throwing, but this function is
+    // typed as `fetch` and so owes its caller a promise. A synchronous throw here
+    // escapes a caller that only chains `.catch` on the returned promise — the
+    // error would land outside the call site instead of in its handler.
+    return Promise.reject(error);
+  }
   const url = urlOf(input);
   return withHostLookupRetry(url, alternateIpv4ByHost.get(hostnameOf(url)) ?? [], (candidate) =>
     candidate === url ? fetchImpl(input, init) : fetchImpl(candidate, init),

@@ -43,6 +43,24 @@ describe('the saved-gateway handshake', () => {
     expect(state.statusLine).toBe('Connecting to Home…');
   });
 
+  test('a rival attempt with no name names the rival, never the tapped gateway', () => {
+    // The caller passes the raw activeGateway.name, so a gateway whose name is
+    // absent or blank must still be named by its id: the tapped gateway's name
+    // would say the attempt belongs to a PC that does not hold it.
+    for (const activeGatewayName of [undefined, '', '   ']) {
+      const state = gatewayHandshake({
+        gatewayName: 'Travel',
+        gatewayId: 'gw-travel',
+        connectedGatewayId: null,
+        activeGatewayId: 'gw-home',
+        activeGatewayName,
+        status: 'connecting',
+      });
+      expect(state.canConnect).toBe(false);
+      expect(state.statusLine).toBe('Connecting to gw-home…');
+    }
+  });
+
   test('a failed handshake names the reason and lets the operator retry', () => {
     const state = gatewayHandshake({
       gatewayName: 'Travel',

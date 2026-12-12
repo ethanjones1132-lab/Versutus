@@ -117,7 +117,6 @@ async function persistExpoPushToken(token: string): Promise<void> {
   }
 }
 
-/** Hand one token to the Gate under the paired device's own grant. */
 /**
  * This device's stable id for the Gate's push rows.
  *
@@ -140,6 +139,7 @@ export async function pushDeviceParams(): Promise<{ deviceId: string }> {
   }
 }
 
+/** Hand one token to the Gate under the paired device's own grant. */
 export async function registerWithGate(rpc: Rpc, token: string, profileKey?: string): Promise<void> {
   await rpc.rpcRequest('notifications.register', {
     expoPushToken: token,

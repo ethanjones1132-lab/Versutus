@@ -61,7 +61,14 @@ export function gatewayHandshake(input: GatewayHandshakeInput): GatewayHandshake
   // the gateway the attempt belongs to — its own name for this gateway's
   // attempt, the rival's name otherwise.
   if (activeGatewayId && (status === 'connecting' || status === 'reconnecting' || status === 'pairing')) {
-    const name = activeGatewayId === gatewayId ? gatewayName : (activeGatewayName ?? gatewayName);
+    // The rival's own name, normalised the way the caller normalises the tapped
+    // gateway's name: a missing or blank name falls back to the rival's id, never
+    // to the tapped gateway's name — that line would say the attempt belongs to
+    // a PC that does not hold it.
+    const name =
+      activeGatewayId === gatewayId
+        ? gatewayName
+        : (activeGatewayName?.trim() || activeGatewayId);
     return { canConnect: false, statusLine: attemptCopy(status, name) };
   }
 

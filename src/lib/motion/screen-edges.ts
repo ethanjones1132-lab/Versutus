@@ -3,8 +3,10 @@
  *
  * `hasDock` means the screen owns a bottom chrome of its own (composer,
  * sticky dock). Those screens need Screen's bottom edge so the chrome clears
- * the home indicator. Screens without a dock also take the bottom edge now
- * that NativeTabs no longer owns it — the drawer does not inset content.
+ * the home indicator. A screen without a dock takes only the top edge on iOS
+ * and Android: the bottom is its own to pad (Screen draws no dock there), which
+ * is why the `hasDock: false` branch below returns `['top']` on those
+ * platforms. Web keeps both edges.
  *
  * `hasDock: false` is retained for callers that still opt out of bottom
  * padding (e.g. a nested surface that pads itself), but the default for

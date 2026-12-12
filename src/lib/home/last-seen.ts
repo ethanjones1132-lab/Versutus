@@ -11,8 +11,14 @@ import { keyValueStorage } from '@/lib/storage/key-value';
 
 export const LAST_SEEN_KEY_PREFIX = 'versutus:last-seen:';
 
+/**
+ * One key per gateway, normalised in one place. A stamped id is trimmed, so a
+ * read or a clear that kept the raw string would name a different key: the
+ * digest would report "never" for a gateway that was stamped, and a deleted
+ * gateway's stamp would survive the clear forever.
+ */
 function lastSeenKey(gatewayId: string): string {
-  return `${LAST_SEEN_KEY_PREFIX}${gatewayId}`;
+  return `${LAST_SEEN_KEY_PREFIX}${gatewayId.trim()}`;
 }
 
 /**

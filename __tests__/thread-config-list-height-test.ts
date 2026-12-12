@@ -62,6 +62,16 @@ test('thread config list bounded by sheet ceiling minus chrome', () => {
   expect(h).toBeGreaterThanOrEqual(THREAD_CONFIG_LIST_MIN_HEIGHT);
 });
 
+test('thread config list leaves the sheet its full 130px chrome', () => {
+  // The chrome estimate is the list's budget: 120 let the list run 10px under
+  // the sheet's lower edge while the keyboard was open.
+  expect(THREAD_CONFIG_CHROME).toBe(130);
+  const sheet = sheetMaxHeight({ windowHeight: 640, insetTop: 24, insetBottom: 42, keyboardHeight: 270 });
+  expect(
+    threadConfigListMaxHeight({ windowHeight: 640, insetTop: 24, insetBottom: 42, keyboardHeight: 270 }),
+  ).toBe(sheet - THREAD_CONFIG_CHROME);
+});
+
 test('thread config list never collapses below minimum on tiny or bad window', () => {
   expect(threadConfigListMaxHeight({ windowHeight: 640, insetTop: 24, insetBottom: 42, keyboardHeight: 320 }))
     .toBeGreaterThanOrEqual(THREAD_CONFIG_LIST_MIN_HEIGHT);

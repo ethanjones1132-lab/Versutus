@@ -266,6 +266,32 @@ describe('syncRunActivities', () => {
     expect(started[0].end).toHaveBeenCalledTimes(1);
   });
 
+  test('an ending the device refuses stays in hand, so a later pass retries it', async () => {
+    const { target, started } = fakeTarget();
+    await syncRunActivities([updateOf(run())], async () => target);
+    started[0].end.mockRejectedValueOnce(new Error('ActivityKit refused the ending'));
+
+    await syncRunActivities([retireOf(run({ status: 'complete' }))], async () => target);
+    expect(started[0].end).toHaveBeenCalledTimes(1);
+
+    // Dropping the entry before the device accepted the ending would orphan the
+    // activity: the sweep only ends instances this process does not hold, so
+    // nothing here would ever ask again.
+    await syncRunActivities([], async () => target);
+    expect(started[0].end).toHaveBeenCalledTimes(2);
+  });
+
+  test('a disappeared run whose ending is refused is retried rather than forgotten', async () => {
+    const { target, started } = fakeTarget();
+    await syncRunActivities([updateOf(run())], async () => target);
+    started[0].end.mockRejectedValueOnce(new Error('ActivityKit refused the ending'));
+
+    await syncRunActivities([], async () => target);
+    await syncRunActivities([], async () => target);
+
+    expect(started[0].end).toHaveBeenCalledTimes(2);
+  });
+
   test('a run that is already over when it is listed starts nothing', async () => {
     const { target, start } = fakeTarget();
     await syncRunActivities([retireOf(run({ status: 'failed' }))], async () => target);

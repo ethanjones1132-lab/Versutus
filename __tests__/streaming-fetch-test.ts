@@ -295,10 +295,25 @@ describe('before any installation', () => {
     };
   }
 
-  test('a device-class global fails named instead of returning a body-less response', () => {
+  test('a device-class global fails named instead of returning a body-less response', async () => {
     const restoreGlobals = useDeviceClassGlobals();
     try {
-      expect(() => streamingFetch('http://x.test')).toThrow(/installStreamingFetch/);
+      await expect(streamingFetch('http://x.test')).rejects.toThrow(/installStreamingFetch/);
+    } finally {
+      restoreGlobals();
+    }
+  });
+
+  test('the misconfiguration is a rejected promise, never a synchronous throw', async () => {
+    // The function is typed as `fetch`, so a caller may chain `.catch` on its
+    // answer without a try/catch; a synchronous throw escapes that handler.
+    const restoreGlobals = useDeviceClassGlobals();
+    try {
+      let answered: Promise<Response> | undefined;
+      expect(() => {
+        answered = streamingFetch('http://x.test');
+      }).not.toThrow();
+      await expect(answered).rejects.toThrow(/installStreamingFetch/);
     } finally {
       restoreGlobals();
     }

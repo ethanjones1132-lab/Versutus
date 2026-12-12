@@ -112,3 +112,22 @@ describe('clearLastSeen', () => {
     expect(AsyncStorage.removeItem).toHaveBeenCalledWith('versutus:last-seen:gw-1');
   });
 });
+
+describe('one normalised key', () => {
+  test('a padded gateway id stamps, reads and clears the same key', async () => {
+    // stampLastSeen trimmed; the read and the clear did not, so a padded id was
+    // stamped and then reported as "never" and never removed.
+    (AsyncStorage.setItem as jest.Mock).mockClear();
+    (AsyncStorage.removeItem as jest.Mock).mockClear();
+    await stampLastSeen('  gw-1  ', 1757400000000);
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith('versutus:last-seen:gw-1', '1757400000000');
+
+    (AsyncStorage.getItem as jest.Mock).mockClear();
+    (AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce('1757400000000');
+    expect(await readLastSeen('  gw-1  ')).toEqual({ state: 'ok', at: 1757400000000 });
+    expect(AsyncStorage.getItem).toHaveBeenCalledWith('versutus:last-seen:gw-1');
+
+    await clearLastSeen('  gw-1  ');
+    expect(AsyncStorage.removeItem).toHaveBeenCalledWith('versutus:last-seen:gw-1');
+  });
+});

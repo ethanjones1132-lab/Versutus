@@ -144,8 +144,11 @@ export async function syncRunActivities(
 
     try {
       if (step.edge === 'end') {
-        held.delete(runId);
         await entry.instance.end(undefined, entry.props);
+        // Dropped only once the device accepted the ending. A refused end that
+        // had already left the map is an activity nothing would retry: the sweep
+        // only ends instances this process does not hold, and it has run.
+        held.delete(runId);
         continue;
       }
       live.add(runId);
@@ -155,7 +158,10 @@ export async function syncRunActivities(
       // back what was actually displayed, never props it refused.
       entry.props = step.props;
     } catch {
-      // The activity keeps the reading it already holds.
+      // The activity keeps the reading it already holds; a refused ending keeps
+      // its entry so a later pass asks again. `live` only stops this pass from
+      // asking a second time.
+      if (step.edge === 'end') live.add(runId);
     }
   }
 
@@ -163,11 +169,11 @@ export async function syncRunActivities(
   // so nothing is left on the Lock Screen for a run nobody is following.
   for (const [runId, entry] of [...held]) {
     if (live.has(runId)) continue;
-    held.delete(runId);
     try {
       await entry.instance.end(undefined, entry.props);
+      held.delete(runId);
     } catch {
-      // best-effort, as above
+      // Kept in the map so the next pass retries the ending, as above.
     }
   }
 
