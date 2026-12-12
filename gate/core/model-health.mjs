@@ -87,8 +87,22 @@ export function createModelHealth({
   let timer = null;
   let chain = Promise.resolve();
   let dirty = false;
+  /**
+   * Whether shutdown has happened. A write armed before `close()` lands as part
+   * of it; nothing is armed afterwards.
+   *
+   * Without this, a failure recorded by the last turn of a test — or of a Gate
+   * being shut down — scheduled a write 250 ms later. That write ran `mkdir` on
+   * the health file's directory and put the file back into a Gate home whose
+   * Gate (and, in a test, whose temp directory) had already been removed, which
+   * is how a test's own teardown failed with ENOTEMPTY under suite load while
+   * its assertions had passed.
+   */
+  let closed = false;
+  /** `close()` itself, so a second call joins it rather than starting over. */
+  let closing = null;
 
-  return { verdict, recordSuccess, recordFailure, size: () => entries.size };
+  return { verdict, recordSuccess, recordFailure, close: closeNow, size: () => entries.size };
 
   /** What the catalogue should do about `key`, or null when it is fine. */
   function verdict(key) {
@@ -173,6 +187,9 @@ export function createModelHealth({
   }
 
   function schedulePersist() {
+    // Nothing may be armed once shutdown has finished: the health file's
+    // directory is not the Gate's to write into any more.
+    if (closed) return;
     dirty = true;
     if (!file || timer) return;
     timer = setTimeout(() => {
@@ -188,5 +205,35 @@ export function createModelHealth({
     const models = Object.fromEntries(entries);
     await mkdir(dirname(file), { recursive: true }).catch(() => {});
     await writeFileAtomic(file, JSON.stringify({ models }, null, 2), { encoding: 'utf8' });
+  }
+
+  /**
+   * Land the coalesced write, then refuse to start another.
+   *
+   * Called from the Gate's shutdown, for the same reason the session-index copy
+   * is closed there: a turn the Gate was still finishing records its verdict
+   * through a timer, and a timer that fires after `close()` returned would
+   * recreate the directory this table lives in, racing whatever removes it.
+   * The table is a hint, so a write that cannot land is swallowed rather than
+   * failing a shutdown — but it is settled here, not left in flight.
+   */
+  async function closeNow() {
+    if (closing) return closing;
+    closed = true;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    closing = (async () => {
+      // Whatever was already writing is the first half of the last write. A
+      // verdict recorded before close left `dirty` set — and its timer cleared
+      // above — for the second half; one recorded after close is kept in memory
+      // only, because the directory is not the Gate's any more.
+      await chain.catch(() => undefined);
+      if (!dirty) return;
+      chain = chain.then(write, write).catch(() => undefined);
+      await chain;
+    })();
+    return closing;
   }
 }

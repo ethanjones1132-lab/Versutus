@@ -5534,6 +5534,13 @@ export async function createGate(config = {}) {
     async close() {
       environmentService.approvals.close();
       await routineRegistry.stopAll();
+      // The health table coalesces its write on a timer, so shutdown lands it
+      // and seals it here, for the same reason the copy below is closed: a
+      // verdict recorded by a turn that was still finishing must not create a
+      // `model-health.json` — and the home directory around it — after this
+      // returns. Its single atomic write is bounded by atomic-file's own retry
+      // loop, so this cannot hold a shutdown open.
+      await modelHealth.close();
       // Closing the copy lands its coalesced write and then seals it: a refill
       // that was still on the wire when shutdown began would otherwise land its
       // rows and schedule the write AFTER this returned, into a home the Gate had

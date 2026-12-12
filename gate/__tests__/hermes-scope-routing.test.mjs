@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, copyFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, copyFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -296,4 +296,40 @@ test('a chat that names no Bot, backend or model is refused clearly instead of g
   } finally {
     await gate.close();
   }
+});
+
+// The health table keeps score of refused turns and writes its file 250 ms
+// after the last one, so a Gate shut down straight after two refusals used to
+// return with that write still armed. It then recreated this home — `mkdir` on
+// the directory the file lives in — while the test was removing it, which is
+// the ENOTEMPTY this file's teardown failed with under the full selection. The
+// home must stay gone once `close()` has returned.
+test('closing the Gate settles its health write before the home is removed', async () => {
+  const refusal = 'HTTP 404: not found';
+  const { gate, gateHome } = await makeGate({ sendText: refusal });
+  const ask = () => fetch(`${base(gate)}/v1/chat/completions`, {
+    method: 'POST',
+    headers: auth(gate),
+    body: JSON.stringify({
+      bot: 'default',
+      model: 'opencode-go-session/deepseek-v4-flash',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  try {
+    // Two refused turns hide the model, which is the write this guards.
+    await ask();
+    await ask();
+  } finally {
+    await gate.close();
+  }
+
+  // Shutdown lands the health file before it returns: this is the write that
+  // used to stay armed past close().
+  await stat(join(gateHome, 'model-health.json'));
+  await rm(gateHome, { recursive: true, force: true });
+  // Longer than the table's 250 ms debounce: a write still armed when close
+  // returned would have recreated the home by now.
+  await new Promise((resolve) => { setTimeout(resolve, 400); });
+  await assert.rejects(() => stat(gateHome), { code: 'ENOENT' }, 'nothing may recreate a home close() let go of');
 });

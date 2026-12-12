@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -209,6 +209,47 @@ test('a refused turn is written down in one file write, not one per failure', as
 
   await waitFor(async () => JSON.parse(await readFile(file, 'utf8')).models?.[KEY]?.failures === 5);
   assert.equal(health.verdict(KEY).failures, 5);
+});
+
+test('close lands the pending verdict and leaves no write to recreate a removed home', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gate-modelhealth-close-'));
+  roots.push(dir);
+  const file = join(dir, 'model-health.json');
+  const health = createModelHealth({ file, writeDelayMs: 250 });
+  health.recordFailure(KEY, 'HTTP 404: not found');
+  health.recordFailure(KEY, 'HTTP 404: not found');
+
+  // Shutdown lands the coalesced write — a verdict from the last turn is worth
+  // keeping across a restart...
+  await health.close();
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).models[KEY].failures, 2);
+
+  // ...and the home is then removed, exactly as a Gate home or a test's temp
+  // directory is. A write still armed for 250 ms later would run `mkdir` on that
+  // home and put the file back, which is what failed the scope-routing test's
+  // teardown with ENOTEMPTY under the full selection.
+  await rm(dir, { recursive: true, force: true });
+  await new Promise((resolve) => { setTimeout(resolve, 400); });
+  await assert.rejects(() => stat(dir), { code: 'ENOENT' }, 'nothing may recreate a home the Gate let go of');
+});
+
+test('a verdict recorded after close is answered from memory and never written', async () => {
+  const file = await stateFile();
+  const health = createModelHealth({ file, writeDelayMs: 1 });
+  health.recordFailure(KEY, 'HTTP 404: not found');
+  await health.close();
+
+  // A turn the Gate was still finishing when it closed records its verdict
+  // afterwards. The table still answers for it in this process, but the file is
+  // not the Gate's to write any more.
+  const late = 'hermes-local|late/model';
+  health.recordFailure(late, 'HTTP 404: not found');
+  health.recordFailure(late, 'HTTP 404: not found');
+  await new Promise((resolve) => { setTimeout(resolve, 60); });
+
+  assert.equal(health.verdict(late)?.failing, true, 'the closed table still answers in memory');
+  const written = JSON.parse(await readFile(file, 'utf8'));
+  assert.deepEqual(Object.keys(written.models), [KEY], 'and did not write into the closed home');
 });
 
 /**
