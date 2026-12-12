@@ -3,11 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { DeviceIdRow } from '@/components/device-id-row';
-import { Card, PressableScale, Text } from '@/components/ui';
+import { Card, PressableScale, Text, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
 import type { PairingDetails } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
+import { useGateway } from '@/context/gateway-provider';
 
 // One kind per row: the list and approve commands used to share 'cmd', so
 // copying either lit "Copied" on both rows. The device id keeps 'id', the kind
@@ -51,6 +52,10 @@ export function PairingPanel({
   pairingDetails?: PairingDetails | null;
 }) {
   const tokens = useTokens();
+  const { submitPairingCode } = useGateway();
+  const [code, setCode] = useState('');
+  const [codeMessage, setCodeMessage] = useState('');
+  const [submittingCode, setSubmittingCode] = useState(false);
   const [copied, setCopied] = useState<CopyKind | null>(null);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const gatePairing = pairingDetails?.remediationHint?.includes('node gate/cli.mjs') ?? false;
@@ -75,6 +80,28 @@ export function PairingPanel({
       setCopied(null);
     }, 2000);
   }, []);
+
+  const submitCode = useCallback(async () => {
+    const normalizedCode = code.replace(/[\s-]/g, '').toUpperCase();
+    if (!normalizedCode) {
+      setCodeMessage('Enter the code printed by the Gate.');
+      return;
+    }
+    setSubmittingCode(true);
+    setCodeMessage('');
+    try {
+      const result = await submitPairingCode(normalizedCode);
+      if (result.status === 'code-rejected') {
+        setCodeMessage('Wrong or expired code — ask the Gate to run pair open again.');
+      } else if (result.status === 'granted') {
+        setCodeMessage('Code accepted. Connecting…');
+      }
+    } catch {
+      setCodeMessage('Could not check the code. Check the Gate connection and try again.');
+    } finally {
+      setSubmittingCode(false);
+    }
+  }, [code, submitPairingCode]);
 
   useEffect(
     () => () => {
@@ -101,6 +128,28 @@ export function PairingPanel({
       <Text color="tertiary" variant="caption">
         Or run: node gate/cli.mjs pair list
       </Text>
+      {gatePairing ? (
+        <View style={styles.step}>
+          <Text variant="caption" color="secondary">Enter the code the Gate printed (e.g. ABCD-2345)</Text>
+          <TextField
+            accessibilityLabel="Pairing code printed by the Gate"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            editable={!submittingCode}
+            onChangeText={setCode}
+            placeholder="ABCD-2345"
+            value={code}
+          />
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Submit pairing code"
+            onPress={() => void submitCode()}
+            disabled={submittingCode}>
+            <Text variant="caption" color="secondary">{submittingCode ? 'Checking…' : 'Submit code'}</Text>
+          </PressableScale>
+          {codeMessage ? <View accessibilityRole="alert" accessibilityLabel={codeMessage}><Text color="secondary" variant="caption">{codeMessage}</Text></View> : null}
+        </View>
+      ) : null}
 
       <View style={styles.steps}>
         <View style={styles.step}>

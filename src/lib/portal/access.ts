@@ -24,6 +24,7 @@ export type AccessRequestResult =
   | { status: 'granted'; token: string; role?: string; scopes?: string[] }
   | { status: 'pending-approval'; requestId?: string; hint?: string }
   | { status: 'token-required'; hint?: string }
+  | { status: 'code-rejected'; reason: string }
   | { status: 'denied'; reason: string }
   | { status: 'unreachable'; reason: string }
   | { status: 'device-identity'; reason: string };
@@ -35,6 +36,8 @@ export type RequestGatewayAccessOptions = {
   token?: string;
   role?: string;
   scopes?: string[];
+  /** Optional single-use code printed by the Gate when its pairing window opens. */
+  code?: string;
   timeoutMs?: number;
   /**
    * Tailnet IPv4s this gateway may answer on, when the caller holds a set the
@@ -341,6 +344,7 @@ async function postSignedAccessRequest(
         signedAtMs,
         signature: signedDevice.signature,
         client: { name: 'Versutus', version: '1.0.0', platform: 'mobile' },
+        ...(options.code ? { code: options.code } : {}),
       });
 
       // One signed body is identical on every candidate this attempt retries a
@@ -422,6 +426,12 @@ async function postSignedAccessRequest(
         return {
           kind: 'answer',
           result: { status: 'token-required', hint: typeof parsedBody?.hint === 'string' ? parsedBody.hint : undefined },
+        };
+      }
+      if (response.status === 403 && parsedBody?.reason === 'pairing code required') {
+        return {
+          kind: 'answer',
+          result: { status: 'code-rejected', reason: 'Pairing code was incorrect or expired.' },
         };
       }
       if (response.status === 403 || status === 'denied') {

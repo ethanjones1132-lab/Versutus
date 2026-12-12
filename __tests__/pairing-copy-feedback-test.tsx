@@ -19,6 +19,9 @@ jest.mock('react-native-reanimated', () => ({
 import { createElement } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+jest.mock('@/context/gateway-provider', () => ({
+  useGateway: () => ({ submitPairingCode: jest.fn(async () => ({ status: 'unreachable', reason: 'Pairing is unavailable in this copy-only test.' })) }),
+}));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => undefined) }));
 jest.mock('@/lib/haptics', () => ({
   haptics: { light: jest.fn(async () => undefined), success: jest.fn(async () => undefined) },
@@ -38,6 +41,7 @@ jest.mock('@/components/ui', () => ({
   Card: 'Card',
   PressableScale: 'PressableScale',
   Text: 'Text',
+  TextField: 'TextField',
 }));
 
 import { PairingPanel } from '@/components/pairing-panel';
@@ -69,7 +73,8 @@ afterEach(() => {
 
 /** The two command copy rows in tree order: list first, approve second. */
 function commandRows(renderer: ReactTestRenderer): ReactTestInstance[] {
-  return renderer.root.findAllByType('PressableScale' as never);
+  return renderer.root.findAllByType('PressableScale' as never)
+    .filter((node) => node.props.accessibilityLabel !== 'Submit pairing code');
 }
 
 function textOf(node: ReactTestInstance): string {
@@ -137,13 +142,12 @@ test('a second copy inside the 2 s window keeps its own reset', async () => {
 
 test('a pending reset does not survive unmount', async () => {
   jest.useFakeTimers();
+  const clearSpy = jest.spyOn(global, 'clearTimeout');
   const renderer = mount();
 
   await press(commandRows(renderer)[0]);
   const pendingAfterCopy = jest.getTimerCount();
   expect(pendingAfterCopy).toBeGreaterThan(0);
-
-  const clearSpy = jest.spyOn(global, 'clearTimeout');
   act(() => renderer.unmount());
   mounted.splice(0);
   // The reset was cleared on unmount rather than left to fire at a gone component.

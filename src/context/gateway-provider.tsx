@@ -454,6 +454,7 @@ type GatewayContextValue = {
   /** Re-issue the identity read — the This-device card's Retry. */
   reloadDeviceId: () => void;
   pairingDetails: PairingDetails | null;
+  submitPairingCode: (code: string) => Promise<import('@/lib/portal/access').AccessRequestResult>;
   settings: AppSettings;
   isBootstrapped: boolean;
   needsOnboarding: boolean;
@@ -7260,6 +7261,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           });
           return;
         }
+        if (result.status === 'code-rejected') {
+          setPairingDetails({
+            reason: 'not-paired',
+            remediationHint: 'Wrong or expired code — run node gate/cli.mjs pair open again.',
+          });
+          return;
+        }
         if (result.status !== 'pending-approval') {
           if (result.status === 'token-required') {
             void forgetPendingPairing();
@@ -9168,6 +9176,30 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     [persistOfflineQueue],
   );
 
+  const submitPairingCode = useCallback(async (code: string) => {
+    const recovery = pairingRecovery;
+    if (!recovery) return { status: 'unreachable', reason: 'Pairing is no longer active.' } as const;
+    const identity = recovery.identity ?? await identifyGateway({ baseUrl: recovery.gateway.url, timeoutMs: 10_000 });
+    if (identity.kind !== 'custom' || !identity.manifest?.auth?.grantPath) {
+      return { status: 'unreachable', reason: 'Could not identify the Gate access endpoint.' } as const;
+    }
+    const result = await requestGatewayAccess({
+      baseUrl: recovery.gateway.url,
+      identity,
+      code,
+    });
+    if (result.status === 'granted' && result.token) {
+      const repaired = { ...recovery.gateway, token: result.token };
+      await persistGateway(repaired);
+      void forgetPendingPairing();
+      setPairingDetails(null);
+      setPairingRecovery(null);
+      applyConnectionPhase('connecting');
+      await connectGatewayRef.current(repaired);
+    }
+    return result;
+  }, [pairingRecovery, persistGateway, applyConnectionPhase]);
+
   const value = useMemo<GatewayContextValue>(
     () => ({
       gateways,
@@ -9184,6 +9216,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       deviceIdError,
       reloadDeviceId,
       pairingDetails,
+      submitPairingCode,
       settings,
       isBootstrapped,
       needsOnboarding,
@@ -9307,7 +9340,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     [
       gateways, activeGateway, activeHello, status, statusDetail, connectionPhase, probeMessage,
       lastError, clearLastError, deviceId, deviceIdState, deviceIdError, reloadDeviceId,
-      pairingDetails, pendingGatewayAddressUpdate,
+      pairingDetails, submitPairingCode, pendingGatewayAddressUpdate,
       settings, isBootstrapped, needsOnboarding, refreshGateways, addGateway, deleteGateway,
       connectGateway, disconnectGateway, sendChatInput, stopStreaming, reloadHistory,
       cron, activityFeed, gatewayRequest, gatewayFetch, backends, activeManifest, selectedBackendId, selectBackend, selectedBotId, listBots, canReadBotSessions, readBotSessions, createBot, updateBot, hasBotManagement, hasGroupRooms, openBot, clearBot, requestedSurface, requestSurface, clearRequestedSurface, requestedComposerFocus, requestComposerFocus, clearRequestedComposerFocus, requestedComposeRequest, requestComposeRequest, clearRequestedComposeRequest, requestedRunFocus, requestRunFocus, clearRequestedRunFocus, botJobs, routineJobs, routineRead, botGroups, runAgentCommand, setupFromPcAddress, acceptGatewayAddressUpdate, pendingGatewayAddressUpdate, retryAutoConnect, autoRetry,

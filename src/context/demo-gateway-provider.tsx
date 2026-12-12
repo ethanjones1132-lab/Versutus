@@ -257,6 +257,7 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       deviceIdError: null,
       reloadDeviceId: idle,
       pairingDetails: null,
+      submitPairingCode: async () => ({ status: 'unreachable', reason: 'Pairing codes are unavailable in the showcase.' }),
       settings: { autoConnect: true, onboardingComplete: true, pcName: 'Atlas', voiceEngine: 'auto' },
       isBootstrapped: true,
       needsOnboarding: false,
