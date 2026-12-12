@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { copyFile } from 'node:fs/promises';
 
 import { readJsonFile, writeFileAtomic } from './atomic-file.mjs';
@@ -11,6 +11,17 @@ const MAX_PENDING = 50;
 // A read that lands while another process is mid-write can catch a truncated
 // file; one short retry rides out that window before the file is called corrupt.
 const CORRUPT_RETRY_MS = 25;
+const PAIRING_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function mintPairingCode() {
+  return Array.from({ length: 8 }, () => PAIRING_CODE_ALPHABET[randomInt(PAIRING_CODE_ALPHABET.length)]).join('');
+}
+
+function normalizePairingCode(code) {
+  return typeof code === 'string'
+    ? code.replace(/[ -]/g, '').toUpperCase()
+    : '';
+}
 
 /**
  * Pending access requests and the operator-controlled pairing window.
@@ -45,12 +56,12 @@ export class PairingStore {
   // follows replaces the file, so the corrupt state clears itself.
   async #read() {
     const first = await readJsonFile(this.path);
-    if (first.state === 'missing') return { pending: [], windowOpenUntilMs: 0 };
+    if (first.state === 'missing') return { pending: [], windowOpenUntilMs: 0, pairingCode: null };
     if (first.state === 'corrupt') {
       await new Promise((resolve) => setTimeout(resolve, CORRUPT_RETRY_MS));
       const second = await readJsonFile(this.path);
       if (second.state === 'corrupt') {
-        return { pending: [], windowOpenUntilMs: 0, corrupt: second.error };
+        return { pending: [], windowOpenUntilMs: 0, pairingCode: null, corrupt: second.error };
       }
       return this.#shape(second.value);
     }
@@ -67,6 +78,7 @@ export class PairingStore {
     return {
       pending: Array.isArray(parsed?.pending) ? parsed.pending : [],
       windowOpenUntilMs: typeof parsed?.windowOpenUntilMs === 'number' ? parsed.windowOpenUntilMs : 0,
+      pairingCode: typeof parsed?.pairingCode === 'string' ? parsed.pairingCode : null,
     };
   }
 
@@ -97,11 +109,28 @@ export class PairingStore {
     return Date.now() < (await this.#read()).windowOpenUntilMs;
   }
 
+  verifyCode(code) {
+    return this.#serialize(async () => {
+      const state = await this.#readForMutation();
+      const supplied = normalizePairingCode(code);
+      if (
+        Date.now() >= state.windowOpenUntilMs
+        || !state.pairingCode
+        || supplied !== state.pairingCode
+      ) return false;
+      state.pairingCode = null;
+      await this.#write(state);
+      return true;
+    });
+  }
+
   openWindow(durationMs) {
     return this.#serialize(async () => {
       const state = await this.#readForMutation();
       state.windowOpenUntilMs = Date.now() + durationMs;
+      state.pairingCode = mintPairingCode();
       await this.#write(state);
+      return state.pairingCode;
     });
   }
 
@@ -110,9 +139,16 @@ export class PairingStore {
    * fields in place and keeps the requestId the operator may already have
    * copied from `pair list`.
    */
-  addPending({ deviceId, publicKeyB64Url, clientId, role, scopes, name, model }) {
+  addPending({ deviceId, publicKeyB64Url, clientId, role, scopes, name, model, code }) {
     return this.#serialize(async () => {
       const state = await this.#readForMutation();
+      if (
+        Date.now() < state.windowOpenUntilMs
+        && state.pairingCode
+        && normalizePairingCode(code) !== state.pairingCode
+      ) {
+        throw new Error('pairing code required');
+      }
       const existing = state.pending.find((entry) => entry.deviceId === deviceId);
       if (existing) {
         existing.publicKeyB64Url = publicKeyB64Url;

@@ -499,8 +499,12 @@ async function handlePair(args) {
       console.error('Error: --minutes must be a positive number');
       process.exit(1);
     }
-    await pairing.openWindow(minutes * 60_000);
-    console.log(`Pairing window open for ${minutes} minute(s). The next device to connect is granted automatically.`);
+    const code = await pairing.openWindow(minutes * 60_000);
+    if (typeof code !== 'string' || !/^[A-HJ-NP-Z2-9]{8}$/.test(code)) {
+      console.error('Error: could not mint a pairing code; pairing window was not opened');
+      process.exit(1);
+    }
+    console.log(`Pairing window open for ${minutes} minute(s). Code: ${code.slice(0, 4)}-${code.slice(4)} (single use).`);
     return;
   }
 

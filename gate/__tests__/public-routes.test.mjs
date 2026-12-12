@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { handlePublicRoute } from '../core/routes/public.mjs';
+import { PairingStore } from '../core/pairing.mjs';
 
 function response() {
   return {
@@ -33,6 +37,7 @@ function context(overrides = {}) {
     deviceTokens: { async list() { return []; }, async issue() { return 'issued-tk'; } },
     pairing: {
       async isWindowOpen() { return false; },
+      async verifyCode() { return false; },
       async addPending() { return 'request-1'; },
       async listPending() { return []; },
     },
@@ -78,15 +83,48 @@ test('malformed access requests and invalid signatures are denied', async () => 
   assert.deepEqual(JSON.parse(invalid.body), { status: 'denied', reason: 'signature does not match the payload' });
 });
 
-test('a verified request is granted during the pairing window and queued otherwise', async () => {
-  const body = { device: { id: 'device-1', publicKey: 'key', clientId: 'mobile' }, signature: 'sig', signedAtMs: 1, scopes: ['chat:read'] };
+test('an open pairing window denies missing and wrong codes, and grants once with the right code', async (t) => {
+  const baseBody = { device: { id: 'device-1', publicKey: 'key', clientId: 'mobile' }, signature: 'sig', signedAtMs: 1, scopes: ['chat:read'] };
+  const dir = await mkdtemp(join(tmpdir(), 'gate-public-pairing-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const pairing = new PairingStore(join(dir, 'pairing.json'));
+  const code = await pairing.openWindow(60_000);
+  let issued = 0;
+  const deviceTokens = {
+    async list() { return []; },
+    async issue() { issued += 1; return `issued-tk-${issued}`; },
+  };
+
+  for (const code of [undefined, 'wrong-code']) {
+    const denied = await postAccess({
+      req: request({ ...baseBody, ...(code === undefined ? {} : { code }) }),
+      pairing,
+      deviceTokens,
+    });
+    assert.equal(denied.status, 403);
+    assert.deepEqual(JSON.parse(denied.body), { status: 'denied', reason: 'pairing code required' });
+  }
+
   const granted = await postAccess({
-    req: request(body),
-    pairing: { ...context().pairing, async isWindowOpen() { return true; } },
+    req: request({ ...baseBody, code: `${code.slice(0, 4).toLowerCase()}-${code.slice(4).toLowerCase()}` }),
+    pairing,
+    deviceTokens,
   });
   assert.equal(granted.status, 200);
-  assert.deepEqual(JSON.parse(granted.body), { status: 'granted', token: 'issued-tk', role: 'operator', scopes: ['chat:read'] });
+  assert.deepEqual(JSON.parse(granted.body), { status: 'granted', token: 'issued-tk-1', role: 'operator', scopes: ['chat:read'] });
 
+  const reused = await postAccess({
+    req: request({ ...baseBody, code }),
+    pairing,
+    deviceTokens,
+  });
+  assert.equal(reused.status, 403);
+  assert.deepEqual(JSON.parse(reused.body), { status: 'denied', reason: 'pairing code required' });
+  assert.equal(issued, 1, 'only the successful single-use verification issues a token');
+});
+
+test('a verified request is queued when no pairing window is open', async () => {
+  const body = { device: { id: 'device-1', publicKey: 'key', clientId: 'mobile' }, signature: 'sig', signedAtMs: 1, scopes: ['chat:read'] };
   const pending = await postAccess({ req: request(body) });
   assert.equal(pending.status, 202);
   assert.deepEqual(JSON.parse(pending.body), { status: 'pending', requestId: 'request-1' });

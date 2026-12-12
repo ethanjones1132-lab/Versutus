@@ -349,12 +349,20 @@ test('a fresh device is granted a token while the pairing window is open', async
   try {
     const { PairingStore } = await import('../core/pairing.mjs');
     const pairing = new PairingStore(join(root, '.pairing.json'));
-    await pairing.openWindow(60_000);
+    const pairingCode = await pairing.openWindow(60_000);
+
+    const withoutCode = await fetch(`http://localhost:${gate.port}/.well-known/gateway/access`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(signedAccessBody()),
+    });
+    assert.equal(withoutCode.status, 403);
+    assert.equal((await withoutCode.json()).reason, 'pairing code required');
 
     const response = await fetch(`http://localhost:${gate.port}/.well-known/gateway/access`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(signedAccessBody()),
+      body: JSON.stringify({ ...signedAccessBody(), code: pairingCode }),
     });
     assert.equal(response.status, 200);
     const data = await response.json();

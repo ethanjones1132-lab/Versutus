@@ -101,8 +101,8 @@ test('a re-sent signed access request is refused a token and asked to sign again
   const gate = await createGate({ root, port: 0 });
   try {
     const pairing = new PairingStore(join(root, '.pairing.json'));
-    await pairing.openWindow(60_000);
-    const body = JSON.stringify(signedAccessBody());
+    const pairingCode = await pairing.openWindow(60_000);
+    const body = JSON.stringify({ ...signedAccessBody(), code: pairingCode });
     const headers = { 'Content-Type': 'application/json' };
     const url = `http://127.0.0.1:${gate.port}/.well-known/gateway/access`;
     const first = await fetch(url, { method: 'POST', headers, body });
@@ -130,11 +130,11 @@ test('a fresh signature from the same device still gets the token already issued
   const gate = await createGate({ root, port: 0 });
   try {
     const pairing = new PairingStore(join(root, '.pairing.json'));
-    await pairing.openWindow(60_000);
+    const pairingCode = await pairing.openWindow(60_000);
     const headers = { 'Content-Type': 'application/json' };
     const url = `http://127.0.0.1:${gate.port}/.well-known/gateway/access`;
     const keys = generateKeyPairSync('ed25519');
-    const first = await fetch(url, { method: 'POST', headers, body: JSON.stringify(signedAccessBody({ keys })) });
+    const first = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ ...signedAccessBody({ keys }), code: pairingCode }) });
     const signedAgain = await fetch(url, {
       method: 'POST',
       headers,
@@ -180,12 +180,12 @@ test('a request signed with another key cannot claim a paired device id', async 
   const gate = await createGate({ root, port: 0 });
   try {
     const pairing = new PairingStore(join(root, '.pairing.json'));
-    await pairing.openWindow(60_000);
+    const pairingCode = await pairing.openWindow(60_000);
     const headers = { 'Content-Type': 'application/json' };
     const url = `http://127.0.0.1:${gate.port}/.well-known/gateway/access`;
 
     const keys = generateKeyPairSync('ed25519');
-    const realBody = signedAccessBody({ keys });
+    const realBody = { ...signedAccessBody({ keys }), code: pairingCode };
     const granted = await fetch(url, { method: 'POST', headers, body: JSON.stringify(realBody) });
     assert.equal(granted.status, 200);
     const grant = await granted.json();

@@ -86,6 +86,18 @@ test('pair approve confirms the device without printing its token', async () => 
   assert.ok(!result.stderr.includes(issued), 'the issued token must never appear on stderr');
 });
 
+test('pair open prints the freshly minted single-use code once', async () => {
+  const result = await runCli(['pair', 'open', '--minutes', '5']);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /^Pairing window open for 5 minute\(s\)\. Code: ([A-HJ-NP-Z2-9]{4})-([A-HJ-NP-Z2-9]{4}) \(single use\)\.\n$/);
+  const printedCode = result.stdout.match(/Code: ([A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4})/)[1];
+  const pairing = new PairingStore(join(cliRoot, '.pairing.json'));
+  assert.equal(await pairing.verifyCode(printedCode), true, 'the printed code is the code minted by the store');
+  assert.equal(await pairing.verifyCode(printedCode), false, 'the printed code remains single-use');
+  assert.equal((result.stdout.match(/Code:/g) ?? []).length, 1, 'the code is printed exactly once');
+});
+
 // A stored role the Gate does not know ('viewer', 'root', '') is not a grant
 // it may issue, so the round-trip case asks for the one role it does know:
 // `operator` (KNOWN_ROLES in core/device-scopes.mjs). The refused-role case is

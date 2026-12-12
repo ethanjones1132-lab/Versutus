@@ -19,8 +19,57 @@ test('window is closed by default', async () => {
 
 test('opening a window makes it open until it expires', async () => {
   const pairing = await store();
-  await pairing.openWindow(1000);
+  const code = await pairing.openWindow(1000);
+  assert.match(code, /^[A-HJ-NP-Z2-9]{8}$/);
   assert.equal(await pairing.isWindowOpen(), true);
+});
+
+test('an open window requires its code for pending requests', async () => {
+  const pairing = await store();
+  const code = await pairing.openWindow(60_000);
+  const request = {
+    deviceId: 'device-guarded',
+    publicKeyB64Url: 'key',
+    clientId: 'mobile',
+    role: 'operator',
+    scopes: [],
+  };
+
+  await assert.rejects(pairing.addPending(request), { message: 'pairing code required' });
+  await assert.rejects(pairing.addPending({ ...request, code: 'wrong-code' }), { message: 'pairing code required' });
+  const requestId = await pairing.addPending({ ...request, code: `${code.slice(0, 4)}-${code.slice(4).toLowerCase()}` });
+  assert.equal((await pairing.listPending())[0].requestId, requestId);
+  assert.equal(JSON.stringify(await pairing.listPending()).includes(code), false, 'the presented code is not stored on a pending entry');
+});
+
+test('a pairing code verifies case-insensitively and is consumed exactly once', async () => {
+  const pairing = await store();
+  const code = await pairing.openWindow(60_000);
+
+  const results = await Promise.all([
+    pairing.verifyCode(` ${code.slice(0, 3)}-${code.slice(3).toLowerCase()} `),
+    pairing.verifyCode(code),
+  ]);
+  assert.deepEqual(results.sort(), [false, true], 'concurrent verification consumes the code only once');
+  assert.equal(await pairing.verifyCode(code), false, 'a consumed code cannot be reused');
+});
+
+test('a pairing code cannot be used after its window expires', async () => {
+  const pairing = await store();
+  const code = await pairing.openWindow(0);
+
+  assert.equal(await pairing.verifyCode(code), false);
+  assert.equal(await pairing.isWindowOpen(), false);
+});
+
+test('opening another window replaces the previous code', async () => {
+  const pairing = await store();
+  const oldCode = await pairing.openWindow(60_000);
+  const newCode = await pairing.openWindow(60_000);
+
+  assert.notEqual(newCode, oldCode);
+  assert.equal(await pairing.verifyCode(oldCode), false);
+  assert.equal(await pairing.verifyCode(newCode), true);
 });
 
 test('adds a pending request and lists it', async () => {

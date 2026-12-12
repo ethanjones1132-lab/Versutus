@@ -101,6 +101,13 @@ export async function handlePublicRoute({
       return true;
     }
 
+    const codeVerified = await pairing.verifyCode(body.code);
+    if (!codeVerified && await pairing.isWindowOpen()) {
+      res.writeHead(403);
+      res.end(JSON.stringify({ status: 'denied', reason: 'pairing code required' }));
+      return true;
+    }
+
     // The signed body says what the phone wants; it does not decide what it
     // gets. The Gate writes into the grant only names from its own tables —
     // the route/RPC scopes in server.mjs — so an unknown scope is dropped and
@@ -116,7 +123,7 @@ export async function handlePublicRoute({
       return true;
     }
 
-    if (await pairing.isWindowOpen()) {
+    if (codeVerified) {
       const grantedToken = await deviceTokens.issue(device.id, { role: grant.role, scopes: grant.scopes });
       res.writeHead(200);
       res.end(JSON.stringify({ status: 'granted', token: grantedToken, role: grant.role, scopes: grant.scopes }));
@@ -131,6 +138,7 @@ export async function handlePublicRoute({
       model: device.model ?? body.client?.model,
       role: grant.role,
       scopes: grant.scopes,
+      code: body.code,
     });
     console.log(`pairing: a phone is asking to connect - approve it at http://localhost:${port}/pair`);
     res.writeHead(202);

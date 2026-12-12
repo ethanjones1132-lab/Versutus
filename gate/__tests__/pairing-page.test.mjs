@@ -335,9 +335,9 @@ test('a role the Gate does not know is refused at approve, and the request stays
 
 test('the open-window grant is clamped at the Gate and refuses an unknown role', async () => {
   const state = await fixture();
-  await state.pairing.openWindow(60_000);
+  const code = await state.pairing.openWindow(60_000);
 
-  const granted = await access(state, accessBody({ scopes: [...ALL_KNOWN_SCOPES, 'root:everything'] }));
+  const granted = await access(state, accessBody({ code, scopes: [...ALL_KNOWN_SCOPES, 'root:everything'] }));
   assert.equal(granted.status, 200);
   assert.equal(granted.body.status, 'granted');
   assert.equal(granted.body.role, 'operator');
@@ -346,16 +346,20 @@ test('the open-window grant is clamped at the Gate and refuses an unknown role',
   assert.equal(grants.length, 1);
   assert.deepEqual(grants[0].scopes, ALL_KNOWN_SCOPES);
 
+  const dedupeCode = await state.pairing.openWindow(60_000);
   const deduped = await access(state, accessBody({
     device: { id: 'phone-dupes', publicKey: 'phone-key', clientId: 'versutus-mobile' },
+    code: dedupeCode,
     scopes: ['runs:read', 'chat:send', 'runs:read'],
   }));
   assert.equal(deduped.status, 200);
   assert.deepEqual(deduped.body.scopes, ['runs:read', 'chat:send'], 'order is kept and duplicates collapse');
 
   for (const role of ['root', '']) {
+    const roleCode = await state.pairing.openWindow(60_000);
     const refused = await access(state, accessBody({
       device: { id: `phone-${role || 'empty'}`, publicKey: 'phone-key', clientId: 'versutus-mobile' },
+      code: roleCode,
       role,
       scopes: ['chat:send'],
     }));
