@@ -98,9 +98,37 @@ function chunks(text: string): string[] {
  * sheet fed back with it keeps its own roster. An unknown id falls back to the
  * first room, still under the id it was asked with.
  */
-function showcaseRoom(groupId: string): BotGroupRoom {
-  const found = SHOWCASE_GROUPS.find((group) => group.id === groupId) ?? SHOWCASE_GROUPS[0];
+function showcaseRoom(rooms: BotGroupRoom[], groupId: string): BotGroupRoom {
+  const found = rooms.find((group) => group.id === groupId) ?? rooms[0] ?? SHOWCASE_GROUPS[0];
   return { ...found, id: groupId };
+}
+
+/**
+ * The reply a group round gets in the showcase: one of the room's own members
+ * answers, never a Bot outside its roster, and the words carry the submitted
+ * text so a changed message reads differently. A mention that names a current
+ * member wins; otherwise the first routable member speaks. Exactly one Bot
+ * answers, as in the shipped single-reply demo.
+ */
+function showcaseGroupReply(
+  rooms: BotGroupRoom[],
+  groupId: string,
+  input: { text: string; mentionedIds?: string[] },
+): { replies: { botId: string; text: string }[] } {
+  const room = showcaseRoom(rooms, groupId);
+  const mentioned = (input.mentionedIds ?? []).find((id) => room.memberIds.includes(id));
+  const speakerId =
+    mentioned ??
+    room.memberIds.find((id) => SHOWCASE_BOTS.find((bot) => bot.id === id)?.routable) ??
+    room.memberIds[0];
+  if (!speakerId) return { replies: [] };
+  const speaker = SHOWCASE_BOTS.find((bot) => bot.id === speakerId);
+  const name = speaker?.displayName ?? speakerId;
+  const prompt = input.text.trim();
+  const response = SHOWCASE_REPLIES[speakerId] ?? `${name} here — noted, I'll take that for the room.`;
+  return {
+    replies: [{ botId: speakerId, text: prompt ? `"${prompt}" — ${response}` : response }],
+  };
 }
 
 /**
@@ -127,6 +155,12 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       }
     >
   >({});
+  // Group writes land in this ref so a round sent right after create, leave or
+  // add sees the roster the demo just showed; the read path hands back the same
+  // copy. Clone the seeds so a mutator never edits the module's fleet data.
+  const rooms = useRef<BotGroupRoom[]>(
+    SHOWCASE_GROUPS.map((room) => ({ ...room, memberIds: [...room.memberIds] })),
+  );
   const threadKey = selectedBotId ?? 'chat';
 
   useEffect(() => () => {
@@ -338,20 +372,39 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
         }),
       },
       botGroups: {
-        list: async () => SHOWCASE_GROUPS,
-        create: async (input) => ({ id: input.name.toLowerCase(), name: input.name, memberIds: input.memberIds }),
-        send: async () => ({ replies: [{ botId: 'aria', text: 'Noted — I will fold that into the 9:00 note.' }] }),
-        history: async () => SHOWCASE_GROUP_HISTORY,
-        rename: async (groupId, name) => ({ ...showcaseRoom(groupId), name }),
-        leave: async (groupId, memberId) => {
-          const room = showcaseRoom(groupId);
-          return { ...room, memberIds: room.memberIds.filter((id) => id !== memberId) };
+        list: async () => rooms.current.map((room) => ({ ...room, memberIds: [...room.memberIds] })),
+        create: async (input) => {
+          const room: BotGroupRoom = {
+            id: input.name.toLowerCase(),
+            name: input.name,
+            memberIds: [...input.memberIds],
+          };
+          rooms.current = [...rooms.current.filter((candidate) => candidate.id !== room.id), room];
+          return room;
         },
-        deleteGroup: async () => ({ ok: true }),
+        send: async (groupId, input) => showcaseGroupReply(rooms.current, groupId, input),
+        history: async () => SHOWCASE_GROUP_HISTORY,
+        rename: async (groupId, name) => {
+          const room = { ...showcaseRoom(rooms.current, groupId), name };
+          rooms.current = rooms.current.map((candidate) => (candidate.id === room.id ? room : candidate));
+          return room;
+        },
+        leave: async (groupId, memberId) => {
+          const current = showcaseRoom(rooms.current, groupId);
+          const room = { ...current, memberIds: current.memberIds.filter((id) => id !== memberId) };
+          rooms.current = rooms.current.map((candidate) => (candidate.id === room.id ? room : candidate));
+          return room;
+        },
+        deleteGroup: async (groupId) => {
+          rooms.current = rooms.current.filter((candidate) => candidate.id !== groupId);
+          return { ok: true };
+        },
         addMembers: async (groupId, memberIds) => {
-          const room = showcaseRoom(groupId);
+          const current = showcaseRoom(rooms.current, groupId);
           // A member already in the room is not listed twice.
-          return { ...room, memberIds: [...new Set([...room.memberIds, ...memberIds])] };
+          const room = { ...current, memberIds: [...new Set([...current.memberIds, ...memberIds])] };
+          rooms.current = rooms.current.map((candidate) => (candidate.id === room.id ? room : candidate));
+          return room;
         },
       },
       runAgentCommand: async () => '',
