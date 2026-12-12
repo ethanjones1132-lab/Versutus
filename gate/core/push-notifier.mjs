@@ -381,7 +381,18 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
       if (!addressed) seen.delete(key);
       return { ok: true, sent: 0 };
     }
-    const result = await send(messages);
+    let result;
+    try {
+      result = await send(messages);
+    } catch (error) {
+      // A send that rejects — the bounded send raises its timeout, and any
+      // other transport fault can too — delivered nothing it can vouch for, so
+      // the claim must be freed exactly as a returned { ok: false } frees it.
+      // The rejection still reaches the caller, which is then free to move on
+      // instead of waiting on an endpoint the send already gave up on.
+      seen.delete(key);
+      throw error;
+    }
     if (result?.ok !== true) {
       // A transport failure delivered nothing: forget the slot so a later
       // notify can retry the same event. A batch that reached Expo — even

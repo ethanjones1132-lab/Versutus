@@ -2,6 +2,17 @@ const SEND_URL = 'https://exp.host/--/api/v2/push/send';
 const RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts';
 const SEND_CHUNK_SIZE = 100;
 const RECEIPTS_CHUNK_SIZE = 1000;
+// A push is a best-effort notice, never something a turn or a run waits on: a
+// stalled or half-open endpoint must fail the send, not hold the notifier — and
+// the dedupe slot it claimed — forever. Overridable so a test can shrink it.
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
+function timeoutError(url, timeoutMs) {
+  const error = new Error(`Expo Push API request to ${url} timed out after ${timeoutMs}ms`);
+  error.name = 'PushSendTimeoutError';
+  error.code = 'PUSH_SEND_TIMEOUT';
+  return error;
+}
 
 function errorResult(error) {
   return { ok: false, error };
@@ -23,12 +34,35 @@ function isDeviceNotRegistered(ticket) {
   return ticket?.details?.error === 'DeviceNotRegistered';
 }
 
-async function postJson(fetchImpl, url, body) {
-  const response = await fetchImpl(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+async function postJson(fetchImpl, url, body, timeoutMs) {
+  const controller = new AbortController();
+  const timedOut = timeoutError(url, timeoutMs);
+  let timer = null;
+  // The deadline races the request, so a transport that ignores the signal (a
+  // half-open socket stuck below fetch, or a test's fetch that never settles)
+  // still fails the send on time; aborting the controller is what releases the
+  // real connection. The timer is cleared on any settle, so a healthy send
+  // never leaves a stray handle.
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(timedOut);
+      controller.abort();
+    }, timeoutMs);
   });
+  let response;
+  try {
+    response = await Promise.race([
+      Promise.resolve().then(() => fetchImpl(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      })),
+      deadline,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
   if (!response.ok) {
     const text = typeof response.text === 'function' ? await response.text().catch(() => '') : '';
     throw new Error(text || `Expo Push API responded with ${response.status}`);
@@ -36,8 +70,11 @@ async function postJson(fetchImpl, url, body) {
   return response.json();
 }
 
-export function createPushSend({ fetchImpl = globalThis.fetch } = {}) {
+export function createPushSend({ fetchImpl = globalThis.fetch, requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('fetchImpl must be a function');
+  if (!Number.isFinite(requestTimeoutMs) || requestTimeoutMs <= 0) {
+    throw new Error('requestTimeoutMs must be a positive number of milliseconds');
+  }
 
   // `ticketTokens` maps a ticket id to the expo push token it was sent for
   // (as returned by send): a receipt names a ticket id, but the store prunes
@@ -56,7 +93,7 @@ export function createPushSend({ fetchImpl = globalThis.fetch } = {}) {
       const deadTokens = [];
       for (let index = 0; index < ids.length; index += RECEIPTS_CHUNK_SIZE) {
         const chunk = ids.slice(index, index + RECEIPTS_CHUNK_SIZE);
-        const payload = await postJson(fetchImpl, RECEIPTS_URL, { ids: chunk });
+        const payload = await postJson(fetchImpl, RECEIPTS_URL, { ids: chunk }, requestTimeoutMs);
         if (payload?.errors?.length) throw new Error(payload.errors.map((entry) => entry.message ?? entry.code).filter(Boolean).join('; ') || 'Expo receipt request failed');
         const byId = payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : {};
         for (const id of chunk) {
@@ -95,7 +132,7 @@ export function createPushSend({ fetchImpl = globalThis.fetch } = {}) {
       for (let index = 0; index < list.length; index += SEND_CHUNK_SIZE) {
         chunkIndex += 1;
         const chunk = list.slice(index, index + SEND_CHUNK_SIZE);
-        const payload = await postJson(fetchImpl, SEND_URL, chunk);
+        const payload = await postJson(fetchImpl, SEND_URL, chunk, requestTimeoutMs);
         if (payload?.errors?.length) throw new Error(payload.errors.map((entry) => entry.message ?? entry.code).filter(Boolean).join('; ') || 'Expo send request failed');
         const chunkTickets = normalizeTickets(payload);
         chunk.forEach((message, messageIndex) => {

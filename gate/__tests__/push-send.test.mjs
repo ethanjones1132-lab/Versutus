@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createPushSend } from '../core/push-send.mjs';
+import { createPushSend, DEFAULT_REQUEST_TIMEOUT_MS } from '../core/push-send.mjs';
 
 const SEND_URL = 'https://exp.host/--/api/v2/push/send';
 const RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts';
@@ -213,4 +213,54 @@ test('send returns the ticket-to-token map the deferred receipt collection needs
   assert.equal(receipts.ok, true);
   assert.equal(receipts.receipts.length, 2);
   assert.deepEqual(receipts.deadTokens, [], 'no receipts were requested with a DeviceNotRegistered detail');
+});
+
+// VS-216: the outbound POST used to await fetch unbounded, so an endpoint that
+// accepted the request and then said nothing held the send — and the caller and
+// the notifier's dedupe claim behind it — open forever. The send must give up at
+// its bound, abort the connection, and report a failure the caller can act on.
+test('a never-answering endpoint is abandoned at the request timeout instead of waiting forever', async () => {
+  let aborted = false;
+  const fetchImpl = (url, init) => new Promise((_resolve, reject) => {
+    init.signal.addEventListener('abort', () => {
+      aborted = true;
+      reject(new Error('aborted'));
+    });
+    // Deliberately never settles: the half-open endpoint.
+  });
+  const sender = createPushSend({ fetchImpl, requestTimeoutMs: 50 });
+
+  const started = Date.now();
+  const result = await sender.send([message(0)]);
+  const elapsed = Date.now() - started;
+
+  assert.equal(result.ok, false, 'a stalled send must fail, not hang');
+  assert.equal(result.error.code, 'PUSH_SEND_TIMEOUT');
+  assert.match(result.error.message, /timed out/);
+  assert.equal(aborted, true, 'the in-flight request must be aborted, not left open');
+  assert.ok(elapsed < 5000, `the send must settle near its bound, took ${elapsed}ms`);
+});
+
+test('the request timeout must be a positive number of milliseconds', () => {
+  assert.ok(DEFAULT_REQUEST_TIMEOUT_MS > 0, 'the default send bound must be a positive timeout');
+  const fetchImpl = async () => response({ data: [] });
+  for (const requestTimeoutMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(
+      () => createPushSend({ fetchImpl, requestTimeoutMs }),
+      /requestTimeoutMs must be a positive number/,
+      `${String(requestTimeoutMs)} must be refused`,
+    );
+  }
+});
+
+test('a stalled receipts endpoint is bounded by the same timeout', async () => {
+  const sender = createPushSend({
+    fetchImpl: () => new Promise(() => {}),
+    requestTimeoutMs: 50,
+  });
+
+  const result = await sender.collectReceipts(['ticket-1']);
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'PUSH_SEND_TIMEOUT');
 });

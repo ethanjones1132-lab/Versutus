@@ -370,6 +370,75 @@ test('a failed Expo delivery keeps the event eligible for a later retry', async 
   assert.deepEqual(sent[0], sent[1], 'the retry carries the identical message');
 });
 
+// VS-216: no timeout on the outbound request meant a half-open Expo endpoint
+// could hold notify() — and the dedupe claim it made before the send — forever,
+// retiring the event. The real createPushSend is wired in here because that is
+// the production pairing: its bound must surface as a failed send, the caller
+// must get that failure back, and the slot must be free for the next event.
+test('a stalled Expo endpoint fails the send within the bound and frees the dedupe slot', async () => {
+  const { createPushSend } = await import('../core/push-send.mjs');
+  const tokens = {
+    listEnabled: async () => [row()],
+    removeByToken: async () => false,
+  };
+  let calls = 0;
+  const pushSend = createPushSend({
+    requestTimeoutMs: 50,
+    fetchImpl: (url, init) => {
+      calls += 1;
+      if (calls === 1) {
+        // The endpoint accepted the request and never answers; only the
+        // timeout's abort can release it.
+        return new Promise((_resolve, reject) => {
+          init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        async json() { return { data: [{ status: 'ok', id: 'ticket-1' }] }; },
+      });
+    },
+  });
+  const notifier = createPushNotifier({ tokens, send: pushSend.send });
+  const event = { trigger: 'final-response', sessionId: 'session-1', botId: 'bot-1', text: 'done' };
+
+  const started = Date.now();
+  const first = await notifier.notify(event);
+  const elapsed = Date.now() - started;
+
+  assert.equal(first.ok, false, 'the stalled send must report a failure');
+  assert.equal(first.error.code, 'PUSH_SEND_TIMEOUT');
+  assert.ok(elapsed < 5000, `notify must return near the bound, took ${elapsed}ms`);
+
+  const second = await notifier.notify(event);
+  assert.equal(second.ok, true, 'the same event is retried once the failure releases the slot');
+  assert.equal(calls, 2, 'the dedupe claim was freed, so the retry sends');
+});
+
+test('a send that rejects frees the dedupe slot and surfaces the rejection', async () => {
+  const tokens = {
+    listEnabled: async () => [row()],
+    removeByToken: async () => false,
+  };
+  let attempts = 0;
+  const notifier = createPushNotifier({
+    tokens,
+    send: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('Expo Push API request timed out after 50ms');
+      return { ok: true };
+    },
+  });
+  const event = { trigger: 'run', runId: 'run-1', state: 'completed' };
+
+  await assert.rejects(() => notifier.notify(event), /timed out/);
+
+  const second = await notifier.notify(event);
+  assert.equal(second.ok, true);
+  assert.equal(attempts, 2, 'the claim was released, so a later notify can send');
+});
+
 // The dedupe slot is claimed before the device roster is read, so a roster that
 // comes up short — a store that is missing or still half-written, a device
 // momentarily not enabled — used to retire the only notice that exists to reach a
