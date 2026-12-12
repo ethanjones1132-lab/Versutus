@@ -38,36 +38,50 @@ async function postJson(fetchImpl, url, body, timeoutMs) {
   const controller = new AbortController();
   const timedOut = timeoutError(url, timeoutMs);
   let timer = null;
-  // The deadline races the request, so a transport that ignores the signal (a
-  // half-open socket stuck below fetch, or a test's fetch that never settles)
-  // still fails the send on time; aborting the controller is what releases the
-  // real connection. The timer is cleared on any settle, so a healthy send
-  // never leaves a stray handle.
+  let expired = false;
+  // One deadline covers the whole exchange: the request, then the body. fetch
+  // resolving only means the headers arrived — Expo's JSON (or an error's text)
+  // still has to be read, and a socket that goes quiet mid-body used to slip
+  // past the bound because the timer was cleared as soon as fetch returned.
+  // Keeping it alive until the body settles means a stalled read fails the send
+  // on time instead of holding the caller — and the notifier's dedupe claim
+  // behind it — forever. Aborting the controller releases the real connection;
+  // the timer is cleared on every settle, so a healthy send leaves no handle.
   const deadline = new Promise((_, reject) => {
     timer = setTimeout(() => {
+      expired = true;
       reject(timedOut);
       controller.abort();
     }, timeoutMs);
   });
-  let response;
+  // Every step of the exchange races the same deadline. `expired`, not the
+  // error a step happens to surface, decides the failure: the abort makes an
+  // in-flight read reject too, and the caller must see the timeout, never that
+  // side effect.
+  const bounded = async (step) => {
+    try {
+      return await Promise.race([step(), deadline]);
+    } catch (error) {
+      throw expired ? timedOut : error;
+    }
+  };
   try {
-    response = await Promise.race([
-      Promise.resolve().then(() => fetchImpl(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      })),
-      deadline,
-    ]);
+    const response = await bounded(() => Promise.resolve().then(() => fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })));
+    if (!response.ok) {
+      const text = typeof response.text === 'function'
+        ? await bounded(() => response.text().catch(() => ''))
+        : '';
+      throw new Error(text || `Expo Push API responded with ${response.status}`);
+    }
+    return await bounded(() => response.json());
   } finally {
     clearTimeout(timer);
   }
-  if (!response.ok) {
-    const text = typeof response.text === 'function' ? await response.text().catch(() => '') : '';
-    throw new Error(text || `Expo Push API responded with ${response.status}`);
-  }
-  return response.json();
 }
 
 export function createPushSend({ fetchImpl = globalThis.fetch, requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS } = {}) {

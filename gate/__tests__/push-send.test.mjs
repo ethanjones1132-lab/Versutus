@@ -241,6 +241,65 @@ test('a never-answering endpoint is abandoned at the request timeout instead of 
   assert.ok(elapsed < 5000, `the send must settle near its bound, took ${elapsed}ms`);
 });
 
+// VS-222: fetch resolving only means Expo's headers arrived. The bound used to
+// be cleared right there, so a success body that never finished — a JSON read
+// stuck on a silent socket — held the caller, and the notifier's dedupe claim
+// behind it, forever. The same deadline must cover body consumption.
+test('a success response whose body never settles is abandoned at the request timeout', async () => {
+  let aborted = false;
+  const fetchImpl = async (url, init) => {
+    init.signal.addEventListener('abort', () => { aborted = true; });
+    // Headers are here; the payload never arrives.
+    return {
+      ok: true,
+      status: 200,
+      json: () => new Promise(() => {}),
+    };
+  };
+  const sender = createPushSend({ fetchImpl, requestTimeoutMs: 50 });
+
+  const started = Date.now();
+  const result = await sender.send([message(0)]);
+  const elapsed = Date.now() - started;
+
+  assert.equal(result.ok, false, 'a stalled success body must fail, not hang');
+  assert.equal(result.error.code, 'PUSH_SEND_TIMEOUT');
+  assert.match(result.error.message, /timed out/);
+  assert.equal(aborted, true, 'the stalled read must be aborted so the connection is released');
+  assert.equal(result.delivered, 0, 'a body that never settled delivered nothing');
+  assert.deepEqual(result.tickets, []);
+  assert.deepEqual(result.ticketTokens, {});
+  assert.ok(elapsed < 5000, `the send must settle near its bound, took ${elapsed}ms`);
+});
+
+// The error path reads response.text() before reporting the status. A stalled
+// error body must time out as a timeout, not degrade into a status-only error
+// or hang the caller that is waiting to retry.
+test('a non-OK response whose error text never settles is abandoned at the request timeout', async () => {
+  let aborted = false;
+  const fetchImpl = async (url, init) => {
+    init.signal.addEventListener('abort', () => { aborted = true; });
+    return {
+      ok: false,
+      status: 502,
+      text: () => new Promise(() => {}),
+    };
+  };
+  const sender = createPushSend({ fetchImpl, requestTimeoutMs: 50 });
+
+  const started = Date.now();
+  const result = await sender.send([message(0)]);
+  const elapsed = Date.now() - started;
+
+  assert.equal(result.ok, false, 'a stalled error body must fail, not hang');
+  assert.equal(result.error.code, 'PUSH_SEND_TIMEOUT', 'the timeout must not become a status-only error');
+  assert.match(result.error.message, /timed out/);
+  assert.equal(aborted, true, 'the stalled read must be aborted so the connection is released');
+  assert.equal(result.delivered, 0);
+  assert.equal(result.failedChunk, 0, 'the stalled body failed the first chunk');
+  assert.ok(elapsed < 5000, `the send must settle near its bound, took ${elapsed}ms`);
+});
+
 test('the request timeout must be a positive number of milliseconds', () => {
   assert.ok(DEFAULT_REQUEST_TIMEOUT_MS > 0, 'the default send bound must be a positive timeout');
   const fetchImpl = async () => response({ data: [] });
