@@ -222,19 +222,29 @@ test('a fixture whose outcome contradicts its label is reported as a mismatch', 
 });
 
 test('a pause is gathered into one turn by the hold and split into two when the hold is zero', async () => {
+  // The Gate merges on a real `holdMs` timer while the harness paces PCM frames
+  // with `await sleep(frameMs)`, so a single event-loop stall longer than the
+  // hold (as happened under full-suite load at 800 ms) commits "first half" as
+  // its own turn before the second one is even sent. Merging is the causal
+  // claim here, not the size of the timer: give it a margin no plausible stall
+  // can reach. `timeoutMs` must outlast the hold, since the merged turn only
+  // commits when it elapses.
+  const MERGED_HOLD_MS = 5_000;
   await withCorpus([ONE_PAUSE], async ({ dir, manifestPath }) => {
     const merged = await runReplay({
       manifestPath,
       fixturesDir: dir,
-      holdMs: 800,
+      holdMs: MERGED_HOLD_MS,
       settleMs: 50,
-      timeoutMs: 5000,
+      timeoutMs: MERGED_HOLD_MS + 15_000,
     });
     assert.equal(merged.utterances[0].utterances, 1);
     assert.equal(merged.utterances[0].finalText, 'first half second half');
     assert.equal(merged.utterances[0].match, true);
   });
 
+  // A hold of zero is far below the fixture's own 200 ms gap, so each segment is
+  // its own turn whatever the machine is doing.
   await withCorpus([{ ...ONE_PAUSE, expect: { outcome: 'answered', utterances: 2 } }], async ({ dir, manifestPath }) => {
     const split = await runReplay({
       manifestPath,

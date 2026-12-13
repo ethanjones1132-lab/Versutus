@@ -25,6 +25,12 @@ afterEach(async () => {
 
 const BUDGET_MS = 80;
 
+// The healthy case's own budget. A request that is answered promptly is still
+// answered promptly however busy the box is; 10 s is well under the local
+// path's 30 s ceiling but far past any plausible scheduling stall, so the bound
+// can only trip it if the provider really did not answer.
+const HEALTHY_TIMEOUT_MS = 10_000;
+
 const localConfig = {
   schemaVersion: 2,
   kind: 'provider',
@@ -58,11 +64,15 @@ async function startSilentServer() {
   };
 }
 
-async function serviceFor(manifestUrl) {
+async function serviceFor(manifestUrl, { timeoutMs = BUDGET_MS } = {}) {
   const gateHome = await mkdtemp(join(tmpdir(), 'gate-local-bound-'));
   roots.push(gateHome);
   const store = new ProviderStore(gateHome);
-  const config = { ...localConfig, registration: { ...localConfig.registration, manifestUrl } };
+  const config = {
+    ...localConfig,
+    registration: { ...localConfig.registration, manifestUrl },
+    requestPolicy: { ...localConfig.requestPolicy, timeoutMs },
+  };
   await store.put(config, { catalog: { source: 'legacy_bootstrap', state: 'stale', generation: 0, models: [] } });
   return new ProviderService({
     store,
@@ -158,7 +168,12 @@ test('a hung local catalog refresh settles too, and leaves no flight behind', as
 test('a healthy local provider is unaffected by the bound', async () => {
   const stub = await startProviderStub();
   try {
-    const service = await serviceFor(stub.manifestUrl);
+    // The 80 ms bound above is the subject of the stall/silent/hung cases; this
+    // case is about a healthy provider that must *not* be cut off by it. On a
+    // loaded machine a loopback manifest + health round trip can take longer
+    // than 80 ms of wall clock, so this case gets a budget no real request would
+    // ever reach — otherwise the bound trips on machine speed, not behaviour.
+    const service = await serviceFor(stub.manifestUrl, { timeoutMs: HEALTHY_TIMEOUT_MS });
     const snapshot = await service.check('echo');
     assert.equal(snapshot.auth.state, 'ready');
     assert.equal(snapshot.readiness.state, 'ready');
