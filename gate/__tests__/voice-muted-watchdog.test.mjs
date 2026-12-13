@@ -9,7 +9,25 @@ import { VOICE_STREAM_PATH, attachVoiceMediaSocket } from '../core/voice/media-s
 import { VoiceSessionRegistry } from '../core/voice/voice-rpc.mjs';
 import { ScriptedEngine } from '../core/voice/engines/scripted-engine.mjs';
 
-test('a muted silent call stays open, then an unmuted silent call times out', async () => {
+/** Wait for a condition the test can observe, rather than for time to pass. */
+async function waitFor(predicate, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = predicate();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error('timed out waiting for a condition');
+    await new Promise((done) => setTimeout(done, 5));
+  }
+}
+
+test('a muted silent call stays open, then an unmuted silent call times out', async (t) => {
+  const noAudioTimeoutMs = 80;
+  // The watchdog reads the call's injected clock and runs on the call's own
+  // interval. Both are controlled here: the test acknowledges the mute, then
+  // walks the watch by exact intervals. A real sleep against a real interval is
+  // what failed on a loaded box — the socket was already CLOSED at the assert.
+  let clock = 0;
+  let engine = null;
   const registry = new VoiceSessionRegistry();
   registry.create({ voiceSessionId: 'vs-muted-watchdog', deviceId: 'dev-1', engine: 'local' });
   const server = createServer();
@@ -17,11 +35,18 @@ test('a muted silent call stays open, then an unmuted silent call times out', as
     server,
     deviceTokens: { verify: async (value) => value === 'Bearer token' ? { deviceId: 'dev-1' } : null },
     registry,
-    createEngine: () => new ScriptedEngine({ text: 'unused' }),
-    noAudioTimeoutMs: 80,
+    createEngine: () => {
+      engine = new ScriptedEngine({ text: 'unused' });
+      return engine;
+    },
+    now: () => clock,
+    noAudioTimeoutMs,
   });
   server.listen(0);
   await once(server, 'listening');
+  // Only the call's interval is mocked; the awaits in this test stay on real
+  // timers, so a real socket still opens and closes on real I/O.
+  t.mock.timers.enable({ apis: ['setInterval'] });
   const ws = new WebSocket(
     `ws://127.0.0.1:${server.address().port}${VOICE_STREAM_PATH}?voiceSessionId=vs-muted-watchdog`,
     { headers: { Authorization: 'Bearer token' } },
@@ -40,11 +65,32 @@ test('a muted silent call stays open, then an unmuted silent call times out', as
     await once(ws, 'open');
     await ready;
     ws.send(JSON.stringify({ t: 'mute', on: true }));
-    await new Promise((resolve) => setTimeout(resolve, 180));
+    // The engine is told to mute in the same reducer step that sets the call's
+    // `muted` flag, so this is the acknowledgement the watchdog must respect
+    // from then on — not merely a frame that was written to the socket.
+    await waitFor(() => engine?.muted === true);
+    // Four whole watchdog intervals after the mute, with the call's clock already
+    // past the deadline: an unmuted socket is closed by the first of them.
+    clock += noAudioTimeoutMs * 4;
+    for (let interval = 0; interval < 4; interval += 1) {
+      t.mock.timers.tick(noAudioTimeoutMs);
+      await new Promise((done) => setImmediate(done));
+    }
     assert.equal(ws.readyState, WebSocket.OPEN, 'mute suspends the no-audio watchdog');
 
+    // The control: one interval of the same watch with the mute lifted still
+    // closes it, so the assertion above cannot pass because no tick ever ran.
     ws.send(JSON.stringify({ t: 'mute', on: false }));
-    const [code] = await once(ws, 'close');
+    await waitFor(() => engine?.muted === false);
+    // An unmute restarts the idle clock: the socket stamps `lastAudioAt` when
+    // the control arrives, so the watch only has a full window to expire from
+    // that acknowledgement. Walk the clock past one deadline, then tick.
+    clock += noAudioTimeoutMs * 2;
+    for (let interval = 0; interval < 2; interval += 1) {
+      t.mock.timers.tick(noAudioTimeoutMs);
+      await new Promise((done) => setImmediate(done));
+    }
+    const [code] = await once(ws, 'close', { signal: AbortSignal.timeout(5_000) });
     assert.equal(code, 1001, 'unmuted silence remains subject to the watchdog');
   } finally {
     if (ws.readyState === WebSocket.OPEN) ws.close();

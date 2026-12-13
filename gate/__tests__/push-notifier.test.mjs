@@ -2,6 +2,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createPushNotifier, widgetSnapshot } from '../core/push-notifier.mjs';
+
+/**
+ * Wait for an observable outcome instead of sleeping past a delay. A deferred
+ * collection exposes no promise, and its 250 ms timer plus a real fetch and a
+ * real file write can outlast any fixed sleep on a loaded box, so the tests
+ * below wait for the outcome (bounded) rather than for time to pass.
+ */
+async function waitFor(predicate, timeoutMs = 10_000, intervalMs = 25) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await predicate();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error('timed out waiting for a condition');
+    await new Promise((done) => setTimeout(done, intervalMs));
+  }
+}
+
 function row(overrides = {}) {
   return {
     expoPushToken: 'ExponentPushToken[token-1]',
@@ -721,31 +738,52 @@ test('deferred receipt collection prunes a dead device found by real receipts', 
   });
 
   const collected = [];
+  // Hold the collection once it has been entered, so the "survives until the
+  // receipts exist" assertion is made while that collection is provably in
+  // flight, instead of racing its 250 ms deferral plus a file read.
+  let releaseReceipts;
+  const receiptsGate = new Promise((resolve) => { releaseReceipts = resolve; });
   const notifier = createPushNotifier({
     tokens,
     send: pushSend.send,
     collectReceipts: async (ids, ticketTokens) => {
       collected.push([ids, ticketTokens]);
+      // Held for the test's ordering assertion. The bound is far longer than a
+      // temp-file read (so a loaded box cannot release it early) yet well under
+      // the suite timeout, so an inline regression still fails that assertion
+      // instead of hanging the notify call this test awaits.
+      const hold = new Promise((resolve) => {
+        const timer = setTimeout(resolve, 30_000);
+        timer.unref?.();
+      });
+      await Promise.race([receiptsGate, hold]);
       return pushSend.collectReceipts(ids, ticketTokens);
     },
-    // The deferral has to outlive this test's own awaits, or the "not inline"
-    // assertion below measures how fast the machine read a file rather than
-    // whether the collection was deferred at all.
+    // Expo's receipts land ~15 minutes after a send; a short deferral is what
+    // lets the test observe that the collection did not happen inline.
     receiptDelayMs: 250,
   });
 
   const result = await notifier.notify({ trigger: 'run', runId: 'run-1' });
 
   assert.equal(result.ok, true);
-  assert.notEqual(await tokens.get('phone-1'), null, 'the dead device survives until the receipts exist');
   assert.deepEqual(collected, [], 'receipts are not collected inline');
 
-  await new Promise((resolve) => setTimeout(resolve, 600));
+  // The collection is deferred, then does a real fetch and a real write. Wait
+  // (bounded) for it to be entered, hold it there, and only then let it run:
+  // the store is observed before and after the receipt decides the prune.
+  await waitFor(() => collected.length >= 1);
+  assert.notEqual(await tokens.get('phone-1'), null, 'the dead device survives until the receipts exist');
+  releaseReceipts();
   assert.deepEqual(
     collected,
     [[['ticket-0'], { 'ticket-0': 'ExponentPushToken[dead-1]' }]],
     'one deferred collection per batch, with the ticket-to-token map',
   );
+  const pruneDeadline = Date.now() + 10_000;
+  while ((await tokens.get('phone-1')) !== null && Date.now() < pruneDeadline) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
   assert.equal(await tokens.get('phone-1'), null, 'the dead device is pruned after the deferred collection');
 });
 
@@ -784,7 +822,9 @@ test('a receipt collection failure is swallowed and logged', async () => {
     });
 
     await notifier.notify({ trigger: 'run', runId: 'run-1' });
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    // Wait for the logged warning rather than for the deferral to elapse; the
+    // assertion below is unchanged.
+    await waitFor(() => warnings.some((line) => line.includes('receipts offline')), 5_000);
   } finally {
     console.warn = originalWarn;
   }
