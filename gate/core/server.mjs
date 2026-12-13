@@ -1447,6 +1447,12 @@ function concludeDurableProviderTurn(durable, outcome) {
   // the subscriber gone, and that is not a phone that walked away.
   const clientLeft = durable.clientDisconnected;
   let refusal = null;
+  // The same verdict `streamBackendTurn` reaches: the vendor finished the turn,
+  // but no frame it sent carried text the user could see. A provider that
+  // streams only reasoning, only tool calls, or only role/terminal frames leaves
+  // `journalTurn.text` empty, and a clean `[DONE]` there is an empty bubble with
+  // no sign anything went wrong.
+  let emptyTurn = null;
   if (turn && !turn.finished) {
     if (stopped) {
       endTurn('cancelled');
@@ -1461,6 +1467,13 @@ function concludeDurableProviderTurn(durable, outcome) {
       if (refusal) {
         emit(JSON.stringify({ error: { message: refusal, code: 'upstream_error' } }));
         endTurn('failed', { error: { message: refusal, code: 'upstream_error' } });
+      } else if (journalTurn && journalTurn.text.length === 0) {
+        // Wording and shape are the backend path's own (streamBackendTurn), so
+        // the phone tells the two paths apart by neither.
+        const error = { message: 'The backend completed the turn with no assistant content.', code: 'empty_turn' };
+        emit(JSON.stringify({ error }));
+        endTurn('failed', { error });
+        emptyTurn = error;
       } else {
         endTurn('done');
       }
@@ -1470,12 +1483,12 @@ function concludeDurableProviderTurn(durable, outcome) {
   // Stop, a dropped phone, or the Gate ending the turn are the caller's
   // business, not evidence about the provider. Same guard as streamBackendTurn.
   const recordable = !stopped && !clientLeft && !turn?.endedBy;
-  if (controller.signal.aborted || refusal || outcome?.error) {
+  if (controller.signal.aborted || refusal || emptyTurn || outcome?.error) {
     const record = !recordable
       ? null
       : (refusal
         ? Object.assign(new Error(refusal), { code: 'upstream_error' })
-        : (outcome?.error ?? null));
+        : (emptyTurn ?? outcome?.error ?? null));
     return { reply: null, record };
   }
   return { reply: journalTurn?.text || null, record: recordable ? 'success' : null };

@@ -36,15 +36,24 @@ const sseDelta = (text) => `data: ${JSON.stringify({ choices: [{ delta: { conten
  * A vendor the test controls. It counts requests so a retry can be shown to
  * be exactly-once, and reports whether the Gate tore the upstream socket
  * before the vendor finished — which a named detach must never do.
+ *
+ * `frames` hands over raw SSE payloads instead of content chunks, for a stream
+ * whose frames `sseDelta` cannot spell (a reasoning-only delta carries no
+ * `content` at all). Either way the vendor ends with its own `[DONE]`.
  */
 async function startVendor({
   chunks = ['the whole ', 'answer'],
+  frames = null,
   hold = false,
   stall = false,
   holdForMs = 0,
   status = 200,
   die = false,
 } = {}) {
+  const payloads = frames
+    ? frames.map((data) => `data: ${data}\n\n`)
+    : chunks.map(sseDelta);
+
   const state = { requests: 0, abandoned: 0 };
   // The handshake the detached-turn tests wait on instead of polling. It is
   // level triggered against `state.requests`: a waiter that subscribes after
@@ -107,12 +116,12 @@ async function startVendor({
     }
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.flushHeaders();
-    const writeChunk = (text) => {
-      if (!res.writableEnded) res.write(sseDelta(text));
+    const writeChunk = (payload) => {
+      if (!res.writableEnded) res.write(payload);
     };
     (async () => {
       try {
-        if (chunks[0] != null) writeChunk(chunks[0]);
+        if (payloads[0] != null) writeChunk(payloads[0]);
         if (stall) {
           setTimeout(() => { if (!res.writableEnded) res.end(); }, 8000).unref?.();
           return;
@@ -128,7 +137,7 @@ async function startVendor({
             timer.unref?.();
           });
         }
-        for (const text of chunks.slice(1)) writeChunk(text);
+        for (const payload of payloads.slice(1)) writeChunk(payload);
         if (!res.writableEnded) {
           res.write('data: [DONE]\n\n');
           res.end();
@@ -550,6 +559,89 @@ test('an upstream refusal is a recorded failure, not a done turn', { timeout: 15
     assert.equal(status, 200);
     assert.equal(body.status, 'failed');
     assert.match(body.text ?? '', /HTTP 400/);
+  } finally {
+    await harness.close();
+    await vendor.close();
+  }
+});
+
+test('a provider turn that completes with no visible text is an empty turn, not done', { timeout: 15_000 }, async () => {
+  // The vendor really did finish — its own `[DONE]` arrived — but it sent no
+  // text at all. A clean close here journalled the turn as `done` and the phone
+  // drew an empty assistant bubble over it, exactly as the backend path did
+  // before `streamBackendTurn` grew its guard.
+  const vendor = await startVendor({ chunks: [] });
+  const harness = await makeGate(vendor.baseUrl);
+  try {
+    const live = await streamingTurn(harness, { turnId: TURN_ID });
+    assert.equal(live.status, 200);
+    const body = await live.text();
+    assert.match(body, /"code":"empty_turn"/);
+    assert.match(body, /The backend completed the turn with no assistant content\./);
+    assert.doesNotMatch(body, /"choices"/, 'no frame may stand in for a reply that never came');
+
+    const { status, body: meta } = await turnMeta(harness, TURN_ID);
+    assert.equal(status, 200);
+    assert.equal(meta.status, 'failed');
+    assert.equal(meta.text, '');
+    assert.deepEqual(meta.error, {
+      message: 'The backend completed the turn with no assistant content.',
+      code: 'empty_turn',
+    });
+  } finally {
+    await harness.close();
+    await vendor.close();
+  }
+});
+
+test('a provider turn carrying only reasoning and role frames is an empty turn, not done', { timeout: 15_000 }, async () => {
+  // A reasoning model can spend the whole turn in `reasoning_content`, which is
+  // not assistant text the user can see. It must not make the turn look like it
+  // answered.
+  const vendor = await startVendor({
+    frames: [
+      JSON.stringify({ choices: [{ delta: { role: 'assistant' } }] }),
+      JSON.stringify({ choices: [{ delta: { reasoning_content: 'weighing the answer' } }] }),
+    ],
+  });
+  const harness = await makeGate(vendor.baseUrl);
+  try {
+    const live = await streamingTurn(harness, { turnId: TURN_ID });
+    assert.equal(live.status, 200);
+    const body = await live.text();
+    assert.match(body, /"code":"empty_turn"/);
+
+    const { body: meta } = await turnMeta(harness, TURN_ID);
+    assert.equal(meta.status, 'failed');
+    assert.equal(meta.text, '');
+    assert.equal(meta.error?.code, 'empty_turn');
+  } finally {
+    await harness.close();
+    await vendor.close();
+  }
+});
+
+test('an empty provider turn is recorded as a failed turn, not a ready provider', { timeout: 15_000 }, async () => {
+  // The readiness half of the same verdict, on the v2 path that actually writes
+  // it: a vendor that finishes without a word has not shown it can answer, so
+  // the turn counts against it exactly as the backend path's empty turn does.
+  const vendor = await startVendor({ chunks: [] });
+  const harness = await makeV2Gate(vendor.baseUrl);
+  try {
+    const live = await streamingTurn(harness, { turnId: TURN_ID });
+    assert.equal(live.status, 200);
+    assert.match(await live.text(), /"code":"empty_turn"/);
+    assert.equal((await turnMeta(harness, TURN_ID)).body.status, 'failed');
+
+    // The store write lands just after the client's last frame: wait for the
+    // record rather than racing it.
+    assert.ok(
+      await until(async () => (await harness.store.get('stub'))?.state?.lastChatOutcome?.ok === false),
+      'a turn that produced nothing must be recorded as a failure',
+    );
+    const after = (await harness.store.get('stub')).state;
+    assert.notEqual(after.readiness.state, 'ready', 'a turn that said nothing is not a ready provider');
+    assert.equal(after.lastError.code, 'transient_network');
   } finally {
     await harness.close();
     await vendor.close();
