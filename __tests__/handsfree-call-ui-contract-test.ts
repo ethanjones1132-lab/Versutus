@@ -72,6 +72,20 @@ describe('the disclosure a call must show', () => {
 
 const provider = readSource('src', 'context', 'handsfree-voice-provider.tsx');
 
+describe('the dictation disclosure does not reach the call', () => {
+  test('the call sheet still shows only the call’s own words', () => {
+    // VS-225 added the app's microphone disclosure to the composer's dictation
+    // path. A hands-free call is not that path: it starts from this sheet,
+    // whose disclosure is the call's, and asking the dictation record here
+    // would put a second, false notice in front of a call.
+    expect(sheet).toContain('HANDSFREE_DISCLOSURE');
+    expect(sheet).not.toContain('SPEECH_RECOGNITION_DISCLOSURE');
+    expect(sheet).not.toContain('MicDisclosureSheet');
+    expect(provider).not.toContain('speechRecognitionDisclosureAcknowledged');
+    expect(provider).not.toContain('acknowledgeSpeechRecognitionDisclosure');
+  });
+});
+
 describe('the ambient indicator', () => {
   test('the banner carries no per-sample React write for the level', () => {
     // The sample arrives at the platform's own rate (~10/s). Holding it in

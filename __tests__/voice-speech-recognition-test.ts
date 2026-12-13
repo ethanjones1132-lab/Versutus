@@ -5,9 +5,11 @@
 // seam's whole job is to answer honestly there instead — no mic, never a
 // throw. What is pinned here is the platform conversation (the availability
 // answer, the runtime permission read and ask, start / stop / cancel, and the
-// partial transcript) and the config plugin entry that declares the two
-// permissions iOS reads. The composer's own control is a later slice; this
-// seam drives no surface.
+// partial transcript), the app's own disclosure gate in front of the first
+// start (VS-225: no recognizer before the operator has agreed to the app's
+// words, on top of the platform's dialog), and the config plugin entry that
+// declares the two permissions iOS reads. The composer's own control is a
+// later slice; this seam drives no surface.
 
 declare const __dirname: string;
 
@@ -30,6 +32,16 @@ const mockLoad = jest.fn();
 
 jest.mock('@/lib/voice/speech-recognition-native', () => ({
   loadSpeechRecognitionModule: () => mockLoad(),
+}));
+
+// The operator's own agreement to the microphone disclosure. The real record
+// (and the words the sheet shows) is pinned in `voice-mic-disclosure-test.ts`;
+// what this file pins is that the seam will not reach the recognizer without
+// it. The mock holds the answer this device would give.
+const mockDisclosureAcknowledged = jest.fn(async () => true);
+
+jest.mock('@/lib/voice/mic-disclosure', () => ({
+  speechRecognitionDisclosureAcknowledged: () => mockDisclosureAcknowledged(),
 }));
 
 import {
@@ -100,6 +112,10 @@ beforeEach(async () => {
   // case that ends mid-hold must not leak its listener into the next one.
   await cancelSpeechRecognition();
   mockLoad.mockReset();
+  // A device that has already agreed, the way the shipped cases were written:
+  // the disclosure's own cases below take it away and put it back.
+  mockDisclosureAcknowledged.mockReset();
+  mockDisclosureAcknowledged.mockResolvedValue(true);
 });
 
 describe('a client with no native module', () => {
@@ -302,6 +318,45 @@ describe('a held mic', () => {
     expect(recognizer.start).not.toHaveBeenCalled();
     expect(recognizer.openListeners()).toBe(0);
     expect(onTranscript).not.toHaveBeenCalled();
+  });
+});
+
+describe('the microphone disclosure', () => {
+  test('a hold reaches no recognizer before the operator has agreed to the app’s own disclosure', async () => {
+    mockDisclosureAcknowledged.mockResolvedValue(false);
+    const recognizer = fakeRecognizer();
+    mockLoad.mockResolvedValue(recognizer);
+    const onTranscript = jest.fn();
+
+    // The phone already granted the microphone: this is VS-225's own case, a
+    // device with the platform's yes and no notice from the app.
+    await expect(recognizer.getPermissionsAsync()).resolves.toMatchObject({ granted: true });
+
+    await expect(startSpeechRecognition({}, onTranscript)).resolves.toBe(false);
+
+    // Play asks for the app's own prominent disclosure before the microphone
+    // is accessed, so an unacknowledged phone is asked NOTHING: not the
+    // platform's dialog, not a recognizer start, not a listener.
+    expect(recognizer.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(recognizer.start).not.toHaveBeenCalled();
+    expect(recognizer.openListeners()).toBe(0);
+    expect(onTranscript).not.toHaveBeenCalled();
+  });
+
+  test('agreeing lets the very next hold start', async () => {
+    // `I agree` records the acknowledgement in the same run as the hold that
+    // follows it, so the second read has to open the gate — a seam that
+    // remembered a "no" from before the sheet would leave the mic dead.
+    mockDisclosureAcknowledged.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const recognizer = fakeRecognizer();
+    mockLoad.mockResolvedValue(recognizer);
+
+    await expect(startSpeechRecognition({}, jest.fn())).resolves.toBe(false);
+    expect(recognizer.start).not.toHaveBeenCalled();
+
+    await expect(startSpeechRecognition({}, jest.fn())).resolves.toBe(true);
+    expect(recognizer.start).toHaveBeenCalledTimes(1);
+    expect(recognizer.openListeners()).toBe(3); // result, end, error — one hold's worth
   });
 });
 

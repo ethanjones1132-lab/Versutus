@@ -15,6 +15,10 @@ const PRIORITY = [
   'src/components/onboarding/onboarding-screen.tsx',
   'src/components/chat/chat-roster.tsx',
   'src/components/chat/handsfree-call-sheet.tsx',
+  // Dictation's own microphone disclosure (VS-225): the words a first hold
+  // reads before the recognizer is touched.
+  'src/components/chat/mic-disclosure-sheet.tsx',
+  'src/lib/voice/mic-disclosure.ts',
   'src/components/terminal/terminal-screen.tsx',
   'src/components/gateway/gateway-command-panel.tsx',
   'src/components/gateway/compact-gateway-list.tsx',

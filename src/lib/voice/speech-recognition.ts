@@ -13,6 +13,7 @@ import {
   loadSpeechRecognitionModule,
   type SpeechRecognizer,
 } from '@/lib/voice/speech-recognition-native';
+import { speechRecognitionDisclosureAcknowledged } from '@/lib/voice/mic-disclosure';
 
 /**
  * What the operator's hold asks the recognizer for. Deliberately not the
@@ -137,6 +138,13 @@ export async function speechRecognitionAvailable(): Promise<boolean> {
  * instead of buzzing over silence. A recognizer that will not start — or a
  * client that has none — leaves no listener behind.
  *
+ * The app's own disclosure comes first and is the seam's, not a surface's:
+ * Play asks for a prominent in-app notice before the microphone is accessed,
+ * and a caller that forgot to show it must not be able to record anyway. A
+ * phone that has not acknowledged it is asked nothing at all — no platform
+ * dialog, no recognizer, no listener — and the composer draws the sheet whose
+ * `I agree` writes the record this reads (VS-225).
+ *
  * The phone is asked for the microphone and speech recognition HERE, before
  * any listener is subscribed: the config plugin only declares the two, so
  * without this the first hold on a device whose operator has never been asked
@@ -154,6 +162,11 @@ export async function startSpeechRecognition(
 ): Promise<boolean> {
   const recognizer = await loadSpeechRecognitionModule();
   if (!recognizer) return false;
+
+  // Read on every start rather than remembered here: the agreement is a
+  // device fact, and a hold that begins after the sheet's `I agree` must be
+  // able to start in the same run.
+  if (!(await speechRecognitionDisclosureAcknowledged())) return false;
 
   if (!(await askPermission(recognizer))) return false;
 

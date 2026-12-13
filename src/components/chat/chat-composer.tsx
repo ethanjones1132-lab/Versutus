@@ -14,6 +14,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { ComposerBezel, LaunchRing, SendOrb } from '@/components/chat/composer-lens';
 import { ComposerKeyboardLift } from '@/components/layout/ComposerKeyboardLift';
+import { MicDisclosureSheet } from '@/components/chat/mic-disclosure-sheet';
 import { Badge, Card, Icon, PressableScale, Text, TextField, type IconName, type TextFieldHandle } from '@/components/ui';
 import { FontFamily, Radius, Spacing } from '@/constants/tokens';
 import { composerCopy, composerDockUtilities } from '@/lib/gateway/composer-copy';
@@ -34,6 +35,10 @@ import {
   HANDSFREE_START_LABEL,
 } from '@/lib/voice/handsfree-call-copy';
 import { micControlState } from '@/lib/voice/mic-state';
+import {
+  acknowledgeSpeechRecognitionDisclosure,
+  speechRecognitionDisclosureAcknowledged,
+} from '@/lib/voice/mic-disclosure';
 import {
   speechRecognitionAvailable,
   speechRecognitionPermissionAskable,
@@ -152,20 +157,29 @@ export const ChatComposer = memo(function ChatComposer({
   // one borderless control on the pill's left, so the dock keeps no chip row
   // and no floating terminal on the thread.
   const [menuOpen, setMenuOpen] = useState(false);
-  const [micDevice, setMicDevice] = useState({ available: false, permissionAskable: false });
+  const [micDevice, setMicDevice] = useState({
+    available: false,
+    permissionAskable: false,
+    disclosureAcknowledged: false,
+  });
+  // The app's own microphone disclosure, up while the first hold waits on it.
+  const [micDisclosureOpen, setMicDisclosureOpen] = useState(false);
 
   // What this phone can do about voice is a device answer the composer cannot
-  // know until it asks: whether this build carries a recognizer, and whether a
+  // know until it asks: whether this build carries a recognizer, whether a
   // hold can be offered on the phone at all (granted, or the platform will
-  // still put its own dialog up). Read once, together, so the control is never
+  // still put its own dialog up), and whether the operator has already agreed
+  // to the app's own disclosure. Read once, together, so the control is never
   // drawn from half an answer — before either lands there is no mic at all.
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([speechRecognitionAvailable(), speechRecognitionPermissionAskable()]).then(
-      ([available, permissionAskable]) => {
-        if (!cancelled) setMicDevice({ available, permissionAskable });
-      },
-    );
+    void Promise.all([
+      speechRecognitionAvailable(),
+      speechRecognitionPermissionAskable(),
+      speechRecognitionDisclosureAcknowledged(),
+    ]).then(([available, permissionAskable, disclosureAcknowledged]) => {
+      if (!cancelled) setMicDevice({ available, permissionAskable, disclosureAcknowledged });
+    });
     return () => {
       cancelled = true;
     };
@@ -225,6 +239,16 @@ export const ChatComposer = memo(function ChatComposer({
   // handler — the only writer on this path — and neither edge sends.
   const handleMicPressIn = () => {
     void haptics.light();
+    if (!micDevice.disclosureAcknowledged) {
+      // Play's prominent-disclosure rule: the app's own words come before the
+      // microphone is touched, and before the platform's dialog. This press
+      // starts no hold — `I agree` writes the record, and the next press is the
+      // hold the operator asked for. The seam refuses an unacknowledged start
+      // on its own, so this is the surface's half of one rule rather than the
+      // only guard.
+      setMicDisclosureOpen(true);
+      return;
+    }
     const hold = spokenDraftHold(draft, onChangeText);
     const entry = { hold, released: false };
     micHoldRef.current = entry;
@@ -720,6 +744,21 @@ export const ChatComposer = memo(function ChatComposer({
             {micLabel}
           </Text>
         ) : null}
+
+        <MicDisclosureSheet
+          visible={micDisclosureOpen}
+          onCancel={() => setMicDisclosureOpen(false)}
+          onAgree={() => {
+            // Close on the tap, then record. A write the device refused leaves
+            // the mic unacknowledged, so the sheet asks again rather than a
+            // hold starting on a consent this phone did not keep.
+            setMicDisclosureOpen(false);
+            void acknowledgeSpeechRecognitionDisclosure().then((stored) => {
+              if (!stored) return;
+              setMicDevice((device) => ({ ...device, disclosureAcknowledged: true }));
+            });
+          }}
+        />
       </View>
     </ComposerKeyboardLift>
   );

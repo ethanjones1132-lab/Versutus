@@ -138,6 +138,32 @@ jest.mock('@/lib/voice/speech-recognition', () => ({
   cancelSpeechRecognition: jest.fn(async () => undefined),
 }));
 
+// The operator's agreement to the app's own microphone disclosure (VS-225).
+// The composer's first hold reads it before it starts anything; the record's
+// own storage is pinned in `voice-mic-disclosure-test.ts`.
+const mockDisclosure = { acknowledged: true };
+
+jest.mock('@/lib/voice/mic-disclosure', () => ({
+  speechRecognitionDisclosureAcknowledged: jest.fn(async () => mockDisclosure.acknowledged),
+  acknowledgeSpeechRecognitionDisclosure: jest.fn(async () => true),
+}));
+
+// The sheet itself is contracted in `voice-mic-disclosure-test.ts`; here it is
+// one labelled control so a case can agree the way an operator would.
+jest.mock('@/components/chat/mic-disclosure-sheet', () => {
+  const React = require('react');
+  const { Pressable } = require('react-native');
+  return {
+    MicDisclosureSheet: (props: { visible: boolean; onAgree: () => void; onCancel: () => void }) =>
+      props.visible
+        ? React.createElement(Pressable, {
+            accessibilityLabel: 'I agree to voice input',
+            onPress: props.onAgree,
+          })
+        : null,
+  };
+});
+
 import { createElement, useCallback, useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -147,10 +173,12 @@ import {
   startSpeechRecognition,
   stopSpeechRecognition,
 } from '@/lib/voice/speech-recognition';
+import { acknowledgeSpeechRecognitionDisclosure } from '@/lib/voice/mic-disclosure';
 
 const mockStart = startSpeechRecognition as jest.Mock;
 const mockStop = stopSpeechRecognition as jest.Mock;
 const mockCancel = cancelSpeechRecognition as jest.Mock;
+const mockAcknowledge = acknowledgeSpeechRecognitionDisclosure as jest.Mock;
 
 type TranscriptListener = (transcript: string, isFinal?: boolean) => void;
 
@@ -174,8 +202,11 @@ describe('hold-to-talk keeps the mic until release and stops on leave', () => {
     mockStart.mockReset();
     mockStop.mockReset();
     mockCancel.mockReset();
+    mockAcknowledge.mockReset();
     mockStop.mockResolvedValue(undefined);
     mockCancel.mockResolvedValue(undefined);
+    mockAcknowledge.mockResolvedValue(true);
+    mockDisclosure.acknowledged = true;
     mockStart.mockImplementation((_opts: unknown, listener: TranscriptListener) => {
       onTranscript = listener;
       return Promise.resolve(true);
@@ -323,6 +354,84 @@ describe('hold-to-talk keeps the mic until release and stops on leave', () => {
     expect(threadA).not.toContain('into the wrong thread');
     expect(threadB).not.toContain('into the wrong thread');
 
+    renderer.unmount();
+  });
+
+  test('CMP-3: the first hold shows the app’s own disclosure and starts nothing until it is agreed', async () => {
+    // VS-225: Play asks for a prominent in-app disclosure before the
+    // microphone is accessed. A phone that has never agreed must see the
+    // composer's sheet — not the platform's dialog, and not a live recognizer.
+    mockDisclosure.acknowledged = false;
+
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        createElement(ChatComposer, {
+          ...baseProps,
+          draft: '',
+          onChangeText: jest.fn(),
+        }),
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const mic = byLabel(renderer.root, 'Hold to talk')[0];
+    await act(async () => {
+      mic.props.onPressIn?.();
+      await Promise.resolve();
+    });
+
+    expect(mockStart).not.toHaveBeenCalled();
+
+    const agree = byLabel(renderer.root, 'I agree to voice input')[0];
+    expect(agree).toBeDefined();
+    await act(async () => {
+      agree.props.onPress?.();
+      await Promise.resolve();
+    });
+
+    // Agreeing records it; the hold the operator meant is the next press,
+    // which now reaches the recognizer as it always did.
+    expect(mockAcknowledge).toHaveBeenCalledTimes(1);
+    expect(mockStart).not.toHaveBeenCalled();
+
+    const micAfter = byLabel(renderer.root, 'Hold to talk')[0];
+    await act(async () => {
+      micAfter.props.onPressIn?.();
+      await Promise.resolve();
+    });
+
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    renderer.unmount();
+  });
+
+  test('CMP-3: a press alone is not consent — no record is written and no hold runs', async () => {
+    mockDisclosure.acknowledged = false;
+
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        createElement(ChatComposer, {
+          ...baseProps,
+          draft: '',
+          onChangeText: jest.fn(),
+        }),
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      byLabel(renderer.root, 'Hold to talk')[0].props.onPressIn?.();
+      await Promise.resolve();
+    });
+
+    // A press alone is not consent, so no record is written and no hold runs.
+    expect(mockAcknowledge).not.toHaveBeenCalled();
+    expect(mockStart).not.toHaveBeenCalled();
     renderer.unmount();
   });
 });
