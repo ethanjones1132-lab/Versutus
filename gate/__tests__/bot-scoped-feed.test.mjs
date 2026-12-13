@@ -110,17 +110,73 @@ test('a hung default home does not delay reads of healthy named Bots', async () 
   assert.equal(started, true, 'the independent named-home read must start before the default read settles');
 });
 
+/**
+ * The clock one roster's shared deadline is measured on, and that this test
+ * fires itself.
+ *
+ * The single deadline is what stops the next batch being opened, so the test
+ * has to be the one that says when it is spent. On real timers a busy machine
+ * can exhaust the whole budget before the first batch is opened at all, which
+ * looks the same as a roster that was never read. `now` moves only when the
+ * test fires the deadlines it armed, so nothing here races a millisecond.
+ */
+function manualClock() {
+  let time = 0;
+  const armed = new Set();
+  let nextId = 1;
+  return {
+    now: () => time,
+    setTimeout(callback, ms) {
+      const handle = { id: nextId, ms, callback };
+      nextId += 1;
+      handle.unref = () => handle;
+      armed.add(handle);
+      return handle;
+    },
+    clearTimeout(handle) { armed.delete(handle); },
+    /** Spend `ms` on the clock and fire the deadlines armed for it. */
+    fire(ms) {
+      time += ms;
+      const due = [...armed].filter((handle) => handle.ms === ms);
+      for (const handle of due) {
+        armed.delete(handle);
+        handle.callback();
+      }
+      return due.length;
+    },
+    /** How many deadlines are still waiting. */
+    waiting: () => armed.size,
+  };
+}
+
+/** Let every promise chain the read set off run to where it is waiting. */
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
 test('the shared deadline stops opening new Bot reads after a timed-out batch', async () => {
+  const timeoutMs = 20;
+  const clock = manualClock();
   const opened = [];
   const backend = hermes('listSessions', [], Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((id) => [id, []])));
   backend.forBot = async (id) => {
     opened.push(id);
     return { listSessions: () => new Promise(() => {}) };
   };
-  const guard = setTimeout(() => {}, 1000);
+  const reading = readBotScopedRows({ backend, method: 'listSessions', timeoutMs, clock });
   try {
-    const result = await readBotScopedRows({ backend, method: 'listSessions', timeoutMs: 20 });
+    // Nothing has timed out yet: the four reads the deadline had room for are
+    // open, and each is waiting on that same deadline.
+    await tick();
+    assert.deepEqual(opened, ['a', 'b', 'c', 'd'], 'the first batch opened inside the shared deadline');
+    assert.equal(clock.waiting(), 4, 'each open read waits on the one shared deadline');
+    assert.equal(clock.fire(timeoutMs), 4, 'the batch timed out on the shared deadline');
+    // That batch spent the deadline, so the next batch is refused rather than
+    // opened: its Bot is named in coverage, not read.
+    const result = await reading;
     assert.deepEqual(opened, ['a', 'b', 'c', 'd']);
     assert.match(result.errors.join(' '), /Bot e/);
-  } finally { clearTimeout(guard); }
+  } finally {
+    // A deadline still armed here belongs to a read nothing will settle; firing
+    // it keeps a failed test a failure instead of a hung run.
+    clock.fire(timeoutMs);
+  }
 });

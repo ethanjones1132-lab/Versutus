@@ -1,5 +1,24 @@
 import { withActivityTimeout } from './activity.mjs';
 
+/**
+ * The clock the one shared Bot deadline is measured on.
+ *
+ * The whole roster shares a single deadline, so the deadline — not any one
+ * read — is what has to be observable. It is a race against wall-clock time,
+ * and a machine busy with the rest of the suite can spend the entire budget
+ * before the first batch is opened: reads that never started then look exactly
+ * like a roster nobody read. These are `Date.now`, `setTimeout` and
+ * `clearTimeout` — production behavior, unchanged — and `readBotScopedRows`
+ * reads them at call time, so a test can take the deadline over (see
+ * `__tests__/bot-scoped-feed.test.mjs`). Nothing else belongs here: the
+ * deadline is the whole seam.
+ */
+export const botReadDeadlineClock = {
+  now: () => Date.now(),
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: (handle) => clearTimeout(handle),
+};
+
 /** The supported list envelopes, with malformed responses kept distinct from empty lists. */
 function rowsOf(value) {
   if (Array.isArray(value)) return value;
@@ -17,14 +36,17 @@ function rowsOf(value) {
  * Keep display ownership distinct from the home actually read. A legacy root
  * job named [bot:scout] still lives at the root address, not /p/scout.
  */
-export async function readBotScopedRows({ backend, method, limit = 500, timeoutMs = 7_500 }) {
+export async function readBotScopedRows({ backend, method, limit = 500, timeoutMs = 7_500, clock = botReadDeadlineClock }) {
   // One deadline for the whole roster, not one fresh eight-second wait per
   // batch. Leave headroom inside the feed collector's eight-second ceiling.
-  const deadline = Date.now() + timeoutMs;
+  // Measured on `clock` so a test can fire it; real time unless a clock is
+  // handed over, so a caller that passes none is bounded exactly as before.
+  const deadline = clock.now() + timeoutMs;
   const bounded = (work) => {
-    const remaining = deadline - Date.now();
+    const remaining = deadline - clock.now();
     if (remaining <= 0) return Promise.reject(new Error('Bot read deadline exceeded'));
-    return withActivityTimeout(Promise.resolve().then(work), remaining);
+    // Same bound and same failure text; only the timers it waits on are the clock's.
+    return withActivityTimeout(Promise.resolve().then(work), remaining, undefined, clock);
   };
   const read = async (target, botId = null) => {
     if (typeof target?.[method] !== 'function') throw new Error('Listing is unavailable');

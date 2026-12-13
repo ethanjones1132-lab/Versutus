@@ -30,16 +30,32 @@ export function parseActivitySince(value) {
   return { since: new Date(timestamp).toISOString(), timestamp };
 }
 
+/**
+ * The timers a bound waits on: `setTimeout` and `clearTimeout`, the production
+ * behavior, unchanged. A caller whose deadline is shared across steps passes
+ * its own clock here (see `bot-scoped-read.mjs`), so a test can fire the bound
+ * instead of racing the wall clock the machine is busy with.
+ */
+export const activityBoundTimers = {
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: (handle) => clearTimeout(handle),
+};
+
 /** Bound one backend step so an unresponsive environment cannot hold the feed. */
-export function withActivityTimeout(promise, timeoutMs = ACTIVITY_READ_TIMEOUT_MS, message = 'Backend activity read timed out') {
+export function withActivityTimeout(
+  promise,
+  timeoutMs = ACTIVITY_READ_TIMEOUT_MS,
+  message = 'Backend activity read timed out',
+  timers = activityBoundTimers,
+) {
   let timer;
   return Promise.race([
     Promise.resolve(promise),
     new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+      timer = timers.setTimeout(() => reject(new Error(message)), timeoutMs);
       timer.unref?.();
     }),
-  ]).finally(() => clearTimeout(timer));
+  ]).finally(() => timers.clearTimeout(timer));
 }
 
 /**
