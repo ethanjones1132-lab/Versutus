@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 
 import { handlePairingPage } from '../core/routes/pairing-page.mjs';
 import { PairingStore } from '../core/pairing.mjs';
+import { pairingQrMatrix } from '../core/qr-code.mjs';
 import { DeviceTokenStore } from '../core/device-tokens.mjs';
 import { handlePublicRoute } from '../core/routes/public.mjs';
 
@@ -367,6 +368,30 @@ test('the open-window grant is clamped at the Gate and refuses an unknown role',
     assert.equal(refused.body.status, 'denied');
   }
   assert.equal((await state.deviceTokens.list()).length, 2, 'no grant rides an unknown role');
+});
+
+test('the live pairing page renders its QR payload without consuming or rotating the single-use code', async () => {
+  const state = await fixture();
+  const code = await state.pairing.openWindow(60_000);
+  const expectedQrPath = pairingQrMatrix(code)
+    .flatMap((row, y) => row.flatMap((dark, x) => dark ? [`M${x + 4} ${y + 4}h1v1h-1z`] : []))
+    .join('');
+
+  for (let render = 0; render < 2; render += 1) {
+    const page = await getPage(state);
+    assert.equal(page.statusCode, 200);
+    assert.match(page.body, new RegExp(`<strong>${code}</strong>`));
+    assert.match(page.body, new RegExp(`<svg[^>]*data-payload="${code}"`));
+    assert.match(page.body, new RegExp(`aria-label="QR code for pairing code ${code}"`));
+    assert.ok(page.body.includes(`<path d="${expectedQrPath}" fill="black"/>`), 'the QR modules encode the displayed pairing string');
+    assert.equal(await state.pairing.activeCode(), code, 'rendering is read-only');
+  }
+
+  const granted = await access(state, accessBody({ code }));
+  assert.equal(granted.status, 200, 'the code shown by the QR still works once');
+  assert.equal(await state.pairing.activeCode(), null, 'successful use consumes the code');
+  const afterUse = await getPage(state);
+  assert.doesNotMatch(afterUse.body, /data-payload=/, 'a consumed code is no longer rendered');
 });
 
 test('a closed-window request is queued clamped, and one that asked for nothing grants nothing', async () => {

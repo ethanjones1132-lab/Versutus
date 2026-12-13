@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { DEVICE_SCOPES, clampGrant, scopeLabel } from '../device-scopes.mjs';
+import { pairingQrMatrix } from '../qr-code.mjs';
 
 const PAGE_TOKEN = randomBytes(32).toString('hex');
 const MAX_FORM_BYTES = 4096;
@@ -86,7 +87,7 @@ function refusalPage(entry) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Request refused · Versutus Gate</title><style>:root{color-scheme:light dark;font:16px system-ui,sans-serif;background:#111827;color:#f9fafb}body{max-width:680px;margin:8vh auto;padding:0 20px}p{color:#cbd5e1}a{color:#93c5fd}</style></head><body><h1>Request refused</h1><p>The Gate does not know ${escapeHtml(named)}, so no grant was issued and the request is still waiting. Deny it, or have the phone request pairing again with a role this Gate knows.</p><p><a href="/pair">Back to pairing</a></p></body></html>`;
 }
 
-function htmlPage(token, pending, windowOpen) {
+function htmlPage(token, pending, windowOpen, pairingCode) {
   const forms = pending.length
     ? pending.map((entry) => {
       const title = [entry.name, entry.model].filter(Boolean).join(' · ')
@@ -98,9 +99,16 @@ function htmlPage(token, pending, windowOpen) {
   const windowControl = windowOpen
     ? '<p class="window open">Pairing window is open. The next phone will be granted automatically.</p>'
     : `<p class="window">Pairing window is closed.</p><form method="post" action="/pair/open"><input type="hidden" name="csrf" value="${token}"><button type="submit">Open for 5 minutes</button></form>`;
+  const pairing = pairingCode
+    ? (() => {
+      const matrix = pairingQrMatrix(pairingCode);
+      const path = matrix.flatMap((row, y) => row.flatMap((dark, x) => dark ? [`M${x + 4} ${y + 4}h1v1h-1z`] : [])).join('');
+      return `<section class="pairing-code"><h2>Pairing code</h2><p>Enter this code in Versutus, or scan the QR code:</p><strong>${escapeHtml(pairingCode)}</strong><svg class="qr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29" role="img" aria-label="QR code for pairing code ${escapeHtml(pairingCode)}" data-payload="${escapeHtml(pairingCode)}"><rect width="29" height="29" fill="white"/><path d="${path}" fill="black"/></svg></section>`;
+    })()
+    : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="3"><title>Pair a phone · Versutus Gate</title><style>
-    :root{color-scheme:light dark;font:16px system-ui,sans-serif;background:#111827;color:#f9fafb}body{max-width:680px;margin:8vh auto;padding:0 20px}h1{font-size:1.7rem;margin-bottom:.35rem}.sub,.device span{color:#aab4c5}ul{list-style:none;padding:0;margin:1.5rem 0}li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid #374151}.device{display:grid;gap:5px;min-width:0}.device strong{overflow-wrap:anywhere}.actions{display:flex;gap:8px}button{border:0;border-radius:7px;padding:10px 15px;background:#374151;color:white;font:inherit;font-weight:650;cursor:pointer}.approve{background:#16834a}.deny{background:#8b3030}.window{margin:1.5rem 0 .6rem}.open{color:#68d391}.empty{color:#aab4c5;border:0}.grant{margin:.3rem 0 0;font-weight:650}.refused{color:#f6a6a6;font-weight:600}.scopes{margin:.15rem 0 0;padding-left:1.1rem;list-style:disc;color:#cbd5e1}.scopes li{display:list-item;padding:1px 0;border:0;justify-content:initial;gap:0}.scopes code{color:#aab4c5;font-size:.92em}.none{color:#aab4c5}.trimmed{margin:.3rem 0 0;color:#f6c177;font-size:.92em}@media(max-width:520px){li{align-items:flex-start;flex-direction:column}.actions{width:100%}.actions form{flex:1}.actions button{width:100%}}
-  </style></head><body><h1>Pair a phone</h1><p class="sub">Approve only a phone you recognize. This page is available from this PC only.</p><ul>${forms}</ul>${windowControl}</body></html>`;
+    :root{color-scheme:light dark;font:16px system-ui,sans-serif;background:#111827;color:#f9fafb}body{max-width:680px;margin:8vh auto;padding:0 20px}h1{font-size:1.7rem;margin-bottom:.35rem}.sub,.device span{color:#aab4c5}ul{list-style:none;padding:0;margin:1.5rem 0}li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid #374151}.device{display:grid;gap:5px;min-width:0}.device strong{overflow-wrap:anywhere}.actions{display:flex;gap:8px}button{border:0;border-radius:7px;padding:10px 15px;background:#374151;color:white;font:inherit;font-weight:650;cursor:pointer}.approve{background:#16834a}.deny{background:#8b3030}.window{margin:1.5rem 0 .6rem}.open{color:#68d391}.empty{color:#aab4c5;border:0}.grant{margin:.3rem 0 0;font-weight:650}.refused{color:#f6a6a6;font-weight:600}.scopes{margin:.15rem 0 0;padding-left:1.1rem;list-style:disc;color:#cbd5e1}.scopes li{display:list-item;padding:1px 0;border:0;justify-content:initial;gap:0}.scopes code{color:#aab4c5;font-size:.92em}.none{color:#aab4c5}.trimmed{margin:.3rem 0 0;color:#f6c177;font-size:.92em}.pairing-code{display:grid;justify-items:start;gap:8px;margin:1rem 0;padding:16px;border:1px solid #374151;border-radius:8px}.pairing-code h2,.pairing-code p{margin:0}.pairing-code strong{font:700 1.5rem ui-monospace,monospace;letter-spacing:.12em}.qr{width:190px;height:190px;image-rendering:pixelated}@media(max-width:520px){li{align-items:flex-start;flex-direction:column}.actions{width:100%}.actions form{flex:1}.actions button{width:100%}}
+  </style></head><body><h1>Pair a phone</h1><p class="sub">Approve only a phone you recognize. This page is available from this PC only.</p>${pairing}<ul>${forms}</ul>${windowControl}</body></html>`;
 }
 
 function writeHtml(res, status, body) {
@@ -167,8 +175,12 @@ export async function handlePairingPage({ req, res, pathname, method, pairing, d
   }
 
   if (method === 'GET' && pathname === '/pair') {
-    const [pending, windowOpen] = await Promise.all([pairing.listPending(), pairing.isWindowOpen()]);
-    writeHtml(res, 200, htmlPage(PAGE_TOKEN, pending, windowOpen));
+    const [pending, windowOpen, pairingCode] = await Promise.all([
+      pairing.listPending(),
+      pairing.isWindowOpen(),
+      pairing.activeCode(),
+    ]);
+    writeHtml(res, 200, htmlPage(PAGE_TOKEN, pending, windowOpen, pairingCode));
     return true;
   }
 

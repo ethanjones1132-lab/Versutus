@@ -109,6 +109,12 @@ export class PairingStore {
     return Date.now() < (await this.#read()).windowOpenUntilMs;
   }
 
+  /** Return the current live code without consuming or rotating it. */
+  async activeCode() {
+    const state = await this.#read();
+    return Date.now() < state.windowOpenUntilMs ? state.pairingCode : null;
+  }
+
   verifyCode(code) {
     return this.#serialize(async () => {
       const state = await this.#readForMutation();

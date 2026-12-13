@@ -78,4 +78,22 @@ describe('the pairing panel keeps its copy and pairing behaviour', () => {
       expect(src).toContain(needle);
     }
   });
+
+  it('accepts a pasted code, retries a rejected code, and submits the normalized value', () => {
+    const src = pairing();
+    for (const needle of [
+      'Paste the code printed by the Gate (e.g. ABCD-2345)',
+      'accessibilityLabel="Pairing code printed by the Gate"',
+      'onChangeText={setCode}',
+      'placeholder="ABCD-2345"',
+      'value={code}',
+      "code.replace(/[\\s-]/g, '').toUpperCase()",
+      'await submitPairingCode(normalizedCode)',
+      "result.status === 'code-rejected'",
+      'Wrong or expired code — ask the Gate to run pair open again.',
+      "result.status === 'granted'",
+    ]) {
+      expect(src).toContain(needle);
+    }
+  });
 });

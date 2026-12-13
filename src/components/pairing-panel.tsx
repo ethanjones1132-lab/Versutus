@@ -130,7 +130,7 @@ export function PairingPanel({
       </Text>
       {gatePairing ? (
         <View style={styles.step}>
-          <Text variant="caption" color="secondary">Enter the code the Gate printed (e.g. ABCD-2345)</Text>
+          <Text variant="caption" color="secondary">Paste the code printed by the Gate (e.g. ABCD-2345)</Text>
           <TextField
             accessibilityLabel="Pairing code printed by the Gate"
             autoCapitalize="characters"
