@@ -1,6 +1,9 @@
+import { HermesGatewayClient } from '@/lib/gateway/client';
+import { isConnectionError, isUserAbort } from '@/lib/gateway/errors';
 import { ManifestClient } from '@/lib/gateway/manifest-client';
 import { createEnvironmentClient } from '@/lib/gateway/environment-client';
 import { resetHostLookupMemoryForTests } from '@/lib/gateway/host-lookup';
+import { CHAT_SEND_HEADER_DEADLINE_MS } from '@/lib/net/chat-header-deadline';
 import {
   installStreamingFetch,
   installStreamingFetchHostFallback,
@@ -358,4 +361,175 @@ describe('before any installation', () => {
       restoreGlobals();
     }
   });
+});
+
+/**
+ * VS-224: the chat POST had no deadline before the response HEADERS.
+ *
+ * The Gate holds SSE headers while it waits for its provider, so on a link that
+ * died inside that window the send never settled at all: `isSendingRef` and
+ * `abortControllerRef` stayed set, `resumeRunningTurns` returned early because a
+ * turn looked live, the composer stayed locked and no error was ever shown. The
+ * send now gets a header deadline just past the Gate's own 120 s upstream
+ * bound, and an abort of the request it owns, so the provider's existing arms
+ * (connection error → interrupted bubble, journal recovery, `finally` clearing
+ * the busy flags) can run.
+ */
+describe('a chat send whose response headers never arrive', () => {
+  const clients: [string, () => HermesGatewayClient | ManifestClient][] = [
+    ['Hermes', () => new HermesGatewayClient({ ...PROFILE, kind: 'hermes' }, {})],
+    ['manifest', () => new ManifestClient(PROFILE, IDENTITY, {})],
+  ];
+
+  /** Let every microtask of a send start or unwind before timers are stepped. */
+  async function flush(): Promise<void> {
+    for (let index = 0; index < 12; index += 1) await Promise.resolve();
+  }
+
+  /**
+   * The in-flight registry is private to both clients. Read through the field
+   * rather than adding a test-only accessor: a rename makes this throw here
+   * instead of quietly reporting zero for a map that is no longer the one the
+   * send writes to.
+   */
+  function pendingTurnCount(client: HermesGatewayClient | ManifestClient): number {
+    return (client as unknown as { pendingRuns: Map<string, unknown> }).pendingRuns.size;
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test.each(clients)(
+    '%s rejects inside the bound and leaves no busy turn behind',
+    async (_name, makeClient) => {
+      let sent: AbortSignal | null | undefined;
+      installStreamingFetch((async (_input: unknown, init: { signal?: AbortSignal }) => {
+        sent = init?.signal;
+        // The half-open path this is about: the request left, and nothing ever
+        // comes back — not even headers.
+        return new Promise<Response>(() => undefined);
+      }) as unknown as typeof globalThis.fetch);
+
+      const client = makeClient();
+      const timersBefore = jest.getTimerCount();
+      let failure: Error | undefined;
+      // Watched from the moment it is handed over, so a send that never settles
+      // is the test timing out rather than an unhandled rejection taking the
+      // worker with it.
+      const turn = client
+        .streamChat([{ role: 'user', content: 'hi' }], () => undefined, { model: 'm' })
+        .catch((error: Error) => {
+          failure = error;
+          return '';
+        });
+      await flush();
+
+      expect(sent?.aborted).toBe(false);
+      // Still waiting for headers, and its controller is what a cancel and a
+      // disconnect would hold: this is the state that used to last forever.
+      jest.advanceTimersByTime(CHAT_SEND_HEADER_DEADLINE_MS - 1);
+      await flush();
+      expect(failure).toBeUndefined();
+      expect(pendingTurnCount(client)).toBe(1);
+
+      // One millisecond past the phone's own bound (which is already past the
+      // Gate's 120 s upstream one): the send must settle by itself.
+      jest.advanceTimersByTime(1);
+      await turn;
+
+      expect(failure).toBeInstanceOf(Error);
+      // The provider's connection arm is what shows an interrupted bubble, runs
+      // journal recovery and clears the busy flags; a generic error would not.
+      expect(isConnectionError(failure)).toBe(true);
+      // And it is not a stop: an abort-shaped failure would have the provider
+      // remove the bubble instead of keeping it for recovery.
+      expect(isUserAbort(failure)).toBe(false);
+      expect(failure?.message).toMatch(/timed out/i);
+      // The request itself was cancelled rather than merely abandoned.
+      expect(sent?.aborted).toBe(true);
+      // Nothing is left for a later disconnect to abort, and no timer outlives
+      // the send it was watching.
+      expect(pendingTurnCount(client)).toBe(0);
+      expect(jest.getTimerCount()).toBe(timersBefore);
+    },
+  );
+
+  test.each(clients)('%s still lets the caller abort first', async (_name, makeClient) => {
+    let sent: AbortSignal | null | undefined;
+    installStreamingFetch((async (_input: unknown, init: { signal?: AbortSignal }) => {
+      sent = init?.signal;
+      return new Promise<Response>((_resolve, reject) => {
+        sent?.addEventListener(
+          'abort',
+          () => {
+            const error = new Error('The operation was aborted.');
+            error.name = 'AbortError';
+            reject(error);
+          },
+          { once: true },
+        );
+      });
+    }) as unknown as typeof globalThis.fetch);
+
+    const client = makeClient();
+    const caller = new AbortController();
+    const timersBefore = jest.getTimerCount();
+    let failure: Error | undefined;
+    const turn = client
+      .streamChat([{ role: 'user', content: 'hi' }], () => undefined, {
+        model: 'm',
+        signal: caller.signal,
+      })
+      .catch((error: Error) => {
+        failure = error;
+        return '';
+      });
+    await flush();
+    expect(sent?.aborted).toBe(false);
+
+    caller.abort();
+    await turn;
+
+    // A stop, not a timeout. The deadline never calls the caller's abort a
+    // timeout of its own, and the caller's signal has to reach the request
+    // unchanged so Stop keeps working while the Gate holds the headers.
+    expect(isUserAbort(failure)).toBe(true);
+    expect(sent?.aborted).toBe(true);
+    expect(pendingTurnCount(client)).toBe(0);
+    // The bound never fired — the abort settled the send now, not 130 s later.
+    expect(jest.getTimerCount()).toBe(timersBefore);
+  });
+
+  test.each(clients)(
+    '%s clears the deadline once headers arrive and still streams the turn',
+    async (_name, makeClient) => {
+      installStreamingFetch((async () =>
+        sseResponse([
+          `data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })}\n\n`,
+          'data: [DONE]\n\n',
+        ])) as unknown as typeof globalThis.fetch);
+
+      const client = makeClient();
+      const timersBefore = jest.getTimerCount();
+      const deltas: string[] = [];
+      await expect(
+        client.streamChat([{ role: 'user', content: 'hi' }], (delta) => deltas.push(delta), {
+          model: 'm',
+        }),
+      ).resolves.toBe('ok');
+
+      expect(deltas).toEqual(['ok']);
+      // No header bound is left armed to cut a body streamed after the headers:
+      // that body is the turn, and its own watchdog is what watches it.
+      expect(jest.getTimerCount()).toBe(timersBefore);
+      jest.advanceTimersByTime(CHAT_SEND_HEADER_DEADLINE_MS * 2);
+      await flush();
+      expect(deltas).toEqual(['ok']);
+    },
+  );
 });

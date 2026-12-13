@@ -16,6 +16,7 @@ import { METHOD_GUIDANCE, METHOD_TO_ROUTE, resolveRoute } from '@/lib/gateway/rp
 import { isRunEventFrame } from '@/lib/gateway/runs';
 import { parseActivityFeed, parseRoutineFeed, type ActivityFeed, type RoutineFeed } from './activity-feed';
 
+import { withHeaderDeadline } from '@/lib/net/chat-header-deadline';
 import { streamingFetch } from '@/lib/net/streaming-fetch';
 import type {
   ChatCompletionResponse,
@@ -777,12 +778,20 @@ export class HermesGatewayClient {
     this.pendingRuns.set(turnId, { runId: turnId, abortController: controller });
 
     try {
-      const response = await streamingFetch(`${this.transport.baseUrl}/v1/chat/completions`, {
-        method: 'POST',
-        headers: { ...this.transport.headers, ...extraHeaders },
-        body: JSON.stringify(body),
-        signal,
-      });
+      // The headers are held back by the Gate until its provider has produced
+      // something, so they get a deadline of their own: without one, a link
+      // that dies in that window never settled this promise, and the caller's
+      // busy flags (and the journal recovery they gate) never cleared. The
+      // caller's own signal stays wired to `controller`, so Stop still wins.
+      const response = await withHeaderDeadline(
+        streamingFetch(`${this.transport.baseUrl}/v1/chat/completions`, {
+          method: 'POST',
+          headers: { ...this.transport.headers, ...extraHeaders },
+          body: JSON.stringify(body),
+          signal,
+        }),
+        controller,
+      );
 
       if (!response.ok) {
         // The body is a JSON envelope. Throwing it verbatim is what put

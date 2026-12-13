@@ -30,6 +30,7 @@ import {
   type TurnStreamResult,
 } from '@/lib/gateway/turns';
 import { streamingFetch } from '@/lib/net/streaming-fetch';
+import { withHeaderDeadline } from '@/lib/net/chat-header-deadline';
 import type { GatewayIdentity } from '@/lib/portal/identify';
 import type { GatewayBackend } from '@/lib/portal/manifest';
 import type { PortalClient, PortalClientCallbacks } from '@/lib/portal/adapters';
@@ -712,12 +713,21 @@ export class ManifestClient implements PortalClient {
     this.pendingRuns.set(turnId, pendingRun);
 
     try {
-      const response = await streamingFetch(`${this.transport.baseUrl}${path}`, {
-        method: 'POST',
-        headers: { ...this.transport.headers, 'X-Versutus-Turn-Id': turnId },
-        body: JSON.stringify(body),
-        signal,
-      });
+      // The Gate holds these headers until the environment it proxies has
+      // started the turn (its own upstream bound is 120 s), so the wait for
+      // them is bounded here rather than left to the caller's signal. A send
+      // that never settled held the provider's busy flags and its recovery
+      // guard forever; the shared helper rejects with a connection-class error
+      // and aborts `controller`, so both die with it.
+      const response = await withHeaderDeadline(
+        streamingFetch(`${this.transport.baseUrl}${path}`, {
+          method: 'POST',
+          headers: { ...this.transport.headers, 'X-Versutus-Turn-Id': turnId },
+          body: JSON.stringify(body),
+          signal,
+        }),
+        controller,
+      );
 
       if (!response.ok) {
         // The body is a JSON envelope. Throwing it verbatim is what put
