@@ -405,10 +405,15 @@ export class ProviderService {
     if (!force && record.state.backoff?.nextRetryAt && Date.now() < record.state.backoff.nextRetryAt) {
       return toSnapshot(record.config, record.state);
     }
-    const { auth, readiness, error } = await this.inspect(record);
+    const inspected = await this.inspect(record);
+    const { auth, readiness, error } = inspected;
     let catalogError = error;
-    let models;
-    if (auth.state !== 'missing' && !error) {
+    // A profile's health probe lists the catalog it is about to be asked for,
+    // so that answer is the refresh's answer. Only an adapter whose health says
+    // nothing about models (a local interface's own health endpoint) is asked
+    // to list them again.
+    let models = inspected.models;
+    if (models === undefined && auth.state !== 'missing' && !error) {
       try {
         models = await this.adapterFor(id, record.config).listModels();
       } catch (caught) {
@@ -530,10 +535,17 @@ export class ProviderService {
     try {
       const adapter = this.adapterFor(record.config.id, record.config);
       if (adapter.authenticate) await adapter.authenticate();
-      if (adapter.health) await adapter.health();
+      let models;
+      if (adapter.health) {
+        const health = await adapter.health();
+        // A profile's health probe already fetched the catalog it is the same
+        // GET for; carrying it out of here saves the refresh a second one.
+        if (Array.isArray(health?.models)) models = health.models;
+      }
       return {
         auth: { ...auth, state: 'ready' },
         readiness: readinessFromAuthAndError({ enabled: true, authState: 'ready' }),
+        ...(models === undefined ? {} : { models }),
       };
     } catch (error) {
       const code = classifyProviderError(error);

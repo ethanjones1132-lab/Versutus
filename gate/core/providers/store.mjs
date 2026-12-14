@@ -43,7 +43,7 @@ async function readRecord(path) {
       ? `could not be read (${second.error?.code}) even after waiting it out`
       : 'is not readable JSON';
     console.error(
-      `gate: provider record ${path} ${reason}; treating it as absent and leaving it on disk (${second.error?.message})`,
+      `gate: provider record ${path} ${reason}; leaving it on disk (${second.error?.message})`,
     );
   }
   return second;
@@ -64,6 +64,10 @@ export class ProviderStore {
     // disk, unread this once, so the ones already read stand in until they can
     // be read again.
     this.lastKnownState = new Map();
+    // Ids whose state file is there and could not be read. A commit for one of
+    // these would write the facts this process invented over the facts the file
+    // still holds, so `put` refuses it by name until a read succeeds again.
+    this.unreadableState = new Map();
   }
 
   serialize(fn) {
@@ -124,16 +128,39 @@ export class ProviderStore {
     // otherwise read as a live provider that suddenly claims to be legacy.
     const state = await readRecord(join(this.stateDir, `${id}.json`));
     if (state.state === 'ok') {
+      this.unreadableState.delete(id);
       this.lastKnownState.set(id, state.value);
       return { config, state: state.value };
     }
     // Absent, or unreadable after the retries above. Only the first is a real
-    // "never checked", and only it gets the bootstrap verdict; the second is
-    // answered from the last state this process did read for that id.
-    const last = state.state === 'missing' ? undefined : this.lastKnownState.get(id);
+    // "never checked", and only it gets the bootstrap verdict. The second is a
+    // file that exists and holds facts this read could not see: it is answered
+    // from the last state this process did read for that id, or -- with no such
+    // read -- by a state that says exactly that. Inventing the legacy bootstrap
+    // here is what let the next commit persist it over the file's real facts.
+    if (state.state === 'missing') {
+      this.unreadableState.delete(id);
+      return {
+        config,
+        state: {
+          catalog: { source: 'legacy_bootstrap', state: 'stale', generation: 0, models: [] },
+        },
+      };
+    }
+    const code = state.error?.code ?? 'unreadable';
+    this.unreadableState.set(id, code);
+    const last = this.lastKnownState.get(id);
     // A fresh object per read, as before: the fallback is handed to callers
     // that annotate the catalog, and a shared one would collect their edits.
-    return { config, state: last ? { ...last } : { catalog: { source: 'legacy_bootstrap', state: 'stale', generation: 0, models: [] } } };
+    return {
+      config,
+      state: last
+        ? { ...last }
+        : {
+          catalog: { source: 'unreadable', state: 'unavailable', generation: 0, models: [] },
+          stateUnreadable: { code },
+        },
+    };
   }
 
   async put(config, state) {
@@ -143,6 +170,18 @@ export class ProviderStore {
         throw new Error(validation.errors.map((error) => `${error.field}: ${error.message}`).join('; '));
       }
       assertRecordId(config.id);
+      const unreadable = this.unreadableState.get(config.id);
+      if (unreadable) {
+        // Refused before either file is touched: the state this commit carries
+        // was built from a record this process could not read, so writing it
+        // would destroy facts it never saw. The registration and its state are
+        // left exactly as they are until a read succeeds.
+        const error = new Error(
+          `provider "${config.id}" state could not be read (${unreadable}); refusing to overwrite it`,
+        );
+        error.code = 'provider_state_unreadable';
+        throw error;
+      }
       await mkdir(this.configDir, { recursive: true });
       await mkdir(this.stateDir, { recursive: true });
       // Each file lands on its own: temp copy, then a rename onto the live
@@ -155,6 +194,7 @@ export class ProviderStore {
       // This is now the newest state on disk, so it is what a read that fails
       // afterwards has to stand in for.
       this.lastKnownState.set(config.id, state ?? {});
+      this.unreadableState.delete(config.id);
       return { config, state: state ?? {} };
     });
   }
@@ -165,6 +205,7 @@ export class ProviderStore {
       await rm(join(this.configDir, `${id}.json`), { force: true });
       await rm(join(this.stateDir, `${id}.json`), { force: true });
       this.lastKnownState.delete(id);
+      this.unreadableState.delete(id);
     });
   }
 }

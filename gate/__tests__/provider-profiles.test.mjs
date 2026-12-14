@@ -202,3 +202,27 @@ test('a catalog 401 is a rejected credential, not a timeout', async () => {
     return true;
   });
 });
+
+// The health probe is the same catalog GET the refresh is about to make. It used
+// to answer only "ready" and throw the list away, so every check fetched the
+// catalog twice -- and a vendor that answered the first and stalled the second
+// left the card "ready" while the refresh never finished.
+test('a profile health probe hands back the catalog it fetched', async () => {
+  let calls = 0;
+  const adapter = createProfileAdapter({
+    profileId: 'openai',
+    providerId: 'openai-main',
+    baseUrl: 'https://api.openai.com/v1',
+    credential: 'test-key',
+    fetchImpl: async () => {
+      calls += 1;
+      return { ok: true, status: 200, json: async () => ({ data: [{ id: 'gpt-test' }] }) };
+    },
+  });
+
+  const health = await adapter.health();
+
+  assert.equal(health.state, 'ready');
+  assert.deepEqual(health.models.map((model) => model.id), ['gpt-test']);
+  assert.equal(calls, 1, 'the probe fetched the catalog more than once');
+});

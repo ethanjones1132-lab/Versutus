@@ -218,3 +218,35 @@ test('one provider slow refresh does not block another provider catalog', async 
   assert.equal(fast.catalog.models[0].id, 'fast');
   await pending;
 });
+
+// A refresh asked the vendor for the catalog twice: once through the health
+// probe, then again because the probe's answer was thrown away. The second GET
+// was pure cost, and a vendor that answered the first and stalled the second
+// left the refresh unfinished behind a card that already said "ready".
+test('a refresh lists the catalog once, using the list its health probe fetched', async () => {
+  let healthCalls = 0;
+  let listCalls = 0;
+  const { service } = await makeService({
+    authenticate: async () => ({ state: 'ready' }),
+    health: async () => {
+      healthCalls += 1;
+      return {
+        state: 'ready',
+        models: [{ providerId: 'nvidia', id: 'from-health', available: true }],
+      };
+    },
+    listModels: async () => {
+      listCalls += 1;
+      return [{ providerId: 'nvidia', id: 'from-list', available: true }];
+    },
+    chat: async () => ({ choices: [] }),
+    disconnect: async () => {},
+  });
+
+  const snapshot = await service.refreshCatalog('nvidia', { force: true });
+
+  assert.equal(healthCalls, 1);
+  assert.equal(listCalls, 0, 'the refresh listed the catalog again after the probe had already listed it');
+  assert.equal(snapshot.catalog.source, 'live');
+  assert.equal(snapshot.catalog.models[0].id, 'from-health');
+});

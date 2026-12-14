@@ -60,8 +60,13 @@ export function createProfileAdapter({
       return { state: 'ready' };
     },
     async health() {
-      await this.listModels();
-      return { state: 'ready' };
+      // The probe is the same catalog endpoint the refresh would list a moment
+      // later, so its answer is handed back instead of being thrown away and
+      // fetched again: one request per check, not two. `ProviderService` reuses
+      // `models` when it is here and falls back to `listModels()` otherwise (a
+      // local adapter's health endpoint carries no catalog).
+      const models = await this.listModels();
+      return { state: 'ready', models };
     },
     async listModels() {
       assertAllowedOrigin(baseUrl, origins);

@@ -169,3 +169,52 @@ test('legacy and v2 records sort together without throwing', async () => {
   const listed = await new ProviderStore(gateHome).list();
   assert.deepEqual(listed.map((r) => r.config.id), ['aa-modern', 'zz-legacy']);
 });
+
+// A state read that fails used to answer with a fabricated legacy bootstrap, and
+// the next commit wrote that fabrication over the state file it had just failed
+// to read. "There is a file, I could not read it" and "there is no file" are two
+// different facts; only the second is a never-checked provider.
+test('a state file that cannot be read is named unreadable, not a legacy bootstrap', async () => {
+  const gateHome = await tempHome();
+  const configDir = join(gateHome, 'config', 'providers');
+  const stateDir = join(gateHome, 'state', 'providers');
+  await mkdir(configDir, { recursive: true });
+  await mkdir(stateDir, { recursive: true });
+  const config = sample().config;
+  await writeFile(join(configDir, 'openai-main.json'), JSON.stringify(config, null, 2), 'utf8');
+  // A directory where the state file belongs is enough: it exists, and
+  // `readFile` refuses it for every reader on every platform.
+  const statePath = join(stateDir, 'openai-main.json');
+  await mkdir(statePath, { recursive: true });
+
+  const store = new ProviderStore(gateHome);
+  const record = await store.get('openai-main');
+
+  assert.equal(record.config.id, 'openai-main', 'the registration itself is still readable');
+  assert.notEqual(record.state.catalog.source, 'legacy_bootstrap', 'an unread state file was reported as never checked');
+  assert.equal(record.state.catalog.source, 'unreadable');
+  assert.match(record.state.stateUnreadable.code, /^E(ISDIR|PERM|ACCES)$/, 'the reason the read failed was not named');
+
+  // A commit built from that read would persist the invented verdict over
+  // whatever the file still holds, so it is refused by name.
+  await assert.rejects(
+    () => store.put(config, { catalog: { source: 'live', state: 'fresh', generation: 1, models: [] } }),
+    (error) => {
+      assert.equal(error.code, 'provider_state_unreadable');
+      assert.match(error.message, /openai-main/);
+      return true;
+    },
+  );
+
+  // Refused, not lost: once the state can be read the record commits normally.
+  await rm(statePath, { recursive: true, force: true });
+  await writeFile(
+    statePath,
+    JSON.stringify({ catalog: { source: 'live', state: 'fresh', generation: 3, models: [] } }),
+    'utf8',
+  );
+  const recovered = await store.get('openai-main');
+  assert.equal(recovered.state.catalog.source, 'live');
+  await store.put(config, { catalog: { source: 'live', state: 'fresh', generation: 4, models: [] } });
+  assert.equal((await store.get('openai-main')).state.catalog.generation, 4);
+});

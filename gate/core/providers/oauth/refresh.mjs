@@ -4,10 +4,14 @@ import { consumePkceAttempt, createPkceAttempt } from './pkce-callback.mjs';
 import { revokeToken } from './revocation.mjs';
 
 export class OAuthManager {
-  constructor({ vault, profiles = new Map(), fetchImpl = fetch } = {}) {
+  constructor({ vault, profiles = new Map(), fetchImpl = fetch, disconnectTimeoutMs = 5_000 } = {}) {
     this.vault = vault;
     this.profiles = profiles;
     this.fetchImpl = fetchImpl;
+    // The whole remote half of a disconnect -- discovery and the revocation
+    // POST -- shares this budget. A disconnect is a local decision: a vendor
+    // that never answers may delay being told, not the removal itself.
+    this.disconnectTimeoutMs = disconnectTimeoutMs;
     this.attempts = new AttemptStore();
     this.inflight = new Map();
   }
@@ -24,6 +28,15 @@ export class OAuthManager {
       throw new Error(`this Gate ships no OAuth profile for provider "${profileId}"`);
     }
     const metadata = await discoverIssuer(profile.issuer, { fetchImpl: this.fetchImpl });
+    // An issuer that advertises no authorization endpoint cannot start a
+    // sign-in: `createPkceAttempt` would answer with an attempt whose
+    // `authorizationUrl` is null, and the phone polled it until its TTL ran out.
+    // Refused by name here, before a listener or an attempt exists.
+    if (!metadata.authorization_endpoint) {
+      const error = new Error(`issuer ${profile.issuer} advertised no authorization_endpoint`);
+      error.code = 'missing_authorization_endpoint';
+      throw error;
+    }
     const attempt = await createPkceAttempt(this.attempts, {
       providerId,
       authorizationEndpoint: metadata.authorization_endpoint,
@@ -131,16 +144,28 @@ export class OAuthManager {
       stored = undefined;
     }
     let remote = false;
-    if (profile && stored?.refreshToken) {
-      const metadata = await discoverIssuer(profile.issuer, { fetchImpl: this.fetchImpl }).catch(() => null);
-      const result = await revokeToken({
-        revocationEndpoint: metadata?.revocation_endpoint,
-        token: stored.refreshToken,
-        fetchImpl: this.fetchImpl,
-      });
-      remote = result.remote;
+    try {
+      if (profile && stored?.refreshToken) {
+        const metadata = await discoverIssuer(profile.issuer, {
+          fetchImpl: this.fetchImpl,
+          timeoutMs: this.disconnectTimeoutMs,
+        }).catch(() => null);
+        const result = await revokeToken({
+          revocationEndpoint: metadata?.revocation_endpoint,
+          token: stored.refreshToken,
+          fetchImpl: this.fetchImpl,
+          timeoutMs: this.disconnectTimeoutMs,
+        });
+        remote = result.remote;
+      }
+    } finally {
+      // The local delete is the disconnect. A hung vendor -- during discovery or
+      // during the revocation POST -- used to hold this delete for the life of
+      // the process, so the grant stayed in the vault after the operator asked
+      // for it to go. The remote call is bounded now, and this runs whatever
+      // happened to it.
+      await this.vault.delete(`oauth/${providerId}`);
     }
-    await this.vault.delete(`oauth/${providerId}`);
     return { disconnected: true, remote };
   }
 
@@ -155,6 +180,16 @@ export class OAuthManager {
     }
     if (stored.expiresAt && Date.parse(stored.expiresAt) > Date.now() + 30_000) {
       return stored;
+    }
+    // A grant with no refresh token cannot be exchanged. `refresh_token:
+    // undefined` used to reach the vendor as the literal string "undefined",
+    // which some endpoints answer with their own `invalid_grant` and others
+    // accept as a failed lookup -- and either way the operator was not told the
+    // one thing that helps: sign in again. Nothing is sent at all now.
+    if (typeof stored.refreshToken !== 'string' || stored.refreshToken.length === 0) {
+      const error = new Error('needs_reauth');
+      error.code = 'needs_reauth';
+      throw error;
     }
 
     const profileId = oauthProfileId || providerId;
