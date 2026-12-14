@@ -794,6 +794,20 @@ async function serviceRun(args = []) {
   };
   const say = guard((message) => rlog.write('supervisor', `${message}\n`));
   const sayGate = (stream) => guard((chunk) => rlog.write('gate', chunk, stream));
+  // A control file that outlived the supervisor it was written for is not an
+  // instruction to this one. `service stop` writes it and waits; if the
+  // supervisor was already gone (a crash, a hard kill, a stopped task) nothing
+  // ever consumes it, and the file sits there until the next start reads it two
+  // seconds in and shuts the Gate straight back down. It is cleared here — and
+  // only here, after the lock, so a duplicate `service run` that refuses to
+  // start cannot eat the stop its live twin is waiting for. A file this process
+  // cannot remove is not a reason to refuse: the poll's own read is wrapped, and
+  // a supervisor that will not start is a silent outage.
+  try {
+    rmSync(paths.control, { force: true });
+  } catch (error) {
+    say(`stale control file could not be cleared: ${error.message}`);
+  }
   // Installed before anything else can throw. `exit: () => {}` keeps the
   // guard's logging and drops its deliberate exit: here an unexpected error is
   // a failed attempt, which the supervisor's own backoff already handles.

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { renameSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +12,10 @@ async function withHome(fn) {
   try {
     return await fn(dir);
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    // A failed assertion can leave a lock handle open; Windows then reports
+    // EBUSY for the directory. Retrying keeps that from masking the real
+    // failure with a cleanup error.
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   }
 }
 
@@ -60,6 +64,57 @@ test('a lock held by a live process is still refused', async () => {
     await first.release();
     const second = await acquireInstanceLock(dir);
     await second.release();
+  });
+});
+
+/**
+ * Reclaiming a stale lock is check-then-delete, and the two are not one step:
+ * two Gates starting together both read the same dead owner, one reclaims and
+ * writes its own pid, and the other then deletes the LIVE lock it never read.
+ * Both supervisors believe they own the machine from then on.
+ *
+ * `pidIsAlive` is the seam the interleave needs: the reclaim has read the lock
+ * and judged it stale, and the owner arrives in the instant before the delete.
+ * The stale lock names a pid that cannot be running, so the replacement (which
+ * names this live process) can be installed from inside that check, with no
+ * timing to lose.
+ */
+test('a live lock that arrives while a stale one is being reclaimed is not deleted', async () => {
+  await withHome(async (dir) => {
+    const lockPath = join(dir, 'gate.lock');
+    await writeFile(
+      lockPath,
+      JSON.stringify({ pid: 0x7ffffffe, at: new Date().toISOString() }),
+      'utf8',
+    );
+    // The live owner's lock, waiting to be swapped in at the seam.
+    const livePath = join(dir, 'live.lock');
+    const live = JSON.stringify({ pid: process.pid, at: new Date().toISOString() });
+    await writeFile(livePath, live, 'utf8');
+
+    const realKill = process.kill;
+    let swapped = false;
+    process.kill = function (pid, signal) {
+      if (!swapped) {
+        swapped = true;
+        renameSync(livePath, lockPath);
+        const error = new Error('no such process');
+        error.code = 'ESRCH';
+        throw error;
+      }
+      return realKill.call(process, pid, signal);
+    };
+    try {
+      await assert.rejects(
+        () => acquireInstanceLock(dir),
+        /already running/i,
+        'the owner that arrived after the read must still be honoured',
+      );
+    } finally {
+      process.kill = realKill;
+    }
+    assert.ok(swapped, 'the reclaim was never reached');
+    assert.equal(await readFile(lockPath, 'utf8'), live, 'a live lock was reclaimed by a process that never read it');
   });
 });
 

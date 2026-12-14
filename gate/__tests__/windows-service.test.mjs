@@ -218,6 +218,107 @@ test('a stop against a home with no service folder creates it and runs to the en
   }
 });
 
+/**
+ * A `stop` marker outlives the supervisor it was written for: `service stop`
+ * writes control.json and waits, and if the supervisor is already gone (a crash,
+ * a hard kill, a task that was ended) nothing ever consumes it. It used to sit
+ * there until the next `service run` — the Scheduled Task's five-minute revival,
+ * a `service start` — read it two seconds in and shut the Gate straight back
+ * down. A marker is an instruction to the supervisor that was running when it
+ * was written, never to the one that starts after it.
+ */
+test('a stop marker left by a previous supervisor does not stop the next one', { skip: process.platform !== 'win32' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gate-service-stale-stop-'));
+  const serviceDir = join(dir, 'service');
+  const controlPath = join(serviceDir, 'control.json');
+  const shim = join(dir, 'stale-control-shim.cjs');
+  const spawnLog = join(dir, 'spawn.log');
+  const release = join(dir, 'release');
+  await mkdir(serviceDir, { recursive: true });
+  await writeFile(controlPath, JSON.stringify({ action: 'stop' }), 'utf8');
+  await writeFile(
+    shim,
+    [
+      "const childProcess = require('node:child_process');",
+      "const fs = require('node:fs');",
+      "const { EventEmitter } = require('node:events');",
+      'childProcess.spawn = function (file, args, options) {',
+      '  fs.appendFileSync(process.env.GATE_TEST_SPAWN_LOG, JSON.stringify({',
+      '    controlPresent: fs.existsSync(process.env.GATE_TEST_CONTROL),',
+      '  }) + "\\n");',
+      '  const child = new EventEmitter();',
+      '  child.pid = 4242;',
+      '  child.stdout = new EventEmitter();',
+      '  child.stderr = new EventEmitter();',
+      '  child.kill = () => { child.emit("exit", 0, null); return true; };',
+      '  child.send = (message) => {',
+      '    if (message && message.type === "shutdown") child.emit("exit", 0, null);',
+      '    return true;',
+      '  };',
+      '  return child;',
+      '};',
+      'const timer = setInterval(() => {',
+      '  if (fs.existsSync(process.env.GATE_TEST_RELEASE)) {',
+      '    clearInterval(timer);',
+      '    process.exit(0);',
+      '  }',
+      '}, 50);',
+      // Unreferenced: the release check must not be what keeps the supervisor
+      // alive, or a supervisor that stopped itself would still look running.
+      'timer.unref();',
+    ].join('\n'),
+  );
+  const proc = spawn(process.execPath, [cliPath, 'service', 'run', '--host', '127.0.0.1', '--port', '9555'], {
+    cwd: join(__dirname, '..'),
+    env: {
+      ...process.env,
+      VERSUTUS_GATE_HOME: dir,
+      GATE_TEST_CONTROL: controlPath,
+      GATE_TEST_SPAWN_LOG: spawnLog,
+      GATE_TEST_RELEASE: release,
+      NODE_OPTIONS: `--require "${shim.split('\\').join('/')}"`,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  proc.stdout.on('data', (chunk) => { output += chunk; });
+  proc.stderr.on('data', (chunk) => { output += chunk; });
+  const exit = new Promise((resolve) => proc.on('exit', (code, signal) => resolve({ code, signal })));
+  try {
+    const spawnDeadline = Date.now() + 20_000;
+    let seen = null;
+    while (Date.now() < spawnDeadline && !seen) {
+      try {
+        // The log line is written by the shim as the child is handed over, so
+        // reading it back is the only way to know the supervisor got that far.
+        // A half-written line (the file exists, its bytes have not landed) is
+        // not an answer yet.
+        seen = JSON.parse(readFileSync(spawnLog, 'utf8').trim().split('\n')[0]);
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+    assert.ok(seen, `the supervisor never spawned a child\n${output}`);
+    // The spawn is the first thing the supervisor does with a lock in hand, so
+    // this is the moment the marker must already be gone. Asserted here rather
+    // than after a poll: a marker that survives into the first poll is exactly
+    // the bug, and waiting for it would make the test a race with the clock.
+    assert.equal(seen.controlPresent, false, 'the stale stop marker was still there when the supervisor started');
+
+    // ...and it must outlive the poll that would have consumed it (2 s).
+    await new Promise((resolve) => setTimeout(resolve, 2600));
+    assert.equal(proc.exitCode, null, `the stale stop marker stopped the supervisor\n${output}`);
+
+    await writeFile(release, '', 'utf8');
+    const { code } = await exit;
+    assert.equal(code, 0, `the supervisor did not stop cleanly\n${output}`);
+  } finally {
+    if (proc.exitCode === null) proc.kill();
+    await exit;
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
 test('every other Windows service subcommand refuses --dry-run by name', { skip: process.platform !== 'win32' }, async () => {
   // install has its own preview; these used to drop the flag and run for real:
   // start enables and runs the task, uninstall deletes it, status probes.

@@ -166,7 +166,7 @@ async function startVendor({
   };
 }
 
-async function makeGate(upstreamBaseUrl, { pushFetch, gateOptions } = {}) {
+async function makeGate(upstreamBaseUrl, { pushFetch, gateOptions, legacyProxy = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'gate-durable-prov-'));
   roots.push(root);
   await mkdir(join(root, 'core', 'capabilities', 'provider'), { recursive: true });
@@ -191,6 +191,11 @@ async function makeGate(upstreamBaseUrl, { pushFetch, gateOptions } = {}) {
     ...(pushFetch ? { pushFetch } : {}),
     ...(gateOptions ?? {}),
   });
+  // Startup migrates the registry twin into the v2 store. Deleting that record
+  // reproduces the operator-delete residue, which is the only state in which
+  // `dispatchChat` routes to `proxyChat` — the legacy path these two layers
+  // share a credential reader with.
+  if (legacyProxy) await new ProviderStore(join(root, '.gate-home')).delete('stub');
   let closed = false;
   return {
     gate,
@@ -730,6 +735,43 @@ test('a pre-stream provider failure replays with an error frame', { timeout: 15_
     assert.match(replayed, /"error"/, 'replay of a pre-stream failure must carry the error frame');
     assert.match(replayed, /502/);
     assert.ok(replayed.includes('[DONE]'));
+  } finally {
+    await harness.close();
+    await vendor.close();
+  }
+});
+
+test('a credential read that throws ends the named turn instead of leaving it running', { timeout: 15_000 }, async () => {
+  // `getSecret` used to be awaited before `proxyChat`'s first `try`. A vault
+  // that could not answer therefore threw straight out of the handler: the turn
+  // `bindDurableTurn` had just registered stayed `running` on disk with nothing
+  // left to settle it, and the phone was told only that the Gate had failed.
+  // The damaged legacy store below is the shape of that failure — a secrets file
+  // that exists and cannot be read is not an empty store.
+  const vendor = await startVendor({ chunks: ['never sent'] });
+  const harness = await makeGate(vendor.baseUrl, {
+    legacyProxy: true,
+    gateOptions: { detachedTurnMaxMs: 30_000, detachedStallMs: 30_000 },
+  });
+  try {
+    await mkdir(join(harness.root, 'secrets'), { recursive: true });
+    await writeFile(join(harness.root, 'secrets', 'store.enc.json'), '{ not json', 'utf8');
+
+    const live = await streamingTurn(harness, { turnId: TURN_ID });
+    assert.equal(live.status, 409, 'a credential the Gate cannot read is a configuration answer, not a crash');
+    const refusal = await live.json();
+    assert.equal(refusal.error?.code, 'credential_unreadable');
+    assert.doesNotMatch(
+      JSON.stringify(refusal),
+      /store\.enc\.json|not json/,
+      'the caller is not told where the Gate keeps its secrets',
+    );
+
+    const { status, body } = await turnMeta(harness, TURN_ID);
+    assert.equal(status, 200);
+    assert.equal(body.status, 'failed', 'the turn must be settled, never left running');
+    assert.equal(body.error?.code, 'credential_unreadable');
+    assert.equal(vendor.state.requests, 0, 'nothing may be asked of a vendor without a credential');
   } finally {
     await harness.close();
     await vendor.close();

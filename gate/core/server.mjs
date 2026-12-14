@@ -987,9 +987,11 @@ function parseQualifiedModel(model) {
  * Without this the vendor keeps generating (and billing) a turn whose client
  * pressed Stop, and a vendor that accepts the connection and never answers
  * holds the request for undici's default instead of being told it timed out.
- * The bound is on the RESPONSE HEADERS only — `clearWatchdog()` runs the
- * moment the response exists, so a long stream is never cut off for being
- * slow. A named turn's abort is the turn's Stop / stall / restart, never the
+ * The bound covers the RESPONSE HEADERS and, for a non-streamed reply, the
+ * whole body: `clearWatchdog()` runs at the headers only when what follows is
+ * a stream that may take as long as it makes progress, so a slow stream is
+ * never cut off while a vendor that says `200` and then nothing is. A named
+ * turn's abort is the turn's Stop / stall / restart, never the
  * phone leaving: that is a subscriber going away (design 3.4). An unnamed
  * turn still dies with the socket, because a turn nobody can name is a turn
  * nobody can find again.
@@ -1028,7 +1030,28 @@ async function proxyChat(root, provider, requestBody, res, { headersTimeoutMs, k
     return null;
   }
 
-  const apiKey = (await getSecret(root, provider.config.apiKeyEnv)) ?? process.env[provider.config.apiKeyEnv] ?? '';
+  // Reading the credential is part of the turn, not a preamble to it: it is
+  // what the vendor call is made with. Left outside the `try` below, a vault
+  // that could not answer threw out of `proxyChat` before anything ended the
+  // turn `bindDurableTurn` had already registered and journalled as running —
+  // the record was never settled, the phone got the Gate's generic 500, and
+  // the only trace of why was a stack in the log.
+  let apiKey;
+  try {
+    apiKey = (await getSecret(root, provider.config.apiKeyEnv)) ?? process.env[provider.config.apiKeyEnv] ?? '';
+  } catch (error) {
+    // The detail stays in the Gate's log: a filesystem error carries absolute
+    // paths, and this refusal is answered to the caller verbatim.
+    console.error(`provider credential read failed for "${provider.id}":`, error);
+    const body = {
+      message: 'The Gate could not read this provider\'s stored credential.',
+      code: 'credential_unreadable',
+    };
+    failDurableBeforeStream(durable, body);
+    res.writeHead(409, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: body }));
+    return null;
+  }
   let upstreamRequest;
   try {
     upstreamRequest = flavorModule.buildChatRequest(provider.config, apiKey, {
@@ -1061,6 +1084,9 @@ async function proxyChat(root, provider, requestBody, res, { headersTimeoutMs, k
   try {
     upstreamResponse = await fetch(upstreamRequest.url, { ...upstreamRequest.init, signal: upstream.signal });
   } catch (error) {
+    // Nothing is left to read on this path: the clock has no more work to do,
+    // whichever half of the reply it was bounding.
+    upstream.clearWatchdog();
     if (upstream.clientGone) {
       if (durable && !durable.turn?.finished) durable.endTurn('cancelled');
       durable?.finishStream();
@@ -1082,13 +1108,26 @@ async function proxyChat(root, provider, requestBody, res, { headersTimeoutMs, k
     res.end(JSON.stringify({ error: body }));
     return null;
   } finally {
-    // Headers are in: the stream itself is allowed to take as long as it makes
-    // progress, so the clock has done its job.
-    upstream.clearWatchdog();
+    // A STREAM is over at its headers: the clock has done its job and the
+    // stream itself may take as long as it makes progress. Everything else — a
+    // non-streamed reply, or a refusal whose text is still arriving — is not
+    // over until its body is, so the deadline stays armed through the reads
+    // below, which clear it. A vendor that answered `200` and then said nothing
+    // used to hold this request (and the phone's socket) until undici's own
+    // default gave up.
+    if (wantsStream && upstreamResponse?.ok) upstream.clearWatchdog();
   }
 
   if (!upstreamResponse.ok) {
-    const text = await upstreamResponse.text().catch(() => '');
+    let text = '';
+    try {
+      text = await upstreamResponse.text();
+    } catch {
+      // The deadline fired mid-body, or the client left: there is no refusal
+      // text to quote, but the status is still the vendor's own answer.
+    } finally {
+      upstream.clearWatchdog();
+    }
     const body = { message: text || 'Upstream rejected the request', code: 'upstream_error' };
     failDurableBeforeStream(durable, body);
     res.writeHead(upstreamResponse.status, { 'Content-Type': 'application/json' });
@@ -1101,11 +1140,25 @@ async function proxyChat(root, provider, requestBody, res, { headersTimeoutMs, k
     try {
       json = await upstreamResponse.json();
     } catch {
-      // The client left, or the body tore: there is nobody left to answer.
+      // The client left, the body tore, or the deadline that bounded the
+      // headers fired again mid-body. A body that never arrived is the same
+      // failure as headers that never did, and answers the same way.
       if (upstream.clientGone) return null;
+      if (upstream.timedOut) {
+        const body = {
+          message: 'The provider accepted the request but did not send its reply in time.',
+          code: 'upstream_timeout',
+        };
+        failDurableBeforeStream(durable, body);
+        res.writeHead(504, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: body }));
+        return null;
+      }
       res.writeHead(502, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: { message: 'Upstream returned an unreadable body', code: 'upstream_error' } }));
       return null;
+    } finally {
+      upstream.clearWatchdog();
     }
     const text = flavorModule.parseResponseText(json);
     res.writeHead(200, { 'Content-Type': 'application/json' });
