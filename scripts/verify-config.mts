@@ -7,9 +7,11 @@
 //
 // Run: npx tsx scripts/verify-config.mts
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
+const requireFromHere = createRequire(import.meta.url);
 const failures: string[] = [];
 
 function fail(check: string, detail: string) {
@@ -219,7 +221,9 @@ const appJsonText = readFileSync(appJsonPath, 'utf8');
 const appJson = JSON.parse(appJsonText) as {
   expo?: {
     android?: { permissions?: string[] };
-    ios?: { infoPlist?: { UIBackgroundModes?: string[] } };
+    ios?: { infoPlist?: { UIBackgroundModes?: string[] } & Record<string, unknown> };
+    plugins?: (string | [string, unknown])[];
+    extra?: Record<string, unknown>;
   };
 };
 
@@ -653,6 +657,167 @@ if (!existsSync(RELEASE_RUNBOOK)) {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// 10. The iOS ATS exemption must not be wider than the app's cleartext policy.
+//
+//     The discovery plugin used to write `NSAllowsArbitraryLoads: true`, which
+//     exempts every host in the app from ATS and so silently outranks
+//     `isTrustedCleartextHost` for anything that does not route through it (a
+//     WebView, a future fetch, a redirect). The plist now names only the one
+//     hostname suffix the policy itself trusts (`.ts.net`), while
+//     NSAllowsLocalNetworking keeps `.local`/unqualified names working and ATS
+//     leaves IP-literal connections alone. This runs the plugin the way Expo
+//     does and fails on the blanket flag, on any exception domain past the
+//     tailnet suffix, and on an exception that changes TLS policy rather than
+//     plain HTTP.
+// ---------------------------------------------------------------------------
+type InfoPlist = Record<string, unknown>;
+type InfoPlistMod = (input: {
+  modRequest: {
+    platform: string;
+    modName: string;
+    introspect: boolean;
+    nextMod: (value: unknown) => unknown;
+  };
+  modResults: InfoPlist;
+}) => Promise<{ modResults?: InfoPlist }>;
+
+const DISCOVERY_PLUGIN = './plugins/with-openclaw-discovery.js';
+const ATS_TAILNET_DOMAIN = 'ts.net';
+const ATS_EXCEPTION_SETTINGS = new Set([
+  'NSExceptionAllowsInsecureHTTPLoads',
+  'NSIncludesSubdomains',
+]);
+const ATS_BLANKET_FLAGS = [
+  'NSAllowsArbitraryLoads',
+  'NSAllowsArbitraryLoadsInWebContent',
+  'NSAllowsArbitraryLoadsForMedia',
+];
+
+async function checkIosAtsScope() {
+  const problems: string[] = [];
+
+  const wired = (appJson.expo?.plugins ?? []).some(
+    (entry) => (Array.isArray(entry) ? entry[0] : entry) === DISCOVERY_PLUGIN,
+  );
+  if (!wired) {
+    problems.push(`app.json does not run ${DISCOVERY_PLUGIN}, so the inspected plist is not the one a build ships`);
+  }
+
+  let plist: InfoPlist | undefined;
+  try {
+    const plugin = requireFromHere(join(root, 'plugins', 'with-openclaw-discovery.js')) as (
+      config: Record<string, unknown>,
+    ) => { mods?: { ios?: { infoPlist?: InfoPlistMod } } };
+    const mod = plugin({
+      mods: {},
+      ios: { ...(appJson.expo?.ios ?? {}) },
+      extra: appJson.expo?.extra ?? {},
+    }).mods?.ios?.infoPlist;
+    if (!mod) throw new Error('the plugin registered no ios.infoPlist mod');
+    const finished = await mod({
+      modRequest: {
+        platform: 'ios',
+        modName: 'infoPlist',
+        introspect: true,
+        nextMod: (value: unknown) => value,
+      },
+      modResults: { ...(appJson.expo?.ios?.infoPlist ?? {}) },
+    });
+    plist = finished.modResults;
+  } catch (error) {
+    problems.push(`plugins/with-openclaw-discovery.js could not be run: ${String(error)}`);
+  }
+
+  if (!plist) {
+    if (problems.length === 0) problems.push('the plugin produced no Info.plist results');
+  } else {
+    const ats = plist.NSAppTransportSecurity;
+    if (!ats || typeof ats !== 'object' || Array.isArray(ats)) {
+      problems.push('the generated plist has no NSAppTransportSecurity dictionary');
+    } else {
+      const dictionary = ats as Record<string, unknown>;
+
+      for (const flag of ATS_BLANKET_FLAGS) {
+        if (dictionary[flag] !== undefined) {
+          problems.push(
+            `NSAppTransportSecurity.${flag} is ${JSON.stringify(dictionary[flag])}; a blanket exemption must be absent`,
+          );
+        }
+      }
+      for (const key of Object.keys(dictionary)) {
+        if (ATS_BLANKET_FLAGS.includes(key)) continue;
+        if (key !== 'NSAllowsLocalNetworking' && key !== 'NSExceptionDomains') {
+          problems.push(`NSAppTransportSecurity.${key} is outside the scoped exemption`);
+        }
+      }
+      if (dictionary.NSAllowsLocalNetworking !== true) {
+        problems.push('NSAllowsLocalNetworking is not true, so .local and unqualified Gate names stay ATS-blocked');
+      }
+
+      const domains = dictionary.NSExceptionDomains;
+      if (!domains || typeof domains !== 'object' || Array.isArray(domains)) {
+        problems.push(`NSExceptionDomains is missing, so the tailnet (${ATS_TAILNET_DOMAIN}) Gate host stays ATS-blocked`);
+      } else {
+        const exceptions = domains as Record<string, unknown>;
+        for (const domain of Object.keys(exceptions)) {
+          if (domain !== ATS_TAILNET_DOMAIN) {
+            problems.push(
+              `NSExceptionDomains.${domain} widens the exemption past local networking and the ${ATS_TAILNET_DOMAIN} suffix`,
+            );
+          }
+        }
+        const tailnet = exceptions[ATS_TAILNET_DOMAIN];
+        if (!tailnet || typeof tailnet !== 'object' || Array.isArray(tailnet)) {
+          problems.push(`NSExceptionDomains.${ATS_TAILNET_DOMAIN} is missing`);
+        } else {
+          const settings = tailnet as Record<string, unknown>;
+          if (settings.NSExceptionAllowsInsecureHTTPLoads !== true) {
+            problems.push(
+              `NSExceptionDomains.${ATS_TAILNET_DOMAIN}.NSExceptionAllowsInsecureHTTPLoads is not true, so plain HTTP to a tailnet host stays blocked`,
+            );
+          }
+          if (settings.NSIncludesSubdomains !== true) {
+            problems.push(
+              `NSExceptionDomains.${ATS_TAILNET_DOMAIN}.NSIncludesSubdomains is not true, so a MagicDNS name under the suffix is not covered`,
+            );
+          }
+          for (const key of Object.keys(settings)) {
+            if (!ATS_EXCEPTION_SETTINGS.has(key)) {
+              problems.push(`NSExceptionDomains.${ATS_TAILNET_DOMAIN}.${key} changes TLS policy, not just plain HTTP`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // The plist's scope is only "not wider than the policy" while the policy
+  // still trusts that suffix by name. If `isTrustedCleartextHost` drops its
+  // `*.ts.net` rule, the plist entry becomes the broader surface and must go.
+  const policyPath = join(root, 'src', 'lib', 'gateway', 'security.ts');
+  const policy = existsSync(policyPath) ? readFileSync(policyPath, 'utf8') : '';
+  if (
+    !/export function isTrustedCleartextHost/.test(policy) ||
+    !/TS_NET_SUFFIX\s*=\s*'\.ts\.net'/.test(policy)
+  ) {
+    problems.push(
+      'the plist exempts ts.net but src/lib/gateway/security.ts no longer trusts *.ts.net by that suffix, so the plist is wider than the policy',
+    );
+  }
+
+  if (problems.length > 0) {
+    fail('ios-ats-scoped-exemption', problems.join('; '));
+  } else {
+    pass(
+      'ios-ats-scoped-exemption',
+      'no blanket ATS flag; local networking plus the ts.net suffix, matching isTrustedCleartextHost',
+    );
+  }
+}
+
+await checkIosAtsScope();
 
 console.log('');
 if (failures.length > 0) {
