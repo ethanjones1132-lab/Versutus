@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { CliEnvironmentStore } from '../core/cli-environments/store.mjs';
 import { CliAdapterRegistry } from '../core/cli-environments/adapter-registry.mjs';
 import { CliEnvironmentService } from '../core/cli-environments/supervisor.mjs';
+import { probeVersion } from '../core/cli-environments/adapters/shared.mjs';
 import { fakeRunner } from './fixtures/cli-protocols/fake-runner.mjs';
 import { validEnvironment } from './fixtures/cli-environment.mjs';
 
@@ -27,6 +28,53 @@ async function collectEvents(service, runId, decision) {
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+test('a transient version-probe spawn failure is retried instead of reported as not installed', async () => {
+  let attempts = 0;
+  const probe = await probeVersion(process.execPath, {
+    min: '0.142.0',
+    maxExclusiveMajor: 1,
+    protocol: 'jsonl',
+    handshakeArgs: ['exec', '--help'],
+    handshakeExpect: /--json/,
+    runCliImpl: async (_path, args) => {
+      attempts += 1;
+      if (attempts === 1) {
+        const error = new Error('resource temporarily unavailable');
+        error.code = 'EAGAIN';
+        throw error;
+      }
+      return args[0] === '--version'
+        ? { code: 0, stdout: 'codex 0.142.1', stderr: '' }
+        : { code: 0, stdout: '--json', stderr: '' };
+    },
+  });
+
+  assert.equal(attempts, 3, 'the version probe is retried before the protocol handshake');
+  assert.notEqual(probe.state, 'not_installed');
+  assert.equal(probe.state, 'ready');
+});
+
+test('a spawn failure that survives the retry is degraded, never a missing install', async () => {
+  let attempts = 0;
+  const probe = await probeVersion(process.execPath, {
+    min: '0.142.0',
+    maxExclusiveMajor: 1,
+    protocol: 'jsonl',
+    handshakeArgs: ['exec', '--help'],
+    handshakeExpect: /--json/,
+    runCliImpl: async () => {
+      attempts += 1;
+      const error = new Error('resource temporarily unavailable');
+      error.code = 'EAGAIN';
+      throw error;
+    },
+  });
+
+  assert.equal(attempts, 2, 'one retry, then the probe answers');
+  assert.equal(probe.state, 'degraded', 'a present CLI that will not launch is degraded');
+  assert.match(probe.message, /EAGAIN/, 'the spawn code is named for the operator');
+});
 
 async function makeService(recordOverrides = {}, serviceOverrides = {}) {
   const gateHome = await mkdtemp(join(tmpdir(), 'gate-cli-sup-'));

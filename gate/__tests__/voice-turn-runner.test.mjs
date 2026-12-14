@@ -910,7 +910,10 @@ test('a caller that opts in is told when a turn it accepted goes silent', async 
   assert.equal(aborted, true, 'a wedged backend is aborted, not left running beside the call');
 });
 
-test('activity resets an opted-in stall clock so a slow turn that is still working survives', async () => {
+test('activity resets an opted-in stall clock so a slow turn that is still working survives', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => t.mock.timers.reset());
+
   const seen = collector();
   const stages = [];
   const backend = {
@@ -926,7 +929,8 @@ test('activity resets an opted-in stall clock so a slow turn that is still worki
       });
     },
     sendMessage() {
-      // Slower than the stall window, but the reasoning delta above lands first.
+      // The send resolves after the original stall deadline but before the
+      // deadline re-armed by activity.
       return new Promise((resolve) => {
         const done = setTimeout(() => resolve({ text: 'answered' }), 100);
         done.unref?.();
@@ -934,11 +938,13 @@ test('activity resets an opted-in stall clock so a slow turn that is still worki
     },
   };
 
-  const outcome = await runBackendTurn(backend, 'ses_1', { text: 'hi' }, {
+  const turn = runBackendTurn(backend, 'ses_1', { text: 'hi' }, {
     ...seen.handlers,
     onStage: (detail) => stages.push(detail),
     stallTimeoutMs: 80,
   });
+  await advanceClock(t, 120, 10);
+  const outcome = await turn;
 
   assert.equal(outcome.hasContent, true);
   assert.ok(stages.some((stage) => stage.stage === 'turn.activity'));

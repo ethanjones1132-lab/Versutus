@@ -98,10 +98,34 @@ export async function probeVersion(executablePath, {
   }
 
   let versionResult;
-  try {
-    versionResult = await runCliImpl(executablePath, ['--version']);
-  } catch {
-    return { state: 'not_installed', executablePath, message: 'executable not runnable' };
+  let versionError;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      versionResult = await runCliImpl(executablePath, ['--version']);
+      versionError = null;
+      break;
+    } catch (error) {
+      versionError = error;
+      // Spawn errors carry a code. A transient resource failure is not
+      // evidence that the operator's CLI is absent; give it one retry.
+      if (attempt === 0 && error?.code) continue;
+      break;
+    }
+  }
+  if (versionError) {
+    // Still failing after the retry: the CLI is installed (it passed `access`
+    // above) but this box could not launch it, so it is not a missing install.
+    // `degraded` is the state the Environments screen and the phone's run
+    // failure copy already understand, so the operator is told what broke
+    // instead of being sent to reinstall a CLI that is present.
+    const reason = versionError.code
+      ? `spawn failed with ${versionError.code}`
+      : (versionError.message || 'spawn failed');
+    return {
+      state: 'degraded',
+      executablePath,
+      message: `executable not runnable: ${reason} at ${executablePath}`,
+    };
   }
   // A version line printed by a command that then failed is not a working CLI.
   if (versionResult.code !== 0) {
