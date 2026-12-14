@@ -68,9 +68,34 @@ function olderRunFirst(a, b) {
  * drops unparsable fragments instead of failing). CLI output arrives at
  * human speeds, so the per-event syscall cost is negligible.
  */
-export function createRunArchive(dir, { maxRunsPerEnvironment = DEFAULT_MAX_RUNS_PER_ENVIRONMENT } = {}) {
+export function createRunArchive(
+  dir,
+  {
+    maxRunsPerEnvironment = DEFAULT_MAX_RUNS_PER_ENVIRONMENT,
+    // Enumerating one environment directory is the only filesystem call whose
+    // failure used to take the whole load down, and permissions are not
+    // reproducible from a test on every platform (Windows ignores chmod), so
+    // the listing is a seam like the supervisor's spawnImpl.
+    readdirImpl = readdir,
+    log = console.warn,
+  } = {},
+) {
   let loaded = false;
   const madeDirs = new Set();
+  // Files whose meta line already belonged to a run under the same id. record()
+  // refused them, so append() must too: the refused run's events would
+  // otherwise land inside the archived run's file and interleave two runs that
+  // share an id.
+  const refused = new Set();
+
+  function runIdConflict(runId, cause) {
+    // Same `code` the supervisor refuses a reused id with, so both layers
+    // answer the question the same way.
+    const error = new Error(`run id already archived: ${runId}`);
+    error.code = 'run_id_conflict';
+    if (cause) error.cause = cause;
+    return error;
+  }
 
   function environmentDir(environmentId) {
     const segment = safeSegment(environmentId);
@@ -90,26 +115,42 @@ export function createRunArchive(dir, { maxRunsPerEnvironment = DEFAULT_MAX_RUNS
     return path;
   }
 
-function fileFor(environmentId, runId) {
+  function fileFor(environmentId, runId) {
     return join(environmentDir(environmentId), `${safeSegment(runId)}.json`);
   }
 
   return {
     /**
-     * Create (or reset) a run's file with its meta line. Called once when the
-     * run starts; every later event appends after it in order. Fire-and-forget
-     * by contract — persistence must never break or stall the live run (the
-     * event log already wraps its onEmit subscriber in a try/catch).
+     * Create a run's file with its meta line. Called once when the run starts;
+     * every later event appends after it in order. Fire-and-forget by contract
+     * — persistence must never break or stall the live run (the event log
+     * already wraps its onEmit subscriber in a try/catch).
+     *
+     * A reused id is refused instead of truncating: the plain write used to
+     * erase the archived run the moment a caller passed an id that was already
+     * on disk, which is precisely the history this archive exists to keep.
      */
     record(meta) {
-      writeFileSync(fileFor(meta.environmentId, meta.runId), `${JSON.stringify(meta)}\n`, 'utf8');
+      const path = fileFor(meta.environmentId, meta.runId);
+      try {
+        // 'wx' creates the file only when it does not exist yet.
+        writeFileSync(path, `${JSON.stringify(meta)}\n`, { encoding: 'utf8', flag: 'wx' });
+      } catch (error) {
+        if (error?.code === 'EEXIST') {
+          refused.add(path);
+          throw runIdConflict(meta.runId, error);
+        }
+        throw error;
+      }
     },
 
     /**
      * Append one emitted event, synchronously. See the durability note above.
      */
     append(environmentId, runId, event) {
-      appendFileSync(fileFor(environmentId, runId), `${JSON.stringify(event)}\n`, 'utf8');
+      const path = fileFor(environmentId, runId);
+      if (refused.has(path)) throw runIdConflict(runId);
+      appendFileSync(path, `${JSON.stringify(event)}\n`, 'utf8');
     },
 
     /**
@@ -131,7 +172,21 @@ function fileFor(environmentId, runId) {
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         const environmentPath = join(dir, entry.name);
-        const files = (await readdir(environmentPath)).filter((name) => name.endsWith('.json')).sort();
+        let names;
+        try {
+          names = await readdirImpl(environmentPath);
+        } catch (error) {
+          // One environment we cannot enumerate — a permission change, a share
+          // that went away — must not take every other environment's history
+          // with it. Name what was left out and carry on.
+          try {
+            log(`run-archive: skipped unreadable environment directory ${environmentPath}: ${error?.message ?? error}`);
+          } catch {
+            // Reporting must not become the thing that aborts the load.
+          }
+          continue;
+        }
+        const files = names.filter((name) => name.endsWith('.json')).sort();
         const runs = [];
         for (const name of files) {
           const path = join(environmentPath, name);

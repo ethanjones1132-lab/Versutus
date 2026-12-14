@@ -335,6 +335,104 @@ test('a service without an archiveDir stays memory-only', async () => {
   }
 });
 
+test('archiving a reused run id is refused and leaves the first file byte-identical', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gate-run-archive-conflict-'));
+  try {
+    const archive = createRunArchive(dir);
+    const meta = {
+      runId: 'run-kept',
+      environmentId: 'env-a',
+      operation: 'prompt',
+      startedAt: '2026-01-01T00:00:00.000Z',
+    };
+    archive.record(meta);
+    archive.append('env-a', 'run-kept', {
+      runId: 'run-kept', sequence: 1, timestamp: meta.startedAt, type: 'run.started', payload: {},
+    });
+    archive.append('env-a', 'run-kept', {
+      runId: 'run-kept', sequence: 2, timestamp: meta.startedAt, type: 'run.completed', payload: { exitCode: 0 },
+    });
+
+    const file = join(dir, 'env-a', 'run-kept.json');
+    const before = await readFile(file, 'utf8');
+
+    // A second run under the same id must not truncate the first: it reports
+    // a named conflict and the bytes on disk are untouched.
+    assert.throws(
+      () => archive.record({ ...meta, operation: 'status', startedAt: '2026-01-02T00:00:00.000Z' }),
+      (error) => error.code === 'run_id_conflict',
+    );
+    assert.equal(await readFile(file, 'utf8'), before, 'the archived run is byte-identical after the refusal');
+
+    // The refused run's events cannot land in the archived run's file either.
+    assert.throws(
+      () => archive.append('env-a', 'run-kept', {
+        runId: 'run-kept', sequence: 1, timestamp: '2026-01-02T00:00:00.000Z', type: 'run.started', payload: {},
+      }),
+      (error) => error.code === 'run_id_conflict',
+    );
+    assert.equal(await readFile(file, 'utf8'), before, 'no event from the refused run was appended');
+
+    const restored = await archive.load();
+    assert.equal(restored.length, 1, 'the archived run survives');
+    assert.equal(restored[0].meta.runId, 'run-kept');
+    assert.deepEqual(
+      restored[0].events.map((event) => event.type),
+      ['run.started', 'run.completed'],
+      'its original history is intact',
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test('an unreadable environment directory is skipped without aborting the load', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gate-run-archive-skip-'));
+  try {
+    // Two readable environments with one run each, plus one that cannot be
+    // enumerated between them. Names sort good < unreadable < zebra, so the
+    // load has to keep going past the failure to reach `env-zebra`.
+    const seed = createRunArchive(dir);
+    for (const [environmentId, runId, startedAt] of [
+      ['env-good', 'run-good', '2026-01-01T00:00:00.000Z'],
+      ['env-unreadable', 'run-hidden', '2026-01-02T00:00:00.000Z'],
+      ['env-zebra', 'run-zebra', '2026-01-03T00:00:00.000Z'],
+    ]) {
+      const meta = { runId, environmentId, operation: 'prompt', startedAt };
+      seed.record(meta);
+      seed.append(environmentId, runId, {
+        runId, sequence: 1, timestamp: startedAt, type: 'run.started', payload: {},
+      });
+    }
+
+    const skipped = [];
+    const archive = createRunArchive(dir, {
+      readdirImpl: async (path) => {
+        if (path.endsWith('env-unreadable')) {
+          const error = new Error('EACCES: permission denied, scandir');
+          error.code = 'EACCES';
+          throw error;
+        }
+        return readdir(path);
+      },
+      log: (message) => skipped.push(message),
+    });
+
+    const restored = await archive.load();
+    assert.deepEqual(
+      restored.map((run) => run.meta.runId),
+      ['run-good', 'run-zebra'],
+      'the readable environments load even though one could not be listed',
+    );
+    assert.equal(restored.some((run) => run.meta.runId === 'run-hidden'), false);
+    assert.equal(skipped.length, 1, 'the skipped directory is reported once');
+    assert.match(skipped[0], /env-unreadable/, 'the report names what was skipped');
+    assert.match(skipped[0], /EACCES|permission denied/, 'the report says why');
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
 test('a reused run id is refused and the archived history stays', async () => {
   const archiveDir = await mkdtemp(join(tmpdir(), 'gate-run-archive-dir-'));
   const { service, cleanup } = await makeArchivedService(archiveDir);
