@@ -16,12 +16,17 @@ import javax.crypto.spec.SecretKeySpec
  * `versutus://call` link, so an unsigned link must never open the microphone:
  * only the app's own widget and shortcuts, rendered in-process, can produce a
  * signature. The signing primitives are pure JVM so the round trip, tamper
- * rejection and the 30-day window are unit-tested; only [loadOrCreateKey]
- * touches the Android Keystore.
+ * rejection, the age/future window and one-time consumption are unit-tested;
+ * only [loadOrCreateKey] touches the Android Keystore.
  */
 object HandsfreeLaunchKey {
   const val MAX_AGE_MS: Long = 30L * 24 * 60 * 60 * 1000
+  const val MAX_FUTURE_SKEW_MS: Long = 60_000L
+  const val MAX_CONSUMED_NONCES: Int = 256
   const val ALIAS: String = "versutus.launch"
+  private const val PREFS_NAME = "handsfree_launch_nonces"
+  private const val NONCE_PREFIX = "nonce_"
+  private val nonceStoreLock = Any()
 
   /** `call|<botId>|<engine>|<ts>`, the exact bytes that are signed. */
   fun payload(botId: String?, engine: String, ts: Long): String =
@@ -33,10 +38,12 @@ object HandsfreeLaunchKey {
 
   /**
    * True only for a signature this key made over [payload], with a timestamp
-   * no older than [MAX_AGE_MS]. The compare is constant-time.
+   * within the age and future-skew windows. The compare is constant-time.
    */
   fun verify(key: SecretKey, payload: String, signature: String, ts: Long, now: Long): Boolean {
-    if (now - ts > MAX_AGE_MS) return false
+    if (ts < 0 || now < 0) return false
+    if (ts <= now && now - ts > MAX_AGE_MS) return false
+    if (ts > now && ts - now > MAX_FUTURE_SKEW_MS) return false
     val expected = signBytes(key, payload)
     val provided = try {
       Base64.getUrlDecoder().decode(signature)
@@ -61,6 +68,47 @@ object HandsfreeLaunchKey {
   fun verifyFromKey(key: SecretKey, url: String, now: Long): Boolean {
     val parsed = parse(url) ?: return false
     return verify(key, payload(parsed.botId, parsed.engine, parsed.ts), parsed.sig, parsed.ts, now)
+  }
+
+  /**
+   * Verify and consume a signed launch at most once. The preferences store is
+   * committed before success is returned, and is pruned to a bounded window.
+   */
+  fun verifyAndConsume(context: Context, key: SecretKey, url: String, now: Long): Boolean =
+    synchronized(nonceStoreLock) {
+      val preferences = context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val consumed = preferences.all.mapNotNull { (name, value) ->
+        if (!name.startsWith(NONCE_PREFIX)) return@mapNotNull null
+        val ts = (value as? Long) ?: return@mapNotNull null
+        name.removePrefix(NONCE_PREFIX) to ts
+      }.toMap(mutableMapOf())
+      if (!verifyAndConsume(key, url, now, consumed)) return@synchronized false
+      val editor = preferences.edit().clear()
+      consumed.forEach { (nonce, timestamp) -> editor.putLong("$NONCE_PREFIX$nonce", timestamp) }
+      editor.commit()
+    }
+
+  /** Storage-independent consume step, kept JVM-testable. */
+  internal fun verifyAndConsume(
+    key: SecretKey,
+    url: String,
+    now: Long,
+    consumed: MutableMap<String, Long>,
+  ): Boolean {
+    val parsed = parse(url) ?: return false
+    if (!verify(key, payload(parsed.botId, parsed.engine, parsed.ts), parsed.sig, parsed.ts, now)) return false
+    val liveEntries = consumed.filterValues { timestamp ->
+      timestamp > now || now - timestamp <= MAX_AGE_MS
+    }
+    consumed.clear()
+    consumed.putAll(liveEntries)
+    val nonce = parsed.sig
+    if (nonce in consumed) return false
+    // Never evict a live nonce: when full, fail closed until one expires.
+    if (consumed.size >= MAX_CONSUMED_NONCES) return false
+    consumed[nonce] = parsed.ts
+    return true
   }
 
   /** The fields a signed call link carries, or null when it is not one. */

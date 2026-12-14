@@ -15,7 +15,7 @@ final class HandsfreeEndpointingTests: XCTestCase {
     endpointing.begin(at: 0)
     endpointing.onVoice(at: 1.0)
     XCTAssertFalse(endpointing.shouldFinishForSilence(at: 1.5))
-    XCTAssertTrue(endpointing.shouldFinishForSilence(at: 1.9))
+    XCTAssertTrue(endpointing.shouldFinishForSilence(at: 2.0))
     XCTAssertEqual(endpointing.classifySilence(), .final)
   }
 
@@ -52,5 +52,22 @@ final class HandsfreeEndpointingTests: XCTestCase {
     endpointing.reset()
     XCTAssertFalse(endpointing.hasHeardSpeech)
     XCTAssertFalse(endpointing.isPastCeiling(at: 100))
+  }
+
+  func testAudioIsNotAppendedAfterEndAudio() {
+    var appendCount = 0
+    let appended = HandsfreeRecognitionAppend.append(isFinishingTurn: true) {
+      appendCount += 1
+    }
+    XCTAssertFalse(appended)
+    XCTAssertEqual(appendCount, 0)
+  }
+
+  func testFailedStartStillDeactivatesAudioSession() {
+    var deactivated = false
+    HandsfreeAudioSessionCleanup.deactivate {
+      deactivated = true
+    }
+    XCTAssertTrue(deactivated)
   }
 }

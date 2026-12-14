@@ -486,7 +486,7 @@ describe('the iOS module is a clean slate per call', () => {
     // the next call unable to listen.
     const end = between(swift, 'private func endLocked(reason: String) {', '// MARK: - Events');
     const clear = end.indexOf('self.isMuted = false');
-    const guard = end.indexOf('guard self.sessionActive else { return }');
+    const guard = end.indexOf('guard self.sessionActive else {');
     expect(clear).toBeGreaterThan(-1);
     expect(guard).toBeGreaterThan(-1);
     expect(clear).toBeLessThan(guard);

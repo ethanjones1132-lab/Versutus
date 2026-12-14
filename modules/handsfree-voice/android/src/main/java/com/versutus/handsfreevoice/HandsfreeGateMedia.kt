@@ -550,11 +550,18 @@ class HandsfreeGateMedia(
       PlaybackLoop(
         isRunning = { running },
         drain = { buffer.drain() },
+        onFailure = { error ->
+          Log.e(LOG_TAG, "Gate playback failed; ending media call", error)
+          reportMediaFailure()
+        },
         write = { chunk ->
           // Revalidate after dequeue under the same lock as cancel's flush: a
           // chunk removed just before cancel must not be written after it.
-          val written = synchronized(playbackLock) {
-            if (buffer.isCurrent(chunk.gen)) track.write(chunk.pcm, 0, chunk.pcm.size) else 0
+           val written = synchronized(playbackLock) {
+             if (buffer.isCurrent(chunk.gen)) track.write(chunk.pcm, 0, chunk.pcm.size) else 0
+           }
+          if (written < 0) {
+            throw IllegalStateException("AudioTrack.write failed: $written")
           }
           val gen = chunk.gen
           if (written > 0) {

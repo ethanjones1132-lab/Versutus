@@ -28,6 +28,7 @@ class PlaybackLoopTest {
 
   @Test fun aFailingWriteEndsTheLoopWithoutPropagating() {
     var writes = 0
+    var failure: Throwable? = null
     PlaybackLoop(
       isRunning = { true },
       drain = { chunk() },
@@ -35,8 +36,10 @@ class PlaybackLoopTest {
         writes += 1
         throw IllegalStateException("the AudioTrack is gone")
       },
+      onFailure = { failure = it },
     ).run()
     assertEquals(1, writes)
+    assertEquals("the AudioTrack is gone", failure?.message)
   }
 
   @Test fun theLoopEndsWhenTheCallIsNoLongerRunning() {

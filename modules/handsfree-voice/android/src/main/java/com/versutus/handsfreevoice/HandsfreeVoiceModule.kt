@@ -297,7 +297,7 @@ class HandsfreeVoiceModule : Module() {
       } catch (_: Exception) {
         return@AsyncFunction false
       }
-      HandsfreeLaunchKey.verifyFromKey(key, url, System.currentTimeMillis())
+      HandsfreeLaunchKey.verifyAndConsume(context, key, url, System.currentTimeMillis())
     }
   }
 

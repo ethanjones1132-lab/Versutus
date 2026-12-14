@@ -146,6 +146,7 @@ public class HandsfreeVoiceModule: Module {
             do {
               try self.activateAudioSession()
             } catch {
+              self.deactivateAudioSession()
               DispatchQueue.main.async { promise.resolve("unavailable") }
               return
             }
@@ -164,6 +165,7 @@ public class HandsfreeVoiceModule: Module {
             self.stopSpeakingLocked()
             if !self.startEngineIfNeeded() {
               self.sessionActive = false
+              self.deactivateAudioSession()
               DispatchQueue.main.async { promise.resolve("unavailable") }
               return
             }
@@ -270,6 +272,12 @@ public class HandsfreeVoiceModule: Module {
     try session.setActive(true, options: [])
   }
 
+  private func deactivateAudioSession() {
+    HandsfreeAudioSessionCleanup.deactivate {
+      try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    }
+  }
+
   private func requestAuthorization(_ completion: @escaping (Bool) -> Void) {
     let speechStatus = SFSpeechRecognizer.authorizationStatus()
     let recordStatus = AVAudioSession.sharedInstance().recordPermission
@@ -360,10 +368,11 @@ public class HandsfreeVoiceModule: Module {
     if endpointing.isVoice(level) {
       endpointing.onVoice(at: now)
     }
-    request.append(buffer)
+    guard HandsfreeRecognitionAppend.append(isFinishingTurn: isFinishingTurn, {
+      request.append(buffer)
+    }) else { return }
     emitLevel(level, now: now)
 
-    if isFinishingTurn { return }
     if endpointing.isPastCeiling(at: now) || endpointing.shouldFinishForSilence(at: now) {
       isFinishingTurn = true
       request.endAudio()
@@ -742,7 +751,10 @@ public class HandsfreeVoiceModule: Module {
     // call poisons the next one.
     self.isMuted = false
     self.consecutiveRecognitionErrors = 0
-    guard self.sessionActive else { return }
+    guard self.sessionActive else {
+      self.deactivateAudioSession()
+      return
+    }
     self.sessionActive = false
     self.destroyed = true
     self.stopListeningLocked()
@@ -755,7 +767,7 @@ public class HandsfreeVoiceModule: Module {
     self.speechRecognizer = nil
     self.earconPlayer?.stop()
     self.earconPlayer = nil
-    try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    self.deactivateAudioSession()
   }
 
   // MARK: - Events
@@ -770,6 +782,26 @@ public class HandsfreeVoiceModule: Module {
     guard now - lastLevelEmit >= 0.1 else { return }
     lastLevelEmit = now
     emit("level", ["level": Double(level)])
+  }
+}
+
+enum HandsfreeRecognitionAppend {
+  @discardableResult
+  static func append(isFinishingTurn: Bool, _ append: () -> Void) -> Bool {
+    guard !isFinishingTurn else { return false }
+    append()
+    return true
+  }
+}
+
+/// Keeps failed-start and normal teardown deactivation on the same path.
+enum HandsfreeAudioSessionCleanup {
+  static func deactivate(_ setInactive: () throws -> Void) {
+    do {
+      try setInactive()
+    } catch {
+      // Cleanup is best-effort; teardown must continue releasing other owners.
+    }
   }
 }
 

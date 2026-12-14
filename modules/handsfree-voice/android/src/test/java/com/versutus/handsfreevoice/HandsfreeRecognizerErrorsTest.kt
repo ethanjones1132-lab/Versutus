@@ -18,8 +18,10 @@ class HandsfreeRecognizerErrorsTest {
   }
 
   @Test fun aBusyOrCancelledRecognizerIsRetried() {
-    assertEquals(Action.RETRY_LATER, HandsfreeRecognizerErrors.classify(SpeechRecognizer.ERROR_RECOGNIZER_BUSY, 5))
-    assertEquals(Action.RETRY_LATER, HandsfreeRecognizerErrors.classify(SpeechRecognizer.ERROR_CLIENT, 5))
+    assertEquals(Action.RETRY_LATER, HandsfreeRecognizerErrors.classify(SpeechRecognizer.ERROR_RECOGNIZER_BUSY, 0))
+    assertEquals(Action.RETRY_LATER, HandsfreeRecognizerErrors.classify(SpeechRecognizer.ERROR_CLIENT, 2))
+    assertEquals(Action.FATAL, HandsfreeRecognizerErrors.classify(SpeechRecognizer.ERROR_CLIENT, 3))
+    assertEquals(Action.FATAL, HandsfreeRecognizerErrors.classify(SpeechRecognizer.ERROR_RECOGNIZER_BUSY, 3))
   }
 
   @Test fun noMicrophoneAccessOrNoLanguageEndsTheCallAtOnce() {

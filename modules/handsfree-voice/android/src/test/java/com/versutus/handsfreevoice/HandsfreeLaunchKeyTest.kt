@@ -49,6 +49,17 @@ class HandsfreeLaunchKeyTest {
   }
 
   @Test
+  fun futureDatedAndPreviouslyConsumedLaunchesAreRejected() {
+    val consumed = mutableMapOf<String, Long>()
+    val future = HandsfreeLaunchKey.signedUrl(key, "scout", "local", now + HandsfreeLaunchKey.MAX_FUTURE_SKEW_MS + 1)
+    assertFalse(HandsfreeLaunchKey.verifyAndConsume(key, future, now, consumed))
+
+    val link = HandsfreeLaunchKey.signedUrl(key, "scout", "local", now)
+    assertTrue(HandsfreeLaunchKey.verifyAndConsume(key, link, now, consumed))
+    assertFalse(HandsfreeLaunchKey.verifyAndConsume(key, link, now, consumed))
+  }
+
+  @Test
   fun aSignedUrlVerifiesAndEveryWeakerLinkDoesNot() {
     val url = HandsfreeLaunchKey.signedUrl(key, "scout", "local", now)
     assertTrue(HandsfreeLaunchKey.verifyFromKey(key, url, now))

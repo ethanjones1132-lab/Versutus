@@ -15,6 +15,7 @@ class PlaybackLoop(
   private val isRunning: () -> Boolean,
   private val drain: () -> PlaybackChunk?,
   private val write: (PlaybackChunk) -> Unit,
+  private val onFailure: (Throwable) -> Unit = {},
   private val sleepMs: (Long) -> Unit = { Thread.sleep(it) },
   private val maxWriteBytes: Int = 4_800,
 ) {
@@ -42,8 +43,10 @@ class PlaybackLoop(
       }
     } catch (_: InterruptedException) {
       Thread.currentThread().interrupt()
-    } catch (_: Throwable) {
-      // A dead AudioTrack ends this call's playback; it does not end the app.
+    } catch (error: Throwable) {
+      // A dead AudioTrack is a terminal media failure for this call, not a
+      // recoverable empty buffer and not a reason to crash the process.
+      onFailure(error)
     }
   }
 

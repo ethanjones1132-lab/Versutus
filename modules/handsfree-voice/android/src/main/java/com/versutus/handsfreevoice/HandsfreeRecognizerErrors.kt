@@ -13,7 +13,8 @@ object HandsfreeRecognizerErrors {
     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> Action.RESTART
 
     SpeechRecognizer.ERROR_CLIENT,
-    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> Action.RETRY_LATER
+    SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+      if (consecutiveFailures < MAX_TRANSIENT_FAILURES) Action.RETRY_LATER else Action.FATAL
 
     SpeechRecognizer.ERROR_NETWORK,
     SpeechRecognizer.ERROR_NETWORK_TIMEOUT,

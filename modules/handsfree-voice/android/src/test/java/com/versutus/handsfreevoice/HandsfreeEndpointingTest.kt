@@ -9,8 +9,6 @@ class HandsfreeEndpointingTest {
   @Test
   fun configuredThresholdsMatchThePlan() {
     assertEquals(900L, HandsfreeEndpointing.COMPLETE_SILENCE_MS)
-    assertEquals(600L, HandsfreeEndpointing.POSSIBLY_COMPLETE_SILENCE_MS)
-    assertEquals(300L, HandsfreeEndpointing.MINIMUM_SPEECH_MS)
     assertEquals(60_000L, HandsfreeEndpointing.UTTERANCE_CEILING_MS)
     assertEquals(10_000L, HandsfreeEndpointing.NO_SPEECH_TIMEOUT_MS)
   }
@@ -21,7 +19,8 @@ class HandsfreeEndpointingTest {
     endpointing.begin(0)
     assertFalse(endpointing.shouldFinishForSilence(900))
     assertFalse(endpointing.hasHeardSpeech())
-    assertEquals(HandsfreeEndpointing.Silence.NO_SPEECH, endpointing.classifySilence())
+    assertFalse(endpointing.noSpeechTimedOut(9_999))
+    assertTrue(endpointing.noSpeechTimedOut(10_000))
   }
 
   @Test
@@ -31,7 +30,17 @@ class HandsfreeEndpointingTest {
     endpointing.onVoice(1_000)
     assertFalse(endpointing.shouldFinishForSilence(1_500))
     assertTrue(endpointing.shouldFinishForSilence(1_900))
-    assertEquals(HandsfreeEndpointing.Silence.FINAL, endpointing.classifySilence())
+    assertFalse(endpointing.noSpeechTimedOut(20_000))
+  }
+
+  @Test
+  fun aHeardTurnNeverTimesOutOnNoSpeechAndTheWindowIsConfigurable() {
+    val endpointing = HandsfreeEndpointing(noSpeechTimeoutMs = 2_500)
+    endpointing.begin(0)
+    assertFalse(endpointing.noSpeechTimedOut(2_499))
+    assertTrue(endpointing.noSpeechTimedOut(2_500))
+    endpointing.onVoice(2_600)
+    assertFalse(endpointing.noSpeechTimedOut(60_000))
   }
 
   @Test

@@ -728,14 +728,6 @@ class HandsfreeCallService : Service() {
         RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
         HandsfreeEndpointing.COMPLETE_SILENCE_MS,
       )
-      putExtra(
-        RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
-        HandsfreeEndpointing.POSSIBLY_COMPLETE_SILENCE_MS,
-      )
-      putExtra(
-        RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
-        HandsfreeEndpointing.MINIMUM_SPEECH_MS,
-      )
     }
 
   /**
@@ -867,6 +859,12 @@ class HandsfreeCallService : Service() {
           emit("noSpeech", mapOf("reason" to "ceiling"))
           restartIfActive()
         }
+        return
+      }
+      if (endpoints.noSpeechTimedOut(now)) {
+        listening = false
+        emit("noSpeech", mapOf("reason" to "silence"))
+        restartIfActive()
         return
       }
       if (endpoints.shouldFinishForSilence(now)) {

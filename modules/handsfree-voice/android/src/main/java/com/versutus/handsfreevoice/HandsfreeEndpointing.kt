@@ -15,12 +15,9 @@ package com.versutus.handsfreevoice
  */
 class HandsfreeEndpointing(
   private val completeSilenceMs: Long = COMPLETE_SILENCE_MS,
-  private val possiblyCompleteSilenceMs: Long = POSSIBLY_COMPLETE_SILENCE_MS,
-  private val minimumSpeechMs: Long = MINIMUM_SPEECH_MS,
   private val utteranceCeilingMs: Long = UTTERANCE_CEILING_MS,
+  private val noSpeechTimeoutMs: Long = NO_SPEECH_TIMEOUT_MS,
 ) {
-  enum class Silence { FINAL, NO_SPEECH }
-
   private var turnStartedAt: Long? = null
   private var lastVoiceAt: Long? = null
   private var heardSpeech = false
@@ -54,6 +51,12 @@ class HandsfreeEndpointing(
     return now - started >= utteranceCeilingMs
   }
 
+  /** No speech at all within the no-speech window. */
+  fun noSpeechTimedOut(now: Long): Boolean {
+    val started = turnStartedAt ?: return false
+    return !heardSpeech && now - started >= noSpeechTimeoutMs
+  }
+
   /**
    * Whether a silence-triggered finish is due: speech was heard and the
    * complete-silence window has elapsed since the last voice. The service uses
@@ -65,9 +68,6 @@ class HandsfreeEndpointing(
     return now - last >= completeSilenceMs
   }
 
-  /** Whether the turn ended on silence without ever hearing speech. */
-  fun classifySilence(): Silence = if (heardSpeech) Silence.FINAL else Silence.NO_SPEECH
-
   /** How long since the last voice (or the turn start, before any voice). */
   fun silenceElapsed(now: Long): Long {
     val anchor = lastVoiceAt ?: turnStartedAt ?: return 0
@@ -77,10 +77,6 @@ class HandsfreeEndpointing(
   companion object {
     /** Complete silence: a sentence that has clearly finished. */
     const val COMPLETE_SILENCE_MS = 900L
-    /** Possibly-complete silence: the platform may still wait for more. */
-    const val POSSIBLY_COMPLETE_SILENCE_MS = 600L
-    /** Voice shorter than this is not treated as deliberate speech. */
-    const val MINIMUM_SPEECH_MS = 300L
     /** No utterance may run longer than this before it is force-finished. */
     const val UTTERANCE_CEILING_MS = 60_000L
     /** No speech at all for this long means nothing is coming this turn. */
