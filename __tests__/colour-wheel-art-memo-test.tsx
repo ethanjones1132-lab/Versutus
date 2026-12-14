@@ -3,7 +3,8 @@ import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ColourWheel, wheelRings } from '@/components/avatar/colour-wheel';
-import { toneName, wheelColour } from '@/lib/avatar/wheel';
+import { haptics } from '@/lib/haptics';
+import { openHue, toneName, wheelColour, wrapHue } from '@/lib/avatar/wheel';
 
 // The wheel's rings are 240 segment paths and a handful of etched rims, all of
 // which depend only on the wheel's SIZE. A drag changes two hues, so every move
@@ -114,6 +115,11 @@ function touch(x: number, y: number) {
   return { nativeEvent: { locationX: x, locationY: y, pageX: x, pageY: y } };
 }
 
+/** The hue the wheel reads off a point, exactly as a move reads it. */
+function hueOf(point: { x: number; y: number }): number {
+  return wrapHue((Math.atan2(point.y - RINGS.c, point.x - RINGS.c) * 180) / Math.PI);
+}
+
 /** The two thumbs, in draw order: the lit hue's then the shade's. */
 function thumbs(root: ReactTestRenderer): { left: number; top: number; colour: string }[] {
   const glowing: Record<string, unknown>[] = [];
@@ -163,6 +169,20 @@ describe('a hue change does not rebuild the ring art', () => {
       wheel().props.onResponderMove(touch(end.x, end.y));
     });
 
+    // Mid-drag the wheel already wears where the finger is — and the rings
+    // under the thumbs are the very ones it cut before the drag began.
+    const before = { ...mockArt };
+    expect(thumbs(renderer!).map((thumb) => thumb.colour)).toEqual([
+      wheelColour('lit', openHue(hueOf(end))),
+      wheelColour('shade', 230),
+    ]);
+    expect(mockArt.paths).toBe(before.paths);
+    expect(mockArt.circles).toBe(before.circles);
+
+    // Lifting the finger is what hands the hue up to the studio.
+    act(() => {
+      wheel().props.onResponderRelease();
+    });
     const onChange = props.onChange as jest.Mock;
     const moved = onChange.mock.calls[onChange.mock.calls.length - 1][0] as { lit: number; shade: number };
     expect(moved.lit).toBeCloseTo(200, 4);
@@ -170,7 +190,6 @@ describe('a hue change does not rebuild the ring art', () => {
     expect(moved.shade).toBe(230);
 
     // The studio answers the change with a re-render of the wheel.
-    const before = { ...mockArt };
     redraw({ ...props, lit: moved.lit, shade: moved.shade });
 
     // The rings, their beds, rims and seam dots are all exactly as they were...
@@ -235,6 +254,7 @@ describe('the wheel keeps its interaction', () => {
     act(() => {
       wheel().props.onResponderGrant(touch(start.x, start.y));
       wheel().props.onResponderMove(touch(end.x, end.y));
+      wheel().props.onResponderRelease();
     });
 
     const onChange = props.onChange as jest.Mock;
@@ -255,5 +275,62 @@ describe('the wheel keeps its interaction', () => {
     });
     expect(props.onChange).toHaveBeenLastCalledWith({ lit: 185, shade: 300 });
     expect(wheel().props.accessibilityValue.text).toBe(toneName(200, 300));
+  });
+});
+
+// A move used to hand the hue straight up, so the studio took a render — and
+// with it the whole sheet and every figure on the rails — dozens of times a
+// second while the finger turned the wheel. The drag is the wheel's own now:
+// it wears the hue itself and says so twice, on landing and on lifting.
+describe('a drag keeps the studio out of the loop', () => {
+  test('the hue goes up when the finger lands and when it lifts, never per move', () => {
+    const props = mount();
+    const onChange = props.onChange as jest.Mock;
+    const selection = haptics.selection as jest.Mock;
+    selection.mockClear();
+    const start = onRing(RINGS.lit.mid, 45);
+
+    act(() => {
+      wheel().props.onResponderGrant(touch(start.x, start.y));
+    });
+    // Landing on the ring is already a choice, so the studio hears it once.
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    const turns = [70, 95, 120, 160, 200];
+    act(() => {
+      for (const turn of turns) {
+        const point = onRing(RINGS.lit.mid, turn);
+        wheel().props.onResponderMove(touch(point.x, point.y));
+      }
+    });
+
+    // Five frames of finger, and the studio was told nothing at all.
+    expect(onChange).toHaveBeenCalledTimes(1);
+    // The wheel itself kept up: the lit thumb is on the last hue it drew...
+    const landed = openHue(hueOf(onRing(RINGS.lit.mid, 200)));
+    expect(thumbs(renderer!).map((thumb) => thumb.colour)).toEqual([
+      wheelColour('lit', landed),
+      wheelColour('shade', 230),
+    ]);
+    // ...and the names it crossed still ticked under the finger.
+    expect(selection).toHaveBeenCalled();
+
+    act(() => {
+      wheel().props.onResponderRelease();
+    });
+    // Lifting the finger hands the hue up exactly once, where it was left.
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenLastCalledWith({ lit: landed, shade: 230 });
+  });
+
+  test('a touch that only lands reports the hue once, on landing', () => {
+    const props = mount();
+    const onChange = props.onChange as jest.Mock;
+    const at = onRing(RINGS.lit.mid, 45);
+    act(() => {
+      wheel().props.onResponderGrant(touch(at.x, at.y));
+      wheel().props.onResponderRelease();
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });

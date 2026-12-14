@@ -1,4 +1,4 @@
-import { memo, useRef, type ReactNode } from 'react';
+import { memo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
@@ -138,25 +138,59 @@ const WheelArt = memo(function WheelArt({ size }: { size: number }) {
  * into on the inner one. Drag either thumb round; linked, both turn together.
  * A thumb never rests in a seam — it steps over to the seam's near edge — and
  * the wheel ticks under the finger each time the colour gets a new name.
+ *
+ * The finger's hues are the wheel's own: a move repaints the two thumbs here
+ * and touches nothing above it. The hue is handed up once when the finger
+ * lands and once when it lifts, so a drag costs the sheet two renders rather
+ * than one per frame — on a phone, that is a whole screen per move no longer
+ * rebuilt under the thumb.
  */
 export function ColourWheel({ size, lit, shade, linked, onChange, onDragChange, children }: ColourWheelProps) {
   const rings = wheelRings(size);
-  const drag = useRef<{ ring: WheelRing; originX: number; originY: number; offset: number; name: string } | null>(null);
+  const drag = useRef<{
+    ring: WheelRing;
+    originX: number;
+    originY: number;
+    offset: number;
+    name: string;
+    /** Whether the finger has turned the wheel since it landed. */
+    moved: boolean;
+  } | null>(null);
+  /** Where the finger has the hues right now; null whenever the props are what is drawn. */
+  const [live, setLive] = useState<WheelHues | null>(null);
+  const liveNow = useRef<WheelHues | null>(null);
+  /** What the wheel draws: the finger's hues while it drags, the sheet's at rest. */
+  const shown = live ?? { lit, shade };
 
   const hueAt = (x: number, y: number) => wrapHue((Math.atan2(y - rings.c, x - rings.c) * 180) / Math.PI);
 
-  const apply = (ring: WheelRing, raw: number, offset: number) => {
+  /**
+   * The hues this touch point cuts, ticked under the finger if the colour has
+   * taken a new name. Reported, never committed: the caller decides when it
+   * hears about it.
+   */
+  const apply = (ring: WheelRing, raw: number, offset: number): WheelHues => {
     const moved = openHue(raw);
+    const base = liveNow.current ?? { lit, shade };
     const next: WheelHues =
       ring === 'lit'
-        ? { lit: moved, shade: linked ? openHue(moved + offset) : shade }
-        : { lit: linked ? openHue(moved - offset) : lit, shade: moved };
+        ? { lit: moved, shade: linked ? openHue(moved + offset) : base.shade }
+        : { lit: linked ? openHue(moved - offset) : base.lit, shade: moved };
     const name = toneName(next.lit, next.shade);
     if (drag.current && name !== drag.current.name) {
       drag.current.name = name;
+      // The one thing a drag must still say out loud, frame by frame.
       void haptics.selection();
     }
-    onChange(next);
+    return next;
+  };
+
+  /** Draw the given hues on the wheel without troubling the sheet with them. */
+  const show = (next: WheelHues) => {
+    const last = liveNow.current;
+    if (last && last.lit === next.lit && last.shade === next.shade) return;
+    liveNow.current = next;
+    setLive(next);
   };
 
   const onGrant = (event: GestureResponderEvent) => {
@@ -164,27 +198,41 @@ export function ColourWheel({ size, lit, shade, linked, onChange, onDragChange, 
     const distance = Math.hypot(locationX - rings.c, locationY - rings.c);
     const ring: WheelRing =
       Math.abs(distance - rings.lit.mid) <= Math.abs(distance - rings.shade.mid) ? 'lit' : 'shade';
+    const base = liveNow.current ?? { lit, shade };
     drag.current = {
       ring,
       originX: pageX - locationX,
       originY: pageY - locationY,
       offset: shade - lit,
-      name: toneName(lit, shade),
+      name: toneName(base.lit, base.shade),
+      moved: false,
     };
     onDragChange?.(true);
-    apply(ring, hueAt(locationX, locationY), shade - lit);
+    // Touching down can land the thumb somewhere new, so that much is a real
+    // change and goes up at once; everything after it waits for the release.
+    const next = apply(ring, hueAt(locationX, locationY), shade - lit);
+    show(next);
+    onChange(next);
   };
 
   const onMove = (event: GestureResponderEvent) => {
     const current = drag.current;
     if (!current) return;
     const { pageX, pageY } = event.nativeEvent;
-    apply(current.ring, hueAt(pageX - current.originX, pageY - current.originY), current.offset);
+    current.moved = true;
+    show(apply(current.ring, hueAt(pageX - current.originX, pageY - current.originY), current.offset));
   };
 
   const onEnd = () => {
+    const current = drag.current;
+    const finished = liveNow.current;
     drag.current = null;
+    liveNow.current = null;
+    setLive(null);
     onDragChange?.(false);
+    // A touch that only landed was handed up on landing; a finger that turned
+    // the wheel hands up where it left it, once.
+    if (current?.moved && finished) onChange(finished);
   };
 
   const step = (by: number) => {
@@ -194,10 +242,10 @@ export function ColourWheel({ size, lit, shade, linked, onChange, onDragChange, 
     void haptics.selection();
   };
 
-  const [lx, ly] = polar(rings.c, rings.lit.mid, lit);
-  const [sx, sy] = polar(rings.c, rings.shade.mid, shade);
-  const litColour = wheelColour('lit', lit);
-  const shadeColour = wheelColour('shade', shade);
+  const [lx, ly] = polar(rings.c, rings.lit.mid, shown.lit);
+  const [sx, sy] = polar(rings.c, rings.shade.mid, shown.shade);
+  const litColour = wheelColour('lit', shown.lit);
+  const shadeColour = wheelColour('shade', shown.shade);
   const litThumb = rings.lit.outer - rings.lit.inner + 10;
   const shadeThumb = rings.shade.outer - rings.shade.inner + 10;
 
@@ -207,7 +255,7 @@ export function ColourWheel({ size, lit, shade, linked, onChange, onDragChange, 
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel="Colour"
-      accessibilityValue={{ text: toneName(lit, shade) }}
+      accessibilityValue={{ text: toneName(shown.lit, shown.shade) }}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={(event) => step(event.nativeEvent.actionName === 'increment' ? 15 : -15)}
       onStartShouldSetResponder={(event) => {

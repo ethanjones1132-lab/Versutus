@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
 import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
@@ -104,6 +104,11 @@ function Studio({ botId, name, onClose }: { botId: string; name?: string; onClos
   const formRail = useRef<ScrollView>(null);
   const faceRail = useRef<ScrollView>(null);
   const railsPlaced = useRef(false);
+  /** The draft as it stands, for the stable pickers the memoised rails hold. */
+  const draftNow = useRef(draft);
+  useEffect(() => {
+    draftNow.current = draft;
+  }, [draft]);
 
   // The chosen form and face stay in view on their rails — on opening, and
   // whenever a choice is made (or restored) off the visible end.
@@ -116,7 +121,13 @@ function Studio({ botId, name, onClose }: { botId: string; name?: string; onClos
     place(faceRail.current, AVATAR_FACES.indexOf(draft.face));
   }, [draft.form, draft.face]);
 
-  const look: BotLook = { form: draft.form, face: draft.face, tone: draft.tone, initial: current.initial };
+  // Held by identity: a tile compares it to know whether its figure still
+  // stands, so the colour the wheel commits redraws the rails without every
+  // other render of the sheet redrawing them too.
+  const look: BotLook = useMemo(
+    () => ({ form: draft.form, face: draft.face, tone: draft.tone, initial: current.initial }),
+    [draft.form, draft.face, draft.tone, current.initial],
+  );
   const wheel = Math.min(width - Spacing.four * 2 - 8, 330);
   const hero = Math.round(wheelRings(wheel).hole * 2 * 0.8);
   const jewel = BOT_CREST_TONES.findIndex((tone) => sameTone(tone, draft.tone));
@@ -124,22 +135,23 @@ function Studio({ botId, name, onClose }: { botId: string; name?: string; onClos
   const unchanged = sameLook(look, current);
   const isNatural = sameLook(look, natural);
 
-  const pickForm = (form: AvatarForm) => {
-    if (form === draft.form) return;
+  // Stable, so a rail tile's props do not change when the sheet simply redraws.
+  const pickForm = useCallback((form: AvatarForm) => {
+    if (form === draftNow.current.form) return;
     void haptics.selection();
     setDraft((d) => ({ ...d, form }));
-  };
-  const pickFace = (face: AvatarFace) => {
-    if (face === draft.face) return;
+  }, [setDraft]);
+  const pickFace = useCallback((face: AvatarFace) => {
+    if (face === draftNow.current.face) return;
     void haptics.selection();
     setDraft((d) => ({ ...d, face }));
     // The Bot tries its new face on with a smile.
     setReaction((n) => n + 1);
-  };
-  const pickJewel = (tone: BotCrestTone) => {
+  }, [setDraft, setReaction]);
+  const pickJewel = useCallback((tone: BotCrestTone) => {
     void haptics.selection();
     setDraft((d) => ({ ...d, tone, ...huesOfTone(tone) }));
-  };
+  }, [setDraft]);
   const keep = async () => {
     setNotSaved(false);
     const saved = await saveBotLook(botId, lookChoiceFor(look, natural));
@@ -229,14 +241,17 @@ function Studio({ botId, name, onClose }: { botId: string; name?: string; onClos
       </Text>
       <ScrollView ref={formRail} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
         {AVATAR_FORMS.map((form) => (
-          <RailTile
+          <FormTile
             key={form}
+            form={form}
             label={AVATAR_FORM_NAMES[form]}
             selected={form === draft.form}
+            face={draft.face}
             tone={draft.tone}
-            onPress={() => pickForm(form)}>
-            <BotFigure look={{ ...look, form }} size={50} seed={`${botId}:${form}`} animated={false} />
-          </RailTile>
+            initial={current.initial}
+            botId={botId}
+            onPick={pickForm}
+          />
         ))}
       </ScrollView>
 
@@ -245,14 +260,17 @@ function Studio({ botId, name, onClose }: { botId: string; name?: string; onClos
       </Text>
       <ScrollView ref={faceRail} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
         {AVATAR_FACES.map((face) => (
-          <RailTile
+          <FaceTile
             key={face}
+            face={face}
             label={AVATAR_FACE_NAMES[face]}
             selected={face === draft.face}
+            form={draft.form}
             tone={draft.tone}
-            onPress={() => pickFace(face)}>
-            <BotFigure look={{ ...look, face }} size={50} seed={`${botId}:${face}`} animated={face === draft.face} />
-          </RailTile>
+            initial={current.initial}
+            botId={botId}
+            onPick={pickFace}
+          />
         ))}
       </ScrollView>
 
@@ -280,7 +298,7 @@ function Studio({ botId, name, onClose }: { botId: string; name?: string; onClos
   );
 }
 
-function RailTile({
+function TileFrame({
   label,
   selected,
   tone,
@@ -291,7 +309,7 @@ function RailTile({
   selected: boolean;
   tone: BotCrestTone;
   onPress: () => void;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   const tokens = useTokens();
   return (
@@ -310,6 +328,59 @@ function RailTile({
     </PressableScale>
   );
 }
+
+type RailTileProps<T> = {
+  label: string;
+  selected: boolean;
+  tone: BotCrestTone;
+  initial: string;
+  botId: string;
+  onPick: (value: T) => void;
+};
+
+/**
+ * A rail tile draws its Bot in the draft's colour and the other half of the
+ * draft's shape, so a hue the wheel commits redraws every figure on the rails.
+ * Nothing else should: its props are primitives and references it can compare,
+ * and the picker is stable, so a sheet render that leaves the tile's choice
+ * alone rebuilds no figure — the frames of a drag included.
+ */
+const FormTile = memo(function FormTile({
+  form,
+  label,
+  selected,
+  face,
+  tone,
+  initial,
+  botId,
+  onPick,
+}: RailTileProps<AvatarForm> & { form: AvatarForm; face: AvatarFace }) {
+  return (
+    // The press closes over the frame's own form, so the chrome needs nothing
+    // from the sheet but the value it is showing.
+    <TileFrame label={label} selected={selected} tone={tone} onPress={() => onPick(form)}>
+      <BotFigure look={{ form, face, tone, initial }} size={50} seed={`${botId}:${form}`} animated={false} />
+    </TileFrame>
+  );
+});
+
+const FaceTile = memo(function FaceTile({
+  face,
+  label,
+  selected,
+  form,
+  tone,
+  initial,
+  botId,
+  onPick,
+}: RailTileProps<AvatarFace> & { face: AvatarFace; form: AvatarForm }) {
+  return (
+    <TileFrame label={label} selected={selected} tone={tone} onPress={() => onPick(face)}>
+      {/* The chosen face is the one drawn alive, as the studio's Bot wears it. */}
+      <BotFigure look={{ form, face, tone, initial }} size={50} seed={`${botId}:${face}`} animated={selected} />
+    </TileFrame>
+  );
+});
 
 function JewelSwatch({ tone, selected }: { tone: BotCrestTone; selected: boolean }) {
   const id = `jewel-${tone.from.slice(1)}-${tone.to.slice(1)}`;
