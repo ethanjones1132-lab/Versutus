@@ -1,8 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { once } from 'node:events';
-
 import { WebSocket } from 'ws';
 
 import { VOICE_STREAM_PATH, attachVoiceMediaSocket } from '../core/voice/media-socket.mjs';
@@ -54,9 +52,9 @@ async function startMedia({ noAudioTimeoutMs = 30_000, tokenStore = null, uttera
     registry,
     wss,
     close: () =>
-      new Promise((done) => {
+      withDeadline(new Promise((done) => {
         wss.close(() => server.close(done));
-      }),
+      }), 'media server close'),
   };
 }
 
@@ -87,15 +85,60 @@ function urlFor(port, sessionId = 'vs-1') {
   return `ws://127.0.0.1:${port}${VOICE_STREAM_PATH}?voiceSessionId=${sessionId}`;
 }
 
-async function waitUntil(predicate, timeoutMs = 2000) {
+async function waitUntil(predicate, timeoutMs = 2000, label = null) {
+  const waitLabel = label ?? predicate.toString().replace(/\s+/g, ' ').slice(0, 100);
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const value = predicate();
     if (value) return value;
-    if (Date.now() > deadline) throw new Error('timed out waiting for a condition');
+    if (Date.now() >= deadline) throw new Error(`timed out waiting for ${waitLabel} (${timeoutMs} ms)`);
     await new Promise((done) => setTimeout(done, 10));
   }
 }
+
+function once(emitter, event, timeoutMs = 2000) {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      emitter.removeListener(event, onEvent);
+      if (event !== 'error') emitter.removeListener('error', onError);
+    };
+    const onEvent = (...args) => {
+      cleanup();
+      resolve(args);
+    };
+    const onError = (error) => {
+      cleanup();
+      reject(error);
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`timed out waiting for '${event}' event (${timeoutMs} ms)`));
+    }, timeoutMs);
+    emitter.once(event, onEvent);
+    if (event !== 'error') emitter.once('error', onError);
+  });
+}
+
+function withDeadline(promise, label, timeoutMs = 2000) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`timed out waiting for ${label} (${timeoutMs} ms)`)),
+        timeoutMs,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+test('a missing transition fails with its named timeout', async () => {
+  await assert.rejects(
+    waitUntil(() => false, 20, 'engine final transition'),
+    /timed out waiting for engine final transition \(20 ms\)/,
+  );
+});
 
 test('a media socket without a device token is refused', async () => {
   const media = await startMedia();
@@ -240,9 +283,9 @@ test('voice.session.start then audio in yields a scripted final and a reply', as
   await waitUntil(() => frames.some((frame) => frame.t === 'reply' && frame.delta === 'hello back'));
   ws.close();
   await once(ws, 'close');
-  await new Promise((done) => {
+  await withDeadline(new Promise((done) => {
     wss.close(() => server.close(done));
-  });
+  }), 'voice RPC media server close');
 });
 
 test('an engine that will not open ends the call with a logged fatal error', async () => {
@@ -291,9 +334,9 @@ test('an engine that will not open ends the call with a logged fatal error', asy
   // Every call leaves one summary line saying how far it got.
   const summary = await waitUntil(() => lines.find((line) => /^voice\.end /.test(line)));
   assert.match(summary, /audioFrames=0 audioBytes=0 partials=0 finals=0 speechChunks=0/);
-  await new Promise((done) => {
+  await withDeadline(new Promise((done) => {
     wss.close(() => server.close(done));
-  });
+  }), 'engine-failure media server close');
 });
 
 // A controllable engine: the test decides when speech starts and ends, what a
@@ -381,9 +424,9 @@ async function startControllableCall({
     openSocket,
     registry,
     close: () =>
-      new Promise((done) => {
+      withDeadline(new Promise((done) => {
         wss.close(() => server.close(done));
-      }),
+      }), 'controllable media server close'),
   };
 }
 
@@ -740,9 +783,9 @@ test('releasing a stale reservation ends its media call before the device is han
     first.close();
     second?.close();
     for (const client of wss.clients) client.terminate();
-    await new Promise((done) => {
+    await withDeadline(new Promise((done) => {
       wss.close(() => server.close(done));
-    });
+    }), 'stale-reservation media server close');
   }
 });
 
@@ -808,9 +851,9 @@ test('a socket that arrives after its grant lapsed is refused, not run beside th
   } finally {
     late?.close();
     for (const client of wss.clients) client.terminate();
-    await new Promise((done) => {
+    await withDeadline(new Promise((done) => {
       wss.close(() => server.close(done));
-    });
+    }), 'late-grant media server close');
   }
 });
 
