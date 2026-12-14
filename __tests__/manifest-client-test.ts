@@ -1177,6 +1177,17 @@ describe('ManifestClient sessions and runs when advertised', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ modelId: null, providerId: null });
   });
 
+  test('updateBot sends a cleared description as the empty string the Gate drops', async () => {
+    // The Gate's edit route applies a description only as a string and removes
+    // the stored line for the empty one; a literal null would be ignored and
+    // the old text kept, so the app's "clear" must travel in its vocabulary.
+    const fetchMock = jest.fn().mockResolvedValue(jsonResponse({ id: 'coder', displayName: 'coder', routable: true }));
+    (globalThis as { fetch: unknown }).fetch = fetchMock;
+    const client = clientWithEndpoints({ health: '/health', bots: '/v1/bots' });
+    await client.updateBot({ id: 'coder', description: null });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ description: '' });
+  });
+
   test('updateBot refuses to guess the path when the manifest omits bots', async () => {
     const client = clientWithEndpoints({ health: '/health' });
     await expect(client.updateBot({ id: 'coder' })).rejects.toThrow(/bots/);

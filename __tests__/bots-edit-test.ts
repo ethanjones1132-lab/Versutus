@@ -55,6 +55,34 @@ describe('bot edit form helpers', () => {
     expect(buildBotUpdatePatch({})).toEqual({});
   });
 
+  test('a blank description on a Bot that has one is an explicit clear', () => {
+    // The form is prefilled with the description it shows, so a blank field is
+    // the operator emptying it — not the Gate's "leave what I hold" (VS-235).
+    // A Bot with no description has nothing to clear, so the key stays absent.
+    const stored = bot({ description: 'Reads code and writes findings' });
+    expect(buildBotUpdatePatch({ description: '' }, stored)).toEqual({ description: null });
+    expect(buildBotUpdatePatch({}, stored)).toEqual({ description: null });
+    expect(buildBotUpdatePatch({ description: '   ' }, stored)).toEqual({ description: null });
+  });
+
+  test('an untouched description still produces no key', () => {
+    // undefined (or an all-blank draft) against a Bot with nothing stored is
+    // still silence: the patch may not invent a clear from a missing field.
+    expect('description' in buildBotUpdatePatch({ description: undefined })).toBe(false);
+    expect(buildBotUpdatePatch({ description: '' }, bot())).toEqual({});
+    expect(buildBotUpdatePatch({}, bot({ description: '   ' }))).toEqual({});
+  });
+
+  test('a filled description still wins over what the Bot holds, trimmed', () => {
+    expect(buildBotUpdatePatch({ description: '  Writes tests  ' }, bot({ description: 'Reads code' }))).toEqual({
+      description: 'Writes tests',
+    });
+  });
+
+  test('an explicit null description is preserved as a clear instruction', () => {
+    expect(buildBotUpdatePatch({ description: null })).toEqual({ description: null });
+  });
+
   test('explicit null model fields are preserved as clear instructions', () => {
     expect(buildBotUpdatePatch({ modelId: null, providerId: null })).toEqual({
       modelId: null,

@@ -935,19 +935,23 @@ export class ManifestClient implements PortalClient {
   /**
    * Edit an existing Bot through the manifest-declared bots endpoint. Only
    * the fields present in `input` travel — the Gate leaves absent fields
-   * untouched, while null explicitly clears a model pin.
+   * untouched, while null explicitly clears a model pin or a description.
    */
   async updateBot(input: {
     id: string;
     soul?: string;
-    description?: string;
+    description?: string | null;
     modelId?: string | null;
     providerId?: string | null;
   }): Promise<PublicBot> {
     const path = this.requireEndpoint('bots');
     const body: Record<string, unknown> = {};
     if (input.soul !== undefined) body.soul = input.soul;
-    if (input.description !== undefined) body.description = input.description;
+    // The Gate's edit route applies a description only as a string and reads
+    // the empty one as "drop the stored line" (backends/hermes.mjs and
+    // backends/opencode.mjs updateBot), so the app's null clear travels in
+    // that vocabulary instead of a null the route would ignore (VS-235).
+    if (input.description !== undefined) body.description = input.description ?? '';
     if (input.modelId !== undefined) body.modelId = input.modelId;
     if (input.providerId !== undefined) body.providerId = input.providerId;
     return this.rootTransport.request(

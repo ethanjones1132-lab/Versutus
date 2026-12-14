@@ -520,11 +520,11 @@ type GatewayContextValue = {
     providerId?: string;
     backendId?: string;
   }) => Promise<PublicBot>;
-  /** Edit an existing Bot's soul, description or model pin; null clears a pin — Gate adapters only. */
+  /** Edit an existing Bot's soul, description or model pin; null clears a description or a pin — Gate adapters only. */
   updateBot: (input: {
     id: string;
     soul?: string;
-    description?: string;
+    description?: string | null;
     modelId?: string | null;
     providerId?: string | null;
   }) => Promise<PublicBot>;
@@ -8516,7 +8516,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const updateBot = useCallback(async (input: {
     id: string;
     soul?: string;
-    description?: string;
+    description?: string | null;
     modelId?: string | null;
     providerId?: string | null;
   }): Promise<PublicBot> => {

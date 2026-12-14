@@ -185,7 +185,12 @@ export function botChipRoutingTag(bot: PublicBot): string {
 /** What the phone's bot edit form can change. The name is identity (ADR 0011) and is not editable. */
 export type BotEditDraft = {
   soul?: string;
-  description?: string;
+  /**
+   * Absent means "leave what the Gate holds"; null is the explicit instruction
+   * to clear a stored description. A blank string is neither until
+   * buildBotUpdatePatch sees what the Bot already has (see `current` there).
+   */
+  description?: string | null;
   modelId?: string | null;
   providerId?: string | null;
 };
@@ -212,15 +217,26 @@ export function botToEditInput(bot: PublicBot): {
 /**
  * Fields the edit form owns, expressed as an update patch. The Gate applies
  * only what the request carries and leaves absent fields untouched; null is
- * reserved for the explicit instruction to clear a model pin.
+ * the explicit instruction to clear a field — a model pin, or a description.
+ *
+ * A blank description field is not self-evidently a clear: the Gate may hold
+ * text the form never showed. `current` is what the Bot holds now, and only a
+ * blank draft against a Bot that HAS a description becomes `description: null`
+ * (VS-235). With nothing to clear the key stays absent, so an untouched draft
+ * still sends no key at all and no caller can wipe a field by accident.
  */
-export function buildBotUpdatePatch(input: BotEditDraft): BotEditDraft {
+export function buildBotUpdatePatch(
+  input: BotEditDraft,
+  /** What the Bot holds now, when the form is editing one rather than creating. */
+  current?: Pick<PublicBot, 'description'>,
+): BotEditDraft {
   const patch: BotEditDraft = {};
   for (const key of ['soul', 'description', 'modelId', 'providerId'] as const) {
     const value = input[key];
     if (value === null) Object.assign(patch, { [key]: null });
     else if (typeof value === 'string' && value.trim()) patch[key] = value.trim();
   }
+  if (patch.description === undefined && current?.description?.trim()) patch.description = null;
   return patch;
 }
 

@@ -3079,9 +3079,12 @@ export function ChatScreen() {
           setNewAgentBusy(true);
           setNewAgentError(undefined);
           const target = editingBot;
-          // Edit sends only what the form owns; null explicitly clears a model pin.
+          // Edit sends only what the form owns; null explicitly clears a model
+          // pin — or a description the Bot already had and the form emptied.
+          // `target` is handed over so a blank description field can be told
+          // from a Bot that had none to clear.
           const request = target
-            ? updateBot({ id: target.id, ...buildBotUpdatePatch(form) })
+            ? updateBot({ id: target.id, ...buildBotUpdatePatch(form, target) })
             : createBot({ ...form, modelId: form.modelId ?? undefined, providerId: form.providerId ?? undefined });
           void request
             .then(async (bot) => {
