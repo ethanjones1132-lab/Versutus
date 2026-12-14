@@ -5,6 +5,7 @@ import { keepEventLoopAlive } from './fixtures/keep-event-loop-alive.mjs';
 import {
   OPENCODE_FIRST_OUTPUT_IDLE_MS,
   OPENCODE_IDLE_MS,
+  OPENCODE_TURN_CEILING_MS,
   createOpenCodeBackend,
   createOpenCodePartTracker,
   normalizeOpenCodeEvent,
@@ -1456,6 +1457,7 @@ const answerDelta = (text) => ({
 test('the production silence bounds are a minute before output and three after', () => {
   assert.equal(OPENCODE_FIRST_OUTPUT_IDLE_MS, 60_000);
   assert.equal(OPENCODE_IDLE_MS, 180_000);
+  assert.equal(OPENCODE_TURN_CEILING_MS, 30 * 60_000, 'one turn has an absolute half-hour ceiling');
 });
 
 test('a turn is submitted to prompt_async and completed from the bus', async () => {
@@ -1536,7 +1538,7 @@ test('a bus that stays silent fails with the model named, and stops the server t
   );
 });
 
-test('a turn that keeps streaming is never cut off, however long it runs', async () => {
+test('a turn that keeps streaming is never cut off by the idle bound', async () => {
   const { backend, opened, send } = liveBackend({
     'POST /session/ses_abc/prompt_async': { ok: true },
     'GET /session/ses_abc/message': () => [assistantMessage('a long answer')],
@@ -1570,6 +1572,28 @@ test('a tool that runs longer than the bound is the turn working, not a dead tur
   send(idleFrame);
   const result = await turn;
   assert.equal(result.text, 'done');
+});
+
+test('an open tool part cannot hold a turn past the absolute ceiling', { timeout: 5_000 }, async () => {
+  const { backend, calls, opened, send } = liveBackend({
+    'POST /session/ses_abc/prompt_async': { ok: true },
+    'POST /session/ses_abc/abort': { ok: true },
+    // A long idle bound so the tool is certainly open before it could fire; the
+    // ceiling is the only thing short enough to end this turn.
+  }, { firstOutputIdleMs: 1_000, idleMs: 1_000, turnCeilingMs: 300 });
+  const turn = startTurn(backend);
+  await waitUntil(opened);
+  // A running tool suspends the idle bound by design. Without an absolute
+  // ceiling this turn has no end at all: on the pre-patch source the call below
+  // times out with the turn still live.
+  send(partUpdated({ type: 'tool', tool: 'bash', callID: 'c1', state: { status: 'running', input: { command: 'npm test' } } }));
+  const outcome = await failureWithin(turn);
+  assert.ok(outcome?.error, 'a tool that never finishes must still be bounded');
+  assert.match(outcome.error.message, /did not answer within \d+ s/);
+  assert.ok(
+    calls.some((call) => call.path === '/session/ses_abc/abort'),
+    'the ceiling must stop the server turn before reporting it',
+  );
 });
 
 // ─── an approval card is the turn working ───────────────────────────

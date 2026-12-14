@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createGate } from '../core/server.mjs';
-import { verifyInvocationToken } from '../core/cli-environments/invocation-tokens.mjs';
 import { validEnvironment } from './fixtures/cli-environment.mjs';
 
 // The endpoint a run's CLI is told to call the Gate back on. A console-started
@@ -22,20 +21,18 @@ const kindModulePath = fileURLToPath(new URL('../core/capabilities/provider/kind
 
 /**
  * A Codex-shaped fake that reports the callback it was handed. The probe's own
- * calls run with the Gate's inherited environment; only the run's spawn carries
- * an invocation token, so the report is emitted there.
+ * calls run with the Gate's inherited environment; the run's spawn is the one
+ * built by the supervisor, so the report of what it was told is emitted there.
  */
 async function reportingExecutable(directory) {
   const script = join(directory, 'tool.mjs');
   await writeFile(script, `#!/usr/bin/env node
 const arg = process.argv.slice(2).join(' ');
 if (arg === '--version') {
-  if (process.env.VERSUTUS_CLI_INVOCATION_TOKEN) {
-    process.stdout.write('ENV ' + JSON.stringify({
-      chat: process.env.VERSUTUS_GATE_CHAT ?? null,
-      token: process.env.VERSUTUS_CLI_INVOCATION_TOKEN,
-    }) + '\\n');
-  }
+  process.stdout.write('ENV ' + JSON.stringify({
+    chat: process.env.VERSUTUS_GATE_CHAT ?? null,
+    token: process.env.VERSUTUS_CLI_INVOCATION_TOKEN ?? null,
+  }) + '\\n');
   process.stdout.write('0.142.1\\n');
   process.exit(0);
 }
@@ -138,18 +135,23 @@ test('a run on a Gate that never named its port is told the port it calls back o
     const runId = await startStatusRun(gate);
     const events = await collectRunEvents(gate, runId);
     assert.equal(events.at(-1)?.type, 'run.completed', JSON.stringify(events));
-    const { chat, token } = reportedCallback(events);
+    const reported = reportedCallback(events);
+    const { chat, token } = reported;
 
     // `port: 0` means only the listener knows the real port; the CLI must be
     // told that one, not left with no route back to the Gate.
     const expected = `http://127.0.0.1:${gate.port}/v1/chat/completions`;
     assert.equal(chat, expected, 'the spawned CLI must be told the port the Gate actually bound');
+    assert.ok(expected.startsWith('http://127.0.0.1:'), 'a run is only ever pointed at a loopback callback');
 
-    // The invocation token rides in the same environment, so its claims must
-    // name the same endpoint the child can reach.
-    const verified = verifyInvocationToken(token, { runId });
-    assert.equal(verified.ok, true, `the invocation token must verify: ${verified.code}`);
-    assert.deepEqual(verified.claims.endpoints, { chat: expected });
+    // No invocation token rides with it: no production route verified one, so the
+    // child is handed the callback and nothing else.
+    assert.equal(token, null, 'no unverified invocation token is issued');
+    assert.deepEqual(
+      Object.keys(reported).sort(),
+      ['chat', 'token'],
+      'the report carries the callback and no other callback fact',
+    );
   } finally {
     await gate.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
@@ -170,13 +172,22 @@ test('a run is told the port the Gate bound, not the one VERSUTUS_GATE_PORT name
     const runId = await startStatusRun(gate);
     const events = await collectRunEvents(gate, runId);
     assert.equal(events.at(-1)?.type, 'run.completed', JSON.stringify(events));
-    const { chat, token } = reportedCallback(events);
+    const reported = reportedCallback(events);
+    const { chat, token } = reported;
 
     const expected = `http://127.0.0.1:${gate.port}/v1/chat/completions`;
     assert.equal(chat, expected, 'the bound port must beat the port the environment asked for');
-    const verified = verifyInvocationToken(token, { runId });
-    assert.equal(verified.ok, true, `the invocation token must verify: ${verified.code}`);
-    assert.deepEqual(verified.claims.endpoints, { chat: expected });
+    assert.doesNotMatch(
+      chat,
+      new RegExp(`:${process.env.VERSUTUS_GATE_PORT}/`),
+      'the asked-for port never reaches the callback',
+    );
+    assert.equal(token, null, 'no unverified invocation token is issued');
+    assert.deepEqual(
+      Object.keys(reported).sort(),
+      ['chat', 'token'],
+      'the report carries the callback and no other callback fact',
+    );
   } finally {
     await gate.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });

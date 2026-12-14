@@ -251,6 +251,44 @@ test('a probe mid-run keeps the environment busy, and the run\u2019s own settle 
   }
 });
 
+test('a busy transition keeps the probe, and so do finish and stop', async () => {
+  const { service, spawned, cleanup } = await makeService();
+  try {
+    await service.check(ENVIRONMENT_ID);
+    assert.equal(service.environmentState.get(ENVIRONMENT_ID).probe.version, '9.9.9');
+
+    // Admission writes `busy`. On the pre-patch source it replaced the whole
+    // entry, so the probed version the Environments screen had just read was
+    // gone the moment a run started.
+    const live = await startLiveRun(service);
+    assert.equal(service.environmentState.get(ENVIRONMENT_ID).state, 'busy');
+    assert.equal(
+      service.environmentState.get(ENVIRONMENT_ID).probe.version,
+      '9.9.9',
+      'starting a run must not erase the probe',
+    );
+
+    spawned[0].emit('close', 0);
+    await live.completed;
+    assert.equal(service.environmentState.get(ENVIRONMENT_ID).state, 'ready');
+    assert.equal(
+      service.environmentState.get(ENVIRONMENT_ID).probe.version,
+      '9.9.9',
+      'a run finishing must not erase the probe',
+    );
+
+    await service.stop(ENVIRONMENT_ID);
+    assert.equal(service.environmentState.get(ENVIRONMENT_ID).state, 'stopped');
+    assert.equal(
+      service.environmentState.get(ENVIRONMENT_ID).probe.version,
+      '9.9.9',
+      'a stop must not erase the probe',
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
 test('a probe with no run in flight still writes what it found', async () => {
   const { service, cleanup } = await makeService();
   try {

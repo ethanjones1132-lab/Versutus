@@ -39,6 +39,10 @@ test('building the child environment tolerates a missing providerRef', () => {
     { PATH: 'C:\\Windows', NVIDIA_API_KEY: 'must-not-leak' },
     { environmentId: 'e', runId: 'r', endpoints: { chat: 'http://127.0.0.1/v1/chat/completions' } },
   );
-  assert.ok(child.VERSUTUS_CLI_INVOCATION_TOKEN);
+  assert.equal(
+    'VERSUTUS_CLI_INVOCATION_TOKEN' in child,
+    false,
+    'no invocation token is issued: no production route verifies it',
+  );
   assert.equal(child.NVIDIA_API_KEY, undefined, 'provider credentials must never reach a CLI');
 });

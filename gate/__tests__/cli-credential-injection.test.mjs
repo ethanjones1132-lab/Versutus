@@ -49,9 +49,13 @@ test('a bound credential wins over an ambient variable of the same name', () => 
   assert.equal(env.OPENCODE_API_KEY, 'bound-key');
 });
 
-test('the invocation token is still issued alongside injected credentials', () => {
+test('no invocation token is issued alongside injected credentials', () => {
   const env = buildCliEnvironment(ambient, { ...request, credentials: { OPENCODE_API_KEY: 'k' } });
-  assert.ok(env.VERSUTUS_CLI_INVOCATION_TOKEN);
+  assert.equal(
+    'VERSUTUS_CLI_INVOCATION_TOKEN' in env,
+    false,
+    'the token had no production verifier, so it is no longer issued',
+  );
   assert.equal(env.VERSUTUS_GATE_CHAT, request.endpoints.chat);
 });
 

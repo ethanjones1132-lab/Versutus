@@ -1,5 +1,3 @@
-import { issueInvocationToken } from './invocation-tokens.mjs';
-
 const ALLOWED = new Set([
   'PATH',
   'PATHEXT',
@@ -47,8 +45,12 @@ export function buildCliEnvironment(parentEnvironment = {}, request, { platform 
     child[key] = value;
   }
 
-  const issued = issueInvocationToken(request);
-  child.VERSUTUS_CLI_INVOCATION_TOKEN = issued.token;
+  // No VERSUTUS_CLI_INVOCATION_TOKEN is issued. It used to be minted for every
+  // run, but no production route ever verified it — `verifyInvocationToken` was
+  // called only from tests — so it authenticated nothing, and a credential with
+  // no verifier is not a protection. Removing the unverified token leaves the
+  // routes with exactly the auth they already required. (The token machinery in
+  // invocation-tokens.mjs is left alone; nothing here issues one.)
   // Omitted rather than set to nothing when no endpoint is known: a CLI that
   // finds no VERSUTUS_GATE_CHAT knows it has no route back to the Gate, while
   // an empty one reads as a URL that cannot work.

@@ -418,6 +418,17 @@ const TURN_STOP_TIMEOUT_MS = 2000;
 export const OPENCODE_FIRST_OUTPUT_IDLE_MS = 60_000;
 export const OPENCODE_IDLE_MS = 180_000;
 /**
+ * The absolute ceiling on one turn, however busy it keeps looking.
+ *
+ * A running tool and an open approval card suspend the idle bounds because both
+ * are the turn working — but neither is a licence to run forever. A tool that
+ * never returns, or a card nobody answers, suspended those bounds without any
+ * other end, so the Gate tracked a turn it could never stop. This ceiling is
+ * measured from the turn's subscription, is never re-armed by progress, and
+ * applies whatever the tool/approval state is.
+ */
+export const OPENCODE_TURN_CEILING_MS = 30 * 60_000;
+/**
  * How long a turn's bus subscription gets to prove it is live before the prompt
  * is posted. The send waits for the ready point, never for the feed itself: a
  * subscription that opens slowly must not delay the turn, and one that never
@@ -778,6 +789,7 @@ export function createOpenCodeBackend({
   // waiting one out; production takes the exported defaults.
   firstOutputIdleMs = OPENCODE_FIRST_OUTPUT_IDLE_MS,
   idleMs = OPENCODE_IDLE_MS,
+  turnCeilingMs = OPENCODE_TURN_CEILING_MS,
   readTimeoutMs = READ_TIMEOUT_MS,
   // Where agent files live. Left unset it is asked of the server (`GET /path`),
   // which knows its own config directory whoever started it.
@@ -1089,6 +1101,9 @@ export function createOpenCodeBackend({
     let retryNote = '';
     let feedDead = false;
     let timer = null;
+    // The turn's absolute ceiling, separate from the idle timer above because
+    // no event and no tool/approval state may move it.
+    let ceilingTimer = null;
     let releaseApprovalWatch = null;
     let settled = false;
     let idleController = null;
@@ -1105,6 +1120,8 @@ export function createOpenCodeBackend({
       settled = true;
       clearTimeout(timer);
       timer = null;
+      clearTimeout(ceilingTimer);
+      ceilingTimer = null;
       try {
         idleController?.abort();
       } catch {
@@ -1125,6 +1142,16 @@ export function createOpenCodeBackend({
       if (!feedDead && (runningTools.size > 0 || openApprovals.size > 0)) return;
       timer = setTimeout(() => finish({ kind: 'silent', boundMs: bound() }), bound());
       timer.unref?.();
+    };
+    // The ceiling is armed once, for the life of the turn: a running tool or an
+    // open card can suspend the idle bound, but nothing may postpone this. Its
+    // verdict is the same `silent` one, so the wait still reads the session back
+    // before it stops a turn that quietly finished.
+    const armCeiling = () => {
+      if (settled || !(turnCeilingMs > 0)) return;
+      clearTimeout(ceilingTimer);
+      ceilingTimer = setTimeout(() => finish({ kind: 'silent', boundMs: turnCeilingMs }), turnCeilingMs);
+      ceilingTimer.unref?.();
     };
     const onEvent = (event) => {
       if (settled) return;
@@ -1160,6 +1187,10 @@ export function createOpenCodeBackend({
       if (timer) {
         clearTimeout(timer);
         timer = null;
+      }
+      if (ceilingTimer) {
+        clearTimeout(ceilingTimer);
+        ceilingTimer = null;
       }
       signal?.removeEventListener('abort', onCallerAbort);
       // A closed turn must not keep watching the approval bridge.
@@ -1235,6 +1266,7 @@ export function createOpenCodeBackend({
         else openApprovals.delete(requestId);
         arm();
       }) ?? null;
+      armCeiling();
       arm();
       subscription = backend.streamEvents(sessionId, onEvent, controller.signal, botId);
       // A feed that fails is silence from then on: the bound still ends the

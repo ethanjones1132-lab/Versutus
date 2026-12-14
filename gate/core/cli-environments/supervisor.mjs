@@ -304,7 +304,9 @@ export class CliEnvironmentService {
   }
 
   async stop(id) {
-    this.environmentState.set(id, { state: 'stopped' });
+    // A stop changes the state, not what the last probe found: the probed CLI
+    // version stays readable while the environment is stopped.
+    this.environmentState.set(id, { ...this.environmentState.get(id), state: 'stopped' });
     for (const run of this.activeRuns(id)) {
       await this.cancel(run.runId);
     }
@@ -516,7 +518,9 @@ export class CliEnvironmentService {
     // `assertNotStopped` ran after the last await and nothing since has
     // yielded, so a Stop either already refused this start or arrives later
     // and sees the tracked run to cancel.
-    this.environmentState.set(record.id, { state: 'busy' });
+    // Spread the entry the probe just wrote: the run changes the state to
+    // `busy`, it does not erase the CLI version the same transition is read for.
+    this.environmentState.set(record.id, { ...this.environmentState.get(record.id), state: 'busy' });
     log.emit({ type: 'run.started', payload: { operation: request.operation, sandbox: request.sandbox } });
     // A dead binding is not fatal (model routing can ride invocation tokens)
     // but the operator must see it in the run sheet at demo time — not only
@@ -721,9 +725,10 @@ export class CliEnvironmentService {
    * Credentials the operator deliberately bound to this environment, resolved
    * exactly like backend-manager.resolveCredentials and doctor: a binding
    * "resolves" only when the vault returns a non-empty string for its
-   * reference (an absent or undecryptable read is a missing value). The
-   * unresolved ones are reported, not fatal — each is named on the run
-   * stream so the operator sees it in the sheet during the demo.
+   * reference. A missing value and an unreadable one are both unresolved, but
+   * they are reported as the different problems they are. The unresolved ones
+   * are reported, not fatal — each is named on the run stream so the operator
+   * sees it in the sheet during the demo.
    */
   async resolveRunCredentials(record) {
     const bindings = Object.entries(record.credentialBindings ?? {});
@@ -738,8 +743,29 @@ export class CliEnvironmentService {
       } catch (caught) {
         error = { code: caught?.code, message: caught?.message ?? String(caught) };
       }
-      if (typeof value === 'string' && value) credentials[variable] = value;
-      else unresolved.push({ variable, reference, ...(error ? { error } : {}) });
+      if (typeof value === 'string' && value) {
+        credentials[variable] = value;
+        continue;
+      }
+      // `vault.get` answers `undefined` both for a key that was never written
+      // and for a blob it holds but cannot read (a Windows sharing violation, a
+      // file replaced by a directory, an undecryptable entry). Only `inspect`
+      // tells the two apart, so ask it before the note calls this "no value is
+      // stored" — the remedy for an unreadable key is not to set it again.
+      if (!error && typeof this.vault.inspect === 'function') {
+        try {
+          const probe = await this.vault.inspect(reference);
+          if (probe?.present && probe.readable === false) {
+            error = {
+              code: probe.error?.code ?? 'credential_unreadable',
+              message: probe.error?.message ?? 'the stored credential could not be read',
+            };
+          }
+        } catch (caught) {
+          error = { code: caught?.code, message: caught?.message ?? String(caught) };
+        }
+      }
+      unresolved.push({ variable, reference, ...(error ? { error } : {}) });
     }
     return { credentials, unresolved };
   }
@@ -1012,7 +1038,10 @@ export class CliEnvironmentService {
     // lost. `check`/`start` are what move an environment off `stopped`.
     const environmentId = run.request.environmentId;
     if (this.environmentState.get(environmentId)?.state !== 'stopped') {
+      // Keep whatever the last probe reported alongside the coarse state: a run
+      // finishing is not a fresh probe and says nothing about the CLI itself.
       this.environmentState.set(environmentId, {
+        ...this.environmentState.get(environmentId),
         state: this.activeRuns(environmentId).length ? 'busy' : 'ready',
       });
     }

@@ -328,10 +328,9 @@ test('a run cannot name the endpoint its CLI is told to call back on', async () 
           'http://127.0.0.1:9123/v1/chat/completions',
           'the Gate port wins over the endpoint the request body named',
         );
-        // The invocation token rides in the same environment, so its claims
-        // must name the Gate the child can actually reach back to.
-        const verified = verifyInvocationToken(env.VERSUTUS_CLI_INVOCATION_TOKEN, { runId: handle.runId });
-        assert.deepEqual(verified.claims.endpoints, { chat: 'http://127.0.0.1:9123/v1/chat/completions' });
+        // No invocation token rides in the environment any more: nothing in
+        // production verified it, so it authenticated no callback.
+        assert.equal('VERSUTUS_CLI_INVOCATION_TOKEN' in env, false, 'no unverified token is issued');
       } finally {
         await cleanup();
       }
@@ -355,7 +354,11 @@ test('a run cannot name the endpoint its CLI is told to call back on', async () 
           false,
           'a caller-named endpoint is never invented for a Gate that has none',
         );
-        assert.ok(env.VERSUTUS_CLI_INVOCATION_TOKEN, 'the invocation token is still issued');
+        assert.equal(
+          'VERSUTUS_CLI_INVOCATION_TOKEN' in env,
+          false,
+          'no unverified invocation token is issued',
+        );
       } finally {
         await cleanup();
       }
@@ -411,7 +414,11 @@ test('a run with no endpoints of its own is told the Gate port, or nothing at al
         await handle.completed;
         const env = spawned[0].options.env;
         assert.equal('VERSUTUS_GATE_CHAT' in env, false, 'no port 80 URL is invented for a run that has none');
-        assert.ok(env.VERSUTUS_CLI_INVOCATION_TOKEN, 'the invocation token is still issued');
+        assert.equal(
+          'VERSUTUS_CLI_INVOCATION_TOKEN' in env,
+          false,
+          'no unverified invocation token is issued',
+        );
       } finally {
         await cleanup();
       }

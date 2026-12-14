@@ -15,7 +15,11 @@ const request = {
 test('child environment excludes inherited provider secrets', () => {
   const child = buildCliEnvironment({ PATH: 'x', OPENAI_API_KEY: 'secret' }, request);
   assert.equal(child.OPENAI_API_KEY, undefined);
-  assert.ok(child.VERSUTUS_CLI_INVOCATION_TOKEN);
+  assert.equal(
+    'VERSUTUS_CLI_INVOCATION_TOKEN' in child,
+    false,
+    'no invocation token is issued: no production route verifies it',
+  );
   assert.equal(child.PATH, 'x');
   assert.equal(child.ANTHROPIC_API_KEY, undefined);
   assert.equal(child.XAI_API_KEY, undefined);

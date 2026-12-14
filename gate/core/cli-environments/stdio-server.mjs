@@ -80,6 +80,11 @@ export function createStdioServer({
     // The pipe is gone: the cached handle is dead and every later request would
     // fail on it ("app-server is not running") until the Gate restarted.
     spawned.on('exit', () => {
+      // The job keeps every pid it was given and terminate() taskkills them, so
+      // a dead child left in that list is a pid Windows can recycle onto an
+      // unrelated process. Forget it here, on every exit, including one that
+      // belongs to an older generation than the current child.
+      job.remove?.(spawned);
       if (child !== spawned) return;
       child = null;
       handle = null;

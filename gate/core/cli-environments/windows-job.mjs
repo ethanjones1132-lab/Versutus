@@ -20,6 +20,15 @@ export function createWindowsJob({ killTree = killProcessTree, platform = proces
       children.push(child);
     },
     /**
+     * Forget one child that has exited on its own. A dead pid left in this list
+     * is still handed to taskkill by the next terminate(), and Windows recycles
+     * pids, so a cancel aimed at nothing could take an unrelated process down.
+     */
+    remove(child) {
+      const index = children.indexOf(child);
+      if (index !== -1) children.splice(index, 1);
+    },
+    /**
      * Forget the current generation of children.
      *
      * A supervisor that stops and starts again keeps one job for its whole life,
@@ -43,7 +52,10 @@ export function createWindowsJob({ killTree = killProcessTree, platform = proces
     async terminate() {
       this.terminated = true;
       await Promise.all(
-        children.map(async (child) => {
+        // Snapshot: an exit listener removes its child from `children` while a
+        // terminate is in flight, and a live array would let that shift another
+        // child out from under this loop.
+        [...children].map(async (child) => {
           if (!child || typeof child.kill !== 'function') return;
           if (platform === 'win32') {
             try {

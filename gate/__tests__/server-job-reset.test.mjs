@@ -45,6 +45,44 @@ test('a stdio server that restarts does not reap the generation it already stopp
   assert.deepEqual(job.children, [], 'the job ends empty for the next cycle');
 });
 
+test('a stdio child that exits on its own leaves the job list, not a dead pid', async () => {
+  const children = [];
+  const job = createWindowsJob({ platform: 'linux' });
+  const server = createStdioServer({
+    record: {
+      id: 'codex-local',
+      adapterId: 'codex',
+      executable: { path: 'C:\\codex.exe' },
+      workspacePolicy: { defaultRoot: 'C:\\Projects\\Versutus' },
+    },
+    adapter: {
+      adapterId: 'codex',
+      server: { transport: 'stdio', args: () => ['app-server'], handshake: { method: 'initialize' } },
+    },
+    job,
+    spawnImpl: () => { const child = answeringChild(); children.push(child); return child; },
+  });
+
+  await server.ensureRunning();
+  assert.deepEqual(job.children, [children[0]], 'the live child is registered');
+
+  // The app-server dies without a stop: its handle is dropped, and the job must
+  // drop its pid too. On the pre-patch source the dead pid stayed in the list
+  // and the next terminate() taskkilled a pid Windows may have recycled.
+  children[0].emit('exit', 1);
+  assert.deepEqual(job.children, [], 'an exited child is not left for a later terminate');
+  assert.equal(server.isOwned(), false, 'and its cached handle is gone');
+
+  await server.ensureRunning();
+  assert.deepEqual(job.children, [children[1]], 'the job holds only the live generation');
+  const deadKills = children[0].kills;
+
+  await server.stop();
+  assert.ok(children[1].kills > 0, 'the live generation is stopped');
+  assert.equal(children[0].kills, deadKills, 'the exited pid is never killed');
+  assert.deepEqual(job.children, [], 'the job ends empty');
+});
+
 test('an HTTP server that restarts does not reap the generation it already stopped', async () => {
   const children = [];
   const job = createWindowsJob({ platform: 'linux' });
