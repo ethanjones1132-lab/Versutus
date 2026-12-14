@@ -6,7 +6,21 @@
 // exercise install and resume without touching either.
 
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { spawnSync as nodeSpawnSync, spawn as nodeSpawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -57,8 +71,9 @@ async function sha256Of(path) {
 
 /**
  * Download `url` to `dest`, resuming `dest.part` and keeping the file only when
- * its SHA-256 matches. Throws `hash_mismatch` and leaves no final file otherwise.
- * A server that stops answering throws `download_timeout` after `timeoutMs`.
+ * its SHA-256 matches. Throws `hash_mismatch` and leaves neither a final file
+ * nor the bad partial behind, so the retry starts from byte zero. A server that
+ * stops answering throws `download_timeout` after `timeoutMs`.
  */
 export async function fetchVerified({
   url,
@@ -114,6 +129,11 @@ export async function fetchVerified({
 
   const actual = await sha256Of(partial);
   if (sha256 && actual !== sha256) {
+    // The partial is corrupt, and keeping it is what made the install
+    // unrepairable: the next attempt resumed from its size, appended the file
+    // again and mismatched in exactly the same way. Discard it before throwing
+    // so the retry downloads the whole file instead of resuming a bad one.
+    rmSync(partial, { force: true });
     const error = new Error(`hash mismatch for ${url}`);
     error.code = 'hash_mismatch';
     error.expected = sha256;
@@ -123,14 +143,62 @@ export async function fetchVerified({
   renameSync(partial, dest);
   return { path: dest, resumed: appending, downloaded: true };
 }
-/** Run `uv` with inherited stdio; resolve on exit 0, reject otherwise. */
-export function uvRunner(uvPath = process.env.VERSUTUS_UV || 'uv') {
+
+/**
+ * How long one `uv` step may run before the install gives it up. Venv creation
+ * and `pip install` reach the network, and a hung index or a wedged child used
+ * to leave `voice install` waiting with no error and no exit — `install.start()`
+ * never settled, so every later in-app install was refused `install_in_progress`
+ * and the phone read "installing" until the Gate restarted. The bound is
+ * generous enough for the GPU wheels on a slow link: it exists to end a stall,
+ * not to time an honest download.
+ */
+export const UV_TIMEOUT_MS = 30 * 60_000;
+
+/**
+ * Run `uv` with inherited stdio; resolve on exit 0, reject on a spawn error, a
+ * non-zero exit or the deadline. The deadline kills the child first: a promise
+ * that rejects while `uv` keeps running would leave two installs sharing one
+ * venv. `spawn` is injectable so a hung child is exercised without a real uv.
+ */
+export function uvRunner(
+  uvPath = process.env.VERSUTUS_UV || 'uv',
+  { timeoutMs = UV_TIMEOUT_MS, spawn = nodeSpawn } = {},
+) {
   return (args) => new Promise((resolve, reject) => {
-    const child = nodeSpawn(uvPath, args, { stdio: 'inherit' });
-    child.on('error', reject);
+    let child;
+    try {
+      child = spawn(uvPath, args, { stdio: 'inherit' });
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    let settled = false;
+    let timer = null;
+    const settle = (finish, value) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      finish(value);
+    };
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // The child is already gone; the deadline still ends the install.
+        }
+        const error = new Error(`uv ${args[0]} timed out after ${timeoutMs}ms`);
+        error.code = 'uv_timeout';
+        settle(reject, error);
+      }, timeoutMs);
+      timer.unref?.();
+    }
+    child.on('error', (error) => settle(reject, error));
     child.on('close', (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(`uv ${args[0]} exited with code ${code}`));
+      if (code === 0) settle(resolve, undefined);
+      else settle(reject, new Error(`uv ${args[0]} exited with code ${code}`));
     });
   });
 }
@@ -253,19 +321,95 @@ export function readVoiceConfig({ paths } = {}) {
 }
 
 /**
- * Today's voice use, from the audit log: minutes per engine and the most
- * recent error. It never invents minutes — a missing or unreadable log is zero.
+ * How much of the audit's end `readVoiceUsage` reads. The log is append-only and
+ * rotated at 5 MB, and one line is written per call when it ends, so this window
+ * holds the last few hundred calls — everything the "today" totals and the most
+ * recent error can need — without parsing the whole file on every capabilities
+ * call and every session start.
  */
-export function readVoiceUsage({ paths, now = () => new Date() } = {}) {
+export const AUDIT_USAGE_WINDOW_BYTES = 256 * 1024;
+
+/**
+ * The last `maxBytes` of the audit log. A window that starts mid-line starts
+ * with half a line, which is not something this module wrote, so that fragment
+ * is dropped rather than parsed. A file shorter than the window is read whole.
+ */
+export function readAuditTail(path, { maxBytes = AUDIT_USAGE_WINDOW_BYTES } = {}) {
+  const fd = openSync(path, 'r');
+  try {
+    // `fstat` on the open handle, so the size read and the bytes read are the
+    // same file even if a rotation renamed it and a call is appending.
+    const size = fstatSync(fd).size;
+    const length = Math.min(size, maxBytes);
+    const buffer = Buffer.alloc(length);
+    let read = 0;
+    while (read < length) {
+      const bytes = readSync(fd, buffer, read, length - read, size - length + read);
+      if (bytes <= 0) break;
+      read += bytes;
+    }
+    const text = buffer.subarray(0, read).toString('utf8');
+    if (size <= length) return text;
+    const firstBreak = text.indexOf('\n');
+    return firstBreak === -1 ? '' : text.slice(firstBreak + 1);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * The audit text a usage read parses. One tail window answers while it already
+ * reaches back before today, which is the common case; a window that holds only
+ * today's lines is widened (up to the whole file) so a busy day's totals are
+ * never undercounted. The file rotates at 5 MB, so even the widest read is bounded.
+ */
+function readUsageWindow(path, today, windowBytes) {
+  let window = Math.max(1, Number(windowBytes) || AUDIT_USAGE_WINDOW_BYTES);
+  for (;;) {
+    const text = readAuditTail(path, { maxBytes: window });
+    // The first line in the window is the oldest line it holds (the log is
+    // append-only). Older than today means today's first line is inside it too.
+    const oldest = firstAuditTimestamp(text);
+    if (oldest === null || oldest.slice(0, 10) < today) return text;
+    const size = statSync(path).size;
+    if (window >= size) return text;
+    window = Math.min(size, window * 4);
+  }
+}
+
+/** The `ts` of the first line in `text`, or null when no line parses. */
+function firstAuditTimestamp(text) {
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const ts = JSON.parse(line)?.ts;
+      return typeof ts === 'string' ? ts : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Today's voice use, from the end of the audit log: minutes per engine and the
+ * most recent error in that window. The read starts at the file's tail — the
+ * newest calls, which is where today's lines and the latest error are — so the
+ * cost of a capabilities call does not grow with the Gate's history. It never
+ * invents minutes: a missing or unreadable log is zero. `windowBytes` is the
+ * first window tried (default `AUDIT_USAGE_WINDOW_BYTES`); it is widened on its
+ * own when the window turns out to hold only today's lines.
+ */
+export function readVoiceUsage({ paths, now = () => new Date(), windowBytes = AUDIT_USAGE_WINDOW_BYTES } = {}) {
   const empty = { localMinutes: 0, codexMinutes: 0, lastError: null };
   if (!paths?.root) return empty;
+  const today = now().toISOString().slice(0, 10);
   let text;
   try {
-    text = readFileSync(join(paths.root, 'audit.jsonl'), 'utf8');
+    text = readUsageWindow(join(paths.root, 'audit.jsonl'), today, windowBytes);
   } catch {
     return empty;
   }
-  const today = now().toISOString().slice(0, 10);
   let localSeconds = 0;
   let codexSeconds = 0;
   let lastError = null;

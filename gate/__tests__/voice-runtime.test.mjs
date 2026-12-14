@@ -1,12 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdtempSync, mkdirSync, statSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import { fetchVerified, installVoice, voiceDoctor, voicePaths, voiceStatus } from '../core/voice/runtime.mjs';
+import {
+  AUDIT_USAGE_WINDOW_BYTES,
+  fetchVerified,
+  installVoice,
+  readAuditTail,
+  readVoiceUsage,
+  uvRunner,
+  voiceDoctor,
+  voicePaths,
+  voiceStatus,
+} from '../core/voice/runtime.mjs';
 
 function sha256(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
@@ -52,6 +63,31 @@ test('a hash mismatch is refused and leaves no final file', async () => {
   assert.equal(existsSync(dest), false);
 });
 
+test('a mismatched partial is discarded, so the next attempt starts from byte zero', async () => {
+  const dir = tempDir();
+  const dest = join(dir, 'model.bin');
+  const partial = `${dest}.part`;
+  const right = Buffer.from('the-right-bytes');
+  // A corrupt partial left by an interrupted attempt: keeping it made every
+  // later install resume its bytes and mismatch in exactly the same way.
+  writeFileSync(partial, Buffer.from('stale-bytes'));
+
+  await assert.rejects(
+    fetchVerified({ url: 'https://example/model.bin', sha256: sha256(right), dest, fetchImpl: bodyResponse(Buffer.from('wrong-bytes')) }),
+    (error) => error.code === 'hash_mismatch',
+  );
+  assert.equal(existsSync(partial), false, 'the corrupt partial is deleted before the throw');
+
+  const sent = [];
+  const retry = async (_url, options) => {
+    sent.push(options?.headers);
+    return { ok: true, status: 200, body: Readable.from([right]) };
+  };
+  await fetchVerified({ url: 'https://example/model.bin', sha256: sha256(right), dest, fetchImpl: retry });
+  assert.deepEqual(sent[0], {}, 'the retry downloads the whole file instead of resuming a bad partial');
+  assert.equal(readFileSync(dest).toString(), 'the-right-bytes');
+});
+
 test('a partial download resumes from the byte it stopped at', async () => {
   const dir = tempDir();
   const dest = join(dir, 'model.bin');
@@ -93,6 +129,45 @@ test('installVoice runs uv and downloads every locked model, and a failure rejec
   assert.ok(calls[0].includes('3.12'));
   assert.ok(calls[0].includes('--allow-existing'), 'a second install must not fail on the existing venv');
   assert.equal(fetchCalls.length, 0, 'no model download may start before the venv is installed');
+});
+
+test('a uv step that never exits is bounded and killed instead of pinning the install', async () => {
+  // The wedged `uv pip install`: the child starts and never closes. Without the
+  // deadline the promise never settles, so `voice.install.start` never clears.
+  const killed = [];
+  const spawn = () => {
+    const child = new EventEmitter();
+    child.kill = (signal) => {
+      killed.push(signal);
+      return true;
+    };
+    return child;
+  };
+
+  const runUv = uvRunner('uv', { timeoutMs: 40, spawn });
+  const started = Date.now();
+  await assert.rejects(runUv(['pip', 'install']), (error) => {
+    assert.equal(error.code, 'uv_timeout');
+    assert.match(error.message, /uv pip timed out after 40ms/);
+    return true;
+  });
+  assert.ok(Date.now() - started < 5000, 'the deadline, not the child, ends the wait');
+  assert.deepEqual(killed, ['SIGKILL'], 'the wedged child is killed, not left running beside the retry');
+});
+
+test('a uv step that exits is resolved or refused by its exit code', async () => {
+  const exits = (code) => {
+    const child = new EventEmitter();
+    child.kill = () => true;
+    queueMicrotask(() => child.emit('close', code));
+    return child;
+  };
+
+  await uvRunner('uv', { timeoutMs: 5_000, spawn: () => exits(0) })(['venv']);
+  await assert.rejects(
+    uvRunner('uv', { timeoutMs: 5_000, spawn: () => exits(3) })(['pip', 'install']),
+    /uv pip exited with code 3/,
+  );
 });
 
 test('voice install applies the lock without dependency resolution in a fresh venv', async () => {
@@ -200,6 +275,49 @@ test("voice usage comes from today's audit lines and never invents minutes", () 
   // A hang-up the operator asked for is an end reason, not an error: the
   // newest real error still wins.
   assert.equal(status.lastError, 'network');
+});
+
+test('a usage read parses the audit tail, not the whole unbounded log', () => {
+  const dir = tempDir();
+  const paths = voicePaths({ VERSUTUS_GATE_HOME: dir }, 'linux');
+  mkdirSync(paths.root, { recursive: true });
+  const path = join(paths.root, 'audit.jsonl');
+  const old = `${JSON.stringify({ ts: '2026-08-01T00:00:00.000Z', engine: 'codex', secondsListening: 60, secondsSpeaking: 60 })}\n`;
+  const today = `${JSON.stringify({ ts: '2026-09-13T09:00:00.000Z', engine: 'local', secondsListening: 60, secondsSpeaking: 60, error: 'user' })}\n`;
+  // Weeks of history ahead of today's call: reading all of it is what made the
+  // cost of every capabilities call grow with the Gate's whole past.
+  writeFileSync(path, old.repeat(Math.ceil((AUDIT_USAGE_WINDOW_BYTES * 4) / old.length)) + today);
+
+  const tail = readAuditTail(path);
+  assert.ok(Buffer.byteLength(tail) <= AUDIT_USAGE_WINDOW_BYTES, 'the read is bounded by one window');
+  assert.ok(Buffer.byteLength(tail) < statSync(path).size, 'the whole log is not read');
+  // The window starts mid-line; that fragment is dropped, not parsed as a record.
+  assert.doesNotThrow(() => JSON.parse(tail.split('\n')[0]));
+
+  const status = voiceStatus({ paths, now: () => new Date('2026-09-13T12:00:00.000Z') });
+  assert.equal(status.usedToday.localMinutes, 2, "today's listening and speaking time at the end is counted");
+  assert.equal(status.usedToday.codexMinutes, 0, 'older days are not added to today');
+  assert.equal(status.lastError, null, "the operator's own hang-up is not an error");
+});
+
+test('a day that fills the whole window is still counted in full', () => {
+  const dir = tempDir();
+  const paths = voicePaths({ VERSUTUS_GATE_HOME: dir }, 'linux');
+  mkdirSync(paths.root, { recursive: true });
+  const path = join(paths.root, 'audit.jsonl');
+  const yesterday = `${JSON.stringify({ ts: '2026-09-12T23:00:00.000Z', engine: 'codex', secondsListening: 600 })}\n`;
+  // Twenty today-lines of 60 s each, well past the 512-byte window the read
+  // starts with: the window holds only today, so it has to widen to stay exact.
+  const call = `${JSON.stringify({ ts: '2026-09-13T09:00:00.000Z', engine: 'local', secondsListening: 60 })}\n`;
+  writeFileSync(path, yesterday + call.repeat(20));
+
+  const usage = readVoiceUsage({
+    paths,
+    now: () => new Date('2026-09-13T12:00:00.000Z'),
+    windowBytes: 512,
+  });
+  assert.equal(usage.localMinutes, 20, "no part of today's total is outside the read");
+  assert.equal(usage.codexMinutes, 0);
 });
 
 test('voiceStatus reports not-installed without a venv and ready with one', () => {

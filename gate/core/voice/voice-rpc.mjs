@@ -54,6 +54,38 @@ export const ENDED_RETENTION_MS = 10 * 60_000;
  */
 export const MAX_ENDED_SESSIONS = 200;
 
+/**
+ * The reasons a phone may name when it releases its own call, in the app's own
+ * `HandsfreeTerminalReason` words (`src/lib/voice/handsfree-session.ts`). A stop
+ * that names none of these is the operator's plain End — `user` — which is the
+ * one reason `readVoiceUsage` does not read as an error. The reason is a short
+ * code the Gate wrote, never the caller's sentence: anything else is folded to
+ * `user` rather than copied onto the audit line.
+ */
+export const STOP_REASONS = Object.freeze(new Set([
+  'user',
+  'disconnect',
+  'system-interruption',
+  'app-killed',
+  'thread-changed',
+  'recognition-failed',
+  'send-failed',
+  'speech-failed',
+  'start-failed',
+  'gate-restart',
+  'voice-disabled',
+  'engine-failed',
+  'media-failed',
+  'backpressure',
+  'gate-ended',
+  'link-lost',
+]));
+
+/** The recorded reason for a phone's stop: a known terminal reason, else `user`. */
+function stopReason(value) {
+  return typeof value === 'string' && STOP_REASONS.has(value) ? value : 'user';
+}
+
 /** The live-call registry the media socket also reads. */
 export class VoiceSessionRegistry {
   constructor({
@@ -577,8 +609,15 @@ export function createVoiceRpc({
       if (session.deviceId !== deviceId) {
         throw rpcError('That voice session belongs to another device', 403, 'not_your_session');
       }
-      registry.end(params.voiceSessionId);
-      log(`voice.session.stop ok device=${deviceTag(deviceId)} session=${params.voiceSessionId} reason=${params.reason ?? 'unspecified'}`);
+      // The phone's reason travels into the record with the end. Ending without
+      // it made the media socket tear the call down as `unspecified`, and that
+      // reason reaches the audit line's `error` field — so every ordinary
+      // hang-up that landed its stop before the socket's own end frame read as a
+      // Gate fault (VS-232b). The record keeps the reason too: a stop with no
+      // socket on it has no audit line to name it.
+      const reason = stopReason(params.reason);
+      registry.end(params.voiceSessionId, reason);
+      log(`voice.session.stop ok device=${deviceTag(deviceId)} session=${params.voiceSessionId} reason=${reason}`);
       return { stopped: true };
     },
 

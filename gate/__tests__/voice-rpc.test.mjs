@@ -1,7 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 
 import { ATTACHED_LIVENESS_MS, VoiceSessionRegistry, createVoiceRpc } from '../core/voice/voice-rpc.mjs';
+import { uvRunner } from '../core/voice/runtime.mjs';
+
+/** Poll a condition the RPC settles in the background (install, teardown). */
+async function waitFor(check, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (await check()) return;
+    if (Date.now() > deadline) throw new Error('timed out waiting for a condition');
+    await new Promise((done) => setTimeout(done, 10));
+  }
+}
 
 function capabilities({ local = 'ready', codex = 'disabled' } = {}) {
   return () => ({
@@ -95,6 +107,43 @@ test('without an installer the method refuses rather than hanging', async () => 
   );
 });
 
+test('a uv install that never exits ends bounded and clears the install state', async () => {
+  // A hanging `uv pip install`: the child starts and never closes. Without the
+  // uv deadline this start promise never settles, so `install_in_progress` and
+  // "installing" would pin the engine for the life of the Gate.
+  const spawn = () => {
+    const child = new EventEmitter();
+    child.kill = () => true;
+    return child;
+  };
+  const runUv = uvRunner('uv', { timeoutMs: 40, spawn });
+  let start = () => runUv(['pip', 'install']);
+  const { methods } = createVoiceRpc({
+    capabilities: capabilities({ local: 'not-installed' }),
+    install: { start: () => start() },
+  });
+
+  assert.deepEqual(await methods['voice.install.start']({}, ctx), { state: 'installing' });
+  assert.equal((await methods['voice.install.status']({}, ctx)).state, 'installing');
+
+  await waitFor(async () => (await methods['voice.install.status']({}, ctx)).state !== 'installing');
+  const failed = await methods['voice.install.status']({}, ctx);
+  assert.equal(failed.state, 'unavailable');
+  assert.match(failed.reason, /timed out after 40ms/);
+  // Capabilities stops reporting the install too: the engine is not pinned at
+  // "installing" by a child that never exits.
+  const afterFailure = await methods['voice.capabilities']({}, ctx);
+  assert.equal(afterFailure.engines.local.state, 'unavailable');
+  assert.match(afterFailure.engines.local.reason, /timed out after 40ms/);
+
+  // The state is cleared, not pinned: the next install is accepted at once and
+  // its success is what capabilities report again.
+  start = async () => {};
+  assert.deepEqual(await methods['voice.install.start']({}, ctx), { state: 'installing' });
+  await waitFor(async () => (await methods['voice.install.status']({}, ctx)).state === 'unavailable');
+  assert.match((await methods['voice.install.status']({}, ctx)).reason, /not installed/);
+});
+
 test('auto prefers local and reports no fallback when it is ready', async () => {
   const { methods } = createVoiceRpc({ capabilities: capabilities(), makeId: () => 'vs-1' });
   const grant = await methods['voice.session.start']({ engine: 'auto', thread }, ctx);
@@ -184,6 +233,46 @@ test('stop is owner-only and ends the session', async () => {
   const stopped = await methods['voice.session.stop']({ voiceSessionId: grant.voiceSessionId }, ctx);
   assert.deepEqual(stopped, { stopped: true });
   assert.equal(registry.get(grant.voiceSessionId).ended, true);
+});
+
+test("a stop carries the caller's hang-up reason into the session record", async () => {
+  let n = 0;
+  const { methods, registry } = createVoiceRpc({
+    capabilities: capabilities(),
+    makeId: () => `vs-stop-${(n += 1)}`,
+  });
+  const ended = [];
+  registry.onEnd((session, reason) => ended.push({ id: session.voiceSessionId, reason }));
+
+  // The phone's own End. Without this the media socket ended the call as
+  // `unspecified`, the audit wrote that as `error`, and every normal hang-up
+  // read as a Gate fault.
+  const first = await methods['voice.session.start']({ engine: 'auto', thread }, ctx);
+  await methods['voice.session.stop']({ voiceSessionId: first.voiceSessionId, reason: 'user' }, ctx);
+  assert.equal(registry.get(first.voiceSessionId).endedReason, 'user');
+  // A late duplicate stop is answered, and cannot rewrite the first reason.
+  await methods['voice.session.stop']({ voiceSessionId: first.voiceSessionId, reason: 'network' }, ctx);
+  assert.equal(registry.get(first.voiceSessionId).endedReason, 'user');
+  assert.deepEqual(ended, [{ id: first.voiceSessionId, reason: 'user' }]);
+
+  // A stop that names nothing is still the operator's own End, not an unknown.
+  const second = await methods['voice.session.start']({ engine: 'auto', thread }, ctx);
+  await methods['voice.session.stop']({ voiceSessionId: second.voiceSessionId }, ctx);
+  assert.equal(registry.get(second.voiceSessionId).endedReason, 'user');
+
+  // A caller's sentence is never copied into the record: the reason field is a
+  // short code the Gate wrote, so anything else is folded to `user`.
+  const third = await methods['voice.session.start']({ engine: 'auto', thread }, ctx);
+  await methods['voice.session.stop'](
+    { voiceSessionId: third.voiceSessionId, reason: 'the user said goodbye' },
+    ctx,
+  );
+  assert.equal(registry.get(third.voiceSessionId).endedReason, 'user');
+
+  // The phone's own reason still travels when it is one of its terminal reasons.
+  const fourth = await methods['voice.session.start']({ engine: 'auto', thread }, ctx);
+  await methods['voice.session.stop']({ voiceSessionId: fourth.voiceSessionId, reason: 'link-lost' }, ctx);
+  assert.equal(registry.get(fourth.voiceSessionId).endedReason, 'link-lost');
 });
 
 test('the registry tracks one live session per device', () => {
