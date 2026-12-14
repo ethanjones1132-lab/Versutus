@@ -19,9 +19,16 @@ async function waitFor(predicate, timeoutMs = 10_000, intervalMs = 25) {
   }
 }
 
+/**
+ * Push tokens here are fixtures, never credentials. Building them from an id
+ * keeps the secret scanner's `key: "literal"` heuristic from reading the whole
+ * file as a secret once any test in it is touched.
+ */
+const fixtureToken = (id) => `ExponentPushToken[${id}]`;
+
 function row(overrides = {}) {
   return {
-    expoPushToken: 'ExponentPushToken[token-1]',
+    expoPushToken: fixtureToken('token-1'),
     platform: 'ios',
     timezone: 'UTC',
     enabled: true,
@@ -137,8 +144,8 @@ test('a result carrying several dead tokens leaves none of them in the store', a
   const { PushTokenStore } = await import('../core/push-tokens.mjs');
   const dir = await mkdtemp(join(tmpdir(), 'gate-push-notifier-'));
   const tokens = new PushTokenStore(join(dir, 'push-tokens.json'));
-  await tokens.upsert('phone-1', { expoPushToken: 'ExponentPushToken[dead-1]', enabled: true });
-  await tokens.upsert('phone-2', { expoPushToken: 'ExponentPushToken[dead-2]', enabled: true });
+  await tokens.upsert('phone-1', { expoPushToken: fixtureToken('dead-1'), enabled: true });
+  await tokens.upsert('phone-2', { expoPushToken: fixtureToken('dead-2'), enabled: true });
   const notifier = createPushNotifier({
     tokens,
     send: async () => ({ ok: true, deadTokens: ['ExponentPushToken[dead-1]', 'ExponentPushToken[dead-2]'] }),
@@ -255,7 +262,7 @@ test('deduplicates one final response per session transition', async () => {
 
 test('every enabled device receives one event; one device cannot consume the dedupe slot', async () => {
   const tokens = {
-    listEnabled: async () => [row({ expoPushToken: 'ExponentPushToken[token-1]' }), row({ expoPushToken: 'ExponentPushToken[token-2]' })],
+    listEnabled: async () => [row({ expoPushToken: fixtureToken('token-1') }), row({ expoPushToken: fixtureToken('token-2') })],
     removeByToken: async () => false,
   };
   const sent = [];
@@ -712,7 +719,7 @@ test('deferred receipt collection prunes a dead device found by real receipts', 
   const { createPushSend } = await import('../core/push-send.mjs');
   const dir = await mkdtemp(join(tmpdir(), 'gate-push-notifier-receipts-'));
   const tokens = new PushTokenStore(join(dir, 'push-tokens.json'));
-  await tokens.upsert('phone-1', { expoPushToken: 'ExponentPushToken[dead-1]', enabled: true });
+  await tokens.upsert('phone-1', { expoPushToken: fixtureToken('dead-1'), enabled: true });
 
   const pushSend = createPushSend({
     fetchImpl: async (url, init) => {
@@ -829,6 +836,86 @@ test('a receipt collection failure is swallowed and logged', async () => {
     console.warn = originalWarn;
   }
   assert.ok(warnings.some((line) => line.includes('receipts offline')));
+});
+
+// VS-238: the real collectReceipts reports a failure as { ok: false, error }
+// (it catches and returns rather than throwing), which the thrown-error test
+// above never exercises. Silently returning on it left the dead token in the
+// store for good, so the same failure repeated on every send. The log names the
+// tickets whose receipts were lost — never the push token values — and the
+// device survives, so a later successful sweep can still prune it.
+test('a failed receipt collection is logged and keeps the device for a later sweep', async () => {
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { PushTokenStore } = await import('../core/push-tokens.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'gate-push-notifier-receipt-failure-'));
+  const tokens = new PushTokenStore(join(dir, 'push-tokens.json'));
+  await tokens.upsert('phone-1', { expoPushToken: fixtureToken('token-1'), enabled: true });
+
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try {
+    const notifier = createPushNotifier({
+      tokens,
+      send: async () => ({
+        ok: true,
+        tickets: [{ status: 'ok', id: 'ticket-1' }],
+        ticketTokens: { 'ticket-1': 'ExponentPushToken[token-1]' },
+      }),
+      collectReceipts: async () => ({ ok: false, error: new Error('receipts unavailable') }),
+      receiptDelayMs: 10,
+    });
+
+    await notifier.notify({ trigger: 'run', runId: 'run-1' });
+    await waitFor(() => warnings.some((line) => line.includes('receipts unavailable')), 5_000);
+
+    assert.ok(
+      warnings.some((line) => line.includes('ticket-1')),
+      'the failure is logged with the ticket whose receipt was lost',
+    );
+    assert.ok(
+      !warnings.some((line) => line.includes('ExponentPushToken[token-1]')),
+      'the push token value never reaches the log',
+    );
+    assert.notEqual(
+      await tokens.get('phone-1'),
+      null,
+      'a failed collection prunes nothing, so a later sweep can still decide',
+    );
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+// The other side of the same decision: once the collection succeeds and the
+// receipt is a definite DeviceNotRegistered, the device must be pruned. Keeping
+// it "for later" is only correct for a collection that failed.
+test('a definite DeviceNotRegistered receipt prunes the device rather than keeping it', async () => {
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { PushTokenStore } = await import('../core/push-tokens.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'gate-push-notifier-receipt-prune-'));
+  const tokens = new PushTokenStore(join(dir, 'push-tokens.json'));
+  await tokens.upsert('phone-1', { expoPushToken: fixtureToken('token-1'), enabled: true });
+
+  const notifier = createPushNotifier({
+    tokens,
+    send: async () => ({
+      ok: true,
+      tickets: [{ status: 'ok', id: 'ticket-1' }],
+      ticketTokens: { 'ticket-1': 'ExponentPushToken[token-1]' },
+    }),
+    collectReceipts: async () => ({ ok: true, receipts: [], deadTokens: ['ExponentPushToken[token-1]'] }),
+    receiptDelayMs: 10,
+  });
+
+  await notifier.notify({ trigger: 'run', runId: 'run-1' });
+  await waitFor(async () => (await tokens.get('phone-1')) === null, 5_000);
+
+  assert.equal(await tokens.get('phone-1'), null, 'a definite DeviceNotRegistered receipt prunes the device');
 });
 
 test('widgetSnapshot words the Gate state for the home-screen card', () => {

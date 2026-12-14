@@ -332,7 +332,20 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
       Promise.resolve()
         .then(() => collectReceipts(ticketIds, ticketTokens))
         .then((receiptResult) => {
-          if (receiptResult?.ok !== true) return;
+          if (receiptResult?.ok !== true) {
+            // A collection that did not succeed reports nothing it can vouch
+            // for, so no device may be pruned on it — but dropping the failure
+            // on the floor meant the dead token was never removed and the same
+            // failure repeated on every send. Name the tickets whose receipts
+            // were lost (never the push token values) and leave those devices
+            // in the store, where a later successful sweep can still prune them.
+            const reason = receiptResult?.error?.message ?? receiptResult?.error ?? 'receipts unavailable';
+            console.warn(
+              `Deferred push receipt collection failed (tickets: ${ticketIds.join(', ')}):`,
+              typeof reason === 'string' ? reason : String(reason),
+            );
+            return;
+          }
           const deadTokens = Array.isArray(receiptResult.deadTokens) ? receiptResult.deadTokens : [];
           return Promise.all(deadTokens.map((token) => tokens.removeByToken(token)));
         })
