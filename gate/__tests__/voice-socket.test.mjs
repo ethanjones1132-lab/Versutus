@@ -193,13 +193,19 @@ test('an oversized binary frame is refused', async () => {
   await media.close();
 });
 
-test('a socket with no audio for the timeout closes itself', async () => {
+test('a socket with no audio for the timeout ends itself with one phone-side reason', async (t) => {
   const media = await startMedia({ noAudioTimeoutMs: 80 });
+  t.after(() => media.close());
   const ws = new WebSocket(urlFor(media.port), { headers: { Authorization: 'Bearer tok-1' } });
+  const frames = [];
+  ws.on('message', (data, isBinary) => { if (!isBinary) frames.push(JSON.parse(data.toString())); });
   await once(ws, 'open');
-  const [code] = await once(ws, 'close');
-  assert.equal(code, 1001);
-  await media.close();
+  const [code, reason] = await once(ws, 'close');
+  assert.equal(code, 1000);
+  assert.equal(reason.toString(), 'no-audio-timeout');
+  const ended = frames.find((frame) => frame.t === 'ended');
+  assert.deepEqual(ended, { t: 'ended', reason: 'no-audio-timeout' });
+  assert.equal(media.registry.get('vs-1').endedReason, 'no-audio-timeout');
 });
 
 test("the Gate's own token opens a bootstrap phone's session", async () => {
@@ -323,9 +329,10 @@ test('an engine that will not open ends the call with a logged fatal error', asy
   await once(ws, 'open');
   const fatal = await waitUntil(() => frames.find((frame) => frame.t === 'error' && frame.fatal));
   assert.equal(fatal.code, 'engine_open_failed');
-  assert.match(fatal.message, /worker missing/);
-  // The phone is told the engine's own reason; the Gate log keeps its size and
-  // drops the words, which a worker error can fill with a traceback (S3).
+  assert.equal(fatal.message, 'The voice engine on your computer could not start.');
+  const ended = await waitUntil(() => frames.find((frame) => frame.t === 'ended'));
+  assert.equal(ended.reason, 'engine');
+  // Worker text is not sent to the phone or retained in the Gate log (S3).
   assert.ok(
     lines.some((line) => /engine-open fail/.test(line) && /reason=redacted chars=\d+/.test(line)),
   );
@@ -333,6 +340,8 @@ test('an engine that will not open ends the call with a logged fatal error', asy
   await once(ws, 'close');
   // Every call leaves one summary line saying how far it got.
   const summary = await waitUntil(() => lines.find((line) => /^voice\.end /.test(line)));
+  assert.match(summary, /reason=engine\b/);
+  assert.equal(lines.filter((line) => /^voice\.end /.test(line)).length, 1);
   assert.match(summary, /audioFrames=0 audioBytes=0 partials=0 finals=0 speechChunks=0/);
   await withDeadline(new Promise((done) => {
     wss.close(() => server.close(done));
@@ -374,6 +383,7 @@ async function startControllableCall({
   runTurn,
   resumeTimeoutMs = 20_000,
   turnTimeoutMs = 120_000,
+  noAudioTimeoutMs = 30_000,
   speculationWindowMs,
   utteranceHoldMs = 0,
   audit,
@@ -395,6 +405,7 @@ async function startControllableCall({
     createEngine: () => engine,
     runTurn,
     resumeTimeoutMs,
+    noAudioTimeoutMs,
     turnTimeoutMs,
     speculationWindowMs,
     // These tests pin the plain turn loop and speculation as they were: one
@@ -423,11 +434,108 @@ async function startControllableCall({
     first,
     openSocket,
     registry,
+    wss,
     close: () =>
       withDeadline(new Promise((done) => {
         wss.close(() => server.close(done));
       }), 'controllable media server close'),
   };
+}
+
+const terminalCases = [
+  {
+    name: 'operator End',
+    reason: 'user',
+    inject: (call) => call.first.send(JSON.stringify({ t: 'end' })),
+  },
+  {
+    name: 'fatal engine error',
+    reason: 'engine-error',
+    inject: (call, engine) => engine.emit('error', {
+      fatal: true,
+      code: 'engine_error',
+      message: 'private backend text',
+    }),
+  },
+  {
+    name: 'Gate restart',
+    reason: 'gate-restart',
+    inject: (call) => call.wss.endAll('gate-restart'),
+  },
+  {
+    name: 'voice disabled',
+    reason: 'voice-disabled',
+    inject: (call) => call.wss.endAll('voice-disabled'),
+  },
+  {
+    name: 'backpressure',
+    reason: 'backpressure',
+    inject: (call) => call.wss.endAll('backpressure'),
+  },
+  {
+    name: 'expired reservation',
+    reason: 'expired',
+    inject: (call) => call.wss.endAll('expired'),
+  },
+  {
+    name: 'unspecified session stop',
+    reason: 'unspecified',
+    inject: (call) => call.wss.endAll('unspecified'),
+  },
+  {
+    name: 'abandoned reservation',
+    reason: 'abandoned',
+    inject: (call) => call.wss.endAll('abandoned'),
+  },
+  {
+    name: 'no-audio timeout',
+    reason: 'no-audio-timeout',
+    noAudioTimeoutMs: 40,
+    inject: () => {},
+  },
+  {
+    name: 'socket drop after the resume window',
+    reason: 'network',
+    resumeTimeoutMs: 40,
+    phoneReason: 'link-lost',
+    inject: (call) => call.first.terminate(),
+  },
+];
+
+for (const scenario of terminalCases) {
+  test(`terminal reason ${scenario.name} is sent to the phone and logged once`, async () => {
+    const engine = makeControllableEngine();
+    const lines = [];
+    const call = await startControllableCall({
+      engine,
+      log: (line) => lines.push(line),
+      resumeTimeoutMs: scenario.resumeTimeoutMs ?? 20_000,
+      noAudioTimeoutMs: scenario.noAudioTimeoutMs ?? 30_000,
+    });
+    try {
+      scenario.inject(call, engine);
+      if (scenario.phoneReason) {
+        // The phone is gone during the resume window; it derives link-lost
+        // locally when re-attachment expires rather than receiving a dead-socket
+        // frame. Its reason mapping and sentence are pinned in the app suite.
+        await waitUntil(() => call.registry.get('vs-1')?.ended);
+      } else {
+        const ended = await waitUntil(() =>
+          call.frames.find((frame) => frame.t === 'ended' && frame.reason === scenario.reason),
+        );
+        assert.deepEqual(ended, { t: 'ended', reason: scenario.reason });
+      }
+      const summary = await waitUntil(() =>
+        lines.find((line) => line.startsWith('voice.end ') && line.includes(`reason=${scenario.reason} `)),
+      );
+      assert.match(summary, /^voice\.end session=vs-1 /);
+      assert.equal(lines.filter((line) => line.startsWith('voice.end ')).length, 1);
+      assert.ok(!call.frames.some((frame) => JSON.stringify(frame).includes('private backend text')));
+    } finally {
+      if (call.first.readyState === WebSocket.OPEN) call.first.close();
+      await call.close();
+    }
+  });
 }
 
 test('a speculative reply arriving before final is delivered once after confirmation', async () => {
@@ -859,8 +967,10 @@ test('a socket that arrives after its grant lapsed is refused, not run beside th
 
 test('a turn that never answers is failed and listening reopens', async () => {
   const engine = makeControllableEngine();
+  const lines = [];
   const call = await startControllableCall({
     engine,
+    log: (line) => lines.push(line),
     runTurn: () => new Promise(() => {}),
     turnTimeoutMs: 100,
   });
@@ -871,6 +981,8 @@ test('a turn that never answers is failed and listening reopens', async () => {
   );
   assert.match(failed.error, /took too long to answer/);
   await waitUntil(() => call.frames.some((frame) => frame.t === 'phase' && frame.phase === 'listening'));
+  assert.ok(!call.frames.some((frame) => frame.t === 'ended'));
+  assert.ok(!lines.some((line) => line.startsWith('voice.end ')));
   call.first.close();
   await once(call.first, 'close');
   await call.close();

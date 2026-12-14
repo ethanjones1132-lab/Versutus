@@ -90,8 +90,9 @@ test('a muted silent call stays open, then an unmuted silent call times out', as
       t.mock.timers.tick(noAudioTimeoutMs);
       await new Promise((done) => setImmediate(done));
     }
-    const [code] = await once(ws, 'close', { signal: AbortSignal.timeout(5_000) });
-    assert.equal(code, 1001, 'unmuted silence remains subject to the watchdog');
+    const [code, reason] = await once(ws, 'close', { signal: AbortSignal.timeout(5_000) });
+    assert.equal(code, 1000, 'unmuted silence remains subject to the watchdog');
+    assert.equal(reason.toString(), 'no-audio-timeout');
   } finally {
     if (ws.readyState === WebSocket.OPEN) ws.close();
     await new Promise((resolve) => wss.close(() => server.close(resolve)));
@@ -165,8 +166,8 @@ test('v2 mute after resume suspends idle even before the voice engine opens', { 
     await ping(ws);
     now += 200;
     const [code, reason] = await idle;
-    assert.equal(code, 1001);
-    assert.equal(reason.toString(), 'idle');
+    assert.equal(code, 1000);
+    assert.equal(reason.toString(), 'no-audio-timeout');
   } finally {
     finishOpening();
     wss.endAll();

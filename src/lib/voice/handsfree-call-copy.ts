@@ -218,6 +218,8 @@ export function handsfreeEndReasonCopy(reason: HandsfreeTerminalReason): string 
       return 'The call ended because this phone couldn’t record or play call audio.';
     case 'backpressure':
       return 'The call ended because the audio connection couldn’t keep up.';
+    case 'no-audio-timeout':
+      return 'The call ended because no call audio arrived from this phone.';
     case 'gate-ended':
       return 'Your computer ended the call.';
     case 'send-failed':

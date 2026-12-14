@@ -286,6 +286,8 @@ export function appEndReasonForGate(reason: string): HandsfreeTerminalReason {
     case 'network':
     case 'abandoned':
       return 'link-lost';
+    case 'no-audio-timeout':
+      return 'no-audio-timeout';
     case 'engine':
     case 'engine-error':
     case 'engine_error':

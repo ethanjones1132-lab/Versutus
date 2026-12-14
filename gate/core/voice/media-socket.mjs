@@ -613,7 +613,7 @@ export function attachVoiceMediaSocket({
       audioTimer = setInterval(() => {
         // A muted phone intentionally sends no PCM, even if it muted while
         // the engine was still opening. Only unmuted silence is audio idle.
-        if (ws && !call.muted && now() - lastAudioAt > noAudioTimeoutMs) ws.close(1001, 'idle');
+        if (ws && !call.muted && now() - lastAudioAt > noAudioTimeoutMs) end('no-audio-timeout');
       }, Math.min(noAudioTimeoutMs, 1000));
       audioTimer.unref?.();
     };
@@ -1725,7 +1725,7 @@ export function attachVoiceMediaSocket({
         sendFrame({
           t: 'error',
           code: 'engine_open_failed',
-          message,
+          message: 'The voice engine on your computer could not start.',
           fatal: true,
         });
         end('engine');

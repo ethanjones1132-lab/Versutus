@@ -43,6 +43,7 @@ export type HandsfreeTerminalReason =
   | 'engine-failed'
   | 'media-failed'
   | 'backpressure'
+  | 'no-audio-timeout'
   | 'gate-ended'
   /**
    * The audio link to the Gate went away and could not be rejoined inside the

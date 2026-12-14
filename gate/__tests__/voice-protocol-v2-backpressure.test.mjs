@@ -111,8 +111,9 @@ test('a live call is never ended by the frames it has already delivered', async 
   await waitFor(() => second.frames.filter((frame) => frame.t === 'error').length === 3);
   assert.deepEqual(
     second.frames.filter((frame) => frame.t === 'error').map((frame) => frame.message),
-    ['while away 0', 'while away 1', 'while away 2'],
+    Array(3).fill('The voice engine on your computer reported an error.'),
   );
+  assert.ok(!second.frames.some((frame) => JSON.stringify(frame).includes('while away')));
   assert.equal(registry.get('vs-long')?.ended, false);
   const done = once(second.socket, 'close');
   second.socket.close();

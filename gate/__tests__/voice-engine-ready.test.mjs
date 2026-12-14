@@ -172,20 +172,23 @@ test('only the newest stretch of early audio is kept for the engine', async () =
   await media.close();
 });
 
-test('an engine that never opens hits the deadline and ends the call', async () => {
+test('an engine that never opens hits the deadline and ends the call', async (t) => {
   const engine = makeEngine();
   const media = await startMedia({ engine, engineOpenTimeoutMs: 60 });
+  t.after(() => media.close());
   const ws = media.openSocket();
   await once(ws, 'open');
   const closed = once(ws, 'close');
 
   const fatal = await waitUntil(() => media.frames.find((frame) => frame.t === 'error' && frame.fatal));
   assert.equal(fatal.code, 'engine_open_failed');
-  assert.match(fatal.message, /did not start within 60ms/);
+  // The deadline text names the worker's own timeout; the phone gets only the
+  // fixed sentence and never the worker's words (S3).
+  assert.equal(fatal.message, 'The voice engine on your computer could not start.');
+  assert.equal(JSON.stringify(media.frames).includes('did not start within'), false);
   await waitUntil(() => media.registry.get(SESSION.voiceSessionId).ended);
   assert.equal(media.registry.get(SESSION.voiceSessionId).endedReason, 'engine');
   await closed;
-  await media.close();
 });
 
 test('a re-attach keeps the frames it always sent', async () => {

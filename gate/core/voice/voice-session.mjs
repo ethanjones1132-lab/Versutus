@@ -384,7 +384,7 @@ export function reduceVoiceSession(state, event) {
       frameSend({
         t: 'error',
         code: event.code ?? 'engine_error',
-        message: event.message ?? 'error',
+        message: 'The voice engine on your computer reported an error.',
         fatal: false,
       }),
     ]);
