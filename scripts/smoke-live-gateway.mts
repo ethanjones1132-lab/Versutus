@@ -5,9 +5,13 @@
 // and capability snapshot. Token lookup is kind-specific (Hermes .env vs
 // gate/.tokens.json) and the key is never printed.
 //
-// Run: npx tsx scripts/smoke-live-gateway.mts [baseUrl]
+// Run: npx tsx scripts/smoke-live-gateway.mts [baseUrl] [--allow-partial]
 //   Hermes (default): npm run smoke:live
 //   Gate:             npm run smoke:live -- http://127.0.0.1:8760
+//
+// Exit is 0 only when checks actually ran and passed. A section that ran no
+// check (the usual cause: no token, so every authenticated check was skipped)
+// is a PARTIAL run and exits 1 unless the operator passed --allow-partial.
 
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,6 +20,7 @@ import { join } from 'node:path';
 import { buildCapabilitySnapshot } from '../src/lib/gateway/dashboard';
 import type { ConnectionStatus, GatewayCapabilities, GatewayKind, GatewayProfile } from '../src/lib/gateway/types';
 import { advertisesTestPush, classifyTestPushResult } from './smoke-live-push-check.mjs';
+import { smokeRunVerdict } from './vacuous-guards.mjs';
 
 // adapters → OpenClawAdapterClient → openclaw-client imports react-native.
 // Under tsx/esbuild that module cannot be transformed; install a minimal
@@ -63,7 +68,11 @@ globalThis.__DEV__ = false;
 const { createClientForKind } = await import('../src/lib/portal/adapters');
 const { identifyGateway } = await import('../src/lib/portal/identify');
 
-const BASE_URL = process.argv[2] ?? 'http://127.0.0.1:8642';
+// Arguments: an optional base URL plus the one flag that can accept a run which
+// checked nothing. Everything else is ignored as before.
+const ARGS = process.argv.slice(2);
+const ALLOW_PARTIAL = ARGS.includes('--allow-partial');
+const BASE_URL = ARGS.find((arg) => !arg.startsWith('--')) ?? 'http://127.0.0.1:8642';
 let failures = 0;
 
 // Stable caller id for `notifications.test`: with the Gate's bootstrap token
@@ -73,7 +82,30 @@ let failures = 0;
 // (`[A-Za-z0-9._:-]{8,128}`) or the dispatch is refused 403 pairing_required.
 const SMOKE_PUSH_DEVICE_ID = 'smoke-live-harness';
 
+type SmokeSection = { name: string; checks: number; skips: number };
+
+const sections: SmokeSection[] = [];
+let currentSection: SmokeSection = { name: 'smoke:live', checks: 0, skips: 0 };
+
+/**
+ * Open a named section. Every check and skip lands on the section it ran in, so
+ * a section that exercised nothing can be told apart from one that passed —
+ * a run with no token used to skip the whole authenticated block and still exit
+ * 0 with "All live checks passed."
+ */
+function section(name: string) {
+  currentSection = { name, checks: 0, skips: 0 };
+  sections.push(currentSection);
+  console.log(`\n${name}`);
+}
+
+function skip(label: string) {
+  currentSection.skips += 1;
+  console.log(`  [SKIP] ${label}`);
+}
+
 function check(label: string, condition: boolean, detail = '') {
+  currentSection.checks += 1;
   const mark = condition ? 'PASS' : 'FAIL';
   if (!condition) failures += 1;
   console.log(`  [${mark}] ${label}${detail ? ` — ${detail}` : ''}`);
@@ -148,7 +180,7 @@ async function exerciseReadySurfaces(
       check('models returns a list', Array.isArray(models), `count=${models.length}`);
     }
   } else {
-    console.log('  [SKIP] models — not advertised');
+    skip('models — not advertised');
   }
 
   if (groupReady(snapshot, 'sessions')) {
@@ -163,7 +195,7 @@ async function exerciseReadySurfaces(
       console.log('  [WARN] sessions timed out — non-fatal (Hermes /api/sessions flake)');
     }
   } else {
-    console.log('  [SKIP] sessions — not advertised');
+    skip('sessions — not advertised');
   }
 
   // Skills/toolsets ride HermesGatewayClient helpers; only present on hermes-shaped clients.
@@ -178,14 +210,14 @@ async function exerciseReadySurfaces(
     const skills = await withTimeout('GET skills', 8000, () => hermesish.getSkills!());
     if (skills) check('skills returns a list', Array.isArray(skills), `count=${skills.length}`);
   } else {
-    console.log('  [SKIP] skills — not advertised or no client helper');
+    skip('skills — not advertised or no client helper');
   }
 
   if (groupReady(snapshot, 'tools') && typeof hermesish.getToolsets === 'function') {
     const tools = await withTimeout('GET toolsets', 8000, () => hermesish.getToolsets!());
     if (tools) check('toolsets returns a list', Array.isArray(tools), `count=${tools.length}`);
   } else {
-    console.log('  [SKIP] tools — not advertised or no client helper');
+    skip('tools — not advertised or no client helper');
   }
 
   if (
@@ -198,11 +230,18 @@ async function exerciseReadySurfaces(
     );
     if (started) {
       check('runs.create returns run_id', typeof started.run_id === 'string' && started.run_id.length > 0, started.run_id);
-      await withTimeout('POST runs/stop', 8000, () => hermesish.stopRun!(started.run_id));
-      check('runs.stop accepted', true);
+      // The stop's own result decides this check. It used to be discarded with
+      // `check('runs.stop accepted', true)`, so a stop that threw still read as
+      // accepted.
+      const stopped = await withTimeout('POST runs/stop', 8000, () => hermesish.stopRun!(started.run_id));
+      check(
+        'runs.stop accepted',
+        stopped !== null,
+        stopped === null ? 'stop() rejected or timed out (see POST runs/stop above)' : `stopped ${started.run_id}`,
+      );
     }
   } else {
-    console.log('  [SKIP] runs — not advertised or no client helper');
+    skip('runs — not advertised or no client helper');
   }
 }
 
@@ -219,7 +258,7 @@ async function exerciseTestPush(
   snapshot: ReturnType<typeof buildCapabilitySnapshot>,
 ) {
   if (!advertisesTestPush(snapshot)) {
-    console.log('  [SKIP] notifications.test — not advertised by this gateway');
+    skip('notifications.test — not advertised by this gateway');
     return;
   }
 
@@ -232,7 +271,7 @@ async function exerciseTestPush(
 
   const verdict = classifyTestPushResult(result);
   if (verdict.status === 'skip') {
-    console.log(`  [SKIP] notifications.test — ${verdict.detail}`);
+    skip(`notifications.test — ${verdict.detail}`);
     return;
   }
   check('notifications.test dispatch', verdict.status === 'pass', verdict.detail);
@@ -252,9 +291,9 @@ async function main() {
   console.log(`Gateway: ${BASE_URL} (identified as ${identity.kindLabel})`);
   console.log(`Token: ${key ? `loaded (${key.length} chars)` : 'NOT FOUND — authenticated checks skipped'}\n`);
 
-  console.log('Valid key — connect path');
+  section('Valid key — connect path');
   if (!key) {
-    console.log('  [SKIP] no token available');
+    skip('no token available');
   } else {
     const statuses: ConnectionStatus[] = [];
     let capabilities: GatewayCapabilities | null = null;
@@ -307,11 +346,15 @@ async function main() {
       // Test-push dispatch: gated on the gateway's own rpcMethods table, so a
       // Hermes target skips with a note instead of failing on a Gate-only RPC.
       await exerciseTestPush(client, snapshot);
+    } else {
+      // Nothing to gate the surface checks on: say so rather than letting the
+      // section read as if it had exercised everything.
+      skip('surface checks — connect() published no capabilities');
     }
     client.disconnect();
   }
 
-  console.log('\nRejected key — must fail fast, not loop');
+  section('Rejected key — must fail fast, not loop');
   {
     const client = createClientForKind(
       identity.kind,
@@ -337,8 +380,16 @@ async function main() {
     client.disconnect();
   }
 
-  console.log(`\n${failures === 0 ? 'All live checks passed.' : `${failures} check(s) failed.`}`);
-  process.exitCode = failures === 0 ? 0 : 1;
+  // A section that ran no check is a partial run, not a pass. Before this the
+  // exit code read `failures` alone, so a run with no token skipped every
+  // authenticated check and still printed "All live checks passed." and exited 0.
+  const emptySections = sections.filter((entry) => entry.checks === 0).map((entry) => entry.name);
+  const checksRun = sections.reduce((total, entry) => total + entry.checks, 0);
+  const skips = sections.reduce((total, entry) => total + entry.skips, 0);
+  const verdict = smokeRunVerdict({ failures, skips, emptySections, partial: ALLOW_PARTIAL });
+  console.log(`\n${checksRun} check(s) run, ${skips} skipped, ${failures} failed.`);
+  console.log(verdict.headline);
+  process.exitCode = verdict.exitCode;
 }
 
 void main();

@@ -10,6 +10,13 @@ import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 
+import {
+  codeIdentifierNames,
+  importTargetBases,
+  missingInspectionInputs,
+  serviceDeclarationGaps,
+} from './vacuous-guards.mjs';
+
 const root = resolve(import.meta.dirname, '..');
 const requireFromHere = createRequire(import.meta.url);
 const failures: string[] = [];
@@ -177,22 +184,52 @@ if (!existsSync(providerPath)) {
     // Guards the parser: a silent parse failure would make this check vacuous.
     fail('context-has-no-dead-state', `parsed only ${keys.length} context keys; the parser is broken`);
   } else {
-    const consumers = ['src/app', 'src/components', 'src/hooks']
-      .flatMap((dir) => filesUnder(join(root, dir)))
-      .map((file) => readFileSync(file, 'utf8'))
-      .join('\n');
+    const consumerFiles = ['src/app', 'src/components', 'src/hooks']
+      .flatMap((dir) => filesUnder(join(root, dir)));
 
-    const orphans = keys.filter(
-      (key) => !CONTEXT_KEYS_WITHOUT_COMPONENT_CONSUMER.has(key) && !new RegExp(`\\b${key}\\b`).test(consumers),
-    );
-
-    if (orphans.length > 0) {
+    if (consumerFiles.length === 0) {
       fail(
         'context-has-no-dead-state',
-        `${orphans.length} context key(s) exposed but consumed by nothing: ${orphans.join(', ')}`,
+        'found no consumer files under src/app, src/components or src/hooks; the orphan check would inspect nothing',
       );
     } else {
-      pass('context-has-no-dead-state', `all ${keys.length} context keys reach a consumer`);
+      // Only identifiers in parsed code count as a consumer. The old check ran a
+      // bare `\bkey\b` over the raw source, so a key named only in a comment or
+      // a string ("handled by tlsFingerprintChange") read as a live consumer.
+      let consumerNames: Set<string> | null = null;
+      try {
+        const names = new Set<string>();
+        for (const file of consumerFiles) {
+          for (const name of await codeIdentifierNames(readFileSync(file, 'utf8'), file)) {
+            names.add(name);
+          }
+        }
+        consumerNames = names;
+      } catch (error) {
+        fail(
+          'context-has-no-dead-state',
+          `consumer sources could not be parsed (${error instanceof Error ? error.message : String(error)}), so no context key was checked`,
+        );
+      }
+
+      if (consumerNames) {
+        const consumed = consumerNames;
+        const orphans = keys.filter(
+          (key) => !CONTEXT_KEYS_WITHOUT_COMPONENT_CONSUMER.has(key) && !consumed.has(key),
+        );
+
+        if (orphans.length > 0) {
+          fail(
+            'context-has-no-dead-state',
+            `${orphans.length} context key(s) exposed but consumed by nothing: ${orphans.join(', ')}`,
+          );
+        } else {
+          pass(
+            'context-has-no-dead-state',
+            `all ${keys.length} context keys reach a consumer (identifiers in ${consumerFiles.length} files; comments and strings do not count)`,
+          );
+        }
+      }
     }
   }
 }
@@ -251,7 +288,7 @@ const serviceManifestPath = join(
   'main',
   'AndroidManifest.xml',
 );
-const serviceManifest = existsSync(serviceManifestPath) ? readFileSync(serviceManifestPath, 'utf8') : '';
+const serviceManifestExists = existsSync(serviceManifestPath);
 const serviceSourcePath = join(
   root,
   'modules',
@@ -265,34 +302,49 @@ const serviceSourcePath = join(
   'handsfreevoice',
   'HandsfreeCallService.kt',
 );
-const serviceSource = existsSync(serviceSourcePath) ? readFileSync(serviceSourcePath, 'utf8') : '';
+const serviceSourceExists = existsSync(serviceSourcePath);
+const serviceManifest = serviceManifestExists ? readFileSync(serviceManifestPath, 'utf8') : '';
+const serviceSource = serviceSourceExists ? readFileSync(serviceSourcePath, 'utf8') : '';
 
-const forbidden: string[] = [];
-// Match only an actual attribute/config value naming phoneCall, not the word
-// appearing in prose - the manifest's own compliance comment ("No phoneCall
-// type...") otherwise trips this check on itself.
-if (
-  /foregroundServiceType\s*[:=]\s*["'][^"']*\bphoneCall\b/.test(appJsonText) ||
-  /android:foregroundServiceType\s*=\s*"[^"]*\bphoneCall\b/.test(serviceManifest)
-) {
-  forbidden.push('a phoneCall foreground-service type');
+// Every assertion below is a "must not contain" rule, so an absent manifest or
+// an absent service element satisfied all of them and reported PASS having read
+// nothing. The inputs and the declaration must exist first.
+const callInspectionGaps = missingInspectionInputs([
+  { label: 'the handsfree Android manifest', path: serviceManifestPath, exists: serviceManifestExists },
+  { label: 'HandsfreeCallService.kt', path: serviceSourcePath, exists: serviceSourceExists },
+]);
+if (callInspectionGaps.length === 0) {
+  callInspectionGaps.push(...serviceDeclarationGaps(serviceManifest, serviceSource));
 }
-if (/BOOT_COMPLETED|RECEIVE_BOOT_COMPLETED/.test(serviceManifest)) {
-  forbidden.push('a boot receiver or boot permission');
-}
-if (/android:persistent="true"/.test(serviceManifest)) {
-  forbidden.push('a persistent service declaration');
-}
-if (/START_STICKY|START_REDELIVER_INTENT/.test(serviceSource)) {
-  forbidden.push('a sticky service restart (the service must return START_NOT_STICKY)');
-}
-if (forbidden.length > 0) {
-  fail('handsfree-no-forbidden-declarations', `the call config declares ${forbidden.join('; ')}`);
+
+if (callInspectionGaps.length > 0) {
+  fail('handsfree-service-inspectable', callInspectionGaps.join('; '));
 } else {
-  pass('handsfree-no-forbidden-declarations', 'no phoneCall, boot or sticky-service declaration');
-}
+  const forbidden: string[] = [];
+  // Match only an actual attribute/config value naming phoneCall, not the word
+  // appearing in prose - the manifest's own compliance comment ("No phoneCall
+  // type...") otherwise trips this check on itself.
+  if (
+    /foregroundServiceType\s*[:=]\s*["'][^"']*\bphoneCall\b/.test(appJsonText) ||
+    /android:foregroundServiceType\s*=\s*"[^"]*\bphoneCall\b/.test(serviceManifest)
+  ) {
+    forbidden.push('a phoneCall foreground-service type');
+  }
+  if (/BOOT_COMPLETED|RECEIVE_BOOT_COMPLETED/.test(serviceManifest)) {
+    forbidden.push('a boot receiver or boot permission');
+  }
+  if (/android:persistent="true"/.test(serviceManifest)) {
+    forbidden.push('a persistent service declaration');
+  }
+  if (/START_STICKY|START_REDELIVER_INTENT/.test(serviceSource)) {
+    forbidden.push('a sticky service restart (the service must return START_NOT_STICKY)');
+  }
+  if (forbidden.length > 0) {
+    fail('handsfree-no-forbidden-declarations', `the call config declares ${forbidden.join('; ')}`);
+  } else {
+    pass('handsfree-no-forbidden-declarations', 'no phoneCall, boot or sticky-service declaration');
+  }
 
-if (serviceManifest.includes('<service')) {
   const serviceProblems: string[] = [];
   if (!/HandsfreeCallService/.test(serviceManifest)) serviceProblems.push('the call service is not declared');
   if (!/android:exported="false"/.test(serviceManifest)) serviceProblems.push('the call service is not non-exported');
@@ -333,10 +385,35 @@ async function checkWorkletCalls() {
     return;
   }
 
+  // `babel-preset-expo` is a dependency of `expo`, and npm may nest it under
+  // node_modules/expo/node_modules where a bare preset name no longer resolves
+  // from the repo root. A failed preset lookup used to throw inside every
+  // compile() call, which the loop treated as "Babel cannot read this file":
+  // every worklet file was skipped and the old line still printed a pass.
+  // Resolve the preset explicitly and fail loudly when it cannot be found.
+  const requireFromHere = createRequire(import.meta.url);
+  const preset = (() => {
+    for (const base of [root, join(root, 'node_modules', 'expo')]) {
+      try {
+        return requireFromHere.resolve('babel-preset-expo', { paths: [base, root] });
+      } catch {
+        // not under this base; try the next location
+      }
+    }
+    return null;
+  })();
+  if (!preset) {
+    fail(
+      'worklets-call-only-worklets',
+      'babel-preset-expo is not resolvable from the repo or the expo package, so worklet bodies cannot be inspected',
+    );
+    return;
+  }
+
   const compile = (file: string) =>
     babel.transformSync(readFileSync(file, 'utf8'), {
       filename: resolve(file),
-      presets: [['babel-preset-expo', {}]],
+      presets: [[preset, {}]],
       // Android is the platform whose branches reach these calls.
       caller: { name: 'metro', platform: 'android', isDev: false, supportsStaticESM: true },
       babelrc: false,
@@ -352,13 +429,7 @@ async function checkWorkletCalls() {
     return value;
   };
 
-  const unsafe: string[] = [];
-  let inspected = 0;
-
-  for (const file of filesUnder(join(root, 'src'))) {
-    const source = readFileSync(file, 'utf8');
-    if (!WORKLET_HOOKS.test(source)) continue;
-
+  const importsOf = (source: string) => {
     const imports = new Map<string, string>();
     const importRe = /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g;
     for (let im = importRe.exec(source); im; im = importRe.exec(source)) {
@@ -367,15 +438,16 @@ async function checkWorkletCalls() {
         if (local) imports.set(local, im[2]);
       }
     }
-    if (imports.size === 0) continue;
+    return imports;
+  };
 
-    let compiled: string;
-    try {
-      compiled = compile(file);
-    } catch {
-      continue; // a file Babel cannot read is tsc's problem, not this check's
-    }
-
+  // Every identifier a worklet body calls that it captured from module scope
+  // (`this.__closure`). Babel's worklet plugin emits the body in a `code:"..."
+  // string; both the closure shape and the preset are assumptions of this
+  // scan, which is why the fixture below is checked before src/ is believed.
+  const workletCalls = (file: string, imports: Map<string, string>) => {
+    const compiled = compile(file);
+    const calls: { name: string; spec: string }[] = [];
     const initRe = /code:"((?:[^"\\]|\\.)*)"/g;
     for (let m = initRe.exec(compiled); m; m = initRe.exec(compiled)) {
       const body = m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"');
@@ -385,26 +457,104 @@ async function checkWorkletCalls() {
         const name = raw.split(':')[0]?.trim();
         if (!name || !imports.has(name)) continue;
         if (!new RegExp(`\\b${name}\\s*\\(`).test(body)) continue;
+        calls.push({ name, spec: imports.get(name)! });
+      }
+    }
+    return calls;
+  };
 
-        inspected += 1;
-        const spec = imports.get(name)!;
-        if (!spec.startsWith('@/')) continue; // third-party helpers ship their own directives
-        const base = join(root, 'src', spec.slice(2));
-        const target = ['.ts', '.tsx', '/index.ts', '/index.tsx']
-          .map((ext) => base + ext)
-          .find((candidate) => existsSync(candidate));
-        if (!target) continue;
-        if (!isWorkletModule(target)) {
-          unsafe.push(`${file.replace(root, '.')} calls ${name}() from '${spec}', which is not a worklet`);
-        }
+  const targetFor = (fromFile: string, spec: string) => {
+    const bases = importTargetBases(fromFile, spec, root);
+    if (bases.length === 0) return { kind: 'third-party' as const };
+    const target = bases
+      .flatMap((base) =>
+        ['.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js', '/index.jsx'].map(
+          (ext) => base + ext,
+        ),
+      )
+      .find((candidate) => existsSync(candidate));
+    return target ? { kind: 'target' as const, target } : { kind: 'unresolved' as const };
+  };
+
+  // Self-check: a real fixture file in the repo (never imported by the app)
+  // holds one worklet calling one imported worklet. If the scan cannot extract
+  // and resolve that call, its zero findings on src/ mean nothing.
+  const fixture = join(root, 'scripts', 'fixtures', 'worklet-call-fixture.tsx');
+  let extractorProof: string | null = null;
+  let selfCheckProblem = '';
+  try {
+    const calls = workletCalls(fixture, importsOf(readFileSync(fixture, 'utf8')));
+    const hit = calls.find(({ name, spec }) => {
+      const resolved = targetFor(fixture, spec);
+      return name === 'shiftOpacity' && resolved.kind === 'target' && isWorkletModule(resolved.target);
+    });
+    if (hit) extractorProof = `${hit.name}() from '${hit.spec}'`;
+    else selfCheckProblem = `fixture yielded ${calls.length} cross-module call(s); expected shiftOpacity() from './worklet-call-helper'`;
+  } catch (error) {
+    selfCheckProblem = `fixture did not compile (${error instanceof Error ? error.message : String(error)})`;
+  }
+  if (!extractorProof) {
+    fail('worklets-call-only-worklets', `the worklet extractor self-check failed: ${selfCheckProblem}`);
+    return;
+  }
+
+  const unsafe: string[] = [];
+  let inspected = 0;
+  let workletFiles = 0;
+  let uncompilable = 0;
+  let thirdParty = 0;
+  let unresolved = 0;
+
+  for (const file of filesUnder(join(root, 'src'))) {
+    const source = readFileSync(file, 'utf8');
+    if (!WORKLET_HOOKS.test(source)) continue;
+    workletFiles += 1;
+
+    const imports = importsOf(source);
+    if (imports.size === 0) continue;
+
+    let calls: { name: string; spec: string }[];
+    try {
+      calls = workletCalls(file, imports);
+    } catch {
+      uncompilable += 1;
+      continue; // a file Babel cannot read is tsc's problem, not this check's
+    }
+    for (const { name, spec } of calls) {
+      inspected += 1;
+      const resolved = targetFor(file, spec);
+      if (resolved.kind === 'third-party') {
+        thirdParty += 1;
+        continue; // third-party helpers ship their own directives
+      }
+      if (resolved.kind === 'unresolved') {
+        unresolved += 1;
+        continue; // an unresolvable spec is tsc's error; counted, not silently dropped
+      }
+      if (!isWorkletModule(resolved.target)) {
+        unsafe.push(`${file.replace(root, '.')} calls ${name}() from '${spec}', which is not a worklet`);
       }
     }
   }
 
-  if (unsafe.length > 0) {
+  if (workletFiles === 0) {
+    fail('worklets-call-only-worklets', 'found no src file using a worklet hook; the check inspected nothing');
+  } else if (uncompilable === workletFiles) {
+    fail(
+      'worklets-call-only-worklets',
+      `none of ${workletFiles} worklet file(s) could be compiled by Babel; the check inspected nothing`,
+    );
+  } else if (unsafe.length > 0) {
     fail('worklets-call-only-worklets', unsafe.join('; '));
   } else {
-    pass('worklets-call-only-worklets', `${inspected} cross-module worklet call(s), all workletized`);
+    pass(
+      'worklets-call-only-worklets',
+      `${inspected} cross-module worklet call(s) in ${workletFiles} worklet file(s), all workletized` +
+        `; extractor self-check passed (${extractorProof})` +
+        (thirdParty > 0 ? `; ${thirdParty} third-party call(s) skipped` : '') +
+        (unresolved > 0 ? `; ${unresolved} call(s) could not be resolved` : '') +
+        (uncompilable > 0 ? `; ${uncompilable} file(s) Babel could not read` : ''),
+    );
   }
 }
 

@@ -24,11 +24,13 @@
 // The matrix lives under docs/commercial/ which is GITIGNORED BY DESIGN; this
 // script writes disk only and never stages or commits anything.
 
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readFile, writeFile, copyFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+
+import { spawnLeg } from './vacuous-guards.mjs';
 
 const REPO_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DEFAULT_MATRIX = path.join(REPO_ROOT, 'docs', 'commercial', 'pilot-signoff-evidence-matrix-v1.md');
@@ -62,30 +64,22 @@ if (WITH_REAL_CLI && !WEDGE_EXECUTABLE && !DRY_RUN) {
 /** Spawn one leg, capture output (capped), enforce a timeout. Never throws. */
 async function runLeg(label, command, args, { timeoutMs, shell = false, env = undefined }) {
   console.log(`[${label}] running…`);
-  const child = spawn(command, args, { cwd: REPO_ROOT, shell, windowsHide: true, env });
-  let stdout = '';
-  let stderr = '';
-  child.stdout.on('data', (d) => { stdout += d; });
-  child.stderr.on('data', (d) => { stderr += d; });
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    try { child.kill(); } catch { /* already gone */ }
-  }, timeoutMs);
-  const code = await new Promise((resolve) => {
-    child.on('error', (e) => { stderr += `\n[spawn error] ${e.message}`; resolve(null); });
-    child.on('close', (c) => resolve(c));
-  });
-  clearTimeout(timer);
+  // The deadline has to be able to fire on a leg whose grandchild holds the
+  // inherited stdio open (`shell: true` + `npm run …` is exactly that shape):
+  // spawnLeg resolves on the timer and kills the tree, where waiting for
+  // `close` alone could wait forever.
+  const leg = await spawnLeg(command, args, { cwd: REPO_ROOT, shell, env, timeoutMs });
+  let output = leg.stdout;
   // Keep head (banner/config context) + tail (summaries live at the end).
   const HEAD = 2000;
   const TAIL = 14000;
-  let output = stdout;
   if (output.length > HEAD + TAIL) {
     output = `${output.slice(0, HEAD)}\n…[truncated ${output.length - HEAD - TAIL} chars]…\n${output.slice(-TAIL)}`;
   }
-  if (stderr.trim()) output += `\n--stderr--\n${stderr.slice(-4000)}`;
-  if (timedOut) output += `\n[leg killed after ${Math.round(timeoutMs / 1000)}s timeout]`;
+  if (leg.stderr.trim()) output += `\n--stderr--\n${leg.stderr.slice(-4000)}`;
+  if (leg.timedOut) output += `\n[leg killed after ${Math.round(timeoutMs / 1000)}s timeout]`;
+  const code = leg.code;
+  const timedOut = leg.timedOut;
   const result = { label, code: code === null ? -1 : code, timedOut, output };
   if (code === 0 && !timedOut) ok(`${label} exited 0`);
   else {

@@ -14,6 +14,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { deadlineReader } from './vacuous-guards.mjs';
+
 const BASE = process.argv[2] ?? 'http://127.0.0.1:8760';
 const EXPLICIT_BACKEND = process.argv[3] ?? '';
 const token = JSON.parse(
@@ -57,16 +59,24 @@ async function readSse(res, maxMs = 150_000) {
     else cur.data.push(m[2]);
   };
   const deadline = Date.now() + maxMs;
-  for (;;) {
-    if (Date.now() > deadline) throw new Error('sse timeout');
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let nl;
-    while ((nl = buf.indexOf('\n')) !== -1) {
-      handleLine(buf.slice(0, nl));
-      buf = buf.slice(nl + 1);
+  const stream = deadlineReader(reader, maxMs);
+  try {
+    for (;;) {
+      if (Date.now() > deadline) throw new Error('sse timeout');
+      // Raced against the deadline: a replay that accepts the request and then
+      // sends nothing must still time out, and checking the clock only between
+      // reads could never see it.
+      const { done, value } = await stream.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) !== -1) {
+        handleLine(buf.slice(0, nl));
+        buf = buf.slice(nl + 1);
+      }
     }
+  } finally {
+    stream.disarm();
   }
   if (buf !== '') handleLine(buf);
   flush();
@@ -138,25 +148,32 @@ try {
     else cur.data.push(m[2]);
   };
   const deadline = Date.now() + 150_000;
-  for (;;) {
-    if (Date.now() > deadline) throw new Error('live sse timeout');
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let nl;
-    while ((nl = buf.indexOf('\n')) !== -1) {
-      handleLiveLine(buf.slice(0, nl));
-      buf = buf.slice(nl + 1);
-      if (liveFrames.length > 0 && !approved && (liveFrames.at(-1).data ?? '').includes('approval.required')) {
-        approved = true;
-        const ansRes = await fetch(`${BASE}/v1/runs/${encodeURIComponent(runId)}/approval`, {
-          method: 'POST',
-          headers: auth,
-          body: JSON.stringify({ approved: true }),
-        });
-        check('approval card answered', ansRes.ok, `status=${ansRes.status}`);
+  const stream = deadlineReader(reader, 150_000);
+  try {
+    for (;;) {
+      if (Date.now() > deadline) throw new Error('live sse timeout');
+      // Same race as readSse: a run whose stream goes quiet must not hold the
+      // probe open forever.
+      const { done, value } = await stream.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) !== -1) {
+        handleLiveLine(buf.slice(0, nl));
+        buf = buf.slice(nl + 1);
+        if (liveFrames.length > 0 && !approved && (liveFrames.at(-1).data ?? '').includes('approval.required')) {
+          approved = true;
+          const ansRes = await fetch(`${BASE}/v1/runs/${encodeURIComponent(runId)}/approval`, {
+            method: 'POST',
+            headers: auth,
+            body: JSON.stringify({ approved: true }),
+          });
+          check('approval card answered', ansRes.ok, `status=${ansRes.status}`);
+        }
       }
     }
+  } finally {
+    stream.disarm();
   }
 } catch (e) {
   check('live stream completes', false, String(e));
