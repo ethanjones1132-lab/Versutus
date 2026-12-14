@@ -42,24 +42,41 @@ test('the default fetch is bounded, so no caller can hang on a stuck listener', 
   // What `service stop` relies on: its two probes take the default path, and
   // the signal is what ends them. Asserted on the options the real fetch is
   // given rather than by waiting out the production 5 s default.
+  const target = await listen(() => { /* this fetch is replaced below */ });
   const realFetch = globalThis.fetch;
   const seen = [];
   globalThis.fetch = (url, options) => {
-    seen.push(options);
+    seen.push({ url, options });
     return new Promise((_, reject) => {
       options.signal.addEventListener('abort', () => reject(options.signal.reason));
     });
   };
   try {
     // Left unawaited on purpose: what aborting a stuck probe reports is proven
-  // above with a small injected timeout, and the 5 s production default would
-  // only add 5 s to the suite. probeLocalGate catches the abort either way.
-    probeLocalGate('http://127.0.0.1:8760/.well-known/gateway.json');
+    // above with a small injected timeout, and the 5 s production default would
+    // only add 5 s to the suite. probeLocalGate catches the abort either way.
+    probeLocalGate(target.url);
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(seen.length, 1);
-    assert.ok(seen[0].signal instanceof AbortSignal, 'the default fetch carries a deadline');
+    assert.ok(seen[0].options.signal instanceof AbortSignal, 'the default fetch carries a deadline');
+    assert.equal(seen[0].url, target.url);
   } finally {
     globalThis.fetch = realFetch;
+    await close(target.server);
+  }
+});
+
+test('the local listener helper allocates distinct ephemeral ports', async () => {
+  const first = await listen(() => {});
+  const second = await listen(() => {});
+  try {
+    const firstPort = new URL(first.url).port;
+    const secondPort = new URL(second.url).port;
+    assert.notEqual(firstPort, '8760');
+    assert.notEqual(secondPort, '8760');
+    assert.notEqual(firstPort, secondPort);
+  } finally {
+    await Promise.all([close(first.server), close(second.server)]);
   }
 });
 
