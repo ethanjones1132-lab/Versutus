@@ -62,6 +62,8 @@ export type ConnectionMonitorCallbacks = {
   probe?: () => Promise<boolean>;
   /** True when some other request came back recently. */
   recentlyServedUs?: () => boolean;
+  /** Describes the latest failed health probe without changing retry policy. */
+  failureDetail?: () => string;
   /**
    * Fired the moment the failure streak declares the path down, before the
    * reconnect ladder takes over. A dialect that publishes its own health
@@ -227,9 +229,10 @@ export class ConnectionMonitor {
     this.failures += 1;
     if (this.failures < HEALTH_FAILURE_THRESHOLD) return false;
     this.down = true;
-    this.callbacks.onDeclaredDown?.('Gateway became unreachable');
-    this.callbacks.onStatus('reconnecting', 'Gateway became unreachable');
-    this.scheduleReconnect('Gateway became unreachable');
+    const reason = this.callbacks.failureDetail?.() || 'Gateway became unreachable';
+    this.callbacks.onDeclaredDown?.(reason);
+    this.callbacks.onStatus('reconnecting', reason);
+    this.scheduleReconnect(reason);
     return true;
   }
 

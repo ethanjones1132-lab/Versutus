@@ -3,6 +3,11 @@ import { Platform } from 'react-native';
 import { readChatFrames } from '@/lib/gateway/turns';
 import { VOICE_POLICY_REQUIRED } from '@/lib/gateway/chat-input-source';
 import { GatewayHttpError, isAuthRejection } from '@/lib/gateway/errors';
+import {
+  classifyConnectionFailure,
+  connectionDiagnosticText,
+  probeResultFromError,
+} from '@/lib/gateway/connection-diagnostics';
 import { withGetSessionsRetry } from '@/lib/gateway/get-sessions-retry';
 import { errorCodeFromHttpBody, messageFromHttpErrorBody } from '@/lib/gateway/http-error-body';
 import { HttpTransport, assertChatStreamComplete } from '@/lib/gateway/http-transport';
@@ -190,6 +195,7 @@ export class HermesGatewayClient {
   private connectEpoch = 0;
   private authRejectedState = false;
   private lastHealthError: string | null = null;
+  private lastHealthFailure: import('@/lib/gateway/probe').ProbeResult | null = null;
   private status: ConnectionStatus = 'disconnected';
   private detail = '';
   private currentSessionId: string | undefined;
@@ -225,6 +231,11 @@ export class HermesGatewayClient {
     this.monitor = new ConnectionMonitor({
       probe: async () => (await this.healthCheck()) !== null,
       recentlyServedUs: () => hasRecentContact(this.transport.lastContactAt, Date.now()),
+      failureDetail: () => connectionDiagnosticText(classifyConnectionFailure({
+        result: this.lastHealthFailure,
+        url: this.profile.url,
+        recentContact: hasRecentContact(this.transport.lastContactAt, Date.now()),
+      })),
       onStatus: (status, detail) => this.setStatus(status, detail),
       reconnect: () => this.connect().catch(() => undefined),
     });
@@ -426,11 +437,13 @@ export class HermesGatewayClient {
     try {
       const result = await this.transport.request<HealthResponse>('GET', '/health', undefined, timeoutMs);
       this.lastHealthError = null;
+      this.lastHealthFailure = null;
       return result;
     } catch (error) {
       // Keep the reason. Reporting a bare "did not respond" leaves the user
       // with no way to tell a DNS failure from a wrong port or a dead gateway.
       this.lastHealthError = error instanceof Error ? error.message : String(error);
+      this.lastHealthFailure = probeResultFromError(this.profile.url, error);
       return null;
     }
   }

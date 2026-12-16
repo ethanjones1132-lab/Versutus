@@ -12,6 +12,11 @@ import type { CronJob, CronRun, CronTurn } from '@/lib/gateway/cron';
 import type { BotGroupRoom, GroupReply, GroupTranscriptEntry, GroupTurnError } from '@/lib/gateway/groups';
 import { HEALTH_CHECK_TIMEOUT_MS, CANCEL_TURN_TIMEOUT_MS, createTurnId } from '@/lib/gateway/client';
 import { GatewayHttpError, isAuthRejection } from '@/lib/gateway/errors';
+import {
+  classifyConnectionFailure,
+  connectionDiagnosticText,
+  probeResultFromError,
+} from '@/lib/gateway/connection-diagnostics';
 import { gatewayRootUrl } from '@/lib/gateway/gateway-origin';
 import { withGetSessionsRetry } from '@/lib/gateway/get-sessions-retry';
 import { errorCodeFromHttpBody, messageFromHttpErrorBody } from '@/lib/gateway/http-error-body';
@@ -219,6 +224,7 @@ export class ManifestClient implements PortalClient {
    */
   private readonly pendingRuns = new Map<string, { runId: string; abortController: AbortController }>();
   private lastHealthError: string | null = null;
+  private lastHealthFailure: import('@/lib/gateway/probe').ProbeResult | null = null;
   /** Latched once a `/v1/turns` read is answered 404 by this gateway. */
   private turnsMissing = false;
   private transport: HttpTransport;
@@ -269,6 +275,14 @@ export class ManifestClient implements PortalClient {
           Math.max(this.transport.lastContactAt, this.rootTransport.lastContactAt),
           Date.now(),
         ),
+      failureDetail: () => connectionDiagnosticText(classifyConnectionFailure({
+        result: this.lastHealthFailure,
+        url: this.profile.url,
+        recentContact: hasRecentContact(
+          Math.max(this.transport.lastContactAt, this.rootTransport.lastContactAt),
+          Date.now(),
+        ),
+      })),
       onStatus: (status, detail) => this.setStatus(status, detail),
       reconnect: () => this.connect().catch(() => undefined),
     });
@@ -486,9 +500,11 @@ export class ManifestClient implements PortalClient {
     try {
       const result = await this.transport.request<HealthResponse>('GET', path, undefined, timeoutMs);
       this.lastHealthError = null;
+      this.lastHealthFailure = null;
       return result;
     } catch (error) {
       this.lastHealthError = error instanceof Error ? error.message : String(error);
+      this.lastHealthFailure = probeResultFromError(this.profile.url, error);
       return null;
     }
   }

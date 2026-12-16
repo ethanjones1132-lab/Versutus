@@ -5,6 +5,7 @@ import { clearDeviceAuthToken, loadDeviceAuthToken, saveDeviceAuthToken } from '
 import { loadOrCreateDeviceIdentity, signDevicePayload } from '@/lib/gateway/device-identity';
 import { DEVICE_IDENTITY_FAILURE, isDeviceIdentityError } from '@/lib/gateway/errors';
 import { isIpv4 } from '@/lib/gateway/host-lookup';
+import { classifyConnectionFailure, connectionDiagnosticText } from '@/lib/gateway/connection-diagnostics';
 import {
   ConnectionMonitor,
   hasRecentContact,
@@ -104,6 +105,7 @@ export class OpenClawGatewayClient {
   private authRejectedState = false;
   /** When the gateway last answered anything on this socket. Drives liveness. */
   private lastResponseAt = 0;
+  private lastLivenessFailure: import('@/lib/gateway/probe').ProbeResult | null = null;
   /** The URL a socket last completed its handshake on; tried first next time. */
   private lastConnectedUrl: string | null = null;
   /** The URL the live socket was dialled on, remembered for handshake bookkeeping. */
@@ -125,6 +127,11 @@ export class OpenClawGatewayClient {
     this.monitor = new ConnectionMonitor({
       probe: () => this.probeLiveness(),
       recentlyServedUs: () => hasRecentContact(this.lastResponseAt, Date.now()),
+      failureDetail: () => connectionDiagnosticText(classifyConnectionFailure({
+        result: this.lastLivenessFailure,
+        url: this.profile.url,
+        recentContact: hasRecentContact(this.lastResponseAt, Date.now()),
+      })),
       onStatus: (status, detail) => this.setStatus(status, detail),
       onDeclaredDown: () => this.callbacks.onHealthCheck?.(false),
       reconnect: async () => {
@@ -231,17 +238,42 @@ export class OpenClawGatewayClient {
    * timeout, or no socket at all, settles it false.
    */
   async probeLiveness(timeoutMs = OPENCLAW_PROBE_TIMEOUT_MS): Promise<boolean> {
-    if (!this.socket) return false;
+    if (!this.socket) {
+      this.lastLivenessFailure = {
+        ok: false,
+        url: this.profile.url,
+        error: 'No open gateway connection',
+        code: 'unreachable',
+      };
+      return false;
+    }
     const id = randomId('probe');
     const frame = { type: 'req', id, method: PROBE_METHOD, params: {} };
     return new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        this.lastLivenessFailure = {
+          ok: false,
+          url: this.profile.url,
+          error: 'Gateway liveness check timed out',
+          code: 'timeout',
+        };
         resolve(false);
       }, timeoutMs);
       this.pending.set(id, {
-        resolve: () => resolve(true),
-        reject: () => resolve(false),
+        resolve: () => {
+          this.lastLivenessFailure = null;
+          resolve(true);
+        },
+        reject: () => {
+          this.lastLivenessFailure = {
+            ok: false,
+            url: this.profile.url,
+            error: 'Gateway connection failed',
+            code: 'unreachable',
+          };
+          resolve(false);
+        },
         timer,
         settleOnAnyResponse: true,
       });
@@ -250,6 +282,12 @@ export class OpenClawGatewayClient {
       } catch {
         clearTimeout(timer);
         this.pending.delete(id);
+        this.lastLivenessFailure = {
+          ok: false,
+          url: this.profile.url,
+          error: 'Gateway connection failed',
+          code: 'unreachable',
+        };
         resolve(false);
       }
     });

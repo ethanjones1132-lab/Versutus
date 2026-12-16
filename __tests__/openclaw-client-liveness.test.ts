@@ -197,7 +197,7 @@ describe('OpenClawGatewayClient liveness', () => {
 
     expect(ws.frames('capabilities')).toHaveLength(2);
     expect(c.connectionStatus).toBe('reconnecting');
-    expect(c.statusDetail).toMatch(/unreachable/i);
+    expect(c.statusDetail).toMatch(/not answering/i);
     expect(health).toContain(false);
     c.disconnect();
   });

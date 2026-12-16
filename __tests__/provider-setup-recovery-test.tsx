@@ -240,6 +240,34 @@ afterEach(async () => {
 });
 
 describe('Home states the connection and never claims chat readiness', () => {
+  test('offers Tailscale recovery only for a tailnet path failure', async () => {
+    resetGateway({
+      status: 'reconnecting',
+      statusDetail: 'The phone cannot reach this Gate over Tailscale. Check that Tailscale is connected on the phone.',
+      activeGateway: { ...PROFILE, url: 'http://pc.example.ts.net:8760' },
+    });
+    let tree = await mountDashboard();
+    expect(renderedText(tree)).toContain('The phone cannot reach this Gate over Tailscale');
+    expect(tree.root.findAll((node) => typeof node.type === 'string' && node.props.accessibilityLabel === 'Open Tailscale')).toHaveLength(1);
+    await act(async () => { tree.unmount(); });
+    renderer = undefined;
+
+    for (const [url, statusDetail] of [
+      ['http://pc.example.ts.net:8760', 'The Gate refused this device (HTTP 403). Check its token or pairing.'],
+      ['http://192.168.1.10:8760', 'The Gate is not answering at this address.'],
+    ]) {
+      resetGateway({
+        status: 'reconnecting',
+        statusDetail,
+        activeGateway: { ...PROFILE, url },
+      });
+      tree = await mountDashboard();
+      expect(tree.root.findAll((node) => typeof node.type === 'string' && node.props.accessibilityLabel === 'Open Tailscale')).toHaveLength(0);
+      await act(async () => { tree.unmount(); });
+      renderer = undefined;
+    }
+  });
+
   test('a connected gateway with no readiness evidence never promises ready chat', async () => {
     const tree = await mountDashboard();
     const shown = renderedText(tree);

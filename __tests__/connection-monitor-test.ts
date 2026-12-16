@@ -44,15 +44,19 @@ describe('ConnectionMonitor', () => {
   });
 
   test('two consecutive failures declare the gateway down', async () => {
-    const { monitor, state, statuses } = build();
+    const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5);
+    const { monitor, state, statuses, details } = build({ failureDetail: () => 'Tailnet path offline' });
     monitor.start();
 
     state.healthy = false;
     await jest.advanceTimersByTimeAsync(HEALTH_INTERVAL_MS);
+    expect(statuses).not.toContain('reconnecting');
     await jest.advanceTimersByTimeAsync(HEALTH_INTERVAL_MS);
 
     expect(statuses).toContain('reconnecting');
+    expect(details).toContain('Tailnet path offline · retry in 1s');
     monitor.stop();
+    randomSpy.mockRestore();
   });
 
   test('a gateway still serving other requests is never declared down', async () => {

@@ -173,6 +173,30 @@ describe('HermesGatewayClient health monitoring', () => {
     client.disconnect();
   });
 
+  test('a non-OK HTTP answer on /health still counts as recent contact', async () => {
+    // HttpTransport stamps contactAt on any real API answer, including an HTTP
+    // error; connection semantics must stay as they were (no status gate added
+    // to recentlyServedUs), so a JSON 5xx on /health does not by itself declare
+    // the gateway down.
+    let healthStatus = 200;
+    (globalThis as { fetch: unknown }).fetch = jest.fn((input: unknown) => {
+      const url = String(input);
+      if (url.includes('/health')) {
+        return Promise.resolve(
+          jsonResponse(healthStatus === 200 ? HEALTH : { detail: 'bad' }, healthStatus),
+        );
+      }
+      return Promise.resolve(jsonResponse(CAPABILITIES));
+    });
+    const client = new HermesGatewayClient(PROFILE, {});
+    await client.connect();
+    healthStatus = 503;
+    await jest.advanceTimersByTimeAsync(30_000);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(client.connectionStatus).toBe('connected');
+    client.disconnect();
+  });
+
   test('a token with stray whitespace still produces a valid header', async () => {
     // OkHttp rejects the request outright on a control character in a header
     // value, which fails every authenticated call while unauthenticated probes

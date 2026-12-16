@@ -1,6 +1,6 @@
 import { Link, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 
 
 import { PulsingDot, statusColor } from '@/components/connection-badge';
@@ -340,18 +340,28 @@ export function GatewayHomeDashboard({
         {/* Full width: connection failures name a host and a reason, and the
             cramped status column truncated them to uselessness. */}
         {!connected && statusDetail ? (
-          <PressableScale
-            onPress={() => setStatusExpanded((prev) => !prev)}
-            hitSlop={CHIP_HIT_SLOP}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: statusExpanded }}
-            accessibilityLabel={
-              statusExpanded ? 'Collapse connection failure detail' : 'Expand connection failure detail'
-            }>
-            <Text variant="caption" numberOfLines={statusExpanded ? undefined : 3} style={styles.onGlassTertiary}>
-              {statusDetail}
-            </Text>
-          </PressableScale>
+          <View>
+            <PressableScale
+              onPress={() => setStatusExpanded((prev) => !prev)}
+              hitSlop={CHIP_HIT_SLOP}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: statusExpanded }}
+              accessibilityLabel={
+                statusExpanded ? 'Collapse connection failure detail' : 'Expand connection failure detail'
+              }>
+              <Text variant="caption" numberOfLines={statusExpanded ? undefined : 3} style={styles.onGlassTertiary}>
+                {statusDetail}
+              </Text>
+            </PressableScale>
+            {statusDetail.includes('cannot reach this Gate over Tailscale') ? (
+              <Pressable
+                onPress={() => void Linking.openURL('tailscale://').catch(() => undefined)}
+                accessibilityRole="link"
+                accessibilityLabel="Open Tailscale">
+                <Text variant="link" color="accent">Open Tailscale</Text>
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
 
         {!connected && autoRetry ? (
