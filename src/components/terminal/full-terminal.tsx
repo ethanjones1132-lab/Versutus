@@ -119,6 +119,9 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory 
   const [ctrl, setCtrl] = useState(false);
   const [history, setHistory] = useState<ScreenRun[][] | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyScroll = useRef<ScrollView>(null);
+  const placeHistory = useRef(false);
+  const screenHeight = useRef(0);
   const lastSize = useRef('');
   const resizeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const defaults = useMemo(() => ({ fg: tokens.textPrimary, bg: tokens.backgroundInset }), [tokens]);
@@ -135,6 +138,7 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory 
 
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
+    screenHeight.current = height - Spacing.two * 2;
     const size = fitTerminal(width - Spacing.two * 2, height - Spacing.two * 2, CELL_WIDTH, LINE_HEIGHT);
     const key = `${size.cols}x${size.rows}`;
     if (key === lastSize.current) return;
@@ -171,13 +175,17 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory 
     }
     try {
       setHistoryError(null);
-      setHistory(await loadHistory());
+      const earlier = await loadHistory();
+      placeHistory.current = true;
+      setHistory(earlier);
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : String(error));
     }
   }, [history, loadHistory]);
 
   const rows = screen.lines.map((runs, y) => (y === screen.cursor.y && screen.cursor.visible && connected ? withCursor(runs, screen.cursor.x) : runs));
+
+  const liveRows = rows.map((runs, y) => <Row key={y} runs={runs} defaults={defaults} />);
 
   return (
     <View style={styles.container}>
@@ -189,13 +197,21 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory 
         accessibilityLabel={`Terminal screen. ${screen.lines.map(rowText).filter(Boolean).slice(-3).join('. ')}`}
         accessibilityHint="Tap to type">
         {history && !screen.alt ? (
-          <ScrollView style={styles.history} contentContainerStyle={styles.historyContent}>
+          // One scroll for both: the live rows fill the box, so a separate list
+          // above them would be given no height.
+          <ScrollView
+            ref={historyScroll}
+            keyboardShouldPersistTaps="handled"
+            onContentSizeChange={() => {
+              if (!placeHistory.current) return;
+              placeHistory.current = false;
+              // Open on the page just above the live screen.
+              historyScroll.current?.scrollTo({ y: Math.max(0, history.length * LINE_HEIGHT - screenHeight.current), animated: false });
+            }}>
             {history.map((runs, index) => <Row key={`h${index}`} runs={runs} defaults={defaults} />)}
+            {liveRows}
           </ScrollView>
-        ) : null}
-        <View>
-          {rows.map((runs, y) => <Row key={y} runs={runs} defaults={defaults} />)}
-        </View>
+        ) : <View>{liveRows}</View>}
       </Pressable>
 
       <TextField
@@ -262,8 +278,6 @@ const styles = StyleSheet.create({
   bold: { fontFamily: FontFamily.monoBold },
   italic: { fontStyle: 'italic' },
   dim: { opacity: 0.6 },
-  history: { maxHeight: '50%' },
-  historyContent: { paddingBottom: Spacing.one },
   hiddenInput: { position: 'absolute', width: 1, height: 1, opacity: 0, left: -10, top: -10 },
   keyBar: { gap: Spacing.one, paddingVertical: Spacing.one },
   // A ScrollView grows by default and would split the height with the screen.

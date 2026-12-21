@@ -25,7 +25,7 @@ import { FullTerminal, keysFromFieldText } from '@/components/terminal/full-term
 // eslint-disable-next-line import/first
 import { applyFrame, emptyScreen } from '@/lib/terminal/screen';
 
-function render(onKeys: jest.Mock, onResize = jest.fn()) {
+function render(onKeys: jest.Mock, onResize = jest.fn(), loadHistory?: () => Promise<{ t: string }[][]>) {
   const screen = applyFrame(emptyScreen(20, 3), {
     full: true,
     cols: 20,
@@ -35,7 +35,7 @@ function render(onKeys: jest.Mock, onResize = jest.fn()) {
   });
   let renderer!: ReactTestRenderer;
   act(() => {
-    renderer = create(createElement(FullTerminal, { screen, connected: true, onKeys, onResize }));
+    renderer = create(createElement(FullTerminal, { screen, connected: true, onKeys, onResize, loadHistory }));
   });
   return renderer;
 }
@@ -89,6 +89,19 @@ describe('the full terminal view', () => {
     const renderer = render(jest.fn());
     const bar = renderer.root.findAllByType(ScrollView).find((node) => node.props.horizontal);
     expect(StyleSheet.flatten(bar?.props.style)?.flexGrow).toBe(0);
+    act(() => renderer.unmount());
+  });
+
+  it('scrolls earlier output together with the live screen, which fills the box on its own', async () => {
+    // Above a screen sized to fill the box, a second list got no height at all,
+    // so "earlier" showed nothing.
+    const renderer = render(jest.fn(), jest.fn(), async () => [[{ t: 'long ago' }]]);
+    const earlier = renderer.root.findAll((node) => node.props.accessibilityLabel === 'Show earlier output' && typeof node.props.onPress === 'function')[0];
+    await act(async () => { earlier.props.onPress(); });
+    const scroll = renderer.root.findAllByType(ScrollView).find((node) => !node.props.horizontal);
+    const text = scroll?.findAllByType(RNText).map((node) => (typeof node.props.children === 'string' ? node.props.children : '')).join('|');
+    expect(text).toContain('long ago');
+    expect(text).toContain('red');
     act(() => renderer.unmount());
   });
 
