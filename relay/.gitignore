@@ -1,0 +1,3 @@
+# Local state from `wrangler dev` and installed tools.
+.wrangler/
+node_modules/
