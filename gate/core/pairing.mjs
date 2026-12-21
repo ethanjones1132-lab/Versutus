@@ -140,6 +140,18 @@ export class PairingStore {
     });
   }
 
+  /** End the window that minted `code`. A newer or already used code is left alone. */
+  closeWindow(code) {
+    return this.#serialize(async () => {
+      const state = await this.#readForMutation();
+      if (!code || state.pairingCode !== normalizePairingCode(code)) return false;
+      state.windowOpenUntilMs = 0;
+      state.pairingCode = null;
+      await this.#write(state);
+      return true;
+    });
+  }
+
   /**
    * Record a pending request. A second post from the same device updates the
    * fields in place and keeps the requestId the operator may already have

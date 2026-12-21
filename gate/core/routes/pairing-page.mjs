@@ -251,7 +251,7 @@ export async function handlePairingPage({ req, res, pathname, method, pairing, d
         writeHtml(res, 400, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Code didn't match · Versutus Gate</title><style>:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#111827;color:#f9fafb}body{max-width:680px;margin:8vh auto;padding:0 20px}a{color:#93c5fd}</style></head><body><h1>That code didn't match</h1><p>Check the code on the phone and try again. After three wrong codes the pairing stops and you can start over.</p><p><a href="/pair">Back to pairing</a></p></body></html>`);
         return true;
       }
-    } else if (pathname === '/pair/relay/cancel') relay.cancelPairing();
+    } else if (pathname === '/pair/relay/cancel') await relay.cancelPairing();
     else if (pathname === '/pair/relay/revoke') await relay.revoke(form.get('roomId') ?? '');
   } else if (pathname === '/pair/open') {
     // Opening the window issues no grant here: it only times-stamps the store,

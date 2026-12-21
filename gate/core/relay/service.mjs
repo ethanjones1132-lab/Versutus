@@ -272,13 +272,14 @@ export function createRelayService({
     /** Start a five-minute pairing window; returns the link the QR code carries. */
     async openPairing() {
       if (stopped) throw new Error('the relay is not running');
-      if (pending) service.cancelPairing();
+      if (pending) await service.cancelPairing();
       const pairingId = randomBytes(16);
       const roomId = roomIdFor(identity.publicKey, pairingId);
       const pairingCode = pairing ? await pairing.openWindow(PAIRING_WINDOW_MS) : null;
       pending = {
         pairingId: b64u(pairingId),
         roomId,
+        pairingCode,
         expiresAt: now() + PAIRING_WINDOW_MS,
         link: pairingLink({ relayUrl: base, gatePublicKey: identity.publicKey, pairingId, pairingCode }),
         phone: null,
@@ -312,7 +313,7 @@ export function createRelayService({
       const supplied = Buffer.from(typed.padEnd(expected.length).slice(0, expected.length));
       if (typed.length !== expected.length || !timingSafeEqual(expected, supplied)) {
         pending.misses = (pending.misses ?? 0) + 1;
-        if (pending.misses >= 3) service.cancelPairing();
+        if (pending.misses >= 3) await service.cancelPairing();
         return false;
       }
       const entry = {
@@ -333,11 +334,20 @@ export function createRelayService({
       return true;
     },
 
-    cancelPairing() {
+    /**
+     * The link also carries the Gate's access code, which grants a phone on the
+     * same network without the 6-digit check, so that window ends here too.
+     */
+    async cancelPairing() {
       if (!pending) return;
-      const { roomId } = pending;
+      const { roomId, pairingCode } = pending;
       pending = null;
       if (!pairings.some((entry) => entry.roomId === roomId)) rooms.get(roomId)?.close();
+      try {
+        await pairing?.closeWindow?.(pairingCode);
+      } catch (error) {
+        log(`relay: could not close the pairing window: ${error?.message ?? error}`);
+      }
     },
 
     listPairings() {

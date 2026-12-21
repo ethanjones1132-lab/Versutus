@@ -18,6 +18,7 @@ import { createInitiatorChannel, createResponderChannel, FRAME_TRANSPORT } from 
 import { createTunnel, RELAY_HOST } from '../core/relay/tunnel.mjs';
 import { createRelayService, normalizeRelayUrl, pairingLink } from '../core/relay/service.mjs';
 import { createGate } from '../core/server.mjs';
+import { PairingStore } from '../core/pairing.mjs';
 import { parseRoute, MAX_FRAME_BYTES } from '../../relay/src/rules.mjs';
 import relayWorker, { Room } from '../../relay/src/worker.mjs';
 
@@ -522,7 +523,7 @@ function parseLink(link) {
   return { relayUrl: url.searchParams.get('r'), gatePublicKey: k, roomId: roomIdFor(k, p), code: url.searchParams.get('c') };
 }
 
-async function serviceFixture(t, { home } = {}) {
+async function serviceFixture(t, { home, pairing = { openWindow: async () => 'ABCD-2345' } } = {}) {
   const upstream = await upstreamServer();
   t.after(() => upstream.server.close());
   const relay = fakeRelay();
@@ -532,7 +533,7 @@ async function serviceFixture(t, { home } = {}) {
     home: dir,
     relayUrl: 'https://relay.example.workers.dev/',
     getPort: () => upstream.port,
-    pairing: { openWindow: async () => 'ABCD-2345' },
+    pairing,
     WebSocketImpl: relay.RelaySocket,
     log: (line) => logs.push(line),
   });
@@ -665,6 +666,33 @@ test('opening a pairing needs a running relay, and cancel closes the unpaired ro
   await until(() => !relay.rooms.get(target.roomId)?.gate, { what: 'room closed' });
   await service.stop();
   await assert.rejects(() => service.openPairing(), /not running/);
+});
+
+test('a relay pairing that is cancelled takes the code in its link with it', async (t) => {
+  const store = new PairingStore(join(await mkdtemp(join(tmpdir(), 'gate-window-')), 'pairing.json'));
+  const { service, relay } = await serviceFixture(t, { pairing: store });
+
+  // The code in the link also opens the direct route, so Cancel must end it.
+  const cancelled = parseLink((await service.openPairing()).link);
+  await service.cancelPairing();
+  assert.equal(await store.verifyCode(cancelled.code), false);
+  assert.equal(await store.isWindowOpen(), false);
+
+  // So must the third wrong code.
+  const guessed = parseLink((await service.openPairing()).link);
+  const phone = fakePhone(relay, guessed);
+  await until(() => service.pairingStatus()?.phone, { what: 'phone joined' });
+  const real = shortAuthenticationCode(phone.handshakeHash);
+  const wrong = real === '123456' ? '654321' : '123456';
+  for (let attempt = 0; attempt < 3; attempt += 1) await service.confirmPairing(wrong);
+  assert.equal(await store.verifyCode(guessed.code), false);
+  assert.equal(await store.isWindowOpen(), false);
+
+  // A window the operator opened since belongs to them, and stays.
+  await service.openPairing();
+  const theirs = await store.openWindow(60_000);
+  await service.cancelPairing();
+  assert.equal(await store.verifyCode(theirs), true);
 });
 
 test('a Gate keeps its relay key in the Gate home, never in the code folder', async (t) => {
