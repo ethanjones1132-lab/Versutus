@@ -10,6 +10,7 @@ A CLI environment is an optional execution attachment. It is not a provider and 
 | Claude Code | stream JSON, `2.1.x` | `--bare` is never used to scrape OAuth |
 | Hermes | ACP, `0.18.x` | Hermes is a gateway/agent/CLI, never an xAI provider |
 | OpenCode | ACP (`opencode acp`), `1.17.x`–`1.18.x` | JSON `run --format json` is machine-readable; never pass `--auto` |
+| Any ACP agent | `initialize` handshake, ACP protocol 1 | Record supplies `executable.args` (e.g. `--experimental-acp`); chat, sessions and permissions only (ADR 0017) |
 
 Unknown versions fail closed. Interactive-only operations require desktop presence and emit `terminal.chunk` text only.
 

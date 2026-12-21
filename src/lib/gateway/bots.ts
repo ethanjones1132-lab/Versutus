@@ -47,7 +47,7 @@ export type PublicBot = {
  * `hermes` covers absent/blank too: a Bot with no reported runtime is what a
  * Bot has always been (ADR 0016).
  */
-export type BotRuntimeFamily = 'hermes' | 'opencode' | 'claude-code' | 'codex' | 'other';
+export type BotRuntimeFamily = 'hermes' | 'opencode' | 'claude-code' | 'codex' | 'acp' | 'other';
 
 /** The family a runtime id belongs to, normalised for case and whitespace. */
 export function botRuntimeFamily(runtime?: string | null): BotRuntimeFamily {
@@ -56,6 +56,9 @@ export function botRuntimeFamily(runtime?: string | null): BotRuntimeFamily {
   if (id.startsWith('opencode')) return 'opencode';
   if (id.startsWith('claude')) return 'claude-code';
   if (id.startsWith('codex')) return 'codex';
+  // Any Agent Client Protocol agent (ADR 0017): the Gate reports
+  // `acp:<agent name>`, so the family is fixed and the name rides after it.
+  if (id.startsWith('acp:') || id === 'acp') return 'acp';
   return 'other';
 }
 
@@ -76,6 +79,8 @@ export function botRuntimeLabel(runtime?: string | null): string {
       return 'Claude Code';
     case 'codex':
       return 'Codex';
+    case 'acp':
+      return trimmed.slice(trimmed.indexOf(':') + 1).trim() || 'ACP agent';
     default:
       return trimmed;
   }
@@ -129,14 +134,14 @@ export function botHasHermesFeatures(runtime?: string | null): boolean {
 }
 
 /**
- * Whether this Bot's runtime lets the phone write it. Claude Code and Codex
- * Bots are fixed by the Gate (VS-093): the phone cannot create or edit them,
- * so the edit affordances hide rather than inviting a refusal. Hermes,
+ * Whether this Bot's runtime lets the phone write it. Claude Code, Codex and
+ * ACP agent Bots are fixed by the Gate (VS-093, ADR 0017): the phone cannot
+ * create or edit them, so the edit affordances hide rather than inviting a refusal. Hermes,
  * OpenCode and a runtime the app does not know keep the form they always had.
  */
 export function botRuntimeWritable(runtime?: string | null): boolean {
   const family = botRuntimeFamily(runtime);
-  return family !== 'claude-code' && family !== 'codex';
+  return family !== 'claude-code' && family !== 'codex' && family !== 'acp';
 }
 
 /**

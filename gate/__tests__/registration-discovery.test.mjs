@@ -65,7 +65,7 @@ test('providers.profiles.list advertises every shipped profile with a prefillabl
   }
 });
 
-test('environments.adapters.list advertises the CLI adapters, including opencode', async () => {
+test('environments.adapters.list advertises the CLI adapters, including opencode and acp', async () => {
   const gate = await makeGate();
   try {
     const { status, body } = await rpc(gate, 'environments.adapters.list');
@@ -73,8 +73,12 @@ test('environments.adapters.list advertises the CLI adapters, including opencode
     const adapters = body.result.adapters;
     assert.deepEqual(
       adapters.map((adapter) => adapter.adapterId).sort(),
-      ['claude-code', 'codex', 'hermes', 'opencode'],
+      ['acp', 'claude-code', 'codex', 'hermes', 'opencode'],
     );
+    const acp = adapters.find((adapter) => adapter.adapterId === 'acp');
+    assert.deepEqual(acp.protocols, ['acp']);
+    // ACP is chat only: no one-shot run operation every agent shares.
+    assert.deepEqual(acp.operations, []);
     const opencode = adapters.find((adapter) => adapter.adapterId === 'opencode');
     assert.equal(opencode.supportedCliVersions, '1.17.x-2.x');
     assert.deepEqual(opencode.protocols.sort(), ['acp', 'jsonl']);

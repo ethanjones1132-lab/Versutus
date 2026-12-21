@@ -15,7 +15,8 @@ export type EnvironmentSnapshot = {
   enabled: boolean;
   providerRefs: string[];
   state: string;
-  executable: { path: string };
+  /** `args` start a generic ACP agent in protocol mode (ADR 0017). */
+  executable: { path: string; args?: string[] };
   protocolPreference: string[];
   /** Version policy the adapter supplied at registration; absent on older Gates. */
   versionPolicy?: { supported?: string; adapterRevision?: string };

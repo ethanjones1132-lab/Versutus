@@ -288,7 +288,7 @@ export class CliEnvironmentService {
   async check(id) {
     const record = await this.require(id);
     const adapter = this.registry.get(record.adapterId);
-    const probe = await adapter.probe(record.executable.path);
+    const probe = await adapter.probe(record.executable.path, { record });
     const state = probe.state === 'ready' ? 'ready' : probe.state;
     // The manifest and the app's backend picker (backend-manager.describe())
     // read this Map for both the coarse state and the probed CLI version, so
@@ -425,7 +425,7 @@ export class CliEnvironmentService {
       throw error;
     }
     const adapter = this.registry.get(record.adapterId);
-    const probe = await adapter.probe(record.executable.path);
+    const probe = await adapter.probe(record.executable.path, { record });
     if (probe.state !== 'ready') {
       this.recordState(record.id, probe.state, probe);
       // A bare state word ("environment not_installed") reads as a mystery on

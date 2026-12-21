@@ -26,6 +26,13 @@ export type CreateEnvironmentInput = {
   label?: string;
   adapter: EnvironmentAdapter;
   executablePath: string;
+  /**
+   * Arguments that start a generic ACP agent in protocol mode, such as
+   * `--experimental-acp` or `acp` (ADR 0017). Only the `acp` adapter reads
+   * them; for every other adapter they are left off the record, because the
+   * Gate's schema refuses them there.
+   */
+  executableArgs?: string[];
   workspaceRoot: string;
   /** Gate providers this environment may route model calls through. */
   providerRefs?: string[];
@@ -55,7 +62,7 @@ export type EnvironmentRecord = {
   id: string;
   label: string;
   adapterId: string;
-  executable: { path: string };
+  executable: { path: string; args?: string[] };
   protocolPreference: string[];
   versionPolicy: { supported: string; adapterRevision: string };
   providerRefs: string[];
@@ -91,6 +98,21 @@ function normalizeCredentialBindings(bindings?: Record<string, string>): Record<
   return normalized;
 }
 
+/** The start arguments a record may carry: ACP only, blanks dropped. */
+function acpArgs(input: CreateEnvironmentInput): string[] {
+  if (input.adapter.adapterId !== 'acp') return [];
+  return (input.executableArgs ?? []).map((arg) => arg.trim()).filter((arg) => arg.length > 0);
+}
+
+/**
+ * Split what the operator typed into arguments. Whitespace separates them;
+ * there is no shell, so quotes are not interpreted — an argument with a space
+ * in it is not expressible here, which no ACP flag needs.
+ */
+export function parseExecutableArgs(text: string): string[] {
+  return text.split(/\s+/).filter((arg) => arg.length > 0);
+}
+
 /**
  * Build the CLI environment record from an adapter choice. Version policy and
  * protocol preference come from the adapter itself, so an operator never has to
@@ -120,7 +142,10 @@ export function buildEnvironmentRecord(input: CreateEnvironmentInput): Environme
     id: input.id,
     label: input.label?.trim() || input.id,
     adapterId: input.adapter.adapterId,
-    executable: { path: input.executablePath.trim() },
+    executable: {
+      path: input.executablePath.trim(),
+      ...(acpArgs(input).length > 0 ? { args: acpArgs(input) } : {}),
+    },
     protocolPreference: input.adapter.protocols,
     versionPolicy: {
       supported: input.adapter.supportedCliVersions,
@@ -166,6 +191,7 @@ export function snapshotToEditInput(environment: EnvironmentSnapshot): CreateEnv
       operations: [],
     },
     executablePath: environment.executable.path,
+    ...(environment.executable.args?.length ? { executableArgs: [...environment.executable.args] } : {}),
     workspaceRoot: environment.workspacePolicy.defaultRoot,
     providerRefs: [...environment.providerRefs],
     // Only when the snapshot actually reports bindings. An older Gate omits

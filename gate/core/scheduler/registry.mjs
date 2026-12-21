@@ -1,6 +1,6 @@
 import { createRoutineScheduler } from './index.mjs';
 
-export const SCHEDULED_ADAPTERS = new Set(['claude-code', 'codex', 'opencode']);
+export const SCHEDULED_ADAPTERS = new Set(['claude-code', 'codex', 'opencode', 'acp']);
 
 /**
  * Owns Gate-scheduled routines without coupling them to backend startup.

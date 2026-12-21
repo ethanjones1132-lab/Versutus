@@ -55,7 +55,7 @@ export function createStdioServer({
       ? await buildEnvironment({ record, credentials })
       : { ...process.env, ...credentials };
 
-    const spawned = spawnImpl(command, [...prefix, ...descriptor.args()], {
+    const spawned = spawnImpl(command, [...prefix, ...descriptor.args(record)], {
       cwd: record.workspacePolicy?.defaultRoot,
       env,
       windowsHide: true,
@@ -105,8 +105,9 @@ export function createStdioServer({
       // Nothing to handshake against: give the spawn one turn to report itself,
       // which is when Node delivers 'error'.
       : new Promise((resolve) => { setImmediate(resolve); });
+    let handshakeResult = null;
     try {
-      await Promise.race([ready, failed]);
+      handshakeResult = (await Promise.race([ready, failed])) ?? null;
     } catch (error) {
       // A handshake that fails or times out leaves behind a child nothing can
       // reach: `handle` was never assigned, so the next ensureRunning() spawns
@@ -119,7 +120,7 @@ export function createStdioServer({
       throw spawnFailure ?? error;
     }
 
-    handle = { rpc, attached: false, transport: 'stdio', generation };
+    handle = { rpc, attached: false, transport: 'stdio', generation, handshakeResult };
     return handle;
   }
 

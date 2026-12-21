@@ -1,5 +1,6 @@
 import { createNativeServer } from './native-server.mjs';
 import { createStdioServer } from './stdio-server.mjs';
+import { answerAcpServerRequest } from './acp-permissions.mjs';
 import { isApprovalRequest } from './backends/codex.mjs';
 import { createPermissionBridge } from './claude-permissions.mjs';
 import { createOpenCodePermissionBridge } from './opencode-permissions.mjs';
@@ -246,6 +247,15 @@ export function createBackendManager({
         ...(isStdio ? {
           onNotification: (message) => fanOut(environmentId, message),
           onServerRequest: async ({ method, params = {} } = {}) => {
+            // An ACP agent asks in its own protocol's words (ADR 0017).
+            if (record.adapterId === 'acp') {
+              return answerAcpServerRequest({ method, params }, {
+                approvals,
+                environmentId: record.id,
+                timeoutMs: approvalTimeoutMs,
+                announce: (payload) => fanOut(environmentId, { method: 'versutus/approval', params: payload }),
+              });
+            }
             const threadId = typeof params.threadId === 'string' ? params.threadId : null;
             const voice = threadId && codexVoiceTurns.get(environmentId)?.get(threadId);
             const accepts = !Array.isArray(params.availableDecisions)
@@ -382,6 +392,10 @@ export function createBackendManager({
       ? adapter.createBackend({
           rpc: handle.rpc,
           cwd: record.workspacePolicy?.defaultRoot,
+          // An ACP backend names its Bot after the record and reads the
+          // agent's capabilities from its handshake; Codex ignores both.
+          record,
+          agentInfo: handle.handshakeResult ?? null,
           // One connection multiplexes every thread, so the backend needs the
           // raw stream to await its own turn.
           subscribe: (handler) => subscribe(environmentId, handler),

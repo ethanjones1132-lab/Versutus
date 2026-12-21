@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { Button, Card, Chip, Text, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
-import type { CreateEnvironmentInput } from '@/lib/gateway/environment-client';
+import { parseExecutableArgs, type CreateEnvironmentInput } from '@/lib/gateway/environment-client';
 import type { EnvironmentAdapter } from '@/lib/gateway/environment-types';
 import type { ProviderSnapshot } from '@/lib/gateway/provider-types';
 
@@ -40,6 +40,9 @@ export function EnvironmentRegistrationForm({
   const [id, setId] = useState(initial?.id ?? '');
   const [label, setLabel] = useState(initial?.label ?? '');
   const [executablePath, setExecutablePath] = useState(initial?.executablePath ?? '');
+  const [executableArgsText, setExecutableArgsText] = useState(
+    initial?.executableArgs?.join(' ') ?? '',
+  );
   const [workspaceRoot, setWorkspaceRoot] = useState(initial?.workspaceRoot ?? '');
   const [providerRefs, setProviderRefs] = useState<string[]>(initial?.providerRefs ?? []);
   // Kept as text so an in-progress edit is never a hidden invalid number; the
@@ -176,6 +179,21 @@ export function EnvironmentRegistrationForm({
             onChangeText={setExecutablePath}
             placeholder="C:\\Users\\you\\AppData\\Roaming\\npm\\…\\opencode.exe"
           />
+          {adapter.adapterId === 'acp' ? (
+            <>
+              <Text variant="caption">Arguments that start it in ACP mode</Text>
+              <TextField
+                value={executableArgsText}
+                onChangeText={setExecutableArgsText}
+                placeholder="--experimental-acp"
+              />
+              <Text variant="caption">
+                Any Agent Client Protocol agent works here: for example Gemini CLI with
+                --experimental-acp, or Goose with acp. The Gate checks the agent answers the
+                protocol each time it starts it.
+              </Text>
+            </>
+          ) : null}
           <Text variant="caption">Workspace root — the only folder this CLI may read</Text>
           <TextField
             value={workspaceRoot}
@@ -287,6 +305,9 @@ export function EnvironmentRegistrationForm({
               label,
               adapter,
               executablePath,
+              ...(adapter.adapterId === 'acp'
+                ? { executableArgs: parseExecutableArgs(executableArgsText) }
+                : {}),
               workspaceRoot,
               providerRefs,
               ...(credentialBindings !== undefined ? { credentialBindings } : {}),

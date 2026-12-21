@@ -2,7 +2,7 @@ import { isValidRecordId, RECORD_ID_MESSAGE } from '../record-id.mjs';
 
 const SCHEMA_VERSION = 1;
 const KIND = 'cli-environment';
-const ADAPTERS = new Set(['hermes', 'codex', 'claude-code', 'opencode']);
+const ADAPTERS = new Set(['hermes', 'codex', 'claude-code', 'opencode', 'acp']);
 const PROTOCOLS = new Set(['acp', 'mcp', 'app_server', 'jsonl', 'conpty']);
 const SANDBOXES = new Set(['read_only', 'workspace_write', 'isolated_worktree']);
 const STARTUPS = new Set(['on_demand', 'persistent']);
@@ -39,6 +39,28 @@ const FORBIDDEN = new Set([
   'auth',
   'registration',
 ]);
+
+const MAX_EXECUTABLE_ARGS = 32;
+const MAX_EXECUTABLE_ARG_LENGTH = 512;
+
+function validateExecutableArgs(args, adapterId, errors) {
+  if (adapterId !== 'acp') {
+    err(errors, 'executable.args', 'is only read by the acp adapter');
+    return;
+  }
+  if (!Array.isArray(args) || args.length > MAX_EXECUTABLE_ARGS) {
+    err(errors, 'executable.args', `must be an array of at most ${MAX_EXECUTABLE_ARGS} strings`);
+    return;
+  }
+  args.forEach((arg, index) => {
+    // Arguments go to spawn() as an argv array, never through a shell, so the
+    // only characters that cannot be passed through honestly are NUL and line
+    // breaks (Windows quoting and log lines both mangle them).
+    if (typeof arg !== 'string' || arg.length === 0 || arg.length > MAX_EXECUTABLE_ARG_LENGTH || /[\0\r\n]/.test(arg)) {
+      err(errors, `executable.args[${index}]`, `must be a non-empty single-line string of at most ${MAX_EXECUTABLE_ARG_LENGTH} characters`);
+    }
+  });
+}
 
 function err(errors, field, message) {
   errors.push({ field, message });
@@ -125,8 +147,15 @@ export function validateCliEnvironmentRegistration(value) {
   }
 
   if (requireObject(value.executable, 'executable', errors)) {
-    rejectUnknown(value.executable, new Set(['path', 'expectedPublisher']), 'executable', errors);
+    rejectUnknown(value.executable, new Set(['path', 'expectedPublisher', 'args']), 'executable', errors);
     requirePath(value.executable.path, 'executable.path', errors);
+    // The arguments that start an ACP agent in protocol mode (`acp`,
+    // `--experimental-acp`). Only the generic ACP adapter reads them: every
+    // other adapter knows its own CLI's argv, so a record that passes some is
+    // refused rather than silently ignored.
+    if (value.executable.args !== undefined) {
+      validateExecutableArgs(value.executable.args, value.adapterId, errors);
+    }
     if (value.executable.expectedPublisher !== undefined) {
       requireString(value.executable.expectedPublisher, 'executable.expectedPublisher', errors);
     }
