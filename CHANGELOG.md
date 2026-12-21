@@ -21,6 +21,10 @@ Entries are written for the person using the app. The commit history holds the r
   runtimes keep no per-session diff, so the Gate reads the agent folder's uncommitted changes from
   git (edited, added, deleted, renamed and new files, with binaries marked) and the app labels the
   review as the folder's. git runs with repository-configured helper programs turned off.
+- The Shell tab is a real terminal when the PC can run one: full-screen programs like vim, htop
+  and an agent's own TUI work, with colour, a cursor, resizing to fit the phone, scrollback, and a
+  key bar for Esc, Ctrl, Tab and the arrows. Run `npm install` in the repo to add the two optional
+  packages; without them the Shell tab keeps its line mode (ADR 0019).
 
 ## [1.0.0]
 

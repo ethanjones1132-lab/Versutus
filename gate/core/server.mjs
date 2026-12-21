@@ -9,6 +9,7 @@ import { buildInstanceHandlers } from './capabilities/dispatch.mjs';
 import { createRegistryMethods } from './capabilities/registry-methods.mjs';
 import { createGatewayMethods } from './capabilities/gateway-methods.mjs';
 import { createTerminalSessions } from './cli-environments/terminal.mjs';
+import { createPtySessions, loadPtyRuntime } from './cli-environments/pty-terminal.mjs';
 import { getSecret } from './capabilities/secrets.mjs';
 import { buildManifest } from './manifest.mjs';
 import { tailnetIpv4FromInterfaces } from './reachability.mjs';
@@ -1768,6 +1769,9 @@ export async function createGate(config = {}) {
     environmentRegistry: injectedRegistry,
     backendServerFactory,
     terminalSessions: injectedTerminalSessions,
+    // A real terminal (pty-terminal.mjs). Tests inject one; otherwise it is
+    // built on first use when the optional packages are installed.
+    ptySessions: injectedPtySessions,
     pushFetch,
     // Bounds the three things that cannot be inferred from a socket: how long a
     // detached turn may go without producing anything, how long it may run
@@ -2132,6 +2136,16 @@ export async function createGate(config = {}) {
   // Shell sessions for the app's Shell tab. See terminal.mjs for why this is a
   // piped shell rather than a PTY — it is what this client actually consumes.
   const terminalSessions = injectedTerminalSessions ?? createTerminalSessions();
+  // A real terminal when the phone asks for one and the optional packages are
+  // installed; null otherwise, and the Shell tab stays in line mode.
+  let ptySessionsPromise = injectedPtySessions !== undefined ? Promise.resolve(injectedPtySessions) : null;
+  const ptySessions = () => {
+    ptySessionsPromise ??= loadPtyRuntime().then((runtime) => (runtime ? createPtySessions({ runtime }) : null));
+    return ptySessionsPromise;
+  };
+  let livePtySessions = injectedPtySessions ?? null;
+  /** The session for an id, whichever kind it is. */
+  const anyTerminalSession = (sid) => terminalSessions.get(sid) ?? livePtySessions?.get(sid) ?? null;
   // Open SSE responses, tracked so shutdown can end them. `server.close()`
   // waits for in-flight connections, and a terminal stream never finishes on
   // its own — without this a Gate with the Shell tab open cannot shut down.
@@ -3091,6 +3105,8 @@ export async function createGate(config = {}) {
         (pathname === '/v1/toolsets' && method === 'GET') ||
         (pathname === '/v1/terminal/stream' && method === 'GET') ||
         (pathname === '/v1/terminal/input' && method === 'POST') ||
+        (pathname === '/v1/terminal/resize' && method === 'POST') ||
+        (pathname === '/v1/terminal/history' && method === 'GET') ||
         (pathname === '/v1/skills' && method === 'GET') ||
         (pathname === '/v1/bots' && method === 'GET') ||
         (pathname === '/v1/bots' && method === 'POST') ||
@@ -4103,10 +4119,8 @@ export async function createGate(config = {}) {
         return;
       }
 
-      // Shell. The stream is the session: SSE out, POST in. There is no
-      // /resize — the client never called it, and a route that accepts
-      // dimensions nothing can apply is the dead-config shape this codebase
-      // keeps finding. Restore it alongside a real PTY, not before.
+      // Shell. The stream is the session: SSE out, POST in. Line mode has no
+      // size; a real terminal (mode=pty) takes /resize and /history.
       if (pathname === '/v1/terminal/stream' && method === 'GET') {
         // A shell runs a process on the host, so the scope check above has
         // already refused a grant paired without `terminal:use`.
@@ -4119,13 +4133,27 @@ export async function createGate(config = {}) {
           res.write(`data: ${data}\n\n`);
         };
         let session;
+        // `mode=pty` asks for a real terminal; a Gate without the optional
+        // packages answers in line mode and says so, so an older app and a
+        // newer one both get a working shell.
+        const wantsPty = url.searchParams.get('mode') === 'pty';
+        const pty = wantsPty ? await ptySessions() : null;
+        if (pty) livePtySessions = pty;
         try {
-          session = terminalSessions.open({
-            owner: callerId,
-            onChunk: (text) => send(null, Buffer.from(text, 'utf8').toString('base64')),
-            onExit: (code) => { send('exit', JSON.stringify({ code })); res.end(); },
-            onError: (message) => { send('error', JSON.stringify({ error: message })); res.end(); },
-          });
+          session = pty
+            ? pty.open({
+              owner: callerId,
+              cols: url.searchParams.get('cols'),
+              rows: url.searchParams.get('rows'),
+              onFrame: (frame) => send('screen', JSON.stringify(frame)),
+              onExit: (code) => { send('exit', JSON.stringify({ code })); res.end(); },
+            })
+            : terminalSessions.open({
+              owner: callerId,
+              onChunk: (text) => send(null, Buffer.from(text, 'utf8').toString('base64')),
+              onExit: (code) => { send('exit', JSON.stringify({ code })); res.end(); },
+              onError: (message) => { send('error', JSON.stringify({ error: message })); res.end(); },
+            });
         } catch (error) {
           // The client reads an `error` field on the session event as a failed
           // open, so a refusal arrives as a message rather than a dead stream.
@@ -4133,7 +4161,11 @@ export async function createGate(config = {}) {
           res.end();
           return;
         }
-        send('session', JSON.stringify({ sid: session.sid }));
+        send('session', JSON.stringify(pty
+          ? { sid: session.sid, mode: 'pty', cols: session.cols, rows: session.rows }
+          // A phone that did not ask for a real terminal gets exactly the
+          // event it always got.
+          : { sid: session.sid, ...(wantsPty ? { mode: 'line', reason: 'pty_unavailable' } : {}) }));
         terminalStreams.add(res);
         // TCP keepalive is what finds a half-open socket that never FINs
         // (locked phone, dropped Tailscale) — Node's HTTP server has no idle
@@ -4149,9 +4181,36 @@ export async function createGate(config = {}) {
         return;
       }
 
+      if ((pathname === '/v1/terminal/resize' && method === 'POST') || (pathname === '/v1/terminal/history' && method === 'GET')) {
+        const body = method === 'POST' ? ((await readJsonBody(req, { maxBytes: AUTH_MAX_BODY_BYTES })) ?? {}) : {};
+        const sid = method === 'POST' ? body.sid : url.searchParams.get('sid');
+        const session = livePtySessions?.get(sid) ?? null;
+        // Line-mode shells have no size or scrollback, and a session the
+        // caller does not own reads as missing, as for input.
+        if (!session || (session.owner !== null && session.owner !== callerId)) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: `unknown terminal session "${sid ?? ''}"`, code: 'unknown_session' } }));
+          return;
+        }
+        try {
+          if (method === 'POST') {
+            const size = session.resize(body.cols, body.rows);
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true, ...size }));
+          } else {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ lines: session.history(url.searchParams.get('limit') ?? 500) }));
+          }
+        } catch {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: `unknown terminal session "${sid ?? ''}"`, code: 'unknown_session' } }));
+        }
+        return;
+      }
+
       if (pathname === '/v1/terminal/input' && method === 'POST') {
         const body = (await readJsonBody(req, { maxBytes: AUTH_MAX_BODY_BYTES })) ?? {};
-        const session = terminalSessions.get(body.sid);
+        const session = anyTerminalSession(body.sid);
         if (session && session.owner !== null && session.owner !== callerId) {
           // Answer as if it does not exist: confirming the id to a caller that
           // does not own it leaks which sessions are live.
@@ -5700,6 +5759,7 @@ export async function createGate(config = {}) {
       // Kill any live shells before the listener goes away, or they outlive it,
       // and end their streams or `server.close()` waits on them forever.
       terminalSessions.closeAll();
+      livePtySessions?.closeAll();
       for (const stream of [...terminalStreams]) {
         terminalStreams.delete(stream);
         try { stream.end(); } catch { /* already gone */ }

@@ -4,6 +4,10 @@ import { randomUUID } from 'node:crypto';
 /**
  * Shell sessions for the app's Shell tab.
  *
+ * Line mode. A phone that asks for `mode=pty` gets a real terminal instead
+ * when the optional packages are installed (pty-terminal.mjs, ADR 0019); this
+ * stays for older apps and for a Gate without them.
+ *
  * Deliberately not a PTY. `gate/package.json` has no dependencies and node-pty
  * is a native module needing a C++ toolchain, but the stronger reason is that
  * the client does not want one: the app renders output as a list of lines

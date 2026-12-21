@@ -11,6 +11,7 @@ import { GatewayCommandPanel } from '@/components/gateway/gateway-command-panel'
 import { CommandLogSheet } from '@/components/terminal/command-log-sheet';
 import { CommandResultView } from '@/components/terminal/command-result-view';
 import { TerminalModePicker, type TerminalMode } from '@/components/terminal/mode-picker';
+import { FullTerminal, initialTerminalSize } from '@/components/terminal/full-terminal';
 import { TerminalOutput } from '@/components/terminal/terminal-output';
 import {
   AppHeader,
@@ -39,7 +40,14 @@ import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { appendTerminalChunk, type TerminalLine } from '@/lib/terminal/output';
 import { ansiPlainText } from '@/lib/terminal/ansi';
-import { openTerminalSession, sendTerminalInput, type TerminalSession } from '@/lib/terminal/client';
+import {
+  fetchTerminalHistory,
+  openTerminalSession,
+  resizeTerminal,
+  sendTerminalInput,
+  type TerminalSession,
+} from '@/lib/terminal/client';
+import { applyFrame, emptyScreen, rowText, type ScreenModel } from '@/lib/terminal/screen';
 import { describeShellUnavailable, resolveShellSupport } from '@/lib/terminal/shell-support';
 import { terminalKeyboardBehavior } from '@/lib/terminal/keyboard-behavior';
 import { terminalRpcContentPaddingBottom } from '@/lib/terminal/rpc-insets';
@@ -78,6 +86,13 @@ export function TerminalScreen() {
   const [terminalError, setTerminalError] = useState<string | null>(null);
   const [lastFailedCommand, setLastFailedCommand] = useState<GatewayCommand | null>(null);
   const [terminalConnected, setTerminalConnected] = useState(false);
+  // A real terminal (`pty`) when the PC can run one; line mode otherwise.
+  const [shellKind, setShellKind] = useState<'pty' | 'line' | null>(null);
+  const [screen, setScreen] = useState<ScreenModel>(() => emptyScreen());
+  // Keystrokes typed while one send is on the wire go out together in the next,
+  // so fast typing never fills the input queue and order is kept.
+  const keyBufferRef = useRef('');
+  const keySendingRef = useRef(false);
   const [runningCommandId, setRunningCommandId] = useState<string | null>(null);
   const [commandLog, setCommandLog] = useState('');
   const [logSheetVisible, setLogSheetVisible] = useState(false);
@@ -106,12 +121,18 @@ export function TerminalScreen() {
     setTerminalLines([]);
     setTerminalError(null);
     setTerminalConnected(false);
+    setShellKind(null);
+    // A first guess at the size; the view sends the size it really has once
+    // it is laid out.
+    const initialSize = initialTerminalSize();
+    setScreen(emptyScreen(initialSize.cols, initialSize.rows));
 
     try {
       const session = await openTerminalSession(
         activeGateway.url,
         {
           onOutput: appendOutput,
+          onScreen: (frame) => setScreen((previous) => applyFrame(previous, frame)),
           onError: (message) => {
             setTerminalError(message);
             setTerminalConnected(false);
@@ -128,6 +149,7 @@ export function TerminalScreen() {
           },
         },
         activeGateway.token,
+        { pty: initialSize },
       );
       if (pendingStartRef.current !== token) {
         // Superseded while the open was pending: this start no longer owns the
@@ -136,6 +158,7 @@ export function TerminalScreen() {
         return;
       }
       sessionRef.current = session;
+      setShellKind(session.mode);
       setTerminalConnected(true);
       await haptics.success();
     } catch (error) {
@@ -176,11 +199,62 @@ export function TerminalScreen() {
   // to the clipboard as plain text (ANSI stripped), with a copied flash.
   const copyTerminalOutput = useCallback(async () => {
     await haptics.success();
-    await Clipboard.setStringAsync(terminalLines.map((line) => ansiPlainText(line.text)).join('\n'));
+    await Clipboard.setStringAsync(shellKind === 'pty'
+      ? screen.lines.map(rowText).join('\n').replace(/\s+$/, '')
+      : terminalLines.map((line) => ansiPlainText(line.text)).join('\n'));
     setOutputCopied(true);
     if (outputCopiedResetRef.current) clearTimeout(outputCopiedResetRef.current);
     outputCopiedResetRef.current = setTimeout(() => setOutputCopied(false), 2000);
-  }, [terminalLines]);
+  }, [screen, shellKind, terminalLines]);
+
+  const flushKeys = useCallback(async () => {
+    const gateway = activeGateway;
+    if (keySendingRef.current || !keyBufferRef.current || !gateway) return;
+    keySendingRef.current = true;
+    try {
+      while (keyBufferRef.current) {
+        const session = sessionRef.current;
+        if (!session) {
+          keyBufferRef.current = '';
+          break;
+        }
+        const data = keyBufferRef.current;
+        keyBufferRef.current = '';
+        try {
+          await sendTerminalInput(gateway.url, session.sid, data, gateway.token);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          setTerminalError(message);
+          if (message.includes('404')) {
+            sessionRef.current = null;
+            setTerminalConnected(false);
+          }
+          keyBufferRef.current = '';
+        }
+      }
+    } finally {
+      keySendingRef.current = false;
+    }
+  }, [activeGateway]);
+
+  const sendKeys = useCallback((data: string) => {
+    keyBufferRef.current += data;
+    void flushKeys();
+  }, [flushKeys]);
+
+  const resizeShell = useCallback((cols: number, rows: number) => {
+    const session = sessionRef.current;
+    const gateway = activeGateway;
+    if (!session || session.mode !== 'pty' || !gateway) return;
+    resizeTerminal(gateway.url, session.sid, cols, rows, gateway.token).catch(() => undefined);
+  }, [activeGateway]);
+
+  const loadShellHistory = useCallback(async () => {
+    const session = sessionRef.current;
+    const gateway = activeGateway;
+    if (!session || !gateway) return [];
+    return fetchTerminalHistory(gateway.url, session.sid, gateway.token);
+  }, [activeGateway]);
 
   const sendToTerminal = useCallback(async () => {
     const session = sessionRef.current;
@@ -353,6 +427,9 @@ export function TerminalScreen() {
                 backgroundColor: tokens.backgroundInset,
                 borderColor: tokens.border,
               },
+              // A real terminal draws its own screen below; the pane keeps
+              // only its status line.
+              shellKind === 'pty' ? styles.terminalPaneBanner : null,
             ]}>
             <View style={[styles.terminalBanner, { borderBottomColor: tokens.border }]}>
               <View
@@ -379,10 +456,20 @@ export function TerminalScreen() {
                 </Text>
               </Pressable>
             </View>
-            <TerminalOutput lines={terminalLines} onScroll={onScroll} />
+            {shellKind === 'pty' ? null : <TerminalOutput lines={terminalLines} onScroll={onScroll} />}
           </View>
 
-          {(() => {
+          {shellKind === 'pty' ? (
+            <View style={styles.fullTerminal}>
+              <FullTerminal
+                screen={screen}
+                connected={terminalConnected}
+                onKeys={sendKeys}
+                onResize={resizeShell}
+                loadHistory={loadShellHistory}
+              />
+            </View>
+          ) : (() => {
             const terminalComposerInner = (
               <ComposerKeyboardLift>
                 {inputHistory.length > 0 ? (
@@ -490,6 +577,8 @@ export function TerminalScreen() {
 }
 
 const styles = StyleSheet.create({
+  fullTerminal: { flex: 1, minHeight: 240, paddingHorizontal: Spacing.four, paddingTop: Spacing.two, paddingBottom: Spacing.two },
+  terminalPaneBanner: { flex: 0, minHeight: 0 },
   headerKicker: {
     flexShrink: 1,
   },

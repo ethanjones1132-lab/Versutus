@@ -2,6 +2,7 @@ import { sanitizeHeaderValue } from '@/lib/gateway/http-transport';
 import { withHostLookupRetry } from '@/lib/gateway/host-lookup';
 import { httpToWsBase } from '@/lib/gateway/url';
 import { streamingFetch } from '@/lib/net/streaming-fetch';
+import type { ScreenFrame, ScreenRun } from '@/lib/terminal/screen';
 import { parseTerminalSseEvent, type TerminalSseFrame } from '@/lib/terminal/sse';
 
 const TERMINAL_INPUT_TIMEOUT_MS = 15_000;
@@ -39,11 +40,17 @@ function queueKey(gatewayWsUrl: string, sid: string): string {
 
 export type TerminalSession = {
   sid: string;
+  /** `pty`: a real terminal that sends screen frames; `line`: piped lines. */
+  mode: 'pty' | 'line';
+  /** Why a real terminal was asked for and line mode came back. */
+  fallbackReason?: string;
   close: () => void;
 };
 
 type TerminalHandlers = {
   onOutput: (chunk: string) => void;
+  /** Screen frames, when the session is a real terminal. */
+  onScreen?: (frame: ScreenFrame) => void;
   onError: (message: string) => void;
   onExit: (code: number) => void;
   onClose: () => void;
@@ -69,17 +76,22 @@ function parseSseChunk(buffer: string): { events: TerminalSseFrame[]; rest: stri
   return { events, rest };
 }
 
+type SessionInfo = { sid: string; mode: 'pty' | 'line'; reason?: string };
+
 function handleSseEvent(
   evt: TerminalSseFrame,
   handlers: TerminalHandlers,
-  setSid: (sid: string) => void,
+  setSid: (info: SessionInfo) => void,
 ) {
   const action = parseTerminalSseEvent(evt);
   switch (action.kind) {
     case 'skip':
       return;
     case 'sid':
-      setSid(action.sid);
+      setSid({ sid: action.sid, mode: action.mode, ...(action.mode === 'line' && action.reason ? { reason: action.reason } : {}) });
+      return;
+    case 'screen':
+      handlers.onScreen?.(action.frame);
       return;
     case 'error':
       handlers.onError(action.message);
@@ -106,12 +118,20 @@ export async function openTerminalSession(
   gatewayWsUrl: string,
   handlers: TerminalHandlers,
   token?: string,
+  options: { pty?: { cols: number; rows: number } } = {},
 ): Promise<TerminalSession> {
   const httpBase = httpToWsBase(gatewayWsUrl).replace(/^wss:/, "https://").replace(/^ws:/, "http://");
-  const streamUrl = `${httpBase}/v1/terminal/stream`;
+  const query = options.pty
+    ? `?mode=pty&cols=${Math.round(options.pty.cols)}&rows=${Math.round(options.pty.rows)}`
+    : '';
+  const streamUrl = `${httpBase}/v1/terminal/stream${query}`;
   let sid = '';
-  const setSid = (value: string) => {
-    sid = value;
+  let mode: 'pty' | 'line' = 'line';
+  let fallbackReason: string | undefined;
+  const setSid = (info: SessionInfo) => {
+    sid = info.sid;
+    mode = info.mode;
+    fallbackReason = info.reason;
   };
 
   const controller = new AbortController();
@@ -131,6 +151,7 @@ export async function openTerminalSession(
 
   const pumpHandlers: TerminalHandlers = {
     onOutput: handlers.onOutput,
+    onScreen: handlers.onScreen,
     onError: (message) => {
       reported = true;
       handlers.onError(message);
@@ -174,6 +195,8 @@ export async function openTerminalSession(
 
   return {
     sid,
+    mode,
+    ...(fallbackReason ? { fallbackReason } : {}),
     close: () => {
       closed = true;
       controller.abort();
@@ -320,4 +343,29 @@ async function dispatchTerminalInput(
       // cancel threw synchronously; there is nothing left to release.
     }
   }
+}
+
+function httpBaseOf(gatewayWsUrl: string): string {
+  return httpToWsBase(gatewayWsUrl).replace(/^wss:/, 'https://').replace(/^ws:/, 'http://');
+}
+
+/** Tell a real terminal its new size; the next screen frame is a full one. */
+export async function resizeTerminal(gatewayWsUrl: string, sid: string, cols: number, rows: number, token?: string): Promise<void> {
+  const response = await fetch(`${httpBaseOf(gatewayWsUrl)}/v1/terminal/resize`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({ sid, cols: Math.round(cols), rows: Math.round(rows) }),
+  });
+  if (!response.ok) throw new Error(`Terminal resize failed (${response.status})`);
+}
+
+/** Rows that scrolled off the top of a real terminal, oldest first. */
+export async function fetchTerminalHistory(gatewayWsUrl: string, sid: string, token?: string, limit = 500): Promise<ScreenRun[][]> {
+  const response = await fetch(
+    `${httpBaseOf(gatewayWsUrl)}/v1/terminal/history?sid=${encodeURIComponent(sid)}&limit=${Math.round(limit)}`,
+    { headers: authHeaders(token) },
+  );
+  if (!response.ok) throw new Error(`Terminal history failed (${response.status})`);
+  const body = (await response.json()) as { lines?: unknown };
+  return Array.isArray(body.lines) ? (body.lines as ScreenRun[][]) : [];
 }

@@ -47,6 +47,8 @@ test('a well-formed session frame still yields the sid', () => {
   expect(parseTerminalSseEvent({ event: 'session', data: '{"sid":"sid-1"}' })).toEqual({
     kind: 'sid',
     sid: 'sid-1',
+    // An older Gate names no mode: that is line mode.
+    mode: 'line',
   });
 });
 
@@ -103,6 +105,8 @@ test('a skip does not prevent the next well-formed frame from applying', () => {
   expect(parseTerminalSseEvent({ event: 'session', data: '{"sid":"sid-2"}' })).toEqual({
     kind: 'sid',
     sid: 'sid-2',
+    // An older Gate names no mode: that is line mode.
+    mode: 'line',
   });
 });
 

@@ -2176,6 +2176,80 @@ test('the stream hands back a session id, then relays output the client can deco
   }
 });
 
+function fakePty() {
+  const terminal = fakeTerminal();
+  const open = terminal.open.bind(terminal);
+  terminal.open = (handlers) => {
+    const session = open(handlers);
+    session.mode = 'pty';
+    session.cols = Number(handlers.cols) || 80;
+    session.rows = Number(handlers.rows) || 24;
+    session.resize = (cols, rows) => { session.cols = cols; session.rows = rows; return { cols, rows }; };
+    session.history = () => [[{ t: 'older line' }]];
+    return session;
+  };
+  return terminal;
+}
+
+test('a phone asking for a real terminal gets screen frames, resize and scrollback', async () => {
+  const pty = fakePty();
+  const { gate } = await makeGate({ gateOptions: { ptySessions: pty } });
+  const base = `http://127.0.0.1:${gate.port}`;
+  let stream;
+  try {
+    const response = await fetch(`${base}/v1/terminal/stream?mode=pty&cols=100&rows=30`, { headers: auth(gate) });
+    stream = sseReader(response);
+    const opened = JSON.parse(frameData(await stream.next()));
+    assert.deepEqual(opened, { sid: 'sid-1', mode: 'pty', cols: 100, rows: 30 });
+
+    pty.opened[0].handlers.onFrame({ full: true, cols: 100, rows: 30, cursor: { x: 2, y: 0, visible: true }, lines: [{ y: 0, runs: [{ t: '$ ' }] }], alt: 0 });
+    const screen = await stream.next();
+    assert.match(screen, /^event: screen/m);
+    assert.equal(JSON.parse(frameData(screen)).lines[0].runs[0].t, '$ ');
+
+    const resized = await fetch(`${base}/v1/terminal/resize`, {
+      method: 'POST', headers: auth(gate), body: JSON.stringify({ sid: 'sid-1', cols: 60, rows: 20 }),
+    });
+    assert.deepEqual(await resized.json(), { ok: true, cols: 60, rows: 20 });
+
+    const history = await fetch(`${base}/v1/terminal/history?sid=sid-1`, { headers: auth(gate) });
+    assert.deepEqual(await history.json(), { lines: [[{ t: 'older line' }]] });
+
+    const keys = await fetch(`${base}/v1/terminal/input`, {
+      method: 'POST', headers: auth(gate), body: JSON.stringify({ sid: 'sid-1', data: '\u001b[A' }),
+    });
+    assert.equal(keys.status, 200);
+    assert.deepEqual(pty.opened[0].written, ['\u001b[A']);
+
+    const unknown = await fetch(`${base}/v1/terminal/resize`, {
+      method: 'POST', headers: auth(gate), body: JSON.stringify({ sid: 'nope', cols: 60, rows: 20 }),
+    });
+    assert.equal(unknown.status, 404);
+  } finally {
+    await stream?.cancel();
+    await gate.close();
+  }
+  assert.equal(pty.opened[0].closed, true, 'the terminal ends with its stream');
+});
+
+test('a Gate without the terminal packages answers a real-terminal request in line mode and says why', async () => {
+  const terminal = fakeTerminal();
+  const { gate } = await makeGate({ terminalSessions: terminal, gateOptions: { ptySessions: null } });
+  let stream;
+  try {
+    const response = await fetch(`http://127.0.0.1:${gate.port}/v1/terminal/stream?mode=pty`, { headers: auth(gate) });
+    stream = sseReader(response);
+    assert.deepEqual(JSON.parse(frameData(await stream.next())), { sid: 'sid-1', mode: 'line', reason: 'pty_unavailable' });
+    const resize = await fetch(`http://127.0.0.1:${gate.port}/v1/terminal/resize`, {
+      method: 'POST', headers: auth(gate), body: JSON.stringify({ sid: 'sid-1', cols: 60, rows: 20 }),
+    });
+    assert.equal(resize.status, 404, 'a line-mode shell has no size');
+  } finally {
+    await stream?.cancel();
+    await gate.close();
+  }
+});
+
 test('typing into a shell that has just exited is a 404, not a 500', async () => {
   const terminal = fakeTerminal();
   const { gate } = await makeGate({ terminalSessions: terminal });

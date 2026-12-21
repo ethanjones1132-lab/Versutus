@@ -1,0 +1,263 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Dimensions,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text as RNText,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
+
+import { Text, TextField } from '@/components/ui';
+import type { TextFieldHandle } from '@/components/ui/TextField';
+import { FontFamily, Spacing } from '@/constants/tokens';
+import { useTokens } from '@/hooks/use-tokens';
+import {
+  ctrlChord,
+  fitTerminal,
+  KEY_SEQUENCES,
+  rowText,
+  runStyle,
+  withCursor,
+  type ScreenModel,
+  type ScreenRun,
+} from '@/lib/terminal/screen';
+
+/** Cell size for the monospace face at this font size (JetBrains Mono is 0.6em wide). */
+const FONT_SIZE = 12;
+const CELL_WIDTH = FONT_SIZE * 0.6;
+const LINE_HEIGHT = 16;
+
+/**
+ * The field always holds this one character. The kit field on iOS reports no
+ * key events, so a Backspace shows up only as the character disappearing, and
+ * typed text as what follows it.
+ */
+export const KEY_SENTINEL = ' ';
+
+/** Bytes for a change to the keyboard field, or '' when nothing was typed. */
+export function keysFromFieldText(text: string): string {
+  if (text === KEY_SENTINEL) return '';
+  if (!text.startsWith(KEY_SENTINEL)) return KEY_SEQUENCES.backspace;
+  return text.slice(KEY_SENTINEL.length).replace(/\n/g, '\r');
+}
+
+/** A first guess at the screen size before the view is laid out. */
+export function initialTerminalSize(): { cols: number; rows: number } {
+  const window = Dimensions.get('window');
+  return fitTerminal(window.width - 48, window.height * 0.5, CELL_WIDTH, LINE_HEIGHT);
+}
+
+type KeyName = keyof typeof KEY_SEQUENCES;
+
+const KEY_BAR: { label: string; key?: KeyName; ctrl?: true; text?: string; a11y: string }[] = [
+  { label: 'esc', key: 'esc', a11y: 'Escape' },
+  { label: 'ctrl', ctrl: true, a11y: 'Control, applies to the next key' },
+  { label: 'tab', key: 'tab', a11y: 'Tab' },
+  { label: '↑', key: 'up', a11y: 'Up arrow' },
+  { label: '↓', key: 'down', a11y: 'Down arrow' },
+  { label: '←', key: 'left', a11y: 'Left arrow' },
+  { label: '→', key: 'right', a11y: 'Right arrow' },
+  { label: '|', text: '|', a11y: 'Pipe' },
+  { label: '~', text: '~', a11y: 'Tilde' },
+  { label: '/', text: '/', a11y: 'Slash' },
+  { label: '-', text: '-', a11y: 'Dash' },
+  { label: 'pgup', key: 'pageUp', a11y: 'Page up' },
+  { label: 'pgdn', key: 'pageDown', a11y: 'Page down' },
+];
+
+const Row = memo(function Row({ runs, defaults }: { runs: ScreenRun[]; defaults: { fg: string; bg: string } }) {
+  return (
+    <RNText style={styles.row} numberOfLines={1} allowFontScaling={false}>
+      {runs.length === 0 ? ' ' : runs.map((run, index) => (
+        <RNText
+          key={index}
+          style={[
+            runStyle(run, defaults),
+            run.b ? styles.bold : null,
+            run.i ? styles.italic : null,
+            run.u || run.s ? { textDecorationLine: run.u && run.s ? 'underline line-through' : run.u ? 'underline' : 'line-through' } : null,
+            run.d ? styles.dim : null,
+          ]}>
+          {run.t}
+        </RNText>
+      ))}
+    </RNText>
+  );
+});
+
+export type FullTerminalProps = {
+  screen: ScreenModel;
+  connected: boolean;
+  /** Raw bytes for the PC's terminal. */
+  onKeys: (data: string) => void;
+  /** The size the view can show, in cells. */
+  onResize: (cols: number, rows: number) => void;
+  /** Rows that scrolled off the top, oldest first. */
+  loadHistory?: () => Promise<ScreenRun[][]>;
+};
+
+/**
+ * A real terminal: the PC's screen drawn cell for cell, a hidden field that
+ * takes the phone keyboard, and a key bar for the keys a phone keyboard lacks.
+ */
+export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory }: FullTerminalProps) {
+  const tokens = useTokens();
+  const inputRef = useRef<TextFieldHandle>(null);
+  const [fieldText, setFieldText] = useState(KEY_SENTINEL);
+  const [ctrl, setCtrl] = useState(false);
+  const [history, setHistory] = useState<ScreenRun[][] | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const lastSize = useRef('');
+  const resizeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const defaults = useMemo(() => ({ fg: tokens.textPrimary, bg: tokens.backgroundInset }), [tokens]);
+
+  const send = useCallback((data: string) => {
+    if (!data) return;
+    if (ctrl) {
+      setCtrl(false);
+      onKeys(ctrlChord(data));
+      return;
+    }
+    onKeys(data);
+  }, [ctrl, onKeys]);
+
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    const size = fitTerminal(width - Spacing.two * 2, height - Spacing.two * 2, CELL_WIDTH, LINE_HEIGHT);
+    const key = `${size.cols}x${size.rows}`;
+    if (key === lastSize.current) return;
+    lastSize.current = key;
+    // The keyboard opening and closing resizes the view in steps; send the
+    // size it settles on.
+    if (resizeTimer.current) clearTimeout(resizeTimer.current);
+    resizeTimer.current = setTimeout(() => onResize(size.cols, size.rows), 200);
+  }, [onResize]);
+
+  useEffect(() => () => {
+    if (resizeTimer.current) clearTimeout(resizeTimer.current);
+  }, []);
+
+  const onChangeText = useCallback((text: string) => {
+    const keys = keysFromFieldText(text);
+    if (keys) send(keys);
+    // Back to the one placeholder character, ready for the next key. Taking
+    // the typed value first and then the placeholder makes a controlled field
+    // actually redraw, since the state ends where it started.
+    setFieldText(text);
+    setTimeout(() => setFieldText(KEY_SENTINEL), 0);
+  }, [send]);
+
+  const showHistory = useCallback(async () => {
+    if (!loadHistory) return;
+    if (history) {
+      setHistory(null);
+      return;
+    }
+    try {
+      setHistoryError(null);
+      setHistory(await loadHistory());
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : String(error));
+    }
+  }, [history, loadHistory]);
+
+  const rows = screen.lines.map((runs, y) => (y === screen.cursor.y && screen.cursor.visible && connected ? withCursor(runs, screen.cursor.x) : runs));
+
+  return (
+    <View style={styles.container}>
+      <Pressable
+        style={[styles.screen, { backgroundColor: tokens.backgroundInset, borderColor: tokens.border }]}
+        onPress={() => inputRef.current?.focus()}
+        onLayout={onLayout}
+        accessibilityRole="none"
+        accessibilityLabel={`Terminal screen. ${screen.lines.map(rowText).filter(Boolean).slice(-3).join('. ')}`}
+        accessibilityHint="Tap to type">
+        {history && !screen.alt ? (
+          <ScrollView style={styles.history} contentContainerStyle={styles.historyContent}>
+            {history.map((runs, index) => <Row key={`h${index}`} runs={runs} defaults={defaults} />)}
+          </ScrollView>
+        ) : null}
+        <View>
+          {rows.map((runs, y) => <Row key={y} runs={runs} defaults={defaults} />)}
+        </View>
+      </Pressable>
+
+      <TextField
+        inputRef={inputRef}
+        value={fieldText}
+        onChangeText={onChangeText}
+        onSubmitEditing={() => {
+          send(KEY_SEQUENCES.enter);
+          // Keep typing after Enter, as a terminal does.
+          setTimeout(() => inputRef.current?.focus(), 0);
+        }}
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={styles.hiddenInput}
+        accessibilityLabel="Terminal keyboard input"
+      />
+
+      <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.keyBar}>
+        {loadHistory && !screen.alt ? (
+          <Pressable style={[styles.key, { borderColor: tokens.border }]} onPress={() => void showHistory()} accessibilityRole="button" accessibilityLabel={history ? 'Hide earlier output' : 'Show earlier output'}>
+            <Text variant="caption" color="accent">{history ? 'hide earlier' : 'earlier'}</Text>
+          </Pressable>
+        ) : null}
+        {KEY_BAR.map((item) => {
+          const active = item.ctrl && ctrl;
+          return (
+            <Pressable
+              key={item.label}
+              style={[styles.key, { borderColor: active ? tokens.accent : tokens.border, backgroundColor: active ? tokens.accentMuted ?? undefined : undefined }]}
+              onPress={() => {
+                if (item.ctrl) setCtrl((value) => !value);
+                else if (item.key) onKeys(KEY_SEQUENCES[item.key]);
+                else if (item.text) send(item.text);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={item.a11y}
+              accessibilityState={item.ctrl ? { selected: ctrl } : undefined}>
+              <Text variant="caption" color={active ? 'accent' : 'secondary'}>{item.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      {historyError ? <Text variant="caption" color="secondary">{`Couldn't load earlier output: ${historyError}`}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, gap: Spacing.two },
+  screen: {
+    flex: 1,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    padding: Spacing.two,
+    overflow: 'hidden',
+  },
+  row: {
+    fontFamily: FontFamily.mono,
+    fontSize: FONT_SIZE,
+    lineHeight: LINE_HEIGHT,
+    height: LINE_HEIGHT,
+  },
+  bold: { fontFamily: FontFamily.monoBold },
+  italic: { fontStyle: 'italic' },
+  dim: { opacity: 0.6 },
+  history: { maxHeight: '50%' },
+  historyContent: { paddingBottom: Spacing.one },
+  hiddenInput: { position: 'absolute', width: 1, height: 1, opacity: 0, left: -10, top: -10 },
+  keyBar: { gap: Spacing.one, paddingVertical: Spacing.one },
+  key: {
+    minWidth: 40,
+    minHeight: 36,
+    paddingHorizontal: Spacing.two,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

@@ -1,4 +1,5 @@
 import { base64ToBytes } from '@/lib/encoding';
+import type { ScreenFrame } from '@/lib/terminal/screen';
 
 export type TerminalSseFrame = {
   event?: string;
@@ -11,7 +12,8 @@ export type TerminalSseFrame = {
  */
 export type TerminalSseAction =
   | { kind: 'skip' }
-  | { kind: 'sid'; sid: string }
+  | { kind: 'sid'; sid: string; mode: 'pty' | 'line'; cols?: number; rows?: number; reason?: string }
+  | { kind: 'screen'; frame: ScreenFrame }
   | { kind: 'error'; message: string }
   | { kind: 'exit'; code: number }
   | { kind: 'output'; chunk: string };
@@ -49,8 +51,23 @@ export function parseTerminalSseEvent(evt: TerminalSseFrame): TerminalSseAction 
     const error = payload.error;
     if (typeof error === 'string' && error) return { kind: 'error', message: error };
     const sid = payload.sid;
-    if (typeof sid === 'string' && sid) return { kind: 'sid', sid };
-    return { kind: 'skip' };
+    if (typeof sid !== 'string' || !sid) return { kind: 'skip' };
+    // An older Gate names no mode: it only has line mode.
+    if (payload.mode === 'pty') {
+      return {
+        kind: 'sid',
+        sid,
+        mode: 'pty',
+        ...(typeof payload.cols === 'number' ? { cols: payload.cols } : {}),
+        ...(typeof payload.rows === 'number' ? { rows: payload.rows } : {}),
+      };
+    }
+    return { kind: 'sid', sid, mode: 'line', ...(typeof payload.reason === 'string' ? { reason: payload.reason } : {}) };
+  }
+  if (evt.event === 'screen') {
+    const payload = parseFrameObject(evt.data);
+    if (!payload || !Array.isArray(payload.lines)) return { kind: 'skip' };
+    return { kind: 'screen', frame: payload as unknown as ScreenFrame };
   }
   if (evt.event === 'error') {
     const payload = parseFrameObject(evt.data);
