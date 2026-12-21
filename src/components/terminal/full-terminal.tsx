@@ -36,11 +36,20 @@ const LINE_HEIGHT = 16;
  */
 export const KEY_SENTINEL = ' ';
 
-/** Bytes for a change to the keyboard field, or '' when nothing was typed. */
-export function keysFromFieldText(text: string): string {
-  if (text === KEY_SENTINEL) return '';
-  if (!text.startsWith(KEY_SENTINEL)) return KEY_SEQUENCES.backspace;
-  return text.slice(KEY_SENTINEL.length).replace(/\n/g, '\r');
+/**
+ * Bytes that turn what the keyboard field held into what it holds now: a
+ * Backspace for each character taken away, then what was added. The field
+ * keeps what was typed until Enter, because React Native drops a reset made
+ * while more keys are in flight.
+ */
+export function keysFromFieldText(text: string, previous: string = KEY_SENTINEL): string {
+  let same = 0;
+  while (same < previous.length && same < text.length && previous[same] === text[same]) same += 1;
+  let removed = previous.length - same;
+  // The placeholder was never sent, so losing it along with typed text is not
+  // one more Backspace; losing it alone is.
+  if (same === 0 && previous.length > KEY_SENTINEL.length) removed -= KEY_SENTINEL.length;
+  return KEY_SEQUENCES.backspace.repeat(removed) + text.slice(same).replace(/\n/g, '\r');
 }
 
 /** A first guess at the screen size before the view is laid out. */
@@ -106,6 +115,7 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory 
   const tokens = useTokens();
   const inputRef = useRef<TextFieldHandle>(null);
   const [fieldText, setFieldText] = useState(KEY_SENTINEL);
+  const typed = useRef(KEY_SENTINEL);
   const [ctrl, setCtrl] = useState(false);
   const [history, setHistory] = useState<ScreenRun[][] | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -139,15 +149,19 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory 
     if (resizeTimer.current) clearTimeout(resizeTimer.current);
   }, []);
 
+  const resetField = useCallback(() => {
+    typed.current = KEY_SENTINEL;
+    setFieldText(KEY_SENTINEL);
+  }, []);
+
   const onChangeText = useCallback((text: string) => {
-    const keys = keysFromFieldText(text);
-    if (keys) send(keys);
-    // Back to the one placeholder character, ready for the next key. Taking
-    // the typed value first and then the placeholder makes a controlled field
-    // actually redraw, since the state ends where it started.
+    const keys = keysFromFieldText(text, typed.current);
+    typed.current = text;
     setFieldText(text);
-    setTimeout(() => setFieldText(KEY_SENTINEL), 0);
-  }, [send]);
+    // With the placeholder gone there is nothing left for Backspace to delete.
+    if (!text.startsWith(KEY_SENTINEL)) resetField();
+    if (keys) send(keys);
+  }, [resetField, send]);
 
   const showHistory = useCallback(async () => {
     if (!loadHistory) return;
@@ -190,6 +204,7 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory 
         onChangeText={onChangeText}
         onSubmitEditing={() => {
           send(KEY_SEQUENCES.enter);
+          resetField();
           // Keep typing after Enter, as a terminal does.
           setTimeout(() => inputRef.current?.focus(), 0);
         }}
@@ -199,7 +214,7 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory 
         accessibilityLabel="Terminal keyboard input"
       />
 
-      <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.keyBar}>
+      <ScrollView horizontal style={styles.keyBarScroll} keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.keyBar}>
         {loadHistory && !screen.alt ? (
           <Pressable style={[styles.key, { borderColor: tokens.border }]} onPress={() => void showHistory()} accessibilityRole="button" accessibilityLabel={history ? 'Hide earlier output' : 'Show earlier output'}>
             <Text variant="caption" color="accent">{history ? 'hide earlier' : 'earlier'}</Text>
@@ -251,6 +266,8 @@ const styles = StyleSheet.create({
   historyContent: { paddingBottom: Spacing.one },
   hiddenInput: { position: 'absolute', width: 1, height: 1, opacity: 0, left: -10, top: -10 },
   keyBar: { gap: Spacing.one, paddingVertical: Spacing.one },
+  // A ScrollView grows by default and would split the height with the screen.
+  keyBarScroll: { flexGrow: 0 },
   key: {
     minWidth: 40,
     minHeight: 36,

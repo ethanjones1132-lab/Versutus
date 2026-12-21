@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from 'react';
-import { Text as RNText } from 'react-native';
+import { ScrollView, StyleSheet, Text as RNText } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -71,6 +71,25 @@ describe('the full terminal view', () => {
     expect(keysFromFieldText(' ls')).toBe('ls');
     expect(keysFromFieldText(' a\nb')).toBe('a\rb');
     expect(keysFromFieldText('')).toBe('\x7f');
+  });
+
+  it('sends each key once when more keys arrive before the field can be reset', () => {
+    // On the phone, fast typing reached the PC as "cclclecleaclear": the reset
+    // to the placeholder is dropped while keys are still in flight, so the
+    // field keeps what was typed and only the change may be sent.
+    const onKeys = jest.fn();
+    const renderer = render(onKeys);
+    const input = () => renderer.root.findAll((node) => node.props.testID === 'terminal-keys')[0];
+    for (const text of [' c', ' cl', ' cle', ' cl', ' clear']) act(() => input().props.onChangeText(text));
+    expect(onKeys.mock.calls.map(([data]) => data)).toEqual(['c', 'l', 'e', '\x7f', 'ear']);
+    act(() => renderer.unmount());
+  });
+
+  it('keeps the key bar to the height of its keys, so the screen gets the space', () => {
+    const renderer = render(jest.fn());
+    const bar = renderer.root.findAllByType(ScrollView).find((node) => node.props.horizontal);
+    expect(StyleSheet.flatten(bar?.props.style)?.flexGrow).toBe(0);
+    act(() => renderer.unmount());
   });
 
   it('reports the size it can show once laid out', () => {
