@@ -10,6 +10,7 @@ import { createRegistryMethods } from './capabilities/registry-methods.mjs';
 import { createGatewayMethods } from './capabilities/gateway-methods.mjs';
 import { createTerminalSessions } from './cli-environments/terminal.mjs';
 import { createPtySessions, loadPtyRuntime } from './cli-environments/pty-terminal.mjs';
+import { createWorkspaceFiles, FilesError } from './workspace-files.mjs';
 import { getSecret } from './capabilities/secrets.mjs';
 import { buildManifest } from './manifest.mjs';
 import { tailnetIpv4FromInterfaces } from './reachability.mjs';
@@ -810,6 +811,10 @@ function grantHasScope(scopes, scope) {
  */
 const DEVICE_ACT_SCOPES = [
   { method: 'GET', path: /^\/v1\/terminal\/stream$/, scope: 'terminal:use', action: 'open a shell' },
+  // Files in the agents' folders: a phone that may open a shell can already
+  // read and write them, so the same grant covers it (workspace-files.mjs).
+  { method: 'GET', path: /^\/v1\/files\/(?:roots|list|read)$/, scope: 'terminal:use', action: 'open a shell' },
+  { method: 'PUT', path: /^\/v1\/files\/write$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'POST', path: /^\/v1\/chat\/completions$/, scope: 'chat:send', action: 'send a chat turn' },
   { method: 'POST', path: /^\/p\/[^/]+\/v1\/chat\/completions$/, scope: 'chat:send', action: 'send a chat turn' },
   { method: 'POST', path: /^\/v1\/runs$/, scope: 'runs:start', action: 'start a run' },
@@ -2136,6 +2141,7 @@ export async function createGate(config = {}) {
   // Shell sessions for the app's Shell tab. See terminal.mjs for why this is a
   // piped shell rather than a PTY — it is what this client actually consumes.
   const terminalSessions = injectedTerminalSessions ?? createTerminalSessions();
+  const workspaceFiles = createWorkspaceFiles({ listEnvironments: () => environmentStore.list() });
   // A real terminal when the phone asks for one and the optional packages are
   // installed; null otherwise, and the Shell tab stays in line mode.
   let ptySessionsPromise = injectedPtySessions !== undefined ? Promise.resolve(injectedPtySessions) : null;
@@ -3106,6 +3112,8 @@ export async function createGate(config = {}) {
         (pathname === '/v1/terminal/stream' && method === 'GET') ||
         (pathname === '/v1/terminal/input' && method === 'POST') ||
         (pathname === '/v1/terminal/resize' && method === 'POST') ||
+        (/^\/v1\/files\/(?:roots|list|read)$/.test(pathname) && method === 'GET') ||
+        (pathname === '/v1/files/write' && method === 'PUT') ||
         (pathname === '/v1/terminal/history' && method === 'GET') ||
         (pathname === '/v1/skills' && method === 'GET') ||
         (pathname === '/v1/bots' && method === 'GET') ||
@@ -4204,6 +4212,38 @@ export async function createGate(config = {}) {
         } catch {
           res.writeHead(404, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: `unknown terminal session "${sid ?? ''}"`, code: 'unknown_session' } }));
+        }
+        return;
+      }
+
+      if (pathname.startsWith('/v1/files/') && (
+        (method === 'GET' && /^\/v1\/files\/(?:roots|list|read)$/.test(pathname))
+        || (method === 'PUT' && pathname === '/v1/files/write'))) {
+        try {
+          let result;
+          if (pathname === '/v1/files/roots') {
+            result = { environments: await workspaceFiles.roots() };
+          } else if (method === 'GET') {
+            const environmentId = url.searchParams.get('environmentId') ?? '';
+            const root = url.searchParams.get('root') ?? '0';
+            const path = url.searchParams.get('path') ?? '';
+            result = pathname === '/v1/files/list'
+              ? await workspaceFiles.list(environmentId, root, path)
+              : await workspaceFiles.read(environmentId, root, path);
+          } else {
+            // A file is at most 1 MB; JSON escaping can roughly double that.
+            const body = (await readJsonBody(req, { maxBytes: 3 * 1024 * 1024 })) ?? {};
+            result = await workspaceFiles.write(body.environmentId ?? '', body.root ?? 0, body.path ?? '', {
+              text: body.text,
+              ifMatch: body.ifMatch === undefined ? undefined : body.ifMatch,
+            });
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(result));
+        } catch (error) {
+          if (!(error instanceof FilesError)) throw error;
+          res.writeHead(error.status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: error.message, code: error.code } }));
         }
         return;
       }

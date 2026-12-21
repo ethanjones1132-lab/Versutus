@@ -1,0 +1,212 @@
+import { createHash } from 'node:crypto';
+import { lstat, open, readdir, realpath, stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+import { writeFileAtomic } from './atomic-file.mjs';
+
+/**
+ * Browse, read and edit files in the agents' folders, from the phone.
+ *
+ * Only inside the folders the operator gave an environment as its workspace
+ * roots (`workspacePolicy.roots`), and nowhere a path or a link could lead out
+ * of them: every path is resolved, links included, and must still be inside
+ * the root. Files are read as UTF-8 text up to 1 MB; anything else is listed
+ * but not opened. A save names the version it edited (`ifMatch`), so a file
+ * the agent changed meanwhile is never overwritten blind.
+ *
+ * Routes in server.mjs ask for the `terminal:use` grant: a phone allowed a
+ * shell on this PC can already read and write these files, so this adds no
+ * power, and phones paired before this existed keep working.
+ */
+
+export const MAX_TEXT_BYTES = 1024 * 1024;
+export const MAX_ENTRIES = 2000;
+const SNIFF_BYTES = 8192;
+
+export class FilesError extends Error {
+  constructor(code, message, status) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const notFound = (what = 'That file or folder') => new FilesError('not_found', `${what} does not exist.`, 404);
+const outside = () => new FilesError('outside_workspace', 'That path is outside the agent’s folders.', 403);
+
+function etagOf(bytes) {
+  return createHash('sha256').update(bytes).digest('base64url').slice(0, 22);
+}
+
+function isInside(root, target) {
+  const rel = relative(root, target);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('..'));
+}
+
+function looksBinary(bytes) {
+  if (bytes.subarray(0, SNIFF_BYTES).includes(0)) return true;
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * @param {object} options
+ * @param {Function} options.listEnvironments  async () => environment records
+ */
+export function createWorkspaceFiles({ listEnvironments }) {
+  async function rootsFor(environmentId) {
+    const records = await listEnvironments();
+    const record = records.find((entry) => entry?.id === environmentId);
+    const roots = Array.isArray(record?.workspacePolicy?.roots) ? record.workspacePolicy.roots : [];
+    if (!record || roots.length === 0) throw new FilesError('unknown_environment', 'That agent has no folders to browse.', 404);
+    return roots.filter((root) => typeof root === 'string' && root);
+  }
+
+  /**
+   * The real path for a request, checked to be inside the root. For a file
+   * that does not exist yet (`forCreate`), its folder must exist and be inside.
+   */
+  async function locate(environmentId, rootIndex, path, { forCreate = false } = {}) {
+    const roots = await rootsFor(environmentId);
+    const index = Number(rootIndex ?? 0);
+    if (!Number.isInteger(index) || index < 0 || index >= roots.length) throw notFound('That folder');
+    const raw = String(path ?? '').replace(/\\/g, '/');
+    if (raw.includes('\0') || isAbsolute(raw) || /^[a-zA-Z]:/.test(raw)) throw outside();
+    let realRoot;
+    try {
+      realRoot = await realpath(roots[index]);
+    } catch {
+      throw notFound('The agent’s folder');
+    }
+    const wanted = resolve(realRoot, raw);
+    if (!isInside(realRoot, wanted)) throw outside();
+    let real;
+    try {
+      real = await realpath(wanted);
+    } catch (error) {
+      if (error?.code !== 'ENOENT' || !forCreate) throw notFound();
+      let parent;
+      try {
+        parent = await realpath(dirname(wanted));
+      } catch {
+        throw notFound('That folder');
+      }
+      if (!isInside(realRoot, parent)) throw outside();
+      return { realRoot, real: join(parent, basename(wanted)), exists: false, rootPath: roots[index] };
+    }
+    // A link inside the folder may point anywhere; follow it and check again.
+    if (!isInside(realRoot, real)) throw outside();
+    return { realRoot, real, exists: true, rootPath: roots[index] };
+  }
+
+  const relPath = (realRoot, real) => relative(realRoot, real).split(sep).join('/');
+
+  return {
+    /** Every environment's folders, by index, for the phone's folder picker. */
+    async roots() {
+      const records = await listEnvironments();
+      return records
+        .filter((record) => Array.isArray(record?.workspacePolicy?.roots) && record.workspacePolicy.roots.length)
+        .map((record) => ({
+          environmentId: record.id,
+          label: record.label ?? record.id,
+          roots: record.workspacePolicy.roots.map((root, index) => ({ index, name: basename(String(root)) || String(root), path: String(root) })),
+        }));
+    },
+
+    async list(environmentId, rootIndex, path = '') {
+      const { realRoot, real } = await locate(environmentId, rootIndex, path);
+      const info = await stat(real);
+      if (!info.isDirectory()) throw new FilesError('not_a_folder', 'That is a file, not a folder.', 400);
+      const dirents = await readdir(real, { withFileTypes: true });
+      const entries = [];
+      for (const dirent of dirents.slice(0, MAX_ENTRIES)) {
+        const full = join(real, dirent.name);
+        let type = dirent.isDirectory() ? 'folder' : dirent.isFile() ? 'file' : 'other';
+        let size = 0;
+        let modifiedAt = null;
+        try {
+          const entryInfo = await lstat(full);
+          modifiedAt = entryInfo.mtime.toISOString();
+          if (entryInfo.isSymbolicLink()) {
+            // A link is shown for what it points at, if that is inside.
+            const target = await realpath(full).catch(() => null);
+            if (!target || !isInside(realRoot, target)) {
+              type = 'link_outside';
+            } else {
+              const targetInfo = await stat(target);
+              type = targetInfo.isDirectory() ? 'folder' : 'file';
+              size = targetInfo.isFile() ? targetInfo.size : 0;
+            }
+          } else if (entryInfo.isFile()) {
+            size = entryInfo.size;
+          }
+        } catch {
+          type = 'other';
+        }
+        entries.push({ name: dirent.name, type, size, modifiedAt });
+      }
+      entries.sort((a, b) => (a.type === 'folder') !== (b.type === 'folder')
+        ? (a.type === 'folder' ? -1 : 1)
+        : a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+      return { path: relPath(realRoot, real), entries, truncated: dirents.length > MAX_ENTRIES };
+    },
+
+    async read(environmentId, rootIndex, path) {
+      const { realRoot, real } = await locate(environmentId, rootIndex, path);
+      const info = await stat(real);
+      if (!info.isFile()) throw new FilesError('not_a_file', 'That is a folder, not a file.', 400);
+      const base = { path: relPath(realRoot, real), size: info.size, modifiedAt: info.mtime.toISOString() };
+      if (info.size > MAX_TEXT_BYTES) return { ...base, kind: 'too_large' };
+      const handle = await open(real, 'r');
+      let bytes;
+      try {
+        bytes = await handle.readFile();
+      } finally {
+        await handle.close();
+      }
+      if (looksBinary(bytes)) return { ...base, kind: 'binary', etag: etagOf(bytes) };
+      return { ...base, kind: 'text', etag: etagOf(bytes), text: bytes.toString('utf8') };
+    },
+
+    /**
+     * Save text. `ifMatch` is the etag the phone read; null creates a file that
+     * must not exist yet. Anything else that changed the file in between makes
+     * this a conflict, and nothing is written.
+     */
+    async write(environmentId, rootIndex, path, { text, ifMatch }) {
+      if (typeof text !== 'string') throw new FilesError('invalid_body', 'A save needs the file’s text.', 400);
+      const bytes = Buffer.from(text, 'utf8');
+      if (bytes.length > MAX_TEXT_BYTES) throw new FilesError('too_large', 'That file is too large to save from the phone.', 413);
+      const located = await locate(environmentId, rootIndex, path, { forCreate: ifMatch === null });
+      let mode;
+      if (located.exists) {
+        const info = await stat(located.real);
+        if (!info.isFile()) throw new FilesError('not_a_file', 'That is a folder, not a file.', 400);
+        if (ifMatch === null) throw new FilesError('conflict', 'A file with that name already exists.', 409);
+        const current = await open(located.real, 'r').then(async (handle) => {
+          try { return await handle.readFile(); } finally { await handle.close(); }
+        });
+        if (looksBinary(current)) throw new FilesError('not_text', 'That file is not text, so it cannot be edited here.', 400);
+        if (etagOf(current) !== ifMatch) {
+          throw new FilesError('conflict', 'The file changed on the PC since you opened it. Reload it to see the new version.', 409);
+        }
+        mode = info.mode & 0o777;
+      } else if (ifMatch !== null) {
+        throw notFound();
+      }
+      await writeFileAtomic(located.real, bytes, mode === undefined ? {} : { mode });
+      const after = await stat(located.real);
+      return {
+        path: relPath(located.realRoot, located.real),
+        size: after.size,
+        modifiedAt: after.mtime.toISOString(),
+        etag: etagOf(bytes),
+      };
+    },
+  };
+}

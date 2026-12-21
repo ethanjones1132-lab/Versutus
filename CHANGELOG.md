@@ -25,6 +25,9 @@ Entries are written for the person using the app. The commit history holds the r
   and an agent's own TUI work, with colour, a cursor, resizing to fit the phone, scrollback, and a
   key bar for Esc, Ctrl, Tab and the arrows. Run `npm install` in the repo to add the two optional
   packages; without them the Shell tab keeps its line mode (ADR 0019).
+- Tools has a Files view: browse the agents' folders on the PC, read text files with colouring,
+  edit and save them, and make new ones. Nothing outside those folders can be reached, and a file
+  the agent changed while you were editing is never overwritten; you are offered a reload (ADR 0020).
 
 ## [1.0.0]
 

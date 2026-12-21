@@ -11,6 +11,7 @@ import { GatewayCommandPanel } from '@/components/gateway/gateway-command-panel'
 import { CommandLogSheet } from '@/components/terminal/command-log-sheet';
 import { CommandResultView } from '@/components/terminal/command-result-view';
 import { TerminalModePicker, type TerminalMode } from '@/components/terminal/mode-picker';
+import { FilesPane } from '@/components/terminal/files-pane';
 import { FullTerminal, initialTerminalSize } from '@/components/terminal/full-terminal';
 import { TerminalOutput } from '@/components/terminal/terminal-output';
 import {
@@ -65,6 +66,7 @@ export function TerminalScreen() {
     settings,
     retryAutoConnect,
     gatewayRequest,
+    gatewayFetch,
     runAgentCommand,
     capabilitySnapshot,
   } = useGateway();
@@ -354,7 +356,7 @@ export function TerminalScreen() {
     );
   }
 
-  const modeLabel = mode === 'shell' ? 'Shell' : mode === 'rpc' ? 'Commands' : 'Agent';
+  const modeLabel = mode === 'shell' ? 'Shell' : mode === 'files' ? 'Files' : mode === 'rpc' ? 'Commands' : 'Agent';
 
   return (
     <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} parallaxY={ambient.parallaxY}>
@@ -517,6 +519,10 @@ export function TerminalScreen() {
             return terminalComposerInner;
           })()}
         </>
+      ) : mode === 'files' ? (
+        <View style={styles.filesPane}>
+          <FilesPane gatewayFetch={gatewayFetch} connected={status === 'connected'} />
+        </View>
       ) : (
         <FlatList
           style={styles.commandContent}
@@ -577,6 +583,7 @@ export function TerminalScreen() {
 }
 
 const styles = StyleSheet.create({
+  filesPane: { flex: 1 },
   fullTerminal: { flex: 1, minHeight: 240, paddingHorizontal: Spacing.four, paddingTop: Spacing.two, paddingBottom: Spacing.two },
   terminalPaneBanner: { flex: 0, minHeight: 0 },
   headerKicker: {

@@ -2250,6 +2250,34 @@ test('a Gate without the terminal packages answers a real-terminal request in li
   }
 });
 
+test('the file routes list the agents\' folders, answer refusals as JSON, and need the shell grant', async () => {
+  const { gate, paired } = await makeGate({ pairedDevices: ['phone-reader'] });
+  const base = `http://127.0.0.1:${gate.port}`;
+  try {
+    const roots = await (await fetch(`${base}/v1/files/roots`, { headers: auth(gate) })).json();
+    assert.deepEqual(roots.environments.map((entry) => [entry.environmentId, entry.roots.length]), [['stub-local', 1]]);
+
+    // The fixture's folder does not exist on this machine: a clean 404.
+    const missing = await fetch(`${base}/v1/files/list?environmentId=stub-local&root=0&path=`, { headers: auth(gate) });
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).error.code, 'not_found');
+
+    const unknown = await fetch(`${base}/v1/files/read?environmentId=nope&root=0&path=a.txt`, { headers: auth(gate) });
+    assert.equal((await unknown.json()).error.code, 'unknown_environment');
+
+    // A phone paired without the shell grant cannot read or write files either.
+    const reader = { Authorization: `Bearer ${paired['phone-reader']}` };
+    const refused = await fetch(`${base}/v1/files/roots`, { headers: reader });
+    assert.equal(refused.status, 403);
+    const refusedWrite = await fetch(`${base}/v1/files/write`, {
+      method: 'PUT', headers: reader, body: JSON.stringify({ environmentId: 'stub-local', root: 0, path: 'a.txt', text: 'x', ifMatch: null }),
+    });
+    assert.equal(refusedWrite.status, 403);
+  } finally {
+    await gate.close();
+  }
+});
+
 test('typing into a shell that has just exited is a 404, not a 500', async () => {
   const terminal = fakeTerminal();
   const { gate } = await makeGate({ terminalSessions: terminal });
