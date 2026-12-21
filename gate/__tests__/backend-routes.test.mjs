@@ -690,6 +690,35 @@ test('session changes cap total included patch bytes and label files that do not
   }
 });
 
+test('a folder-wide git review is labelled as the folder, and a reason comes back when there is none', async () => {
+  const base = stubRegistry([]).get('stubcli');
+  let answer = { supported: true, scope: 'workspace', truncated: true, files: [
+    { path: 'logo.png', status: 'added', additions: 0, deletions: 0, binary: true },
+  ] };
+  const registry = {
+    get() {
+      return { ...base, createBackend() { return { ...base.createBackend(), async getSessionChanges() { return answer; } }; } };
+    },
+    list() { return [base]; },
+  };
+  const { gate } = await makeGate({ registry });
+  try {
+    const url = `http://127.0.0.1:${gate.port}/v1/sessions/ses_1/changes?backendId=stub-local`;
+    assert.deepEqual(await (await fetch(url, { headers: auth(gate) })).json(), {
+      supported: true,
+      scope: 'workspace',
+      truncated: true,
+      files: [{ path: 'logo.png', status: 'added', additions: 0, deletions: 0, binary: true }],
+    });
+    answer = { supported: false, reason: 'not_a_git_repository', files: [] };
+    assert.deepEqual(await (await fetch(url, { headers: auth(gate) })).json(), {
+      supported: false, reason: 'not_a_git_repository', files: [],
+    });
+  } finally {
+    await gate.close();
+  }
+});
+
 test('session.messages RPC reads a transcript through the Gate dialect', async () => {
   const { gate, calls } = await makeGate();
   try {

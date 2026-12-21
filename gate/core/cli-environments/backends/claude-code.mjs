@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnCommand } from '../adapters/shared.mjs';
 import { scanAgentDirs } from '../claude-agents.mjs';
 import { createWindowsJob } from '../windows-job.mjs';
+import { readGitChanges } from '../git-changes.mjs';
 
 /**
  * Claude Code as a chat backend.
@@ -683,6 +684,14 @@ export function createClaudeCodeBackend({
       if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('invalid session id');
       reserved.delete(sessionId);
       await rm(join(dir, `${sessionId}.jsonl`), { force: true });
+    },
+
+    /**
+     * This runtime keeps no per-session diff, so the review is the folder's
+     * uncommitted changes from git (git-changes.mjs), labelled as the folder's.
+     */
+    async getSessionChanges() {
+      return readGitChanges({ cwd });
     },
 
     async listMessages(sessionId, limit) {

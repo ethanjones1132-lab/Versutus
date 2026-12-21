@@ -4819,6 +4819,7 @@ export async function createGate(config = {}) {
             status: typeof file.status === 'string' ? file.status : 'modified',
             additions: Number.isFinite(file.additions) ? file.additions : 0,
             deletions: Number.isFinite(file.deletions) ? file.deletions : 0,
+            ...(file.binary === true ? { binary: true } : {}),
           };
           if (typeof file.patch === 'string') {
             const bytes = Buffer.byteLength(file.patch, 'utf8');
@@ -4832,7 +4833,15 @@ export async function createGate(config = {}) {
           files.push(row);
         }
         res.writeHead(200);
-        res.end(JSON.stringify({ files, supported: changes?.supported === true }));
+        res.end(JSON.stringify({
+          files,
+          supported: changes?.supported === true,
+          // `workspace`: the folder's uncommitted changes from git, not one
+          // session's own diff (cli-environments/git-changes.mjs).
+          ...(changes?.scope === 'workspace' ? { scope: 'workspace' } : {}),
+          ...(changes?.truncated === true ? { truncated: true } : {}),
+          ...(typeof changes?.reason === 'string' && changes?.supported !== true ? { reason: changes.reason } : {}),
+        }));
         return;
       }
 

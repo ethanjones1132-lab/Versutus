@@ -17,6 +17,8 @@
  * unless it advertises `loadSession`, which `ensureSession` then uses.
  */
 
+import { readGitChanges } from '../git-changes.mjs';
+
 /** The ACP protocol version this client speaks. */
 export const ACP_PROTOCOL_VERSION = 1;
 
@@ -352,6 +354,14 @@ export function createAcpBackend({
     async deleteSession(sessionId) {
       running.get(sessionId)?.abort();
       sessions.delete(sessionId);
+    },
+
+    /**
+     * This runtime keeps no per-session diff, so the review is the folder's
+     * uncommitted changes from git (git-changes.mjs), labelled as the folder's.
+     */
+    async getSessionChanges() {
+      return readGitChanges({ cwd });
     },
 
     async listMessages(sessionId, limit) {

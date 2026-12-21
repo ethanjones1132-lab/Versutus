@@ -61,9 +61,33 @@ export type SessionChangeFile = {
   additions: number;
   deletions: number;
   patch?: string;
+  /** A binary file: listed, with no patch to show. */
+  binary?: boolean;
 };
 
-export type SessionChanges = { files: SessionChangeFile[]; supported: boolean };
+export type SessionChanges = {
+  files: SessionChangeFile[];
+  supported: boolean;
+  /**
+   * `workspace`: the agent's folder's uncommitted changes, read from git,
+   * because the runtime keeps no per-session diff. They can include edits made
+   * outside this chat, so the review says so.
+   */
+  scope?: 'workspace';
+  /** More files changed than the Gate lists. */
+  truncated?: boolean;
+  /** Why there is no review, when the Gate can say (`not_a_git_repository`, `git_not_installed`). */
+  reason?: string;
+};
+
+/** Keep only the optional fields the app knows from a changes answer. */
+export function sessionChangesExtras(raw: Record<string, unknown>): Pick<SessionChanges, 'scope' | 'truncated' | 'reason'> {
+  return {
+    ...(raw.scope === 'workspace' ? { scope: 'workspace' as const } : {}),
+    ...(raw.truncated === true ? { truncated: true } : {}),
+    ...(typeof raw.reason === 'string' && raw.reason ? { reason: raw.reason } : {}),
+  };
+}
 
 /**
  * Fill a manifest route template.
@@ -1403,7 +1427,7 @@ export class ManifestClient implements PortalClient {
     if (files.length !== result.files.length || typeof result.supported !== 'boolean') {
       throw new GatewayHttpError('The gateway answered session changes with data the app could not read.', 200, 'session_changes_unreadable');
     }
-    return { files, supported: result.supported };
+    return { files, supported: result.supported, ...sessionChangesExtras(result as Record<string, unknown>) };
   }
 
   /**

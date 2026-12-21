@@ -81,4 +81,44 @@ describe('session changes review', () => {
     expect(text).not.toContain('Read-only review.');
     renderer.unmount();
   });
+
+  async function renderWith(changes: unknown) {
+    const loadChanges = jest.fn().mockResolvedValue(changes);
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(createElement(SessionChangesSheet, {
+        visible: true,
+        sessionId: 'session-1',
+        onClose: () => undefined,
+        loadChanges,
+      }));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const text = renderer.root.findAllByType(RNText).map((node) => String(node.props.children)).join('\n');
+    renderer.unmount();
+    return text;
+  }
+
+  test('a folder-wide git review says it is the folder, flags binaries and a cut list', async () => {
+    const text = await renderWith({
+      supported: true,
+      scope: 'workspace',
+      truncated: true,
+      files: [{ path: 'logo.png', status: 'added', additions: 0, deletions: 0, binary: true }],
+    });
+    expect(text).toContain('Uncommitted changes in the agent’s folder, read from git.');
+    expect(text).toContain('Edits made outside this chat show here too.');
+    expect(text).toContain('More files changed than fit here. The list shows the first 1.');
+    expect(text).toContain('added · binary file');
+    expect(text).toContain('A binary file has no text changes to show.');
+    expect(text).not.toContain('did not provide a patch');
+  });
+
+  test('says why there is no review when the folder is not a git repository', async () => {
+    const text = await renderWith({ supported: false, reason: 'not_a_git_repository', files: [] });
+    expect(text).toContain('not a git repository');
+    expect(await renderWith({ supported: false, reason: 'git_not_installed', files: [] })).toContain('Git is not installed');
+  });
 });

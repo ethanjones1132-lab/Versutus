@@ -17,6 +17,10 @@ Entries are written for the person using the app. The commit history holds the r
   in `relay/` to your own free Cloudflare account, set `VERSUTUS_RELAY_URL`, and pair from the
   PC's pairing page: scan the QR code, then type the 6-digit code your phone shows. Everything
   through the relay is end-to-end encrypted, and Tailscale and same-Wi-Fi keep working (ADR 0018).
+- The Changes review now works for Claude Code, Codex and ACP agents, not only OpenCode. These
+  runtimes keep no per-session diff, so the Gate reads the agent folder's uncommitted changes from
+  git (edited, added, deleted, renamed and new files, with binaries marked) and the app labels the
+  review as the folder's. git runs with repository-configured helper programs turned off.
 
 ## [1.0.0]
 

@@ -1026,6 +1026,28 @@ describe('ManifestClient sessions and runs when advertised', () => {
     );
   });
 
+  test('a folder-wide git review keeps its scope, cut-list flag and binary marks, and drops unknown fields', async () => {
+    (globalThis as { fetch: unknown }).fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        supported: true,
+        scope: 'workspace',
+        truncated: true,
+        extra: 'ignored',
+        files: [{ path: 'logo.png', status: 'added', additions: 0, deletions: 0, binary: true }],
+      }),
+    });
+    const client = clientWithEndpoints({ health: '/health', sessions: '/v1/sessions' });
+    client.setBackendId('claude-code-local');
+    await expect(client.getSessionChanges('s1')).resolves.toEqual({
+      supported: true,
+      scope: 'workspace',
+      truncated: true,
+      files: [{ path: 'logo.png', status: 'added', additions: 0, deletions: 0, binary: true }],
+    });
+  });
+
   test('an advertised sessionMessages template keeps its own query and interpolation byte-for-byte', async () => {
     const fetchMock = jest.fn().mockResolvedValue({
       ok: true,

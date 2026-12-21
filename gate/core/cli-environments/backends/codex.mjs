@@ -10,6 +10,7 @@
  */
 
 import { createThreadQueue } from '../../voice/handoff.mjs';
+import { readGitChanges } from '../git-changes.mjs';
 
 const APPROVAL_METHODS = new Set([
   'execCommandApproval',
@@ -396,6 +397,14 @@ export function createCodexBackend({ rpc, cwd, onApproval, subscribe, registerVo
 
     async deleteSession(sessionId) {
       await rpc.request('thread/delete', { threadId: sessionId });
+    },
+
+    /**
+     * This runtime keeps no per-session diff, so the review is the folder's
+     * uncommitted changes from git (git-changes.mjs), labelled as the folder's.
+     */
+    async getSessionChanges() {
+      return readGitChanges({ cwd });
     },
 
     async listMessages(sessionId, limit) {
