@@ -199,3 +199,26 @@ export function deepLinkTarget(
 export function systemLinkRoute(path: string): string {
   return path.replace(/^versutus:\/\/(add|relay)\/?(?=[?#]|$)/i, (_, name: string) => `/gateway/${name.toLowerCase()}`);
 }
+
+/**
+ * What a link the app was opened with asks for. A `versutus://chat?bot=a` URL
+ * parses with `chat` as the HOST and no path, while a web address carries it in
+ * the path, so the two are read differently before [deepLinkTarget] folds them.
+ * The pairing links answer null: [systemLinkRoute] already handed them to
+ * Expo Router, and pushing them again would stack a second screen.
+ */
+export function linkUrlTarget(
+  url: string,
+  parsed: {
+    scheme?: string | null;
+    hostname?: string | null;
+    path?: string | null;
+    queryParams?: DeepLinkQuery | null;
+  },
+): DeepLinkTarget | null {
+  if (systemLinkRoute(url) !== url) return null;
+  const path = parsed.scheme === 'versutus'
+    ? [parsed.hostname, parsed.path].filter(Boolean).join('/')
+    : parsed.path;
+  return deepLinkTarget(path, parsed.queryParams ?? {});
+}

@@ -31,7 +31,7 @@ import { HandsfreeVoiceProvider } from '@/context/handsfree-voice-provider';
 import { isShowcaseMode } from '@/lib/demo/showcase-mode';
 import { installGlobalFailureHandlers, recordFailure } from '@/lib/diagnostics/failure-log';
 import type { ChatSurface } from '@/lib/gateway/bots';
-import { deepLinkTarget } from '@/lib/gateway/deep-link';
+import { linkUrlTarget } from '@/lib/gateway/deep-link';
 import { openSessionById, openSessionByIdFailureText } from '@/lib/gateway/session-open-by-id';
 import {
   dismissSharedText,
@@ -490,7 +490,7 @@ function GatewayDeepLinkRouter() {
     // race the boot overlay and lose to the first-run redirect.
     if (!isBootstrapped || !url || handledRef.current === url) return;
     const parsed = Linking.parse(url);
-    const target = deepLinkTarget(parsed.path, parsed.queryParams ?? {});
+    const target = linkUrlTarget(url, parsed);
     if (!target) return;
 
     // A relay link pairs a new Gate, so like an add link it needs no

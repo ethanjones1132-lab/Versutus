@@ -136,7 +136,7 @@ describe('the Bot Chat link asks for the focus once the open has landed', () => 
     // The destination decision is the fold's, and a focus request carries no
     // text: the composer it opens is empty until the operator types.
     expect(src).not.toContain('sendChatInput');
-    expect(src).toContain('deepLinkTarget(parsed.path, parsed.queryParams ?? {})');
+    expect(src).toContain('linkUrlTarget(url, parsed)');
   });
 });
 

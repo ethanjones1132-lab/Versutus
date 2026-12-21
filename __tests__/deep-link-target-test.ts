@@ -1,4 +1,9 @@
-import { deepLinkTarget, systemLinkRoute, namedCallEngine } from '@/lib/gateway/deep-link';
+import * as Linking from 'expo-linking';
+
+import { deepLinkTarget, linkUrlTarget, systemLinkRoute, namedCallEngine } from '@/lib/gateway/deep-link';
+
+// The parser asks for a host URI; an installed app has its own scheme and none.
+jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { hostUri: 'localhost:8081' } } }));
 
 declare const __dirname: string;
 
@@ -289,7 +294,7 @@ describe('GatewayDeepLinkRouter routes on that target', () => {
   test('the path decision is the fold\'s, not a literal in the router', () => {
     const src = routerSource();
 
-    expect(src).toContain('deepLinkTarget(parsed.path, parsed.queryParams ?? {})');
+    expect(src).toContain('linkUrlTarget(url, parsed)');
     // One rule for what a link means, in a module the cases above can call.
     expect(src).not.toContain("path !== 'add'");
   });
@@ -534,6 +539,32 @@ describe('a compose link has a landing of its own', () => {
     const fallbacks = appEntries().filter((name) => name.startsWith('+not-found'));
 
     expect(fallbacks).toEqual([]);
+  });
+});
+
+describe('linkUrlTarget', () => {
+  // The URL the phone hands over names its action in the HOST: parsing
+  // `versutus://chat?bot=a` gives no path at all, so the widget's Bot rows and
+  // the call notification opened the roster instead of the Bot Chat.
+  const target = (url: string) => linkUrlTarget(url, Linking.parse(url));
+
+  it('reads the action of a versutus:// link from where the parser puts it', () => {
+    expect(target('versutus://chat?bot=acp%3Aopencode')).toEqual({ kind: 'chat', botId: 'acp:opencode' });
+    expect(target('versutus://compose?text=hello%20there&bot=scout')).toEqual({
+      kind: 'compose',
+      text: 'hello there',
+      botId: 'scout',
+    });
+    expect(target('versutus://activity')).toEqual({ kind: 'activity' });
+  });
+
+  it('reads a web address by its path, not its host', () => {
+    expect(target('http://localhost:8083/chat?bot=scout')).toEqual({ kind: 'chat', botId: 'scout' });
+  });
+
+  it('leaves the pairing links to the route Expo Router already took', () => {
+    expect(target('versutus://add?url=https%3A%2F%2Fpc.example.ts.net')).toBeNull();
+    expect(target('versutus://relay?r=ws%3A%2F%2F127.0.0.1%3A8787&k=a&p=b&c=D')).toBeNull();
   });
 });
 
