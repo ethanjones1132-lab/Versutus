@@ -1,6 +1,7 @@
 import { bytesToBase64, utf8Encode } from '@/lib/encoding';
 import { installStreamingFetch, resetStreamingFetchForTests } from '@/lib/net/streaming-fetch';
-import { openTerminalSession, sendTerminalInput } from '@/lib/terminal/client';
+import { isRelayUrl } from '@/lib/relay/registry';
+import { fetchTerminalHistory, openTerminalSession, resizeTerminal, sendTerminalInput } from '@/lib/terminal/client';
 import { parseTerminalSseEvent } from '@/lib/terminal/sse';
 
 function b64(text: string): string {
@@ -461,5 +462,41 @@ describe('sendTerminalInput', () => {
       sendTerminalInput('ws://127.0.0.1:8760', 'sid-refused-body', 'data'),
     ).rejects.toThrow('Terminal input failed (500)');
     expect(cancelled).toBe(true);
+  });
+});
+
+// `"wss://host".replace(/^wss:/, "https://")` made `https:////host`. fetch
+// forgives that; the relay matcher does not, so the terminal left the relay and
+// the phone tried to look up a `.invalid` name.
+describe('terminal addresses for a Gate behind the relay', () => {
+  const base = `https://${'a1'.repeat(16)}.relay.versutus.invalid`;
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    resetStreamingFetchForTests();
+  });
+
+  it('keeps every terminal request on an address the relay recognises', async () => {
+    const urls: string[] = [];
+    const record = jest.fn(async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return String(input).includes('/stream')
+        ? terminalSseResponse(['event: session\ndata: {"sid":"s1"}\n\n'], false)
+        : ({ ok: true, status: 200, json: async () => ({}), text: async () => '' } as unknown as Response);
+    });
+    installStreamingFetch(record as unknown as typeof globalThis.fetch);
+    globalThis.fetch = record as unknown as typeof globalThis.fetch;
+
+    const session = await openTerminalSession(base, { onOutput() {}, onError() {}, onExit() {}, onClose() {} });
+    await sendTerminalInput(base, session.sid, 'ls\n');
+    await resizeTerminal(base, session.sid, 80, 24);
+    await fetchTerminalHistory(base, session.sid);
+    session.close();
+
+    expect(urls).toHaveLength(4);
+    for (const url of urls) {
+      expect(url.startsWith(`${base}/v1/terminal/`)).toBe(true);
+      expect(isRelayUrl(url)).toBe(true);
+    }
   });
 });

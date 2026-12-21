@@ -120,7 +120,7 @@ export async function openTerminalSession(
   token?: string,
   options: { pty?: { cols: number; rows: number } } = {},
 ): Promise<TerminalSession> {
-  const httpBase = httpToWsBase(gatewayWsUrl).replace(/^wss:/, "https://").replace(/^ws:/, "http://");
+  const httpBase = httpBaseOf(gatewayWsUrl);
   const query = options.pty
     ? `?mode=pty&cols=${Math.round(options.pty.cols)}&rows=${Math.round(options.pty.rows)}`
     : '';
@@ -310,7 +310,7 @@ async function dispatchTerminalInput(
   data: string,
   token?: string,
 ): Promise<void> {
-  const httpBase = httpToWsBase(gatewayWsUrl).replace(/^wss:/, "https://").replace(/^ws:/, "http://");
+  const httpBase = httpBaseOf(gatewayWsUrl);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TERMINAL_INPUT_TIMEOUT_MS);
   let response: Response | undefined;
@@ -346,7 +346,9 @@ async function dispatchTerminalInput(
 }
 
 function httpBaseOf(gatewayWsUrl: string): string {
-  return httpToWsBase(gatewayWsUrl).replace(/^wss:/, 'https://').replace(/^ws:/, 'http://');
+  // Replace the scheme AND its slashes: swapping only `wss:` for `https://` gave
+  // `https:////host`, which fetch forgives and the relay matcher does not.
+  return httpToWsBase(gatewayWsUrl).replace(/^ws(s?):\/\//, 'http$1://');
 }
 
 /** Tell a real terminal its new size; the next screen frame is a full one. */
