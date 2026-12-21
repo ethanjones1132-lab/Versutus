@@ -187,3 +187,15 @@ export function deepLinkTarget(
 
   return null;
 }
+
+/**
+ * The route Expo Router should open for an incoming system link.
+ *
+ * `versutus://add?…` and `versutus://relay?…` name their target as the URL's
+ * HOST, so the router reads them as `/add` and `/relay`, which are not screens:
+ * the phone showed "Unmatched Route". Both screens live under `gateway/`. Every
+ * other link is returned untouched.
+ */
+export function systemLinkRoute(path: string): string {
+  return path.replace(/^versutus:\/\/(add|relay)\/?(?=[?#]|$)/i, (_, name: string) => `/gateway/${name.toLowerCase()}`);
+}

@@ -1,4 +1,4 @@
-import { deepLinkTarget, namedCallEngine } from '@/lib/gateway/deep-link';
+import { deepLinkTarget, systemLinkRoute, namedCallEngine } from '@/lib/gateway/deep-link';
 
 declare const __dirname: string;
 
@@ -534,5 +534,35 @@ describe('a compose link has a landing of its own', () => {
     const fallbacks = appEntries().filter((name) => name.startsWith('+not-found'));
 
     expect(fallbacks).toEqual([]);
+  });
+});
+
+describe('systemLinkRoute', () => {
+  // `versutus://add?…` parses with `add` as the HOST and no path, so Expo Router
+  // showed "Unmatched Route" on the phone for both pairing links.
+  it('sends the two pairing links to their gateway screens, query intact', () => {
+    expect(systemLinkRoute('versutus://relay?r=ws%3A%2F%2F127.0.0.1%3A8787&k=a&p=b&c=D')).toBe(
+      '/gateway/relay?r=ws%3A%2F%2F127.0.0.1%3A8787&k=a&p=b&c=D',
+    );
+    expect(systemLinkRoute('versutus://add?url=https%3A%2F%2Fpc.example.ts.net')).toBe(
+      '/gateway/add?url=https%3A%2F%2Fpc.example.ts.net',
+    );
+    expect(systemLinkRoute('versutus://add')).toBe('/gateway/add');
+    expect(systemLinkRoute('versutus://add/?name=x')).toBe('/gateway/add?name=x');
+  });
+
+  it('leaves every other link exactly as it came', () => {
+    for (const path of [
+      'versutus://chat?bot=a',
+      'versutus://call',
+      'versutus://gateway/add?url=x',
+      'versutus:///add?url=x',
+      'versutus://address',
+      'https://example.com/add',
+      '/activity',
+      '',
+    ]) {
+      expect(systemLinkRoute(path)).toBe(path);
+    }
   });
 });
