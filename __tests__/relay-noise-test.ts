@@ -8,6 +8,10 @@ import {
   shortAuthenticationCode,
 } from '@/lib/relay/noise';
 
+jest.mock('expo-crypto', () => ({
+  getRandomValues: jest.fn((array: Uint8Array<ArrayBuffer>) => jest.requireActual<typeof import('node:crypto')>('node:crypto').webcrypto.getRandomValues(array)),
+}));
+
 const hex = (text: string) => Uint8Array.from(text.match(/../g) ?? [], (pair) => parseInt(pair, 16));
 const toHex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
@@ -66,5 +70,26 @@ describe('relay encryption on the phone', () => {
     channel.receive(Uint8Array.of(FRAME_TRANSPORT, 1, 2, 3));
     expect(failures).toHaveLength(1);
     expect(() => channel.sendMessage({ t: 'x' })).toThrow(/not established/);
+  });
+});
+
+// Hermes has no crypto.getRandomValues, which noble's default key generator
+// calls, so relay pairing failed on the phone while passing here on Node.
+describe('relay keys on Hermes', () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  afterEach(() => {
+    if (real) Object.defineProperty(globalThis, 'crypto', real);
+  });
+
+  it('completes a whole handshake with no global crypto', () => {
+    Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true, writable: true });
+    const gate = generateKeyPair();
+    Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true, writable: true });
+    const phone = createHandshake({ initiator: true, staticKeyPair: generateKeyPair(), remoteStatic: gate.publicKey });
+    const responder = createHandshake({ initiator: false, staticKeyPair: gate });
+    responder.readMessage(phone.writeMessage());
+    phone.readMessage(responder.writeMessage());
+    responder.readMessage(phone.writeMessage());
+    expect(toHex(phone.result!.handshakeHash)).toBe(toHex(responder.result!.handshakeHash));
   });
 });

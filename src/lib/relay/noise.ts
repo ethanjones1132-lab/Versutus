@@ -3,6 +3,7 @@ import { x25519 } from '@noble/curves/ed25519.js';
 import { blake2s } from '@noble/hashes/blake2.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { getRandomValues } from 'expo-crypto';
 
 /**
  * Noise_XK_25519_ChaChaPoly_BLAKE2s, the phone's side of the relay channel.
@@ -56,11 +57,27 @@ function hkdf(chainingKey: Uint8Array, inputKeyMaterial: Uint8Array): [Uint8Arra
   return [out1, out2];
 }
 
+/**
+ * Hermes has no crypto.getRandomValues, and @noble calls it to make a key and
+ * again to blind the scalar while deriving a public key or a shared secret.
+ * Give it expo-crypto's, only where the engine has none.
+ */
+function ensureRandomSource(): void {
+  if (typeof globalThis.crypto?.getRandomValues === 'function') return;
+  Object.defineProperty(globalThis, 'crypto', {
+    value: { ...globalThis.crypto, getRandomValues },
+    configurable: true,
+    writable: true,
+  });
+}
+
 export function keyPairFromSecret(secretKey: Uint8Array): KeyPair {
+  ensureRandomSource();
   return { secretKey: Uint8Array.from(secretKey), publicKey: x25519.getPublicKey(secretKey) };
 }
 
 export function generateKeyPair(): KeyPair {
+  ensureRandomSource();
   return keyPairFromSecret(x25519.utils.randomSecretKey());
 }
 
@@ -69,6 +86,7 @@ function dh(keyPair: KeyPair, remotePublic: Uint8Array): Uint8Array {
   // A low-order point gives an all-zero secret; accepting it would let the
   // peer force a key it knows. @noble refuses it itself; the check below is
   // for any version that does not.
+  ensureRandomSource();
   let shared: Uint8Array;
   try {
     shared = x25519.getSharedSecret(keyPair.secretKey, remotePublic);
