@@ -13,7 +13,8 @@ module.exports = defineConfig([
     // source file, which the gate would otherwise lint, typecheck and run tests
     // from. On 2026-09-16 one such worktree added 549 stale suites and 52
     // failures to `npm run verify`, so every sprint iteration reset.
-    ignores: ["dist/*", ".claude/**", ".worktrees/**"],
+    // `.wrangler/` is what `wrangler dev` writes while the relay runs locally.
+    ignores: ["dist/*", ".claude/**", ".worktrees/**", "**/.wrangler/**"],
   },
   {
     // The Gate is a Node service, not React Native. Without this it reported 60
