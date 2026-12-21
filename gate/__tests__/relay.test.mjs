@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 import {
   createHandshake,
@@ -17,6 +17,7 @@ import { qrMatrix, qrSvg } from '../core/relay/qr-encode.mjs';
 import { createInitiatorChannel, createResponderChannel, FRAME_TRANSPORT } from '../core/relay/channel.mjs';
 import { createTunnel, RELAY_HOST } from '../core/relay/tunnel.mjs';
 import { createRelayService, normalizeRelayUrl, pairingLink } from '../core/relay/service.mjs';
+import { createGate } from '../core/server.mjs';
 import { parseRoute, MAX_FRAME_BYTES } from '../../relay/src/rules.mjs';
 import relayWorker, { Room } from '../../relay/src/worker.mjs';
 
@@ -664,4 +665,17 @@ test('opening a pairing needs a running relay, and cancel closes the unpaired ro
   await until(() => !relay.rooms.get(target.roomId)?.gate, { what: 'room closed' });
   await service.stop();
   await assert.rejects(() => service.openPairing(), /not running/);
+});
+
+test('a Gate keeps its relay key in the Gate home, never in the code folder', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'gate-relay-root-'));
+  const gateHome = await mkdtemp(join(tmpdir(), 'gate-relay-home-'));
+  const gate = await createGate({ root, gateHome, port: 0, relayUrl: 'http://127.0.0.1:1' });
+  t.after(() => gate.close());
+  const identity = join(gateHome, 'relay', 'identity.json');
+  for (let attempt = 0; attempt < 100 && !existsSync(identity) && !existsSync(join(root, 'relay')); attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(existsSync(join(root, 'relay')), false, 'the relay wrote into the code folder');
+  assert.equal(existsSync(identity), true, 'no relay identity in the Gate home');
 });

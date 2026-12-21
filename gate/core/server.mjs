@@ -2992,7 +2992,7 @@ export async function createGate(config = {}) {
 
   const pairing = new PairingStore(join(root, '.pairing.json'));
   const relay = injectedRelayService ?? (relayUrl
-    ? createRelayService({ home: root, relayUrl, pairing, getPort: () => server.address()?.port ?? port })
+    ? createRelayService({ home: gateHome, relayUrl, pairing, getPort: () => server.address()?.port ?? port })
     : null);
   const replayCache = new ReplayCache();
 
