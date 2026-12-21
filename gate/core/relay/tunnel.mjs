@@ -1,0 +1,170 @@
+import { request as httpRequest } from 'node:http';
+
+/**
+ * HTTP through the encrypted relay channel, into the Gate's own port.
+ *
+ * The phone sends what it would have sent over the network; the Gate replays
+ * it to itself on 127.0.0.1 and streams the answer back, so every route keeps
+ * its own device authentication and scopes. Frames (all JSON):
+ *
+ *   phone → Gate   { t: 'req', id, method, path, headers, body? }   body in base64
+ *                  { t: 'chunk', id, data }  { t: 'end', id }  { t: 'cancel', id }
+ *   Gate → phone   { t: 'res', id, status, headers }
+ *                  { t: 'chunk', id, data }  { t: 'end', id }  { t: 'error', id, message }
+ *
+ * A request that arrives through the relay must never look like the operator
+ * at the PC: the Gate's loopback-only pages (the pairing page) trust a
+ * 127.0.0.1 socket with a loopback Host. So the replay names a non-loopback
+ * Host and carries X-Forwarded-For, which those pages already refuse, and the
+ * pairing page's paths are refused here before any replay.
+ */
+
+/** Raw bytes per chunk frame: 32 KiB becomes about 43 KiB of base64, inside one Noise message. */
+export const CHUNK_BYTES = 32 * 1024;
+
+/** Streams one phone may have open through one channel. */
+export const MAX_STREAMS = 32;
+
+/** Request headers a phone may not set: hop-by-hop, proxy and Tailscale identity headers. */
+const DROPPED_REQUEST_HEADERS = new Set([
+  'host', 'connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade', 'te', 'trailer',
+  'content-length', 'forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip',
+]);
+
+/** The Host a relayed request is replayed with: not loopback, so loopback-only pages refuse it. */
+export const RELAY_HOST = 'versutus-relay.invalid';
+
+function cleanHeaders(headers = {}) {
+  const out = {};
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    const key = String(name).toLowerCase();
+    if (DROPPED_REQUEST_HEADERS.has(key) || key.startsWith('tailscale-')) continue;
+    if (typeof value !== 'string' || /[\r\n]/.test(value)) continue;
+    out[key] = value;
+  }
+  out.host = RELAY_HOST;
+  out['x-forwarded-for'] = 'versutus-relay';
+  return out;
+}
+
+function responseHeaders(headers) {
+  const out = {};
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    if (name === 'connection' || name === 'transfer-encoding' || name === 'keep-alive') continue;
+    out[name] = Array.isArray(value) ? value.join(', ') : String(value);
+  }
+  return out;
+}
+
+function isPairingPagePath(path) {
+  const pathname = String(path).split('?')[0];
+  return pathname === '/pair' || pathname.startsWith('/pair/');
+}
+
+/**
+ * @param {object} options
+ * @param {number} options.port               the Gate's own listening port
+ * @param {Function} options.send             send one JSON frame back to the phone
+ * @param {Function} [options.requestImpl]    node:http request, injectable for tests
+ */
+export function createTunnel({ port, send, requestImpl = httpRequest }) {
+  const streams = new Map();
+
+  function sendSafe(message) {
+    try { send(message); } catch { /* the channel is gone; the stream is cleaned up on close */ }
+  }
+
+  function finish(id) {
+    streams.delete(id);
+  }
+
+  function start(message) {
+    const { id, method = 'GET', path = '/', headers = {} } = message;
+    if (typeof id !== 'string' || !id || id.length > 64 || streams.has(id)) return;
+    if (streams.size >= MAX_STREAMS) {
+      sendSafe({ t: 'error', id, message: 'too many open requests through the relay' });
+      return;
+    }
+    if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) {
+      sendSafe({ t: 'error', id, message: 'invalid path' });
+      return;
+    }
+    if (isPairingPagePath(path)) {
+      sendSafe({ t: 'res', id, status: 403, headers: { 'content-type': 'text/plain' } });
+      sendSafe({ t: 'chunk', id, data: Buffer.from('The pairing page is available on the PC only.').toString('base64') });
+      sendSafe({ t: 'end', id });
+      return;
+    }
+    const upstream = requestImpl({
+      host: '127.0.0.1',
+      port,
+      method: String(method).toUpperCase(),
+      path,
+      headers: cleanHeaders(headers),
+    });
+    const stream = { upstream, response: null };
+    streams.set(id, stream);
+
+    upstream.on('response', (response) => {
+      stream.response = response;
+      sendSafe({ t: 'res', id, status: response.statusCode, headers: responseHeaders(response.headers) });
+      response.on('data', (chunk) => {
+        for (let offset = 0; offset < chunk.length; offset += CHUNK_BYTES) {
+          sendSafe({ t: 'chunk', id, data: chunk.subarray(offset, offset + CHUNK_BYTES).toString('base64') });
+        }
+      });
+      response.on('end', () => { sendSafe({ t: 'end', id }); finish(id); });
+      response.on('error', (error) => { sendSafe({ t: 'error', id, message: error.message }); finish(id); });
+    });
+    upstream.on('error', (error) => {
+      if (!streams.has(id)) return;
+      sendSafe({ t: 'error', id, message: error.message });
+      finish(id);
+    });
+
+    if (typeof message.body === 'string') {
+      upstream.end(Buffer.from(message.body, 'base64'));
+    } else if (message.streaming !== true) {
+      upstream.end();
+    }
+  }
+
+  return {
+    get openStreams() { return streams.size; },
+
+    /** Handle one decrypted frame from the phone. */
+    handle(message) {
+      switch (message?.t) {
+        case 'req':
+          start(message);
+          return;
+        case 'chunk': {
+          const stream = streams.get(message.id);
+          if (stream && typeof message.data === 'string') stream.upstream.write(Buffer.from(message.data, 'base64'));
+          return;
+        }
+        case 'end':
+          streams.get(message.id)?.upstream.end();
+          return;
+        case 'cancel': {
+          const stream = streams.get(message.id);
+          if (!stream) return;
+          stream.upstream.destroy();
+          stream.response?.destroy();
+          finish(message.id);
+          return;
+        }
+        default:
+      }
+    },
+
+    /** The channel closed: drop every stream so nothing runs on for a phone that left. */
+    closeAll() {
+      for (const [id, stream] of streams) {
+        stream.upstream.destroy();
+        stream.response?.destroy();
+        streams.delete(id);
+      }
+    },
+  };
+}

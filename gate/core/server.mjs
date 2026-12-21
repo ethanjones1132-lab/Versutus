@@ -66,6 +66,7 @@ import { ScriptedEngine, scriptedEngineEnabled } from './voice/engines/scripted-
 import { verifySignedAccessRequest, ReplayCache } from './signature.mjs';
 import { handlePublicRoute } from './routes/public.mjs';
 import { handlePairingPage } from './routes/pairing-page.mjs';
+import { createRelayService } from './relay/service.mjs';
 import { handleProviderRoute } from './routes/providers.mjs';
 import { describeAuthFailure } from './auth-failure.mjs';
 import { selectDefaultBackend, unresolvedBackendResponse } from './backend-resolution.mjs';
@@ -1758,6 +1759,11 @@ export async function createGate(config = {}) {
     name = 'Versutus Gate',
     version,
     gateHome = process.env.VERSUTUS_GATE_HOME || join(root, '.gate-home'),
+    // The Versutus relay this Gate dials out to, so a paired phone can reach
+    // it from any network with no open port (core/relay/service.mjs). Off
+    // unless set; Tailscale and same-Wi-Fi access do not depend on it.
+    relayUrl = process.env.VERSUTUS_RELAY_URL || undefined,
+    relayService: injectedRelayService,
     vault: injectedVault,
     environmentRegistry: injectedRegistry,
     backendServerFactory,
@@ -2965,6 +2971,9 @@ export async function createGate(config = {}) {
   const token = await tokenStore.ensureToken();
 
   const pairing = new PairingStore(join(root, '.pairing.json'));
+  const relay = injectedRelayService ?? (relayUrl
+    ? createRelayService({ home: root, relayUrl, pairing, getPort: () => server.address()?.port ?? port })
+    : null);
   const replayCache = new ReplayCache();
 
   async function servePairingPageBeforeMiddleware(req, res) {
@@ -2981,6 +2990,7 @@ export async function createGate(config = {}) {
       method: req.method,
       pairing,
       deviceTokens,
+      relay,
       port: server.address()?.port ?? port,
     });
   }
@@ -5629,6 +5639,10 @@ export async function createGate(config = {}) {
           // from, so those runs left VERSUTUS_GATE_CHAT out while still handing
           // the CLI an invocation token.
           environmentService.defaultEndpoints = chatEndpointForPort(actualPort);
+          // The relay needs the port it replays requests into, so it starts
+          // only now. A relay that cannot start is logged, never fatal: the
+          // Gate still serves Tailscale and the local network.
+          relay?.start().catch((error) => console.error(`[gate] relay did not start: ${error.message}`));
           resolve(actualPort);
         });
         // The listener outlives the promise it was made for. Once the Gate is
@@ -5649,6 +5663,7 @@ export async function createGate(config = {}) {
       });
     },
     async close() {
+      await relay?.stop().catch(() => undefined);
       environmentService.approvals.close();
       await routineRegistry.stopAll();
       // The health table coalesces its write on a timer, so shutdown lands it

@@ -422,3 +422,100 @@ test('a closed-window request is queued clamped, and one that asked for nothing 
   const grant = (await state.deviceTokens.list()).find((entry) => entry.deviceId === 'phone-nothing');
   assert.deepEqual(grant.scopes, []);
 });
+
+function stubRelay() {
+  const calls = [];
+  let status = null;
+  let paired = [];
+  return {
+    calls,
+    setStatus(value) { status = value; },
+    setPaired(value) { paired = value; },
+    pairingStatus: () => status,
+    listPairings: () => paired,
+    async openPairing() { calls.push(['open']); status = { link: 'versutus://relay?r=wss%3A%2F%2Fr.example&k=K&p=P', expiresAt: Date.now() + 300_000, phone: null }; },
+    async confirmPairing(code) { calls.push(['confirm', code]); return code === '123456'; },
+    cancelPairing() { calls.push(['cancel']); status = null; },
+    async revoke(roomId) { calls.push(['revoke', roomId]); return true; },
+  };
+}
+
+async function relayCall(state, relay, { method = 'GET', action = '', body = '', headers = {} } = {}) {
+  const res = response();
+  const pathname = action ? `/pair/${action}` : '/pair';
+  await handlePairingPage({
+    req: request({ method, url: pathname, headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body }),
+    res,
+    pathname,
+    method,
+    pairing: state.pairing,
+    deviceTokens: state.deviceTokens,
+    relay,
+    port: 8760,
+  });
+  return res;
+}
+
+test('without a relay the page has no relay section and its routes do not exist', async () => {
+  const state = await fixture();
+  const page = await getPage(state);
+  assert.doesNotMatch(page.body, /Away from home/);
+  const res = await post(state, 'relay/open', `csrf=${csrf(page)}`);
+  assert.equal(res.statusCode, 404);
+});
+
+test('the relay section opens a pairing with a QR code and confirms by the code the phone shows', async () => {
+  const state = await fixture();
+  const relay = stubRelay();
+  let page = await relayCall(state, relay);
+  assert.match(page.body, /Away from home/);
+  assert.match(page.body, /action="\/pair\/relay\/open"/);
+  const token = csrf(page);
+
+  assert.equal((await relayCall(state, relay, { method: 'POST', action: 'relay/open', body: 'csrf=' })).statusCode, 403);
+  assert.deepEqual(relay.calls, []);
+  const opened = await relayCall(state, relay, { method: 'POST', action: 'relay/open', body: `csrf=${token}` });
+  assert.equal(opened.statusCode, 303);
+  page = await relayCall(state, relay);
+  assert.match(page.body, /<svg class="qr"[^>]*aria-label="QR code that pairs a phone through the relay"/);
+  assert.match(page.body, /http-equiv="refresh"/);
+
+  relay.setStatus({ link: 'versutus://relay?x', expiresAt: Date.now() + 60_000, phone: { name: '<b>Pixel</b>' } });
+  page = await relayCall(state, relay);
+  assert.match(page.body, /&lt;b&gt;Pixel&lt;\/b&gt;/);
+  assert.doesNotMatch(page.body, /http-equiv="refresh"/, 'the page holds still while the operator types');
+  assert.match(page.body, /action="\/pair\/relay\/confirm"/);
+
+  const wrong = await relayCall(state, relay, { method: 'POST', action: 'relay/confirm', body: `csrf=${token}&code=000000` });
+  assert.equal(wrong.statusCode, 400);
+  assert.match(wrong.body, /didn't match/);
+  const right = await relayCall(state, relay, { method: 'POST', action: 'relay/confirm', body: `csrf=${token}&code=123456` });
+  assert.equal(right.statusCode, 303);
+  assert.deepEqual(relay.calls.map(([name]) => name), ['open', 'confirm', 'confirm']);
+});
+
+test('paired relay phones are listed and can be revoked, and cross-site posts are refused', async () => {
+  const state = await fixture();
+  const relay = stubRelay();
+  relay.setPaired([{ roomId: 'r'.repeat(64), name: 'Pixel', pairedAt: '2026-12-21T10:00:00.000Z', lastSeenAt: '2026-12-21T10:00:00.000Z' }]);
+  const page = await relayCall(state, relay);
+  assert.match(page.body, /Pixel/);
+  assert.match(page.body, /paired 2026-12-21/);
+  const cross = await relayCall(state, relay, {
+    method: 'POST', action: 'relay/revoke', body: `csrf=${csrf(page)}&roomId=${'r'.repeat(64)}`, headers: { origin: 'https://evil.example' },
+  });
+  assert.equal(cross.statusCode, 403);
+  const res = await relayCall(state, relay, { method: 'POST', action: 'relay/revoke', body: `csrf=${csrf(page)}&roomId=${'r'.repeat(64)}` });
+  assert.equal(res.statusCode, 303);
+  assert.deepEqual(relay.calls, [['revoke', 'r'.repeat(64)]]);
+});
+
+test('a relay that cannot open a pairing says so instead of failing the page', async () => {
+  const state = await fixture();
+  const relay = stubRelay();
+  relay.openPairing = async () => { throw new Error('the relay is not running'); };
+  const page = await relayCall(state, relay);
+  const res = await relayCall(state, relay, { method: 'POST', action: 'relay/open', body: `csrf=${csrf(page)}` });
+  assert.equal(res.statusCode, 503);
+  assert.match(res.body, /the relay is not running/);
+});

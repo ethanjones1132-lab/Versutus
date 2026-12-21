@@ -1,0 +1,358 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { writeFileAtomic } from '../atomic-file.mjs';
+import { createResponderChannel } from './channel.mjs';
+import { generateKeyPair, keyPairFromSecret, roomIdFor, shortAuthenticationCode } from './noise.mjs';
+import { createTunnel } from './tunnel.mjs';
+
+/**
+ * Reach this Gate from anywhere through the Versutus relay, without opening a
+ * port (plan doc, "Reaching the PC without Tailscale").
+ *
+ * The Gate dials out to one relay room per paired phone and waits there. The
+ * phone dials into the same room and opens a Noise XK channel to the Gate's
+ * long-term key, which it learned from the pairing QR code. A room the Gate
+ * has paired only answers the one phone key it pinned at pairing; a room in
+ * its five-minute pairing window answers a new phone only after the operator
+ * confirms, on the PC, that both screens show the same six-digit code.
+ *
+ * Tailscale and same-Wi-Fi access are untouched: this is one more way in,
+ * off unless VERSUTUS_RELAY_URL names a relay.
+ */
+
+export const PAIRING_WINDOW_MS = 5 * 60 * 1000;
+const RECONNECT_MIN_MS = 1_000;
+const RECONNECT_MAX_MS = 60_000;
+
+const b64u = (buffer) => Buffer.from(buffer).toString('base64url');
+const fromB64u = (text) => Buffer.from(String(text ?? ''), 'base64url');
+
+/** The relay base as an https/wss origin, or null when it is not one. */
+export function normalizeRelayUrl(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  let url;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  // Plain ws/http would hand the relay's metadata to anyone on the path; the
+  // payload is encrypted either way, but there is no reason to allow it
+  // outside a local test relay.
+  const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+  if (url.protocol === 'https:' || url.protocol === 'wss:') url.protocol = 'wss:';
+  else if (local && (url.protocol === 'http:' || url.protocol === 'ws:')) url.protocol = 'ws:';
+  else return null;
+  url.pathname = url.pathname.replace(/\/+$/, '');
+  url.search = '';
+  url.hash = '';
+  return url.toString().replace(/\/$/, '');
+}
+
+/**
+ * The link the pairing QR code carries. The phone's camera opens it in
+ * Versutus. `c` is the Gate's ordinary single-use pairing code, which the
+ * phone then spends through the channel to get its device grant.
+ */
+export function pairingLink({ relayUrl, gatePublicKey, pairingId, pairingCode }) {
+  const params = new URLSearchParams({ r: relayUrl, k: b64u(gatePublicKey), p: b64u(pairingId) });
+  if (pairingCode) params.set('c', pairingCode);
+  return `versutus://relay?${params.toString()}`;
+}
+
+async function readJson(path, fallback) {
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch (error) {
+    if (error?.code === 'ENOENT') return fallback;
+    throw error;
+  }
+}
+
+/**
+ * @param {object} options
+ * @param {string} options.home            the Gate's home directory
+ * @param {string} options.relayUrl        the relay's base URL (VERSUTUS_RELAY_URL)
+ * @param {Function} options.getPort       the Gate's own listening port, once it listens
+ * @param {object} [options.pairing]       the Gate's PairingStore, for the single-use code
+ * @param {Function} [options.WebSocketImpl] a WHATWG WebSocket constructor (Node 22's global by default)
+ */
+export function createRelayService({
+  home,
+  relayUrl,
+  getPort,
+  pairing = null,
+  WebSocketImpl = globalThis.WebSocket,
+  now = () => Date.now(),
+  log = (line) => console.log(line),
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+} = {}) {
+  const base = normalizeRelayUrl(relayUrl);
+  if (!base) throw new Error('VERSUTUS_RELAY_URL must be an https:// or wss:// relay address');
+  if (typeof WebSocketImpl !== 'function') throw new Error('this Node has no WebSocket client; use Node 22 or newer');
+  const directory = join(home, 'relay');
+  const identityPath = join(directory, 'identity.json');
+  const pairingsPath = join(directory, 'pairings.json');
+
+  let identity = null;
+  let pairings = [];
+  /** { pairingId, roomId, expiresAt, link, phone: { remoteStatic, code, name } | null } */
+  let pending = null;
+  const rooms = new Map();
+  let stopped = true;
+
+  async function loadIdentity() {
+    await mkdir(directory, { recursive: true });
+    const stored = await readJson(identityPath, null);
+    if (stored?.secretKey) {
+      identity = keyPairFromSecret(fromB64u(stored.secretKey));
+      return;
+    }
+    identity = generateKeyPair();
+    await writeFileAtomic(identityPath, JSON.stringify({
+      secretKey: b64u(identity.secretKey),
+      publicKey: b64u(identity.publicKey),
+      createdAt: new Date(now()).toISOString(),
+    }, null, 2), { encoding: 'utf8', mode: 0o600 });
+  }
+
+  async function savePairings() {
+    await writeFileAtomic(pairingsPath, JSON.stringify({ pairings }, null, 2), { encoding: 'utf8', mode: 0o600 });
+  }
+
+  function sameKey(left, right) {
+    const a = Buffer.from(left);
+    const b = Buffer.from(right);
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+
+  /** Keep one outbound socket open to a room, reconnecting with backoff. */
+  function connectRoom(roomId) {
+    if (stopped || rooms.has(roomId)) return;
+    const room = { roomId, socket: null, channel: null, tunnel: null, delay: RECONNECT_MIN_MS, timer: null, closed: false };
+    rooms.set(roomId, room);
+
+    const resetChannel = () => {
+      room.tunnel?.closeAll();
+      room.tunnel = null;
+      room.channel?.reset();
+    };
+
+    const open = () => {
+      if (room.closed) return;
+      let socket;
+      try {
+        socket = new WebSocketImpl(`${base}/v1/rooms/${roomId}/gate`);
+      } catch (error) {
+        log(`relay: could not open room ${roomId.slice(0, 8)}: ${error.message}`);
+        schedule();
+        return;
+      }
+      socket.binaryType = 'arraybuffer';
+      room.socket = socket;
+      room.channel = createResponderChannel({
+        send: (frame) => { if (socket.readyState === 1) socket.send(frame); },
+        staticKeyPair: identity,
+        onEstablished: (handshake) => established(room, handshake),
+        onMessage: (message) => received(room, message),
+        onFailure: () => { room.tunnel?.closeAll(); room.tunnel = null; },
+      });
+      socket.addEventListener('open', () => { room.delay = RECONNECT_MIN_MS; });
+      socket.addEventListener('message', (event) => {
+        if (typeof event.data === 'string') {
+          // The relay's own word on whether the phone is there.
+          let control;
+          try { control = JSON.parse(event.data); } catch { return; }
+          if (control?.t === 'peer' && control.present === false) resetChannel();
+          return;
+        }
+        void room.channel.receive(Buffer.from(event.data));
+      });
+      socket.addEventListener('close', () => {
+        resetChannel();
+        if (room.socket === socket) room.socket = null;
+        schedule();
+      });
+      socket.addEventListener('error', () => { /* close follows */ });
+    };
+
+    const schedule = () => {
+      if (room.closed || stopped) return;
+      clearTimer(room.timer);
+      room.timer = setTimer(open, room.delay);
+      room.timer?.unref?.();
+      room.delay = Math.min(room.delay * 2, RECONNECT_MAX_MS);
+    };
+
+    room.close = () => {
+      room.closed = true;
+      clearTimer(room.timer);
+      resetChannel();
+      try { room.socket?.close(1000, 'closed by the Gate'); } catch { /* already closed */ }
+      rooms.delete(roomId);
+    };
+    open();
+  }
+
+  /** A phone finished the handshake. Decide whether this room may talk to it. */
+  async function established(room, { remoteStatic, handshakeHash, hello }) {
+    const paired = pairings.find((entry) => entry.roomId === room.roomId);
+    if (paired) {
+      if (!sameKey(fromB64u(paired.phoneKey), remoteStatic)) {
+        log(`relay: refused an unknown phone key in room ${room.roomId.slice(0, 8)}`);
+        return false;
+      }
+      paired.lastSeenAt = new Date(now()).toISOString();
+      await savePairings().catch(() => undefined);
+      room.tunnel = createTunnel({ port: getPort(), send: (message) => room.channel.sendMessage(message) });
+      // Tell the phone it may send: without this it cannot tell a Gate that
+      // accepted it from one that silently dropped an unknown key.
+      setImmediate(() => {
+        try { room.channel?.sendMessage({ t: 'ready' }); } catch { /* the phone left */ }
+      });
+      return true;
+    }
+    if (pending?.roomId === room.roomId && now() < pending.expiresAt) {
+      // The first phone to join holds the window. The same phone may reconnect;
+      // a different key waits until the operator cancels.
+      if (pending.phone && !sameKey(pending.phone.remoteStatic, remoteStatic)) {
+        log(`relay: a second phone tried to join the pairing in room ${room.roomId.slice(0, 8)}`);
+        return false;
+      }
+      const name = typeof hello?.name === 'string' ? hello.name.replace(/[\u0000-\u001f]/g, '').slice(0, 60) : '';
+      pending.phone = { remoteStatic: Buffer.from(remoteStatic), code: shortAuthenticationCode(handshakeHash), name };
+      // Nothing passes through until the operator confirms the code on the PC.
+      // After this returns the channel switches to transport, so the prompt
+      // goes out on the next turn of the event loop.
+      setImmediate(() => {
+        try { room.channel?.sendMessage({ t: 'pair', state: 'confirm' }); } catch { /* the phone left */ }
+      });
+      return true;
+    }
+    return false;
+  }
+
+  function received(room, message) {
+    if (room.tunnel) {
+      room.tunnel.handle(message);
+      return;
+    }
+    // Not paired yet: only the pairing conversation is allowed.
+    if (message?.t === 'req') {
+      try {
+        room.channel.sendMessage({ t: 'error', id: message.id, message: 'confirm the pairing code on the PC first' });
+      } catch { /* the phone left */ }
+    }
+  }
+
+  const service = {
+    get enabled() { return true; },
+    get relayUrl() { return base; },
+    get publicKey() { return identity ? Buffer.from(identity.publicKey) : null; },
+
+    async start() {
+      if (!stopped) return;
+      stopped = false;
+      await loadIdentity();
+      const stored = await readJson(pairingsPath, { pairings: [] });
+      pairings = Array.isArray(stored?.pairings) ? stored.pairings : [];
+      for (const entry of pairings) connectRoom(entry.roomId);
+      log(`relay: on, ${pairings.length} paired phone${pairings.length === 1 ? '' : 's'} via ${new URL(base).host}`);
+    },
+
+    async stop() {
+      stopped = true;
+      for (const room of [...rooms.values()]) room.close();
+      pending = null;
+    },
+
+    /** Start a five-minute pairing window; returns the link the QR code carries. */
+    async openPairing() {
+      if (stopped) throw new Error('the relay is not running');
+      if (pending) service.cancelPairing();
+      const pairingId = randomBytes(16);
+      const roomId = roomIdFor(identity.publicKey, pairingId);
+      const pairingCode = pairing ? await pairing.openWindow(PAIRING_WINDOW_MS) : null;
+      pending = {
+        pairingId: b64u(pairingId),
+        roomId,
+        expiresAt: now() + PAIRING_WINDOW_MS,
+        link: pairingLink({ relayUrl: base, gatePublicKey: identity.publicKey, pairingId, pairingCode }),
+        phone: null,
+      };
+      connectRoom(roomId);
+      return { link: pending.link, expiresAt: pending.expiresAt };
+    },
+
+    /** What the pairing page shows: the open window, and the code once a phone has joined. */
+    pairingStatus() {
+      if (pending && now() >= pending.expiresAt && !pending.phone) service.cancelPairing();
+      if (!pending) return null;
+      return {
+        link: pending.link,
+        expiresAt: pending.expiresAt,
+        // The code itself stays out: the operator types it from the phone.
+        phone: pending.phone ? { name: pending.phone.name } : null,
+      };
+    },
+
+    /**
+     * The operator typed the code the phone shows. The page never displays the
+     * Gate's own copy: typing it is what makes the operator compare the two, and
+     * a photographed QR code on someone else's phone produces a different code.
+     * Three wrong codes end the pairing window.
+     */
+    async confirmPairing(code) {
+      if (!pending?.phone) return false;
+      const expected = Buffer.from(pending.phone.code);
+      const typed = String(code ?? '').replace(/\s+/g, '');
+      const supplied = Buffer.from(typed.padEnd(expected.length).slice(0, expected.length));
+      if (typed.length !== expected.length || !timingSafeEqual(expected, supplied)) {
+        pending.misses = (pending.misses ?? 0) + 1;
+        if (pending.misses >= 3) service.cancelPairing();
+        return false;
+      }
+      const entry = {
+        roomId: pending.roomId,
+        phoneKey: b64u(pending.phone.remoteStatic),
+        name: pending.phone.name || 'Phone',
+        pairedAt: new Date(now()).toISOString(),
+        lastSeenAt: new Date(now()).toISOString(),
+      };
+      pairings = [...pairings.filter((existing) => existing.roomId !== entry.roomId), entry];
+      await savePairings();
+      const room = rooms.get(entry.roomId);
+      pending = null;
+      if (room?.channel?.established) {
+        room.tunnel = createTunnel({ port: getPort(), send: (message) => room.channel.sendMessage(message) });
+        try { room.channel.sendMessage({ t: 'pair', state: 'paired' }); } catch { /* the phone left; it pairs on reconnect */ }
+      }
+      return true;
+    },
+
+    cancelPairing() {
+      if (!pending) return;
+      const { roomId } = pending;
+      pending = null;
+      if (!pairings.some((entry) => entry.roomId === roomId)) rooms.get(roomId)?.close();
+    },
+
+    listPairings() {
+      return pairings.map(({ roomId, name, pairedAt, lastSeenAt }) => ({ roomId, name, pairedAt, lastSeenAt }));
+    },
+
+    /** Forget a phone: its room closes and its key is no longer accepted anywhere. */
+    async revoke(roomId) {
+      const before = pairings.length;
+      pairings = pairings.filter((entry) => entry.roomId !== roomId);
+      if (pairings.length === before) return false;
+      await savePairings();
+      rooms.get(roomId)?.close();
+      return true;
+    },
+  };
+  return service;
+}

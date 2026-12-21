@@ -1,0 +1,10 @@
+{
+  "name": "versutus-relay",
+  "private": true,
+  "type": "module",
+  "description": "Joins a Versutus Gate and a phone that both dial out to it. It passes encrypted frames it cannot read.",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  }
+}

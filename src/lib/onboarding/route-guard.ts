@@ -10,5 +10,6 @@
 export function isOnboardingExemptRoute(segments: readonly string[]): boolean {
   const root = segments[0] ?? '';
   if (root === 'onboarding') return true;
-  return root === 'gateway' && segments[1] === 'add';
+  // A fresh install scanning the relay QR code pairs from there, like an add link.
+  return root === 'gateway' && (segments[1] === 'add' || segments[1] === 'relay');
 }

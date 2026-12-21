@@ -43,8 +43,15 @@ let installed: typeof globalThis.fetch | null = null;
 // never be retried against the other PC's address (and handed its token).
 const alternateIpv4ByHost = new Map<string, string[]>();
 
-export function installStreamingFetch(impl: typeof globalThis.fetch): void {
-  installed = impl;
+/**
+ * `wrap` lets the app route some addresses elsewhere before they reach the
+ * implementation (the Versutus relay's `.relay.versutus.invalid` hosts).
+ */
+export function installStreamingFetch(
+  impl: typeof globalThis.fetch,
+  wrap?: (fetchImpl: typeof globalThis.fetch) => typeof globalThis.fetch,
+): void {
+  installed = wrap ? wrap(impl) : impl;
 }
 
 /**

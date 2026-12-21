@@ -40,6 +40,7 @@ import {
 } from '@/lib/gateway/share-intent';
 import type { ConnectionStatus } from '@/lib/gateway/types';
 import { installStreamingFetch } from '@/lib/net/streaming-fetch';
+import { withRelay } from '@/lib/relay/registry';
 import {
   approvalDecisionFor,
   approvalRefusalReason,
@@ -76,7 +77,11 @@ import { routeForTap } from '@/lib/notifications/tap-route';
 // throw on device. Install the WinterCG implementation before any gateway
 // client is constructed. See streaming-fetch.ts for why it is installed here
 // rather than imported by the transport.
-installStreamingFetch(expoFetch as unknown as typeof globalThis.fetch);
+installStreamingFetch(expoFetch as unknown as typeof globalThis.fetch, withRelay);
+// A Gate paired through the Versutus relay has a base URL under
+// `.relay.versutus.invalid`; both fetches send those through the relay's
+// encrypted channel and leave every other address alone (src/lib/relay).
+globalThis.fetch = withRelay(globalThis.fetch.bind(globalThis));
 
 // Installed at the same point, for the same reason: a failure before this
 // line has nothing watching it. Without it an uncaught error in an event
@@ -488,6 +493,15 @@ function GatewayDeepLinkRouter() {
     const target = deepLinkTarget(parsed.path, parsed.queryParams ?? {});
     if (!target) return;
 
+    // A relay link pairs a new Gate, so like an add link it needs no
+    // connection first (it is how the first connection is made).
+    if (target.kind === 'relay') {
+      handledRef.current = url;
+      const pairing = target.params;
+      router.push({ pathname: '/gateway/relay', params: pairing });
+      return;
+    }
+
     if (target.kind === 'add') {
       handledRef.current = url;
       router.push({ pathname: '/gateway/add', params: target.params });
@@ -716,6 +730,16 @@ export default function RootLayout() {
                       presentation: 'modal',
                       headerShown: true,
                       title: 'Add Gateway',
+                      headerStyle: { backgroundColor: VersutusDarkTheme.colors.card },
+                      headerTintColor: VersutusDarkTheme.colors.text,
+                    }}
+                  />
+                  <Stack.Screen
+                    name="gateway/relay"
+                    options={{
+                      presentation: 'modal',
+                      headerShown: true,
+                      title: 'Pair through the relay',
                       headerStyle: { backgroundColor: VersutusDarkTheme.colors.card },
                       headerTintColor: VersutusDarkTheme.colors.text,
                     }}

@@ -2,7 +2,7 @@
 
 A mobile and web client for AI agent gateways.
 
-Point it at a Hermes Agent running on your own machine — over LAN, over Tailscale, or through a gate you control — and drive it from a phone: chat, Bots, agentic runs, approvals, tools.
+Point it at a Hermes Agent running on your own machine — over LAN, over Tailscale, through your own end-to-end encrypted relay (no Tailscale, no open port; see `relay/README.md`), or through a gate you control — and drive it from a phone: chat, Bots, agentic runs, approvals, tools.
 
 Versutus is a **client**. It holds no model credentials of its own, brokers nothing on anyone else's behalf, and is not a public relay. Your agent stays where you put it.
 
@@ -58,7 +58,7 @@ Deferred on purpose, and tracked: New Agent creation, routines, `@mention` hando
 - **Chat** — streaming markdown, executable-first slash command palette, sessions, model picker and `/model set` override, durable offline outbox, tool-call cards when the stream or history exposes them, inline run approvals.
 - **Activity** — start an agentic run, watch live events, approve or deny, stop, persisted history, profile-scoped gateway targets.
 - **Tools** — Shell when the gateway advertises a terminal; otherwise RPC / Agent.
-- **Connecting** — saved gateways, configured host candidates (Tailscale names or LAN IPs) probed on launch, manual add, `versutus://add` deep links (the address only — a link never carries a token). Automatic LAN discovery (mDNS) is not in this build: its native module crashed under the New Architecture.
+- **Connecting** — the relay (scan the QR code on the PC's pairing page, type the 6-digit code; ADR 0018), saved gateways, configured host candidates (Tailscale names or LAN IPs) probed on launch, manual add, `versutus://add` deep links (the address only — a link never carries a token). Automatic LAN discovery (mDNS) is not in this build: its native module crashed under the New Architecture.
 - **Identity** — SecureStore-backed profiles, tokens, device identity; Gate pairing for custom and OpenClaw access grants.
 - **Voice** — hold-to-talk dictation into the composer (never auto-sends), optional per-Bot spoken replies, and a separate opt-in hands-free call. See [Voice](#voice).
 

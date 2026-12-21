@@ -13,6 +13,10 @@ Entries are written for the person using the app. The commit history holds the r
 - Any Agent Client Protocol agent (Gemini CLI, Goose and others) can be added as a CLI
   environment and appears on the roster as a Bot under its own name. Its requests to run
   tools wait in the approval inbox (ADR 0017).
+- Reach your Gate from any network without Tailscale or an open port. Deploy the small relay
+  in `relay/` to your own free Cloudflare account, set `VERSUTUS_RELAY_URL`, and pair from the
+  PC's pairing page: scan the QR code, then type the 6-digit code your phone shows. Everything
+  through the relay is end-to-end encrypted, and Tailscale and same-Wi-Fi keep working (ADR 0018).
 
 ## [1.0.0]
 

@@ -34,6 +34,7 @@ export type DeepLinkCallEngine = 'auto' | 'local' | 'codex' | 'phone';
  */
 export type DeepLinkTarget =
   | { kind: 'add'; params: Record<string, string> }
+  | { kind: 'relay'; params: Record<string, string> }
   | { kind: 'chat'; botId: string }
   | { kind: 'activity' }
   | { kind: 'compose'; text: string; botId?: string }
@@ -125,6 +126,19 @@ export function deepLinkTarget(
       if (first !== undefined && first.length > 0) params[key] = first;
     }
     return { kind: 'add', params };
+  }
+
+  // A relay link comes from the QR code on the PC's own pairing page: where
+  // the relay is, the Gate's public key, a pairing id, and the Gate's
+  // single-use code. None of it grants access by itself; the pairing screen
+  // shows a code the operator must type on the PC before anything passes.
+  if (normalized === 'relay') {
+    const params: Record<string, string> = {};
+    for (const key of ['r', 'k', 'p', 'c']) {
+      const first = firstValue(query[key]);
+      if (first !== undefined && first.length > 0) params[key] = first;
+    }
+    return params.r && params.k && params.p ? { kind: 'relay', params } : null;
   }
 
   // An activity link (the Home widget's routine-tally row is the one producer)

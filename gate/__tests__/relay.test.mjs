@@ -1,0 +1,667 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+
+import {
+  createHandshake,
+  generateKeyPair,
+  keyPairFromSecret,
+  roomIdFor,
+  shortAuthenticationCode,
+} from '../core/relay/noise.mjs';
+import { qrMatrix, qrSvg } from '../core/relay/qr-encode.mjs';
+import { createInitiatorChannel, createResponderChannel, FRAME_TRANSPORT } from '../core/relay/channel.mjs';
+import { createTunnel, RELAY_HOST } from '../core/relay/tunnel.mjs';
+import { createRelayService, normalizeRelayUrl, pairingLink } from '../core/relay/service.mjs';
+import { parseRoute, MAX_FRAME_BYTES } from '../../relay/src/rules.mjs';
+import relayWorker, { Room } from '../../relay/src/worker.mjs';
+
+const hex = (text) => Buffer.from(text, 'hex');
+const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/relay/${name}`, import.meta.url), 'utf8'));
+
+async function until(check, { timeoutMs = 3_000, what = 'condition' } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+// ---------------------------------------------------------------- Noise
+
+test('Noise XK matches the cacophony test vector, handshake and transport', () => {
+  const vector = fixture('noise-xk-cacophony.json');
+  assert.equal(vector.protocol_name, 'Noise_XK_25519_ChaChaPoly_BLAKE2s');
+  const initiator = createHandshake({
+    initiator: true,
+    staticKeyPair: keyPairFromSecret(hex(vector.init_static)),
+    remoteStatic: hex(vector.init_remote_static),
+    prologue: hex(vector.init_prologue),
+    ephemeralSecret: hex(vector.init_ephemeral),
+  });
+  const responder = createHandshake({
+    initiator: false,
+    staticKeyPair: keyPairFromSecret(hex(vector.resp_static)),
+    prologue: hex(vector.resp_prologue),
+    ephemeralSecret: hex(vector.resp_ephemeral),
+  });
+  const [m0, m1, m2, ...transport] = vector.messages;
+  const steps = [[initiator, responder, m0], [responder, initiator, m1], [initiator, responder, m2]];
+  for (const [writer, reader, message] of steps) {
+    const sent = writer.writeMessage(hex(message.payload));
+    assert.equal(sent.toString('hex'), message.ciphertext);
+    assert.equal(reader.readMessage(sent).toString('hex'), message.payload);
+  }
+  assert.equal(initiator.result.handshakeHash.toString('hex'), vector.handshake_hash);
+  assert.equal(responder.result.handshakeHash.toString('hex'), vector.handshake_hash);
+  transport.forEach((message, index) => {
+    // The vector keeps alternating after the handshake: the responder speaks first.
+    const [from, to] = index % 2 === 0 ? [responder.result, initiator.result] : [initiator.result, responder.result];
+    const sealed = from.send.encryptWithAd(Buffer.alloc(0), hex(message.payload));
+    assert.equal(sealed.toString('hex'), message.ciphertext);
+    assert.equal(to.receive.decryptWithAd(Buffer.alloc(0), sealed).toString('hex'), message.payload);
+  });
+});
+
+test('Noise refuses a low-order ephemeral, a tampered message and a handshake out of order', () => {
+  const gate = generateKeyPair();
+  const phone = generateKeyPair();
+  const responder = createHandshake({ initiator: false, staticKeyPair: gate });
+  assert.throws(() => responder.readMessage(Buffer.alloc(48)));
+
+  const initiator = createHandshake({ initiator: true, staticKeyPair: phone, remoteStatic: gate.publicKey });
+  const first = initiator.writeMessage(Buffer.from('hi'));
+  first[first.length - 1] ^= 1;
+  assert.throws(() => createHandshake({ initiator: false, staticKeyPair: gate }).readMessage(first));
+
+  const fresh = createHandshake({ initiator: false, staticKeyPair: gate });
+  assert.throws(() => fresh.writeMessage(), /out of order/);
+  assert.throws(() => createHandshake({ initiator: true, staticKeyPair: phone }), /responder static key/);
+});
+
+test('a phone that pinned the wrong Gate key cannot finish the handshake', () => {
+  const gate = generateKeyPair();
+  const impostor = generateKeyPair();
+  const phone = generateKeyPair();
+  const initiator = createHandshake({ initiator: true, staticKeyPair: phone, remoteStatic: gate.publicKey });
+  const responder = createHandshake({ initiator: false, staticKeyPair: impostor });
+  assert.throws(() => responder.readMessage(initiator.writeMessage()));
+});
+
+test('the pairing code and room id are stable, six digits and 64 hex characters', () => {
+  const h = Buffer.alloc(32, 7);
+  assert.match(shortAuthenticationCode(h), /^\d{6}$/);
+  assert.equal(shortAuthenticationCode(h), shortAuthenticationCode(Buffer.alloc(32, 7)));
+  assert.notEqual(shortAuthenticationCode(h), shortAuthenticationCode(Buffer.alloc(32, 8)));
+  const room = roomIdFor(Buffer.alloc(32, 1), Buffer.alloc(16, 2));
+  assert.match(room, /^[0-9a-f]{64}$/);
+  assert.notEqual(room, roomIdFor(Buffer.alloc(32, 1), Buffer.alloc(16, 3)));
+});
+
+// ---------------------------------------------------------------- QR
+
+test('the QR encoder matches a reference encoder module for module', () => {
+  for (const reference of fixture('qr-reference.json').cases) {
+    const matrix = qrMatrix(reference.text, { mask: reference.mask });
+    assert.equal(matrix.length, 17 + 4 * reference.version);
+    assert.deepEqual(matrix.map((row) => row.map((dark) => (dark ? '1' : '0')).join('')), reference.rows);
+  }
+});
+
+test('the QR SVG has a quiet zone and escapes its label', () => {
+  const svg = qrSvg('hello', { label: 'a "pairing" <code>' });
+  assert.match(svg, /viewBox="0 0 29 29"/);
+  assert.match(svg, /aria-label="a &#34;pairing&#34; &#60;code&#62;"/);
+  assert.throws(() => qrMatrix('x'.repeat(400)));
+});
+
+// ---------------------------------------------------------------- channel
+
+function linkedChannels({ gate = generateKeyPair(), phone = generateKeyPair(), gateKeyForPhone, accept = () => true } = {}) {
+  const received = { gate: [], phone: [] };
+  const state = { established: null, failures: [] };
+  let responder;
+  let initiator;
+  responder = createResponderChannel({
+    send: (frame) => queueMicrotask(() => initiator.receive(frame)),
+    staticKeyPair: gate,
+    onEstablished: (info) => { state.established = info; return accept(info); },
+    onMessage: (message) => received.gate.push(message),
+    onFailure: (error) => state.failures.push(error),
+  });
+  initiator = createInitiatorChannel({
+    send: (frame) => queueMicrotask(() => responder.receive(frame)),
+    staticKeyPair: phone,
+    gatePublicKey: gateKeyForPhone ?? gate.publicKey,
+    hello: { name: 'Test phone' },
+    onMessage: (message) => received.phone.push(message),
+    onFailure: (error) => state.failures.push(error),
+  });
+  return { responder, initiator, received, state, gate, phone };
+}
+
+test('a channel carries JSON both ways and both ends see the same code', async () => {
+  const link = linkedChannels();
+  let phoneHash;
+  link.initiator.start();
+  await until(() => link.responder.established, { what: 'handshake' });
+  phoneHash = link.state.established.handshakeHash;
+  assert.deepEqual(link.state.established.remoteStatic, link.phone.publicKey);
+  assert.equal(link.state.established.hello.name, 'Test phone');
+  link.initiator.sendMessage({ t: 'ping', n: 1 });
+  link.responder.sendMessage({ t: 'pong', n: 2 });
+  await until(() => link.received.gate.length && link.received.phone.length, { what: 'messages' });
+  assert.deepEqual(link.received.gate, [{ t: 'ping', n: 1 }]);
+  assert.deepEqual(link.received.phone, [{ t: 'pong', n: 2 }]);
+  assert.match(shortAuthenticationCode(phoneHash), /^\d{6}$/);
+});
+
+test('a refused or tampered channel never delivers data', async () => {
+  const refused = linkedChannels({ accept: () => false });
+  refused.initiator.start();
+  await until(() => refused.state.failures.length > 0, { what: 'refusal' });
+  assert.equal(refused.responder.established, false);
+
+  const link = linkedChannels();
+  link.initiator.start();
+  await until(() => link.responder.established);
+  const forged = Buffer.concat([Buffer.from([FRAME_TRANSPORT]), Buffer.alloc(40, 9)]);
+  await link.responder.receive(forged);
+  assert.equal(link.responder.established, false);
+  assert.equal(link.received.gate.length, 0);
+});
+
+// ---------------------------------------------------------------- tunnel
+
+async function upstreamServer() {
+  const seen = [];
+  const server = createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      seen.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString() });
+      if (req.url === '/stream') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write('data: one\n\n');
+        setTimeout(() => { res.write('data: two\n\n'); res.end(); }, 20);
+        return;
+      }
+      if (req.url === '/big') {
+        res.writeHead(200, { 'content-type': 'application/octet-stream' });
+        res.end(Buffer.alloc(100_000, 0x61));
+        return;
+      }
+      if (req.url === '/hang') {
+        res.writeHead(200);
+        res.write('x');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { server, seen, port: server.address().port };
+}
+
+function collector() {
+  const frames = [];
+  const byId = (id) => frames.filter((frame) => frame.id === id);
+  const body = (id) => Buffer.concat(byId(id).filter((f) => f.t === 'chunk').map((f) => Buffer.from(f.data, 'base64'))).toString();
+  const done = (id) => byId(id).some((f) => f.t === 'end' || f.t === 'error');
+  return { frames, byId, body, done, send: (frame) => frames.push(frame) };
+}
+
+test('the tunnel replays requests to the Gate as a non-loopback host and streams answers back', async (t) => {
+  const upstream = await upstreamServer();
+  t.after(() => upstream.server.close());
+  const out = collector();
+  const tunnel = createTunnel({ port: upstream.port, send: out.send });
+
+  tunnel.handle({
+    t: 'req',
+    id: 'a',
+    method: 'post',
+    path: '/v1/thing?x=1',
+    headers: {
+      authorization: 'Bearer device',
+      host: '127.0.0.1',
+      'x-forwarded-for': '127.0.0.1',
+      'tailscale-user-login': 'someone@example.com',
+      'x-bad': 'one\r\ntwo',
+    },
+    body: Buffer.from('{"a":1}').toString('base64'),
+  });
+  await until(() => out.done('a'), { what: 'response a' });
+  assert.equal(out.byId('a')[0].status, 200);
+  assert.deepEqual(JSON.parse(out.body('a')), { ok: true });
+  const [request] = upstream.seen;
+  assert.equal(request.method, 'POST');
+  assert.equal(request.url, '/v1/thing?x=1');
+  assert.equal(request.body, '{"a":1}');
+  assert.equal(request.headers.host, RELAY_HOST);
+  assert.equal(request.headers['x-forwarded-for'], 'versutus-relay');
+  assert.equal(request.headers.authorization, 'Bearer device');
+  assert.equal(request.headers['tailscale-user-login'], undefined);
+  assert.equal(request.headers['x-bad'], undefined);
+
+  tunnel.handle({ t: 'req', id: 's', path: '/stream' });
+  await until(() => out.done('s'), { what: 'stream' });
+  assert.equal(out.body('s'), 'data: one\n\ndata: two\n\n');
+  assert.ok(out.byId('s').filter((f) => f.t === 'chunk').length >= 2, 'streamed in pieces');
+
+  tunnel.handle({ t: 'req', id: 'b', path: '/big' });
+  await until(() => out.done('b'), { what: 'big' });
+  assert.equal(out.body('b').length, 100_000);
+  for (const frame of out.byId('b').filter((f) => f.t === 'chunk')) {
+    assert.ok(JSON.stringify(frame).length < 65_000, 'every chunk fits one Noise message');
+  }
+});
+
+test('the tunnel refuses the pairing page, bad paths and floods, and cancels cleanly', async (t) => {
+  const upstream = await upstreamServer();
+  t.after(() => upstream.server.close());
+  const out = collector();
+  const tunnel = createTunnel({ port: upstream.port, send: out.send });
+
+  tunnel.handle({ t: 'req', id: 'p', path: '/pair' });
+  tunnel.handle({ t: 'req', id: 'q', path: '/pair/approve?x' });
+  tunnel.handle({ t: 'req', id: 'r', path: '//evil.example/x' });
+  tunnel.handle({ t: 'req', id: 'u', path: 'http://evil.example/' });
+  assert.equal(out.byId('p')[0].status, 403);
+  assert.equal(out.byId('q')[0].status, 403);
+  assert.equal(out.byId('r')[0].t, 'error');
+  assert.equal(out.byId('u')[0].t, 'error');
+  assert.equal(upstream.seen.length, 0, 'nothing reached the Gate');
+
+  tunnel.handle({ t: 'req', id: 'h', path: '/hang' });
+  await until(() => out.byId('h').some((f) => f.t === 'chunk'), { what: 'hang started' });
+  assert.equal(tunnel.openStreams, 1);
+  tunnel.handle({ t: 'cancel', id: 'h' });
+  assert.equal(tunnel.openStreams, 0);
+
+  for (let index = 0; index < 33; index += 1) tunnel.handle({ t: 'req', id: `f${index}`, path: '/hang' });
+  assert.equal(out.byId('f32')[0].t, 'error');
+  tunnel.closeAll();
+  assert.equal(tunnel.openStreams, 0);
+});
+
+// ---------------------------------------------------------------- worker
+
+class FakeSocket {
+  constructor() { this.sent = []; this.closed = null; }
+  send(data) { if (this.closed) throw new Error('closed'); this.sent.push(data); }
+  close(code, reason) { this.closed ??= { code, reason }; }
+  controls() { return this.sent.filter((d) => typeof d === 'string').map((d) => JSON.parse(d)); }
+  binary() { return this.sent.filter((d) => typeof d !== 'string'); }
+}
+
+function fakeState() {
+  const sockets = [];
+  const store = new Map();
+  return {
+    sockets,
+    store,
+    acceptWebSocket(socket, tags) { sockets.push({ socket, tags }); },
+    getWebSockets(tag) {
+      return sockets.filter((entry) => !entry.socket.closed && (!tag || entry.tags.includes(tag))).map((entry) => entry.socket);
+    },
+    getTags(socket) { return sockets.find((entry) => entry.socket === socket)?.tags ?? []; },
+    storage: {
+      async get(key) { return store.get(key); },
+      async put(key, value) { store.set(key, value); },
+      async deleteAll() { store.clear(); },
+      async setAlarm(when) { store.set('__alarm', when); },
+    },
+  };
+}
+
+function withWorkerGlobals(t) {
+  const originals = { WebSocketPair: globalThis.WebSocketPair, Response: globalThis.Response };
+  globalThis.WebSocketPair = class {
+    constructor() { this[0] = new FakeSocket(); this[1] = new FakeSocket(); }
+  };
+  globalThis.Response = class {
+    constructor(body, init = {}) { this.body = body; this.status = init.status ?? 200; this.webSocket = init.webSocket; }
+  };
+  t.after(() => Object.assign(globalThis, originals));
+}
+
+const ROOM = 'a'.repeat(64);
+const upgrade = (role) => ({ url: `https://relay.example/v1/rooms/${ROOM}/${role}`, headers: new Headers({ upgrade: 'websocket' }) });
+
+async function joinRoom(room, state, role) {
+  const response = await room.fetch(upgrade(role));
+  assert.equal(response.status, 101);
+  return state.sockets.at(-1).socket;
+}
+
+test('the relay only routes 64-hex rooms with a gate or phone side', () => {
+  assert.deepEqual(parseRoute(`/v1/rooms/${ROOM}/gate`), { roomId: ROOM, role: 'gate' });
+  assert.equal(parseRoute(`/v1/rooms/${ROOM}/admin`), null);
+  assert.equal(parseRoute('/v1/rooms/short/gate'), null);
+  assert.equal(parseRoute(`/v1/rooms/${ROOM.toUpperCase()}/gate`), null);
+  assert.equal(parseRoute(`/v1/rooms/${ROOM}/gate/extra`), null);
+});
+
+test('the worker answers health, 404s other paths and needs a websocket upgrade', async () => {
+  const env = { ROOMS: { idFromName: (name) => name, get: () => ({ fetch: async () => 'room' }) } };
+  assert.equal((await relayWorker.fetch(new Request('https://relay.example/health'), env)).status, 200);
+  assert.equal((await relayWorker.fetch(new Request('https://relay.example/v1/rooms/x/gate'), env)).status, 404);
+  assert.equal((await relayWorker.fetch(new Request(`https://relay.example/v1/rooms/${ROOM}/gate`), env)).status, 426);
+  const upgraded = new Request(`https://relay.example/v1/rooms/${ROOM}/gate`, { headers: { upgrade: 'websocket' } });
+  assert.equal(await relayWorker.fetch(upgraded, env), 'room');
+});
+
+test('a room passes binary frames between the two sides and tells each whether the other is there', async (t) => {
+  withWorkerGlobals(t);
+  const state = fakeState();
+  const room = new Room(state, {});
+  const gate = await joinRoom(room, state, 'gate');
+  assert.deepEqual(gate.controls().at(-1), { t: 'peer', present: false });
+
+  const lonely = new Uint8Array([1, 2, 3]).buffer;
+  await room.webSocketMessage(gate, lonely);
+  assert.deepEqual(gate.controls().at(-1), { t: 'peer', present: false });
+
+  const phone = await joinRoom(room, state, 'phone');
+  assert.deepEqual(gate.controls().at(-1), { t: 'peer', present: true });
+  assert.deepEqual(phone.controls().at(-1), { t: 'peer', present: true });
+
+  const frame = new Uint8Array([2, 9, 9]).buffer;
+  await room.webSocketMessage(phone, frame);
+  assert.deepEqual(gate.binary(), [frame]);
+  await room.webSocketMessage(gate, frame);
+  assert.deepEqual(phone.binary(), [frame]);
+  assert.equal(state.store.get('usage').bytes, 9, 'a frame with nobody to take it still counts');
+
+  // A reconnecting phone replaces the old socket, and the old one's close does
+  // not tell the Gate its phone has gone.
+  const phone2 = await joinRoom(room, state, 'phone');
+  assert.equal(phone.closed.code, 4000);
+  const before = gate.controls().length;
+  await room.webSocketClose(phone);
+  assert.equal(gate.controls().length, before);
+  await room.webSocketClose(phone2);
+  phone2.close(1000);
+  assert.deepEqual(gate.controls().at(-1), { t: 'peer', present: false });
+});
+
+test('a room closes sockets that send text, oversized frames, floods or past the daily limit', async (t) => {
+  withWorkerGlobals(t);
+  const state = fakeState();
+  let clock = 1_700_000_000_000;
+  const room = new Room(state, { DAILY_BYTES: '10', FRAMES_PER_SECOND: '2' }, { now: () => clock });
+  const gate = await joinRoom(room, state, 'gate');
+  await room.webSocketMessage(gate, 'hello');
+  assert.equal(gate.closed.code, 4002);
+
+  const gate2 = await joinRoom(room, state, 'gate');
+  await room.webSocketMessage(gate2, new ArrayBuffer(MAX_FRAME_BYTES + 1));
+  assert.equal(gate2.closed.code, 4003);
+
+  const gate3 = await joinRoom(room, state, 'gate');
+  await room.webSocketMessage(gate3, new ArrayBuffer(1));
+  await room.webSocketMessage(gate3, new ArrayBuffer(1));
+  await room.webSocketMessage(gate3, new ArrayBuffer(1));
+  assert.equal(gate3.closed.code, 4004);
+
+  clock += 1_000;
+  const gate4 = await joinRoom(room, state, 'gate');
+  await room.webSocketMessage(gate4, new ArrayBuffer(9));
+  assert.equal(gate4.closed.code, 4005);
+  const gate5 = await joinRoom(room, state, 'gate');
+  await room.webSocketMessage(gate5, new ArrayBuffer(8));
+  assert.equal((await room.usage()).bytes, 10);
+  assert.equal((await room.fetch(upgrade('phone'))).status, 429, 'a full room takes no new sockets today');
+
+  clock += 24 * 60 * 60 * 1000;
+  assert.equal((await room.usage()).bytes, 0, 'a new UTC day starts from zero');
+});
+
+test('a room nobody used for 30 days forgets what it stored', async (t) => {
+  withWorkerGlobals(t);
+  const state = fakeState();
+  let clock = 1_700_000_000_000;
+  const room = new Room(state, {}, { now: () => clock });
+  const gate = await joinRoom(room, state, 'gate');
+  await room.webSocketClose(gate);
+  gate.close(1000);
+  clock += 29 * 24 * 60 * 60 * 1000;
+  await room.alarm();
+  assert.ok(state.store.has('lastSeen'));
+  clock += 2 * 24 * 60 * 60 * 1000;
+  await room.alarm();
+  assert.equal(state.store.size, 0);
+});
+
+// ---------------------------------------------------------------- service
+
+/** An in-memory relay: the same room/role rules as the worker, over fake WebSockets. */
+function fakeRelay() {
+  const rooms = new Map();
+  const opened = [];
+  class RelaySocket extends EventTarget {
+    constructor(url) {
+      super();
+      const match = /\/v1\/rooms\/([0-9a-f]{64})\/(gate|phone)$/.exec(new URL(url).pathname);
+      if (!match) throw new Error(`bad relay url ${url}`);
+      [, this.roomId, this.role] = match;
+      this.url = url;
+      this.readyState = 0;
+      opened.push(this);
+      queueMicrotask(() => {
+        const room = rooms.get(this.roomId) ?? {};
+        rooms.set(this.roomId, room);
+        room[this.role]?.close(4000);
+        room[this.role] = this;
+        this.readyState = 1;
+        this.dispatchEvent(new Event('open'));
+        announce(room);
+      });
+    }
+    send(data) {
+      if (this.readyState !== 1) return;
+      const peer = rooms.get(this.roomId)?.[this.role === 'gate' ? 'phone' : 'gate'];
+      const copy = Buffer.from(data);
+      if (peer?.readyState === 1) queueMicrotask(() => peer.dispatchEvent(Object.assign(new Event('message'), { data: copy })));
+    }
+    close() {
+      if (this.readyState === 3) return;
+      this.readyState = 3;
+      const room = rooms.get(this.roomId);
+      if (room?.[this.role] === this) delete room[this.role];
+      queueMicrotask(() => this.dispatchEvent(new Event('close')));
+      if (room) announce(room);
+    }
+  }
+  function announce(room) {
+    for (const [role, other] of [['gate', 'phone'], ['phone', 'gate']]) {
+      const socket = room[role];
+      if (socket?.readyState === 1) {
+        const data = JSON.stringify({ t: 'peer', present: Boolean(room[other]) });
+        queueMicrotask(() => socket.dispatchEvent(Object.assign(new Event('message'), { data })));
+      }
+    }
+  }
+  return { RelaySocket, rooms, opened };
+}
+
+/** A phone: dials the room, runs the initiator, and collects decrypted frames. */
+function fakePhone(relay, { relayUrl, gatePublicKey, roomId, keyPair = generateKeyPair(), name = 'Pixel' }) {
+  const phone = { messages: [], keyPair, handshakeHash: null, failures: [] };
+  const socket = new relay.RelaySocket(`${relayUrl}/v1/rooms/${roomId}/phone`);
+  phone.socket = socket;
+  phone.channel = createInitiatorChannel({
+    send: (frame) => socket.send(frame),
+    staticKeyPair: keyPair,
+    gatePublicKey,
+    hello: { name },
+    onEstablished: ({ handshakeHash }) => { phone.handshakeHash = handshakeHash; },
+    onMessage: (message) => phone.messages.push(message),
+    onFailure: (error) => phone.failures.push(error),
+  });
+  socket.addEventListener('open', () => phone.channel.start());
+  socket.addEventListener('message', (event) => {
+    if (typeof event.data !== 'string') phone.channel.receive(event.data);
+  });
+  phone.request = (id, path) => phone.channel.sendMessage({ t: 'req', id, method: 'GET', path, headers: {} });
+  return phone;
+}
+
+function parseLink(link) {
+  const url = new URL(link);
+  assert.equal(url.protocol, 'versutus:');
+  const k = Buffer.from(url.searchParams.get('k'), 'base64url');
+  const p = Buffer.from(url.searchParams.get('p'), 'base64url');
+  return { relayUrl: url.searchParams.get('r'), gatePublicKey: k, roomId: roomIdFor(k, p), code: url.searchParams.get('c') };
+}
+
+async function serviceFixture(t, { home } = {}) {
+  const upstream = await upstreamServer();
+  t.after(() => upstream.server.close());
+  const relay = fakeRelay();
+  const logs = [];
+  const dir = home ?? await mkdtemp(join(tmpdir(), 'gate-relay-'));
+  const make = () => createRelayService({
+    home: dir,
+    relayUrl: 'https://relay.example.workers.dev/',
+    getPort: () => upstream.port,
+    pairing: { openWindow: async () => 'ABCD-2345' },
+    WebSocketImpl: relay.RelaySocket,
+    log: (line) => logs.push(line),
+  });
+  const service = make();
+  t.after(() => service.stop());
+  await service.start();
+  return { service, relay, logs, upstream, dir, make };
+}
+
+test('relay addresses must be https or wss, except a local test relay', () => {
+  assert.equal(normalizeRelayUrl('https://relay.example.dev/'), 'wss://relay.example.dev');
+  assert.equal(normalizeRelayUrl('wss://relay.example.dev/base/?x=1#y'), 'wss://relay.example.dev/base');
+  assert.equal(normalizeRelayUrl('http://127.0.0.1:8787'), 'ws://127.0.0.1:8787');
+  assert.equal(normalizeRelayUrl('http://relay.example.dev'), null);
+  assert.equal(normalizeRelayUrl('ftp://relay.example.dev'), null);
+  assert.equal(normalizeRelayUrl('not a url'), null);
+  assert.equal(normalizeRelayUrl(''), null);
+  assert.throws(() => createRelayService({ home: tmpdir(), relayUrl: 'http://x.example', getPort: () => 1 }), /https/);
+  const link = pairingLink({ relayUrl: 'wss://r.example', gatePublicKey: Buffer.alloc(32, 1), pairingId: Buffer.alloc(16, 2), pairingCode: 'ABCD-2345' });
+  assert.match(link, /^versutus:\/\/relay\?r=wss%3A%2F%2Fr\.example&k=[\w-]{43}&p=[\w-]{22}&c=ABCD-2345$/);
+});
+
+test('pairing through the relay: the phone joins, the operator types its code, then requests flow', async (t) => {
+  const { service, relay, dir } = await serviceFixture(t);
+  const identity = JSON.parse(await readFile(join(dir, 'relay', 'identity.json'), 'utf8'));
+  assert.ok(identity.secretKey);
+  if (process.platform !== 'win32') assert.equal((await stat(join(dir, 'relay', 'identity.json'))).mode & 0o777, 0o600);
+
+  const { link, expiresAt } = await service.openPairing();
+  assert.ok(expiresAt > Date.now());
+  const target = parseLink(link);
+  assert.equal(target.code, 'ABCD-2345');
+  assert.deepEqual(target.gatePublicKey, service.publicKey);
+  assert.equal(service.pairingStatus().phone, null);
+  assert.ok(!JSON.stringify(service.pairingStatus()).match(/"code"/), 'the page never sees the code');
+
+  const phone = fakePhone(relay, target);
+  await until(() => phone.messages.some((m) => m.t === 'pair' && m.state === 'confirm'), { what: 'confirm prompt' });
+  assert.deepEqual(service.pairingStatus().phone, { name: 'Pixel' });
+
+  // Before the operator confirms, nothing reaches the Gate.
+  phone.request('early', '/v1/anything');
+  await until(() => phone.messages.some((m) => m.id === 'early'), { what: 'early refusal' });
+  assert.equal(phone.messages.find((m) => m.id === 'early').t, 'error');
+
+  const code = shortAuthenticationCode(phone.handshakeHash);
+  const wrong = code === '000000' ? '111111' : '000000';
+  assert.equal(await service.confirmPairing(wrong), false);
+  assert.equal(await service.confirmPairing(code), true);
+  await until(() => phone.messages.some((m) => m.t === 'pair' && m.state === 'paired'), { what: 'paired' });
+  assert.equal(service.pairingStatus(), null);
+  assert.deepEqual(service.listPairings().map((p) => p.name), ['Pixel']);
+
+  phone.request('r1', '/v1/status');
+  await until(() => phone.messages.some((m) => m.id === 'r1' && m.t === 'end'), { what: 'tunnelled response' });
+  assert.equal(phone.messages.find((m) => m.id === 'r1' && m.t === 'res').status, 200);
+
+  const saved = JSON.parse(await readFile(join(dir, 'relay', 'pairings.json'), 'utf8'));
+  assert.equal(saved.pairings[0].phoneKey, phone.keyPair.publicKey.toString('base64url'));
+});
+
+test('three wrong codes end the pairing, and a second phone cannot take over the window', async (t) => {
+  const { service, relay, logs } = await serviceFixture(t);
+  const target = parseLink((await service.openPairing()).link);
+  const phone = fakePhone(relay, target);
+  await until(() => service.pairingStatus()?.phone, { what: 'phone joined' });
+
+  const intruder = fakePhone(relay, { ...target, name: 'Not mine' });
+  await until(() => logs.some((line) => /second phone/.test(line)), { what: 'second phone refused' });
+  assert.deepEqual(service.pairingStatus().phone, { name: 'Pixel' });
+  assert.ok(intruder.channel);
+
+  const real = shortAuthenticationCode(phone.handshakeHash);
+  const wrong = real === '123456' ? '654321' : '123456';
+  assert.equal(await service.confirmPairing(wrong), false);
+  assert.equal(await service.confirmPairing('12'), false);
+  assert.equal(await service.confirmPairing(wrong), false);
+  assert.equal(service.pairingStatus(), null);
+  assert.equal(await service.confirmPairing(real), false, 'the window is gone');
+  assert.deepEqual(service.listPairings(), []);
+});
+
+test('a paired room answers only its pinned phone, survives a restart and closes on revoke', async (t) => {
+  const first = await serviceFixture(t);
+  const target = parseLink((await first.service.openPairing()).link);
+  const keyPair = generateKeyPair();
+  const phone = fakePhone(first.relay, { ...target, keyPair });
+  await until(() => phone.handshakeHash, { what: 'handshake' });
+  await until(() => first.service.pairingStatus()?.phone);
+  assert.equal(await first.service.confirmPairing(shortAuthenticationCode(phone.handshakeHash)), true);
+  await first.service.stop();
+
+  // A fresh Gate process on the same home reconnects the paired room.
+  const relay = fakeRelay();
+  const logs = [];
+  const service = createRelayService({
+    home: first.dir,
+    relayUrl: 'https://relay.example.workers.dev',
+    getPort: () => first.upstream.port,
+    WebSocketImpl: relay.RelaySocket,
+    log: (line) => logs.push(line),
+  });
+  t.after(() => service.stop());
+  await service.start();
+  assert.deepEqual(service.publicKey, target.gatePublicKey, 'the Gate key survived the restart');
+  await until(() => relay.rooms.get(target.roomId)?.gate, { what: 'gate rejoined' });
+
+  const stranger = fakePhone(relay, { ...target, name: 'Stranger' });
+  await until(() => logs.some((line) => /refused an unknown phone key/.test(line)), { what: 'stranger refused' });
+  stranger.socket.close();
+
+  const back = fakePhone(relay, { ...target, keyPair });
+  await until(() => back.messages.some((m) => m.t === 'ready'), { what: 'pinned phone told it may send' });
+  assert.equal(stranger.messages.length, 0, 'the stranger never heard ready');
+  back.request('r2', '/v1/status');
+  await until(() => back.messages.some((m) => m.id === 'r2' && m.t === 'end'), { what: 'pinned phone response' });
+
+  assert.equal(await service.revoke(target.roomId), true);
+  assert.equal(await service.revoke(target.roomId), false);
+  assert.deepEqual(service.listPairings(), []);
+  await until(() => !relay.rooms.get(target.roomId)?.gate, { what: 'room closed' });
+});
+
+test('opening a pairing needs a running relay, and cancel closes the unpaired room', async (t) => {
+  const { service, relay } = await serviceFixture(t);
+  const target = parseLink((await service.openPairing()).link);
+  await until(() => relay.rooms.get(target.roomId)?.gate, { what: 'room open' });
+  service.cancelPairing();
+  assert.equal(service.pairingStatus(), null);
+  await until(() => !relay.rooms.get(target.roomId)?.gate, { what: 'room closed' });
+  await service.stop();
+  await assert.rejects(() => service.openPairing(), /not running/);
+});
