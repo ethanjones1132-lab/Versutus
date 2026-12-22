@@ -98,10 +98,21 @@ export function createOpenCodeQuestionBridge({
   }
 
   async function cancelUnopened(sessionId, formId, message) {
+    const attempt = seenAt.get(formId);
+    // The agent is blocked on this form until the cancel lands, so the turn
+    // waiting on it is held the same way an open card holds it.
+    notify('open', sessionId, formId);
     try {
-      await transport?.cancel?.(sessionId, formId, message);
+      if (typeof transport?.cancel !== 'function') {
+        throw new Error('OpenCode question cancel handler is unavailable');
+      }
+      await transport.cancel(sessionId, formId, message);
     } catch {
-      /* the form stays open on the server; there is no record to settle */
+      // Still open on the server with no record to time it out: forget the
+      // sighting, so the next event or snapshot tries again.
+      if (seenAt.get(formId) === attempt) seenAt.delete(formId);
+    } finally {
+      notify('settle', sessionId, formId);
     }
   }
 

@@ -7,6 +7,7 @@
 import { randomBytes } from 'node:crypto';
 
 export const QUESTION_DEADLINE_MS = 25 * 60 * 1000;
+const EXPIRY_RETRY_MS = 30_000;
 export const QUESTION_EXPIRED_MESSAGE = 'Nobody answered in time.';
 export const QUESTION_DECLINED_MESSAGE = 'The operator declined to answer.';
 
@@ -211,6 +212,13 @@ export class QuestionService {
     else if (this.now() >= entry.deadline) void this.#expire(entry);
   }
 
+  #retryExpiry(entry) {
+    if (entry.settled) return;
+    clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => { void this.#expire(entry); }, EXPIRY_RETRY_MS);
+    entry.timer.unref?.();
+  }
+
   async #expire(entry) {
     if (entry.settled || entry.deciding) return;
     entry.deciding = true;
@@ -218,8 +226,11 @@ export class QuestionService {
       await entry.cancel?.(QUESTION_EXPIRED_MESSAGE);
     } catch (error) {
       entry.deciding = false;
-      if (error?.status === 404) this.#settle(entry, 'resolved');
-      return; // A timer has no caller to rethrow to; any other failure leaves it open.
+      // A timer has no caller to rethrow to. The agent has not been told, so the
+      // question stays open and the expiry is tried again.
+      if (error?.status === 404 || entry.withdrawn) this.#settle(entry, 'resolved');
+      else this.#retryExpiry(entry);
+      return;
     }
     entry.deciding = false;
     this.#settle(entry, entry.withdrawn ? 'resolved' : 'expired');

@@ -388,3 +388,40 @@ test('a reply that fails after the deadline passed still expires the question', 
   assert.deepEqual(cancelled, [QUESTION_EXPIRED_MESSAGE]);
   assert.deepEqual(states, ['expired']);
 });
+
+test('a deadline whose cancel fails is tried again until the agent is told', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let failures = 2;
+  const { service, record, events, calls } = setup({}, { deadlineMs: 1000 }, {
+    cancel: () => {
+      if (failures === 0) return;
+      failures -= 1;
+      throw Object.assign(new Error('unavailable'), { status: 503 });
+    },
+  });
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.equal(calls.cancel.length, 1);
+  assert.notEqual(service.get(record.questionId), null, 'a failed expiry leaves it open');
+  t.mock.timers.tick(30_000);
+  await flush();
+  t.mock.timers.tick(30_000);
+  await flush();
+  assert.equal(calls.cancel.length, 3);
+  assert.deepEqual(events.at(-1), ['settle', 'expired']);
+  assert.equal(service.get(record.questionId), null);
+});
+
+test('a question withdrawn while its expiry is failing settles resolved', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let fail;
+  const { service, record, events } = setup({}, { deadlineMs: 1000 }, {
+    cancel: () => new Promise((_resolve, reject) => { fail = reject; }),
+  });
+  t.mock.timers.tick(1000);
+  await flush();
+  service.withdraw(record.questionId);
+  fail(Object.assign(new Error('unavailable'), { status: 503 }));
+  await flush();
+  assert.deepEqual(events.at(-1), ['settle', 'resolved']);
+});

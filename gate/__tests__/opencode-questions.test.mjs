@@ -365,3 +365,37 @@ test('a form.created for another session produces nothing', async () => {
     await done.catch(() => undefined);
   }
 });
+
+test('a voice-turn cancel that fails is retried when the form is seen again', async () => {
+  const { bridge } = bridgeSetup();
+  const sent = [];
+  bridge.setTransport({
+    cancel: async (...args) => {
+      sent.push(args);
+      if (sent.length === 1) throw new Error('socket hang up');
+    },
+  });
+  bridge.registerVoiceTurn('ses_1');
+  await bridge.asked(created(makeForm()), 'writer');
+  bridge.reconcile('ses_1', [makeForm()], 'writer');
+  await nextTurn();
+  assert.equal(sent.length, 2);
+  bridge.reconcile('ses_1', [makeForm()], 'writer');
+  await nextTurn();
+  assert.equal(sent.length, 2, 'a cancel that worked is not sent again');
+});
+
+test('the turn is held while an unopened form is being cancelled', async () => {
+  const { bridge } = bridgeSetup();
+  const seen = [];
+  let release;
+  bridge.watch(({ phase, sessionId, requestId }) => seen.push([phase, sessionId, requestId]));
+  bridge.setTransport({ cancel: () => new Promise((resolve) => { release = resolve; }) });
+  bridge.registerVoiceTurn('ses_1');
+  const asking = bridge.asked(created(makeForm()), 'writer');
+  await nextTurn();
+  assert.deepEqual(seen, [['open', 'ses_1', 'frm_1']]);
+  release();
+  await asking;
+  assert.deepEqual(seen, [['open', 'ses_1', 'frm_1'], ['settle', 'ses_1', 'frm_1']]);
+});
