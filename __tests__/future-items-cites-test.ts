@@ -23,8 +23,8 @@ describe('FUTURE-ITEMS open cites describe the live tree', () => {
   test('P1 attachment controls cite live behavior instead of fragile line numbers', () => {
     expect(p1Section).toContain('supportsImageInput');
     expect(p1Section).toContain('supportsFileInput');
-    expect(chatScreen.join('\n')).toContain('const canAttach = supportsImageInput(selectedModelInfo)');
-    expect(chatScreen.join('\n')).toContain('const canAttachFile = supportsFileInput(selectedModelInfo)');
+    expect(p1Section).toContain('attachmentSupport');
+    expect(chatScreen.join('\n')).toContain('const { images: canAttach, files: canAttachFile } = attachmentSupport(selectedModelInfo, threadBackend?.capabilities)');
     expect(chatScreen.join('\n')).toContain('onTakePhoto={canAttach ? handleTakePhoto : undefined}');
     expect(chatScreen.join('\n')).toContain('onAttachFile={canAttachFile ? handleAttachFile : undefined}');
   });

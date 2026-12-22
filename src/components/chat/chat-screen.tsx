@@ -154,8 +154,7 @@ import {
   chatAttachmentsFromPicker,
   chatFilesFromPicker,
   attachmentChars,
-  supportsImageInput,
-  supportsFileInput,
+  attachmentSupport,
   MAX_CHAT_ATTACHMENTS,
   MAX_CHAT_ATTACHMENT_CHARS,
   type ChatAttachment,
@@ -1581,15 +1580,17 @@ export function ChatScreen() {
     [gatewayRequest],
   );
 
-  // P1: the selected model's catalog entry, so the attach control is offered
-  // only when the model DECLARES image input. Unknown/absent is no attach.
+  // P1: the attach control is offered when the thread's model declares the input
+  // or its backend takes attachments. Unknown on both sides is no attach.
   const selectedModelInfo = useMemo(() => {
-    const modelId = resolveSendModel(activeGateway, selectedBackendId, selectedBotId)?.model;
+    const modelId = resolveSendModel(activeGateway, selectedBackendId, selectedBotId)?.model ?? botOwnModel;
     if (!modelId) return undefined;
     return modelCatalog.find((model) => model.id === modelId || model.modelId === modelId);
-  }, [activeGateway, selectedBackendId, selectedBotId, modelCatalog]);
-  const canAttach = supportsImageInput(selectedModelInfo);
-  const canAttachFile = supportsFileInput(selectedModelInfo);
+  }, [activeGateway, selectedBackendId, selectedBotId, botOwnModel, modelCatalog]);
+  // A Bot answers on its own backend, whatever configurable chat is set to.
+  const threadBackendId = activeBotRow?.backendId ?? selectedBackendId;
+  const threadBackend = backends.find((backend) => backend.id === threadBackendId);
+  const { images: canAttach, files: canAttachFile } = attachmentSupport(selectedModelInfo, threadBackend?.capabilities);
 
   const handleAttach = useCallback(async () => {
     if (!canAttach) return;

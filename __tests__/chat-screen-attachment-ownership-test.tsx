@@ -664,3 +664,32 @@ describe('ATTACH-5 — a pick owns the thread it was opened for', () => {
     expect(shown().join(' ')).not.toContain('document picker could not open');
   });
 });
+
+describe('ATTACH-6 — a Bot whose backend takes attachments offers them without a picked model', () => {
+  const offered = () => {
+    const { onAttach, onTakePhoto, onAttachFile } = find(COMPOSER).props;
+    return [onAttach, onTakePhoto, onAttachFile].map((handler) => typeof handler === 'function');
+  };
+
+  async function openBot(capabilities: string[]): Promise<void> {
+    reset({
+      activeGateway: { ...GATEWAY, model: undefined },
+      modelCatalog: [],
+      backends: [{ id: 'cli-1', label: 'CLI', capabilities }],
+      listBots: jest.fn(async () => [{ id: 'bot-9', displayName: 'Ada', backendId: 'cli-1', routable: true }]),
+    });
+    await mount();
+    await openConfigurableThread();
+    await switchToBotThread();
+  }
+
+  it('offers photo, camera and file when the backend declares them', async () => {
+    await openBot(['chat', 'image-input', 'file-input']);
+    expect(offered()).toEqual([true, true, true]);
+  });
+
+  it('offers none when the backend declares neither', async () => {
+    await openBot(['chat']);
+    expect(offered()).toEqual([false, false, false]);
+  });
+});

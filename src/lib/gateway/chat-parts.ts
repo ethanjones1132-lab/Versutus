@@ -235,3 +235,21 @@ export function supportsFileInput(
     signal === 'file' || signal === 'document' || signal === 'pdf' || signal === 'input_file' || signal === 'file_input',
   );
 }
+
+/**
+ * What the composer may attach to a turn. An agent backend that takes
+ * attachments declares `image-input` / `file-input` on the Gate, which is how a
+ * Bot with no picked model can still be sent a photo. A model that LISTS its
+ * input modalities still has the last word on photos.
+ */
+export function attachmentSupport(
+  model: { capabilities?: unknown; input_modalities?: unknown } | null | undefined,
+  backendCapabilities: readonly string[] | undefined,
+): { images: boolean; files: boolean } {
+  const listsInputs = Array.isArray(model?.input_modalities) && model.input_modalities.length > 0;
+  const backendTakes = (name: string) => backendCapabilities?.includes(name) === true;
+  return {
+    images: supportsImageInput(model) || (!listsInputs && backendTakes('image-input')),
+    files: supportsFileInput(model) || backendTakes('file-input'),
+  };
+}

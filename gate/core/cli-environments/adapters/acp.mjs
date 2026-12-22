@@ -106,7 +106,7 @@ export const acpAdapter = {
   adapterRevision: '1',
   supportedCliVersions: `ACP protocol ${ACP_PROTOCOL_VERSION}`,
   protocolVersions: { acp: String(ACP_PROTOCOL_VERSION) },
-  capabilities: ['chat', 'sessions', 'tools', 'bots'],
+  capabilities: ['chat', 'sessions', 'tools', 'bots', 'image-input', 'file-input'],
 
   /** One long-lived agent process per environment, spoken to over stdio. */
   server: {

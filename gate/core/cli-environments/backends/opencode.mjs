@@ -14,6 +14,7 @@ import {
   validateBotId,
 } from '../opencode-agents.mjs';
 import { assertOpenCodeReply } from '../opencode-permissions.mjs';
+import { attachmentUri, readAttachments } from '../attachments.mjs';
 import { voiceExchangeText } from '../../voice/handoff.mjs';
 
 /**
@@ -1459,7 +1460,7 @@ export function createOpenCodeBackend({
    * "fallback" would only double-submit a turn the server may already be
    * running.
    */
-  async function sendMessageV2(sessionId, { text, model, signal, agent, source } = {}) {
+  async function sendMessageV2(sessionId, { text, model, signal, agent, source, attachments = [] } = {}) {
     const session = encodeURIComponent(sessionId);
     const turn = openTurnBus(sessionId, model, signal, 2, agent);
     // The ready wait answers to the caller's signal as well as its own ceiling:
@@ -1503,7 +1504,12 @@ export function createOpenCodeBackend({
       // still deciding cancels the request itself.
       await postPrompt(
         `/api/session/${session}/prompt${locationQuery()}`,
-        JSON.stringify({ text }),
+        JSON.stringify({
+          text,
+          ...(attachments.length > 0
+            ? { files: attachments.map((entry) => ({ uri: attachmentUri(entry), name: entry.name })) }
+            : {}),
+        }),
         signal,
         2,
         readTimeoutMs,
@@ -1535,6 +1541,7 @@ export function createOpenCodeBackend({
 
   const backend = {
     kind: 'opencode',
+    supportsContentParts: true,
 
     async appendVoiceExchange(sessionId, exchange) {
       if (!await supportsSyntheticAppend()) return false;
@@ -1684,14 +1691,20 @@ export function createOpenCodeBackend({
       }
     },
 
-    async sendNativeMessage(sessionId, { text, model, signal, agent, source } = {}) {
+    async sendNativeMessage(sessionId, { text, model, signal, agent, source, images, files } = {}) {
+      const attachments = readAttachments({ images, files });
       const { major } = await serverProfile();
       if (major >= 2) {
         // The same free-only rule as v1: a Bot's turn may name only a free model.
         if (freeOnly && agent && model?.providerId) await assertFreeModel(model);
-        return sendMessageV2(sessionId, { text, model, signal, agent, source });
+        return sendMessageV2(sessionId, { text, model, signal, agent, source, attachments });
       }
-      const body = { parts: [{ type: 'text', text }] };
+      const body = {
+        parts: [
+          { type: 'text', text },
+          ...attachments.map((entry) => ({ type: 'file', mime: entry.mime, filename: entry.name, url: attachmentUri(entry) })),
+        ],
+      };
       if (agent) body.agent = agent;
       if (model?.providerId) {
         if (freeOnly && agent) await assertFreeModel(model);
@@ -1798,6 +1811,7 @@ export function createOpenCodeBackend({
             label: model.name ?? `${model.providerID}/${model.modelID ?? model.id}`,
             available: model.enabled !== false && model.status !== 'disabled',
             free: isFreeModelV2(model),
+            ...(Array.isArray(model.capabilities?.input) ? { input_modalities: model.capabilities.input } : {}),
           }));
       }
       const config = await call('/config/providers');

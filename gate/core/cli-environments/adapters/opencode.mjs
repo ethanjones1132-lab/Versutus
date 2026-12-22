@@ -6,7 +6,7 @@ export const opencodeAdapter = {
   adapterRevision: '2',
   supportedCliVersions: '1.17.x-2.x',
   protocolVersions: { acp: '1', jsonl: '1' },
-  capabilities: ['acp', 'run-json', 'mcp', 'sessions', 'tools', 'models', 'bots'],
+  capabilities: ['acp', 'run-json', 'mcp', 'sessions', 'tools', 'models', 'bots', 'image-input', 'file-input'],
 
   /**
    * The native server this CLI exposes. `opencode serve` announces its port on

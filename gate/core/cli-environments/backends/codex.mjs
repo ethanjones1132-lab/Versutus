@@ -11,6 +11,7 @@
 
 import { createThreadQueue } from '../../voice/handoff.mjs';
 import { readGitChanges } from '../git-changes.mjs';
+import { attachmentUri, readAttachments, saveAttachments, withAttachmentNote } from '../attachments.mjs';
 
 const APPROVAL_METHODS = new Set([
   'execCommandApproval',
@@ -190,7 +191,7 @@ function unknownBot(id) {
  * `cwd` is the environment's workspace root: Codex scopes a thread to a
  * directory, so this is what keeps a run inside the configured workspace.
  */
-export function createCodexBackend({ rpc, cwd, onApproval, subscribe, registerVoiceThread, turnTimeoutMs = TURN_TIMEOUT_MS } = {}) {
+export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subscribe, registerVoiceThread, turnTimeoutMs = TURN_TIMEOUT_MS } = {}) {
   const threadTurns = new Map();
   // Ordinary sends share the thread as before. An inject or a voice turn
   // needs exclusive access: native approvals are scoped by thread, so a
@@ -354,6 +355,7 @@ export function createCodexBackend({ rpc, cwd, onApproval, subscribe, registerVo
 
   const backend = {
     kind: 'codex',
+    supportsContentParts: true,
     // Preload while the call opens, without changing any thread settings.
     // A fresh app-server doesn't have conversations that predate its pipe.
     ensureSession: resumeThread,
@@ -414,7 +416,7 @@ export function createCodexBackend({ rpc, cwd, onApproval, subscribe, registerVo
       return typeof limit === 'number' ? (limit === 0 ? [] : mapped.slice(-limit)) : mapped;
     },
 
-    sendMessage: trackSend(async (sessionId, { text, model, signal, source, includesHandoff, voiceDeviceId, voiceGate } = {}) => {
+    sendMessage: trackSend(async (sessionId, { text, model, signal, source, includesHandoff, voiceDeviceId, voiceGate, images, files } = {}) => {
       const voice = source === 'voice';
       if (voice) {
         signal?.throwIfAborted();
@@ -434,6 +436,16 @@ export function createCodexBackend({ rpc, cwd, onApproval, subscribe, registerVo
         cwd,
         input: [{ type: 'text', text }],
       };
+      const attachments = readAttachments({ images, files });
+      if (attachments.length > 0) {
+        const documents = attachments.filter((entry) => entry.kind !== 'image');
+        const saved = documents.length > 0 ? await saveAttachments(documents, { root: attachmentRoot }) : null;
+        params.input = [
+          { type: 'text', text: saved ? withAttachmentNote(text, saved.files) : text },
+          ...attachments.filter((entry) => entry.kind === 'image')
+            .map((entry) => ({ type: 'image', url: attachmentUri(entry) })),
+        ];
+      }
       if (model?.modelId) {
         params.model = model.modelId;
       } else {
@@ -527,6 +539,7 @@ export function createCodexBackend({ rpc, cwd, onApproval, subscribe, registerVo
         modelId: model.id ?? model.slug ?? model.name,
         label: model.displayName ?? model.name ?? model.id,
         available: true,
+        ...(Array.isArray(model.inputModalities) ? { input_modalities: model.inputModalities } : {}),
       }));
     },
 

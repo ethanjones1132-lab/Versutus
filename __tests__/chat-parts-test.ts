@@ -7,6 +7,7 @@ import {
   MAX_CHAT_ATTACHMENTS,
   MAX_CHAT_ATTACHMENT_CHARS,
   supportsImageInput,
+  attachmentSupport,
 } from '@/lib/gateway/chat-parts';
 
 declare const __dirname: string;
@@ -193,10 +194,28 @@ describe('supportsImageInput', () => {
   });
 });
 
+describe('attachmentSupport', () => {
+  const backend = ['chat', 'image-input', 'file-input'];
+
+  it('offers both when the backend takes them and no model is picked', () => {
+    expect(attachmentSupport(undefined, backend)).toEqual({ images: true, files: true });
+    expect(attachmentSupport({ capabilities: ['tools'] }, backend)).toEqual({ images: true, files: true });
+  });
+
+  it('keeps photos off for a model that lists its inputs without images', () => {
+    expect(attachmentSupport({ input_modalities: ['text'] }, backend)).toEqual({ images: false, files: true });
+  });
+
+  it('leaves a backend that declares neither to the model, as before', () => {
+    expect(attachmentSupport(undefined, ['chat'])).toEqual({ images: false, files: false });
+    expect(attachmentSupport({ capabilities: ['vision', 'pdf'] }, undefined)).toEqual({ images: true, files: true });
+  });
+});
+
 describe('the composer attach is capability-gated', () => {
   it('chat-screen offers onAttach only when the model declares image input', () => {
     const screen = readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
-    expect(screen).toContain('supportsImageInput(selectedModelInfo)');
+    expect(screen).toContain('attachmentSupport(selectedModelInfo, threadBackend?.capabilities)');
     expect(screen).toContain('onAttach={canAttach ? handleAttach : undefined}');
     expect(screen).toContain("sendChatInput(text, { skills: skillsState.skills, attachments: files })");
   });
@@ -298,9 +317,9 @@ describe('P1 camera capture rides the existing bounded image path', () => {
     const screen = readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
     // The same canAttach flag that hides the paperclip for a text model must
     // also hide camera capture: a model that cannot take an image cannot take
-    // a photo either. `supportsImageInput` is the authority for that flag.
-    expect(screen).toContain('const canAttach = supportsImageInput(selectedModelInfo)');
-    expect(screen).toMatch(/supportsImageInput\(selectedModelInfo\)/);
+    // a photo either. `attachmentSupport` is the authority for that flag.
+    expect(screen).toContain('const { images: canAttach, files: canAttachFile } = attachmentSupport(selectedModelInfo, threadBackend?.capabilities)');
+    expect(screen).toContain('onTakePhoto={canAttach ? handleTakePhoto : undefined}');
   });
 });
 
@@ -348,6 +367,6 @@ describe('P1 non-image documents', () => {
 
   it('the chat screen offers document attach only for a file-capable model', () => {
     const screen = readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
-    expect(screen).toContain('supportsFileInput(selectedModelInfo)');
+    expect(screen).toContain('const { images: canAttach, files: canAttachFile } = attachmentSupport(selectedModelInfo, threadBackend?.capabilities)');
   });
 });

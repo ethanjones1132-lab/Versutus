@@ -321,15 +321,18 @@ into the in-memory copy before any `saveOfflineQueue`/flush write.
 
 ChatGPT/Gemini treat attaching an image or PDF as table stakes.
 
-**Shipped 2026-10-13.** The composer offers library photos and camera capture
-only when `supportsImageInput` sees declared image/vision input; file selection
-uses `supportsFileInput` and requires declared file/document input. Camera and photo permission
+**Shipped 2026-10-13.** The composer asks `attachmentSupport` what a turn may
+carry: photos and camera need declared image input (`supportsImageInput`) or a
+backend that declares `image-input`; files need declared file input
+(`supportsFileInput`) or a backend that declares `file-input`. A model that lists
+its input modalities without images keeps photos off. Camera and photo permission
 refusals are visible, and both picker paths share the four-item / 8 MiB
 per-turn limit. PDF, JSON, plain text, Markdown, CSV, and XML files are offered
-only when the selected model declares file/document input. Files are copied to
+only when the selected model or its backend declares file/document input. Files are copied to
 cache before reading, size-checked before base64 allocation, and sent as raw
 base64 file content parts. The Gate forwards image and file parts only through
-the provider-backed streaming content-parts transport; unsupported transports
+a streaming content-parts transport (provider-backed chat, and the Claude Code,
+Codex, OpenCode and ACP backends); unsupported transports
 return a named 422 before opening a session, never a successful text-only reply
 that silently drops an attachment.
 

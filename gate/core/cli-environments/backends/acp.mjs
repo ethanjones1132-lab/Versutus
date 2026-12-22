@@ -18,6 +18,7 @@
  */
 
 import { readGitChanges } from '../git-changes.mjs';
+import { isTextMime, readAttachments, saveAttachments, withAttachmentNote } from '../attachments.mjs';
 
 /** The ACP protocol version this client speaks. */
 export const ACP_PROTOCOL_VERSION = 1;
@@ -166,6 +167,7 @@ export function acpBotId(environmentId) {
  */
 export function createAcpBackend({
   rpc,
+  attachmentRoot,
   cwd,
   subscribe,
   record = {},
@@ -177,6 +179,7 @@ export function createAcpBackend({
   const label = record.label || agentInfo?.agentInfo?.title || agentInfo?.agentInfo?.name || 'ACP agent';
   const canLoad = agentInfo?.agentCapabilities?.loadSession === true;
   const promptImages = agentInfo?.agentCapabilities?.promptCapabilities?.image === true;
+  const promptEmbedded = agentInfo?.agentCapabilities?.promptCapabilities?.embeddedContext === true;
 
   const BOT = Object.freeze({
     id: acpBotId(environmentId),
@@ -243,7 +246,37 @@ export function createAcpBackend({
    * Run one prompt and collect its reply. The reply arrives as `session/update`
    * notifications; the `session/prompt` response only says why the turn ended.
    */
-  async function prompt(sessionId, text, { signal, images } = {}) {
+  /**
+   * The prompt's content blocks. An attachment goes inline when the agent's
+   * handshake says it takes that kind, and as a path on this computer when it
+   * does not, so nothing attached is silently left out.
+   */
+  async function promptContent(text, attachments) {
+    const inline = [];
+    const byPath = [];
+    for (const entry of attachments) {
+      if (entry.kind === 'image' && promptImages) {
+        inline.push({ type: 'image', mimeType: entry.mime, data: entry.data });
+      } else if (entry.kind === 'file' && promptEmbedded) {
+        inline.push({
+          type: 'resource',
+          resource: {
+            uri: `file:///${encodeURIComponent(entry.name)}`,
+            mimeType: entry.mime,
+            ...(isTextMime(entry.mime)
+              ? { text: Buffer.from(entry.data, 'base64').toString('utf8') }
+              : { blob: entry.data }),
+          },
+        });
+      } else {
+        byPath.push(entry);
+      }
+    }
+    const saved = byPath.length > 0 ? await saveAttachments(byPath, { root: attachmentRoot }) : null;
+    return [{ type: 'text', text: saved ? withAttachmentNote(text, saved.files) : text }, ...inline];
+  }
+
+  async function prompt(sessionId, text, { signal, images, files } = {}) {
     const session = sessions.get(sessionId);
     if (!session) throw unknownSession(sessionId);
     if (running.has(sessionId)) {
@@ -252,10 +285,11 @@ export function createAcpBackend({
       error.status = 409;
       throw error;
     }
+    const attachments = readAttachments({ images, files });
     const controller = new AbortController();
     running.set(sessionId, controller);
     const userAt = now();
-    session.messages.push({ id: `u-${userAt}-${session.messages.length}`, role: 'user', content: [{ type: 'text', text }], timestamp: userAt });
+    session.messages.push({ id: `u-${userAt}-${session.messages.length}`, role: 'user', content: [{ type: 'text', text: [text, ...(attachments.length ? [`Attached: ${attachments.map((entry) => entry.name).join(', ')}`] : [])].filter(Boolean).join('\n') }], timestamp: userAt });
     session.lastActive = userAt;
     if (!session.title) session.title = text.slice(0, 60);
 
@@ -287,16 +321,7 @@ export function createAcpBackend({
 
     try {
       arm();
-      const content = [{ type: 'text', text }];
-      if (promptImages && Array.isArray(images)) {
-        for (const image of images) {
-          // The Gate hands images on as OpenAI-style data URLs; ACP wants the
-          // base64 body and its media type apart. A remote URL is not sent: the
-          // agent would fetch it itself, which is not what the phone attached.
-          const match = /^data:([^;,]+);base64,(.+)$/s.exec(image?.image_url?.url ?? '');
-          if (match) content.push({ type: 'image', mimeType: match[1], data: match[2] });
-        }
-      }
+      const content = await promptContent(text, attachments);
       const result = await rpc.request('session/prompt', { sessionId, prompt: content }, { timeoutMs: PROMPT_REQUEST_MS });
       const stopReason = result?.stopReason;
       if (controller.signal.aborted) throw stoppedTurn();
@@ -332,6 +357,7 @@ export function createAcpBackend({
 
   const backend = {
     kind: 'acp',
+    supportsContentParts: true,
     ensureSession,
 
     async listSessions(limit = 50) {
@@ -371,9 +397,9 @@ export function createAcpBackend({
       return typeof limit === 'number' ? (limit === 0 ? [] : messages.slice(-limit)) : messages;
     },
 
-    async sendMessage(sessionId, { text, signal, images } = {}) {
+    async sendMessage(sessionId, { text, signal, images, files } = {}) {
       await ensureSession(sessionId);
-      return prompt(sessionId, String(text ?? ''), { signal, images });
+      return prompt(sessionId, String(text ?? ''), { signal, images, files });
     },
 
     async abort(sessionId) {

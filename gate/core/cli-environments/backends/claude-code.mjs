@@ -10,6 +10,7 @@ import { spawnCommand } from '../adapters/shared.mjs';
 import { scanAgentDirs } from '../claude-agents.mjs';
 import { createWindowsJob } from '../windows-job.mjs';
 import { readGitChanges } from '../git-changes.mjs';
+import { readAttachments, saveAttachments, withAttachmentNote } from '../attachments.mjs';
 
 /**
  * Claude Code as a chat backend.
@@ -184,6 +185,7 @@ function unknownBot(id) {
 }
 
 export function createClaudeCodeBackend({
+  attachmentRoot,
   executablePath,
   cwd,
   claudeHome,
@@ -274,7 +276,10 @@ export function createClaudeCodeBackend({
    * view that mutated shared state would silently change the next turn taken
    * by anyone else.
    */
-  async function sendTurn(sessionId, { text, model, signal, agent, source, voicePermission, includesHandoff } = {}, onEvent) {
+  async function sendTurn(sessionId, { text, model, signal, agent, source, voicePermission, includesHandoff, images, files } = {}, onEvent) {
+    // Claude Code has no attachment flag: it is handed paths, and told it may read them.
+    const attachments = readAttachments({ images, files });
+    const saved = attachments.length > 0 ? await saveAttachments(attachments, { root: attachmentRoot }) : null;
     // A transcript with history must be resumed whichever channel sends next.
     // An empty reservation still binds the UUID as before. Check synchronously
     // so all listeners attach with the launch, before the child can write.
@@ -286,6 +291,8 @@ export function createClaudeCodeBackend({
       '--output-format', 'stream-json',
       '--include-partial-messages',
       '--verbose',
+      // --add-dir takes several values, so it must be followed by another flag.
+      ...(saved ? ['--add-dir', saved.directory] : []),
       '--permission-mode', permissionMode,
       resume ? '--resume' : '--session-id', sessionId,
     ];
@@ -308,7 +315,7 @@ export function createClaudeCodeBackend({
       }), '--permission-prompt-tool', PERMISSION_PROMPT_TOOL);
     }
     if (source === 'voice') args.push('--');
-    args.push(text ?? '');
+    args.push(saved ? withAttachmentNote(text, saved.files) : text ?? '');
 
     const { command, prefix } = spawnCommand(executablePath);
     const child = spawnImpl(command, [...prefix, ...args], { cwd, windowsHide: true });
@@ -577,6 +584,7 @@ export function createClaudeCodeBackend({
 
   const backend = {
     kind: 'claude-code',
+    supportsContentParts: true,
 
     async listSessions(limit = 50) {
       const files = await transcripts();
