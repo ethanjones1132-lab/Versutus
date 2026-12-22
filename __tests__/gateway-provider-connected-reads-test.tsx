@@ -129,6 +129,7 @@ jest.mock('@/lib/notifications/local', () => ({
   notifyApprovalRequired: jest.fn(async () => undefined),
   notifyGatewayDown: jest.fn(async () => undefined),
   notifyRunComplete: jest.fn(async () => undefined),
+  notifyQuestionRequired: jest.fn(async () => undefined),
   notifyRunProgress: jest.fn(async () => undefined),
 }));
 
@@ -222,6 +223,8 @@ let mockProbeOk = true;
 
 type FakeClient = PortalClient & {
   rpcMethods: string[];
+  questionAnswers: { questionId: string; answer: unknown }[];
+  questionDeclines: string[];
   getModelsCalls: number;
   listCronJobsCalls: number;
   listBotsCalls: number;
@@ -243,6 +246,8 @@ function mockMakeClient(callbacks: PortalClientCallbacks): FakeClient {
     botId: undefined,
     canManageSessions: true,
     rpcMethods: [] as string[],
+    questionAnswers: [] as { questionId: string; answer: unknown }[],
+    questionDeclines: [] as string[],
     getModelsCalls: 0,
     listCronJobsCalls: 0,
     listBotsCalls: 0,
@@ -272,7 +277,7 @@ function mockMakeClient(callbacks: PortalClientCallbacks): FakeClient {
       sessionId = id;
     },
     healthCheck: async () => HEALTHY,
-    rpcRequest: async (method: string) => {
+    rpcRequest: async (method: string, params?: Record<string, unknown>) => {
       client.rpcMethods.push(method);
       if (method === 'approvals.pending') {
         if (approvalsReadHold) {
@@ -282,6 +287,27 @@ function mockMakeClient(callbacks: PortalClientCallbacks): FakeClient {
         }
         return { approvals: approvalsAnswer };
       }
+      if (method === 'questions.pending') {
+        if (questionsReadHold) {
+          const hold = questionsReadHold;
+          questionsReadHold = null;
+          return hold;
+        }
+        return { questions: questionsAnswer };
+      }
+      if (method === 'question.answer') {
+        throwQuestionDecisionRefusal();
+        client.questionAnswers.push({
+          questionId: String(params?.questionId ?? ''),
+          answer: params?.answer,
+        });
+        return { questionId: params?.questionId, state: 'answered' };
+      }
+      if (method === 'question.decline') {
+        throwQuestionDecisionRefusal();
+        client.questionDeclines.push(String(params?.questionId ?? ''));
+        return { questionId: params?.questionId, state: 'declined' };
+      }
       return { data: [] };
     },
     streamChat: async () => 'pong',
@@ -290,7 +316,11 @@ function mockMakeClient(callbacks: PortalClientCallbacks): FakeClient {
       if (modelsAnswer) return modelsAnswer();
       return [{ id: 'm1', object: 'model' }];
     },
-    getCapabilities: async () => ({ chat: true, models: true }),
+    getCapabilities: async () => ({
+      chat: true,
+      models: true,
+      ...(advertisedRpcMethods ? { rpcMethods: advertisedRpcMethods } : {}),
+    }),
     getSessions: async () => [SESSION],
     listBotSessionCatalogue: async (
       _botId: string,
@@ -340,6 +370,25 @@ let approvalsReadHold: Promise<unknown> | null = null;
  */
 let approvalsAnswer: unknown[] = [];
 
+/** The questions the Gate holds right now; every read answers with it. */
+let questionsAnswer: unknown[] = [];
+
+/** Parks the next `questions.pending` read until the test releases it. */
+let questionsReadHold: Promise<unknown> | null = null;
+
+/** The RPC method table the fake Gate advertises in its capabilities read. */
+let advertisedRpcMethods: string[] | undefined;
+
+/** The refusal the next `question.answer` / `question.decline` throws. */
+let questionDecisionRefusal: { code: string; message: string } | null = null;
+
+function throwQuestionDecisionRefusal(): void {
+  if (!questionDecisionRefusal) return;
+  const error = new Error(questionDecisionRefusal.message) as Error & { code?: string };
+  error.code = questionDecisionRefusal.code;
+  throw error;
+}
+
 const observed: { gateway: GatewayContextValue | null; chat: ChatSurfaceContextValue | null } = {
   gateway: null,
   chat: null,
@@ -380,6 +429,10 @@ function gatewayApi(): GatewayContextValue {
 
 function approvalsReads(client: FakeClient): number {
   return client.rpcMethods.filter((method) => method === 'approvals.pending').length;
+}
+
+function questionsReads(client: FakeClient): number {
+  return client.rpcMethods.filter((method) => method === 'questions.pending').length;
 }
 
 let renderer: TestRenderer.ReactTestRenderer | null = null;
@@ -441,6 +494,10 @@ beforeEach(async () => {
   modelsAnswer = null;
   approvalsReadHold = null;
   approvalsAnswer = [];
+  questionsAnswer = [];
+  questionsReadHold = null;
+  advertisedRpcMethods = undefined;
+  questionDecisionRefusal = null;
   appStateListeners = [];
   observed.gateway = null;
   observed.chat = null;
@@ -1076,5 +1133,232 @@ describe('the per-Bot read carries the spend fan-out\'s walk-away', () => {
     await expect(gatewayApi().readBotSessions('scout', 200)).rejects.toThrow(
       /cannot scope a session read by Bot/,
     );
+  });
+});
+
+const QUESTION = {
+  questionId: 'q-1',
+  backendId: 'opencode-local',
+  environmentId: 'opencode-local',
+  botId: 'scout',
+  sessionId: 'ses-1',
+  title: 'Questions',
+  createdAt: '2026-12-22T10:00:00.000Z',
+  deadlineAt: '2026-12-22T10:25:00.000Z',
+  prompts: [
+    {
+      key: 'q0',
+      header: 'Colour',
+      text: 'Which colour do you want?',
+      mode: 'single',
+      allowCustom: true,
+      options: [{ label: 'Blue', description: 'Blue' }],
+    },
+  ],
+};
+
+const CONNECT_WITH_QUESTIONS: ConnectScript = async (callbacks, setStatus) => {
+  setStatus('connecting');
+  callbacks.onStatus?.('connecting', 'Connecting…');
+  setStatus('connected');
+  callbacks.onStatus?.('connected');
+  callbacks.onHello?.(HELLO);
+  callbacks.onCapabilities?.({
+    chat: true,
+    models: true,
+    rpcMethods: ['questions.pending', 'question.answer', 'question.decline'],
+  } as never);
+  callbacks.onHealthCheck?.(true, HEALTHY as never);
+};
+
+describe('agent questions ride the approvals poll and push', () => {
+  async function connectAlphaQuestions(): Promise<FakeClient> {
+    connectScript = CONNECT_WITH_QUESTIONS;
+    const alpha = profile({ id: 'alpha', url: 'http://alpha.test:8642', kind: 'custom' });
+    mockState.gateways = [alpha];
+    mockState.activeId = alpha.id;
+    mockState.manifests.set(alpha.url, GATE_MANIFEST);
+    await mount();
+    await settle(4, 2_000);
+    return mockClients[0];
+  }
+
+  test('questions are read on the approvals timer without a manual refresh', async () => {
+    const client = await connectAlphaQuestions();
+    const questionsAtConnect = questionsReads(client);
+    const approvalsAtConnect = approvalsReads(client);
+    expect(gatewayApi().pendingQuestions).toEqual([]);
+
+    questionsAnswer = [QUESTION];
+    await advance(30_000);
+
+    expect(gatewayApi().pendingQuestions.map((question) => question.questionId)).toEqual(['q-1']);
+    expect(questionsReads(client)).toBeGreaterThan(questionsAtConnect);
+    expect(approvalsReads(client)).toBeGreaterThan(approvalsAtConnect);
+  });
+
+  test('an unchanged read keeps the same array identity', async () => {
+    await connectAlphaQuestions();
+    questionsAnswer = [QUESTION];
+    await advance(16_000);
+    const first = gatewayApi().pendingQuestions;
+    expect(first).toHaveLength(1);
+
+    await act(async () => {
+      await gatewayApi().refreshPendingQuestions();
+    });
+
+    expect(gatewayApi().pendingQuestions).toBe(first);
+  });
+
+  test('a Gate that does not list questions.pending is never asked', async () => {
+    const alpha = profile({ id: 'alpha', url: 'http://alpha.test:8642', kind: 'custom' });
+    mockState.gateways = [alpha];
+    mockState.activeId = alpha.id;
+    mockState.manifests.set(alpha.url, GATE_MANIFEST);
+    await mount();
+    await settle(4, 2_000);
+    const client = mockClients[0];
+
+    await act(async () => {
+      await gatewayApi().refreshPendingQuestions();
+    });
+    await advance(30_000);
+
+    expect(client.rpcMethods).not.toContain('questions.pending');
+    expect(gatewayApi().pendingQuestions).toEqual([]);
+  });
+
+  test('a disconnect clears questions and stops reading them', async () => {
+    const client = await connectAlphaQuestions();
+    questionsAnswer = [QUESTION];
+    await advance(16_000);
+    expect(gatewayApi().pendingQuestions).toHaveLength(1);
+
+    await act(async () => {
+      gatewayApi().disconnectGateway();
+    });
+    await settle(2);
+
+    expect(gatewayApi().pendingQuestions).toEqual([]);
+    const reads = questionsReads(client);
+    await advance(30_000);
+    expect(questionsReads(client)).toBe(reads);
+  });
+
+  test('a late questions reply from the previous gateway is not applied', async () => {
+    const client = await connectAlphaQuestions();
+    let release = (): void => undefined;
+    questionsReadHold = new Promise<unknown>((resolve) => {
+      release = () => resolve({ questions: [QUESTION] });
+    });
+
+    let reading: Promise<void> | null = null;
+    await act(async () => {
+      reading = gatewayApi().refreshPendingQuestions();
+      await Promise.resolve();
+    });
+    expect(questionsReads(client)).toBeGreaterThan(0);
+
+    await act(async () => {
+      gatewayApi().disconnectGateway();
+    });
+    await settle(2);
+
+    await act(async () => {
+      release();
+      await reading;
+    });
+    await settle(2);
+
+    expect(gatewayApi().pendingQuestions).toEqual([]);
+  });
+
+  test('answering re-reads the question list', async () => {
+    const client = await connectAlphaQuestions();
+    questionsAnswer = [QUESTION];
+    await advance(16_000);
+    questionsAnswer = [];
+    const before = questionsReads(client);
+
+    await act(async () => {
+      await gatewayApi().answerQuestion('q-1', { q0: 'Blue' });
+    });
+
+    expect(client.questionAnswers).toEqual([{ questionId: 'q-1', answer: { q0: 'Blue' } }]);
+    expect(questionsReads(client)).toBe(before + 1);
+    expect(gatewayApi().pendingQuestions).toEqual([]);
+  });
+
+  test('declining re-reads the question list', async () => {
+    const client = await connectAlphaQuestions();
+    questionsAnswer = [QUESTION];
+    await advance(16_000);
+    questionsAnswer = [];
+    const before = questionsReads(client);
+
+    await act(async () => {
+      await gatewayApi().declineQuestion('q-1');
+    });
+
+    expect(client.questionDeclines).toEqual(['q-1']);
+    expect(questionsReads(client)).toBe(before + 1);
+    expect(gatewayApi().pendingQuestions).toEqual([]);
+  });
+
+  test('unknown_question re-reads and rethrows', async () => {
+    const client = await connectAlphaQuestions();
+    questionsAnswer = [QUESTION];
+    await advance(16_000);
+    questionDecisionRefusal = { code: 'unknown_question', message: 'Unknown question "q-1"' };
+    questionsAnswer = [];
+    const before = questionsReads(client);
+
+    let failure: unknown;
+    await act(async () => {
+      try {
+        await gatewayApi().answerQuestion('q-1', { q0: 'Blue' });
+      } catch (caught) {
+        failure = caught;
+      }
+    });
+
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as { code?: string }).code).toBe('unknown_question');
+    expect(questionsReads(client)).toBe(before + 1);
+    expect(gatewayApi().pendingQuestions).toEqual([]);
+  });
+
+  test('a question push refreshes questions only', async () => {
+    const client = await connectAlphaQuestions();
+    const questionsAtConnect = questionsReads(client);
+    const approvalsAtConnect = approvalsReads(client);
+    questionsAnswer = [QUESTION];
+    approvalsAnswer = [{ approvalId: 'push-1', type: 'workspace_write' }];
+
+    await act(async () => {
+      pushNotification({
+        kind: 'question',
+        questionId: 'q-1',
+        sessionId: 'ses-1',
+        botId: 'scout',
+        gatewayKey: 'alpha',
+      });
+      await Promise.resolve();
+    });
+    await settle(2, 0);
+
+    expect(gatewayApi().pendingQuestions.map((question) => question.questionId)).toEqual(['q-1']);
+    expect(questionsReads(client)).toBe(questionsAtConnect + 1);
+    expect(approvalsReads(client)).toBe(approvalsAtConnect);
+
+    const questionsBeforeApprovalPush = questionsReads(client);
+    await act(async () => {
+      pushNotification({ kind: 'approval', runId: 'run-1', gatewayKey: 'alpha' });
+      await Promise.resolve();
+    });
+    await settle(2, 0);
+
+    expect(questionsReads(client)).toBe(questionsBeforeApprovalPush);
   });
 });

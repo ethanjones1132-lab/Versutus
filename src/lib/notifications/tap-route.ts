@@ -22,6 +22,9 @@ export const ROUTINE_PUSH_NOTICE_DATA_KIND = 'routine';
 /** data.kind marker a model reply notice carries, so a tap knows its session. */
 export const REPLY_NOTICE_DATA_KIND = 'reply';
 
+/** data.kind marker an agent-question notice carries; a tap opens that Bot's chat. */
+export const QUESTION_NOTICE_DATA_KIND = 'question';
+
 /**
  * Where a notification payload asks a tap to go. The ids travel with the
  * route so the screen that opens can name the exact routine, run, or
@@ -82,6 +85,14 @@ export function routeForTap(data: unknown): TapRoute | null {
     const botId = typeof payload.botId === 'string' && payload.botId.length > 0 ? payload.botId : undefined;
     const gatewayKey = nonEmptyString(payload.gatewayKey) ?? undefined;
     return { kind: 'reply', sessionId, ...(botId ? { botId } : {}), ...(gatewayKey ? { gatewayKey } : {}) };
+  }
+
+  if (payload.kind === QUESTION_NOTICE_DATA_KIND) {
+    const sessionId = nonEmptyString(payload.sessionId);
+    const botId = nonEmptyString(payload.botId);
+    if (!sessionId || !botId) return null;
+    const gatewayKey = nonEmptyString(payload.gatewayKey) ?? undefined;
+    return { kind: 'reply', sessionId, botId, ...(gatewayKey ? { gatewayKey } : {}) };
   }
 
   // A weekly report notice is only its kind: the tap opens the scorecard

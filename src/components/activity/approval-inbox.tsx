@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { BotAvatar } from '@/components/chat/bot-avatar';
+import { QuestionCard } from '@/components/chat/question-card';
 import { Button, ErrorCard, Icon, Skeleton, Text } from '@/components/ui';
 import { FontFamily, Radius, Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
@@ -94,6 +95,9 @@ export function ApprovalInbox() {
     refreshPendingApprovals,
     decideApproval,
     approvalBusy,
+    pendingQuestions = [],
+    answerQuestion = async () => undefined,
+    declineQuestion = async () => undefined,
   } = useGateway();
   const tokens = useTokens();
   const [batchBusy, setBatchBusy] = useState(false);
@@ -187,6 +191,23 @@ export function ApprovalInbox() {
         />
       ) : null}
 
+      {/* Questions are waiting on the operator right now, so they sit above
+          every approval row and keep the empty caption from claiming nothing
+          needs an answer. */}
+      {pendingQuestions.length > 0 ? (
+        <View style={styles.questions}>
+          {pendingQuestions.map((question) => (
+            <View key={question.questionId} style={styles.question}>
+              <QuestionCard
+                question={question}
+                onAnswer={(answer) => answerQuestion(question.questionId, answer)}
+                onDecline={() => declineQuestion(question.questionId)}
+              />
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       {pendingApprovalsState === 'loading' ? (
         <View style={styles.pad}>
           <Skeleton width="80%" height={14} />
@@ -215,7 +236,7 @@ export function ApprovalInbox() {
           about what the Gate is still holding, and a half-decided approval that
           vanished took its context with it. Only `ready` may claim the list is
           settled, so a `loading` skeleton still stands in for it. */}
-      {pendingApprovalsState === 'ready' && pendingApprovals.length === 0 ? (
+      {pendingApprovalsState === 'ready' && pendingApprovals.length === 0 && pendingQuestions.length === 0 ? (
         <View style={styles.quiet}>
           <Icon name={{ ios: 'checkmark.circle', android: 'check_circle', web: 'check_circle' }} size={18} color="statusConnected" />
           <Text variant="caption" color="secondary">
@@ -307,6 +328,13 @@ const styles = StyleSheet.create({
   // inset rule — the group is the card, the rows are not boxed again.
   group: { borderRadius: Radius.lg, overflow: 'hidden' },
   pad: { padding: Spacing.three, gap: Spacing.two },
+  questions: {
+    gap: Spacing.two,
+  },
+  question: {
+    paddingHorizontal: Spacing.three - 2,
+    paddingTop: Spacing.three - 2,
+  },
   quiet: {
     flexDirection: 'row',
     alignItems: 'center',

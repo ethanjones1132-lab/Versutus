@@ -13,23 +13,40 @@ export type ApprovalPush = {
   gatewayKey?: unknown;
 };
 
+/** A relayed agent-question notice. It names the question and session, never the prompt text. */
+export type QuestionPush = {
+  kind?: unknown;
+  gatewayKey?: unknown;
+  questionId?: unknown;
+  sessionId?: unknown;
+  botId?: unknown;
+};
+
 /**
- * Watch for a relayed approval notice while the app is running.
+ * Watch for relayed notices while the app is running.
  *
- * Returns the remover for that subscription. A platform (or test surface)
- * without the listener returns a no-op: the provider's poll remains the
- * fallback, so a phone that cannot receive pushes still learns the inbox.
+ * Approval notices go to `onApproval`; question notices go to `onQuestion` when
+ * the caller listens for them. A platform (or test surface) without the
+ * listener returns a no-op: the provider's poll remains the fallback, so a
+ * phone that cannot receive pushes still learns the inbox and the questions.
  */
 export function subscribeToApprovalPushes(
   onApproval: (push: ApprovalPush) => void,
+  onQuestion?: (push: QuestionPush) => void,
 ): () => void {
   try {
     const subscription = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification?.request?.content?.data;
+      if (!data || typeof data !== 'object') return;
       // A run, reply, routine or widget notice is another surface's news. Only
-      // the approval marker means a row is waiting in this inbox.
-      if (!data || data.kind !== 'approval') return;
-      onApproval(data as ApprovalPush);
+      // the approval and question markers belong to this provider listener.
+      if (data.kind === 'approval') {
+        onApproval(data as ApprovalPush);
+        return;
+      }
+      if (data.kind === 'question' && onQuestion) {
+        onQuestion(data as QuestionPush);
+      }
     });
     return () => {
       try {

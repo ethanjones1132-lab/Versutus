@@ -24,7 +24,7 @@ import {
   runProgressNoticeIdentifier,
   type RunProgressNotice,
 } from './run-progress';
-import { RUN_NOTICE_DATA_KIND } from './tap-route';
+import { RUN_NOTICE_DATA_KIND, QUESTION_NOTICE_DATA_KIND } from './tap-route';
 
 let permissionGranted = false;
 
@@ -202,6 +202,39 @@ export async function notifyApprovalRequired(
     { kind: APPROVAL_NOTICE_DATA_KIND, runId, gatewayKey },
     APPROVAL_CATEGORY_ID,
   );
+}
+
+/**
+ * Post the notice that an agent is waiting on an answer. The Gate's question
+ * text never rides in a notice: the payload names only the question, its
+ * session and (when there is one) its Bot so a tap can open the right chat.
+ * Once per questionId — repeated polls of the same open question stay quiet.
+ */
+const notifiedQuestionIds = new Set<string>();
+
+export function resetQuestionNoticeIdsForTests(): void {
+  notifiedQuestionIds.clear();
+}
+
+export async function notifyQuestionRequired(question: {
+  questionId: string;
+  sessionId: string;
+  botId?: string;
+}): Promise<void> {
+  const questionId = typeof question?.questionId === 'string' ? question.questionId : '';
+  const sessionId = typeof question?.sessionId === 'string' ? question.sessionId : '';
+  if (!questionId || !sessionId) return;
+  if (notifiedQuestionIds.has(questionId)) return;
+  notifiedQuestionIds.add(questionId);
+  const data: Record<string, unknown> = {
+    kind: QUESTION_NOTICE_DATA_KIND,
+    questionId,
+    sessionId,
+  };
+  if (typeof question.botId === 'string' && question.botId.length > 0) {
+    data.botId = question.botId;
+  }
+  await present('An agent is asking', 'Open Versutus to answer', undefined, data);
 }
 
 /**

@@ -15,6 +15,7 @@ import { LookStudioSheet } from '@/components/avatar/look-studio-sheet';
 import { ThreadWelcome } from '@/components/chat/thread-welcome';
 import { BotDetailSheet } from '@/components/chat/bot-detail-sheet';
 import { ChatComposer } from '@/components/chat/chat-composer';
+import { QuestionCard, QuestionDock } from '@/components/chat/question-card';
 import { HandsfreeCallSheet } from '@/components/chat/handsfree-call-sheet';
 import { ChatRoster } from '@/components/chat/chat-roster';
 import { MarkdownImageProvider } from '@/components/chat/markdown/markdown-image';
@@ -52,6 +53,7 @@ import { modelLockFor, type ModelTurnLock } from '@/lib/gateway/run-failures';
 import { useTokens } from '@/hooks/use-tokens';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { getSlashCommandSuggestions } from '@/lib/gateway/slash-commands';
+import type { AgentQuestion, QuestionAnswer } from '@/lib/gateway/questions';
 import { formatDayDividerCached } from '@/lib/format';
 import { INITIAL_AUTO_SCROLL, nextAutoScroll, type AutoScrollState } from '@/lib/chat/auto-scroll';
 import { retryableUserMessage } from '@/lib/chat/retry';
@@ -514,6 +516,12 @@ function PairingRequiredBanner({ onShow }: { onShow: () => void }) {
   );
 }
 
+const NO_PENDING_QUESTIONS: AgentQuestion[] = [];
+const noQuestionRefresh = async (): Promise<void> => undefined;
+const noQuestionAnswer = async (_questionId: string, _answer: QuestionAnswer): Promise<void> => undefined;
+const noQuestionDecline = async (_questionId: string): Promise<void> => undefined;
+const QUESTION_REFRESH_INTERVAL_MS = 3_000;
+
 export function ChatScreen() {
   const router = useRouter();
   const navigation = useNavigation();
@@ -569,6 +577,10 @@ export function ChatScreen() {
     resumeThreadSession,
     pendingRunApproval,
     resolveRunApproval,
+    pendingQuestions = NO_PENDING_QUESTIONS,
+    refreshPendingQuestions = noQuestionRefresh,
+    answerQuestion = noQuestionAnswer,
+    declineQuestion = noQuestionDecline,
     recentCommands,
     historyLoading,
     hasMoreHistory,
@@ -2886,6 +2898,20 @@ export function ChatScreen() {
   // Thread surfaces ride the provider message pipeline; a group room and the
   // roster do not (the room owns its transcript locally).
   const threadSurface = surface.kind === 'configurable' || surface.kind === 'bot';
+  // The card for the open session's question. Matching on sessionId alone is
+  // deliberate: a question from a Direct chat has no Bot id.
+  const openQuestion = currentSessionId
+    ? pendingQuestions.find((question) => question.sessionId === currentSessionId)
+    : undefined;
+  // While the open thread streams, keep its pending question fresh — a form
+  // can open mid-turn and the Gate lists it lazily.
+  useEffect(() => {
+    if (!threadSurface || !isStreaming || status !== 'connected') return undefined;
+    const timer = setInterval(() => {
+      void refreshPendingQuestions();
+    }, QUESTION_REFRESH_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [isStreaming, refreshPendingQuestions, status, threadSurface]);
   // Whose light fills the room: the Bot in this thread, every member of a
   // group room, or the house violet on the roster and in a direct chat.
   const stageRoom = useMemo<StageRoom>(() => {
@@ -3626,6 +3652,16 @@ export function ChatScreen() {
 
       {threadSurface ? (
       <>
+      {openQuestion ? (
+        <QuestionDock>
+          <QuestionCard
+            key={openQuestion.questionId}
+            question={openQuestion}
+            onAnswer={(answer) => answerQuestion(openQuestion.questionId, answer)}
+            onDecline={() => declineQuestion(openQuestion.questionId)}
+          />
+        </QuestionDock>
+      ) : null}
       {attachNotice ? (
         <PressableScale
           onPress={() => setAttachNotice(undefined)}

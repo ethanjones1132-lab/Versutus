@@ -93,6 +93,26 @@ describe('routeForTap (pure notification tap routing)', () => {
     expect(routeForTap({ kind: REPLY_NOTICE_DATA_KIND, sessionId: '' })).toBeNull();
   });
 
+  test('a question tap with a Bot and session routes where a Bot reply tap goes', () => {
+    expect(
+      routeForTap({
+        kind: 'question',
+        questionId: 'q-1',
+        sessionId: 'session-7',
+        botId: 'scout',
+        gatewayKey: 'gw-1',
+      }),
+    ).toEqual({ kind: 'reply', sessionId: 'session-7', botId: 'scout', gatewayKey: 'gw-1' });
+  });
+
+  test('a question tap without a Bot or session falls back to Activity', () => {
+    expect(routeForTap({ kind: 'question', questionId: 'q-1', sessionId: 'session-7' })).toBeNull();
+    expect(routeForTap({ kind: 'question', questionId: 'q-1', botId: 'scout' })).toBeNull();
+    expect(
+      routeForTap({ kind: 'question', questionId: 'q-1', sessionId: '', botId: 'scout' }),
+    ).toBeNull();
+  });
+
   test('a weekly report notice routes on its own kind, and carries no id', () => {
     // D3 Build 4: the weekly notice's tap opens the scorecard surface, which
     // computes when it opens — so the destination takes no argument and the

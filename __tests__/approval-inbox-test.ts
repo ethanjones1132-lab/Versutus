@@ -1,10 +1,16 @@
+import { createElement, type ElementType } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
 import {
   approvalClassLabel,
   approvalInboxCopy,
   approvalRowsFromUnknown,
   batchApprovableRows,
   listApprovalDecisions,
+  type ApprovalRow,
 } from '@/lib/gateway/approvals';
+import type { AgentQuestion } from '@/lib/gateway/questions';
+import { ApprovalInbox } from '@/components/activity/approval-inbox';
 
 jest.mock('@/lib/storage/key-value', () => ({
   keyValueStorage: {
@@ -12,6 +18,65 @@ jest.mock('@/lib/storage/key-value', () => ({
     setItem: jest.fn(),
     removeItem: jest.fn(),
   },
+}));
+
+jest.mock('react-native-reanimated', () => ({
+  Easing: {
+    bezier: () => (value: number) => value,
+    elastic: () => (value: number) => value,
+  },
+}));
+
+jest.mock('@/components/ui', () => ({
+  Button: 'Button',
+  ErrorCard: 'ErrorCard',
+  Icon: 'Icon',
+  Skeleton: 'Skeleton',
+  Text: 'Text',
+}));
+
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/components/chat/question-card', () => ({ QuestionCard: 'QuestionCard' }));
+jest.mock('@/components/ui/ListRow', () => ({ ListRow: 'ListRow' }));
+jest.mock('react-native-svg', () => ({
+  __esModule: true,
+  default: 'Svg',
+  Defs: 'Defs',
+  RadialGradient: 'RadialGradient',
+  Rect: 'Rect',
+  Stop: 'Stop',
+}));
+jest.mock('@/hooks/use-crest-fleet', () => ({
+  useBotCrest: () => ({ tone: { from: '#000', to: '#fff' } }),
+}));
+
+const mockInboxState = {
+  pendingApprovals: [] as ApprovalRow[],
+  pendingApprovalsState: 'ready' as 'loading' | 'ready' | 'failed' | 'unavailable',
+  pendingApprovalsError: null as string | null,
+  approvalBusy: null as string | null,
+  pendingQuestions: [] as AgentQuestion[],
+};
+
+const mockAnswered: { questionId: string; answer: unknown }[] = [];
+const mockDeclined: string[] = [];
+
+jest.mock('@/context/gateway-provider', () => ({
+  useGateway: () => ({
+    pendingApprovals: mockInboxState.pendingApprovals,
+    pendingApprovalsState: mockInboxState.pendingApprovalsState,
+    pendingApprovalsError: mockInboxState.pendingApprovalsError,
+    approvalBusy: mockInboxState.approvalBusy,
+    refreshPendingApprovals: jest.fn(async () => undefined),
+    decideApproval: jest.fn(async () => undefined),
+    pendingQuestions: mockInboxState.pendingQuestions,
+    answerQuestion: jest.fn(async (questionId: string, answer: unknown) => {
+      mockAnswered.push({ questionId, answer });
+    }),
+    declineQuestion: jest.fn(async (questionId: string) => {
+      mockDeclined.push(questionId);
+    }),
+  }),
 }));
 
 declare const __dirname: string;
@@ -246,5 +311,89 @@ describe('Settings shows the decision history', () => {
     expect(settings).toContain('loadApprovalAudit');
     expect(settings).toContain('approvalAuditCopy');
     expect(settings).toContain('Decision history');
+  });
+});
+
+function inboxQuestion(): AgentQuestion {
+  return {
+    questionId: 'q-1',
+    sessionId: 'ses-1',
+    title: 'Questions',
+    prompts: [
+      {
+        key: 'q0',
+        header: 'Colour',
+        text: 'Which colour do you want?',
+        mode: 'single',
+        allowCustom: false,
+        options: [{ label: 'Blue', description: 'Blue' }],
+      },
+    ],
+  };
+}
+
+describe('ApprovalInbox shows pending questions', () => {
+  let renderer: ReactTestRenderer | null = null;
+
+  async function renderInbox(): Promise<ReactTestRenderer> {
+    await act(async () => {
+      renderer = create(createElement(ApprovalInbox));
+    });
+    return renderer!;
+  }
+
+  afterEach(async () => {
+    if (renderer) {
+      const doomed = renderer;
+      renderer = null;
+      await act(async () => {
+        doomed.unmount();
+      });
+    }
+    mockInboxState.pendingApprovals = [];
+    mockInboxState.pendingQuestions = [];
+    mockInboxState.pendingApprovalsState = 'ready';
+  });
+
+  it('renders a pending question above approvals and wires the answer', async () => {
+    mockInboxState.pendingApprovals = [
+      { approvalId: 'a-1', cls: 'workspace_write', summary: 'Overwrite the file?' },
+    ];
+    mockInboxState.pendingQuestions = [inboxQuestion()];
+    const tree = await renderInbox();
+
+    const questionIndex = tree.root.findAll(
+      (node) => node.type === ('QuestionCard' as ElementType),
+    )[0];
+    const approvalTextIndex = tree.root.findAll(
+      (node) =>
+        typeof node.type === 'string'
+        && (node.props as { children?: unknown }).children === 'Overwrite the file?',
+    )[0];
+    expect(questionIndex).toBeDefined();
+    expect(approvalTextIndex).toBeDefined();
+    const allNodes = tree.root.findAll(() => true);
+    expect(allNodes.indexOf(questionIndex)).toBeLessThan(allNodes.indexOf(approvalTextIndex));
+
+    const card = questionIndex as unknown as { props: { question: AgentQuestion; onAnswer: (answer: unknown) => Promise<void>; onDecline: () => Promise<void> } };
+    expect(card.props.question.questionId).toBe('q-1');
+    await act(async () => {
+      await card.props.onAnswer({ q0: 'Blue' });
+    });
+    expect(mockAnswered).toEqual([{ questionId: 'q-1', answer: { q0: 'Blue' } }]);
+  });
+
+  it('suppresses the empty approval state while a question is waiting', async () => {
+    mockInboxState.pendingApprovals = [];
+    mockInboxState.pendingQuestions = [inboxQuestion()];
+    const tree = await renderInbox();
+
+    expect(tree.root.findAll((node) => node.type === ('QuestionCard' as ElementType))).toHaveLength(1);
+    const emptyCaption = tree.root.findAll(
+      (node) =>
+        typeof node.type === 'string'
+        && (node.props as { children?: unknown }).children === 'No approvals are waiting.',
+    );
+    expect(emptyCaption).toHaveLength(0);
   });
 });

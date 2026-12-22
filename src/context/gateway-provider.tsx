@@ -214,6 +214,7 @@ import {
   dismissStaleRunProgress,
   notifyApprovalRequired,
   notifyGatewayDown,
+  notifyQuestionRequired,
   notifyRunComplete,
   notifyRunProgress,
 } from '@/lib/notifications/local';
@@ -292,6 +293,7 @@ import {
   recordApprovalDecision,
 } from '@/lib/gateway/approval-policy';
 import { approvalRowsFromUnknown, type ApprovalRow } from '@/lib/gateway/approvals';
+import { parseQuestions, type AgentQuestion, type QuestionAnswer } from '@/lib/gateway/questions';
 import { buildChatContent, type ChatAttachment } from '@/lib/gateway/chat-parts';
 import { loadWorkflows, readWorkflowsForWrite, saveWorkflows, type Workflow } from '@/lib/gateway/workflows';
 import { glanceableSnapshot } from '@/lib/widget/snapshot';
@@ -709,6 +711,14 @@ type GatewayContextValue = {
    * for the duration of the read.
    */
   refreshPendingApprovals: (options?: { silent?: boolean }) => Promise<void>;
+  /** Open agent questions from the Gate, on the same poll as approvals. */
+  pendingQuestions: AgentQuestion[];
+  /** Re-read `questions.pending`; a no-op on a Gate that does not list it. */
+  refreshPendingQuestions: () => Promise<void>;
+  /** Send one answer to the Gate, then re-read the list. */
+  answerQuestion: (questionId: string, answer: QuestionAnswer) => Promise<void>;
+  /** Decline a question, then re-read the list. */
+  declineQuestion: (questionId: string) => Promise<void>;
   /**
    * `refresh: false` skips the re-read that follows a decision, for callers
    * that decide several rows and re-read once at the end.
@@ -1167,6 +1177,34 @@ function sameApprovalRows(previous: ApprovalRow[], next: ApprovalRow[]): boolean
       && row.createdAt === other.createdAt
     );
   });
+}
+
+/** Whether two `questions.pending` reads describe the same open questions. */
+function sameQuestions(previous: AgentQuestion[], next: AgentQuestion[]): boolean {
+  if (previous === next) return true;
+  if (previous.length !== next.length) return false;
+  return previous.every((question, at) => {
+    const other = next[at];
+    return (
+      question.questionId === other.questionId
+      && question.backendId === other.backendId
+      && question.environmentId === other.environmentId
+      && question.botId === other.botId
+      && question.sessionId === other.sessionId
+      && question.title === other.title
+      && question.createdAt === other.createdAt
+      && question.deadlineAt === other.deadlineAt
+      && JSON.stringify(question.prompts) === JSON.stringify(other.prompts)
+    );
+  });
+}
+
+function isUnknownQuestionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = (error as { code?: unknown }).code;
+  if (code === 'unknown_question') return true;
+  const message = error instanceof Error ? error.message : (error as { message?: unknown }).message;
+  return typeof message === 'string' && message.includes('unknown_question');
 }
 
 /**
@@ -1692,6 +1730,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const [pendingApprovals, setPendingApprovals] = useState<ApprovalRow[]>([]);
   const [pendingApprovalsState, setPendingApprovalsState] = useState<'loading' | 'ready' | 'failed' | 'unavailable'>('loading');
   const [pendingApprovalsError, setPendingApprovalsError] = useState<string | null>(null);
+  const [pendingQuestions, setPendingQuestions] = useState<AgentQuestion[]>([]);
+  const questionsGatewayRef = useRef<string | null>(null);
+  const notifiedQuestionIdsRef = useRef<Set<string>>(new Set());
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
   const [tlsFingerprintChange, setTlsFingerprintChange] = useState<TlsFingerprintChange | null>(null);
   const tlsFingerprintChangeRef = useRef<TlsFingerprintChange | null>(null);
@@ -5774,6 +5815,54 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     }
   }, [gatewayRequest]);
 
+  const supportsQuestions = capabilitySnapshot.rpcMethods?.includes('questions.pending') === true;
+
+  const refreshPendingQuestions = useCallback(async () => {
+    if (!supportsQuestions) return;
+    const generation = clientGenerationRef.current;
+    const gatewayId = activeGatewayRef.current?.id ?? null;
+    try {
+      const payload = await gatewayRequest<unknown>('questions.pending', {});
+      // A read that lands after a disconnect or a switch belongs to the Gate we
+      // already left; it must never put the previous Gateway's questions on screen.
+      if (clientGenerationRef.current !== generation) return;
+      if ((activeGatewayRef.current?.id ?? null) !== gatewayId) return;
+      if (statusRef.current !== 'connected') return;
+      const rows = parseQuestions(payload);
+      setPendingQuestions((current) => (sameQuestions(current, rows) ? current : rows));
+    } catch {
+      // Keep the list already on screen; the next poll re-reads it.
+    }
+  }, [gatewayRequest, supportsQuestions]);
+
+  const answerQuestion = useCallback(
+    async (questionId: string, answer: QuestionAnswer) => {
+      if (!supportsQuestions) throw new Error('This gateway does not offer agent questions.');
+      try {
+        await gatewayRequest('question.answer', { questionId, answer });
+      } catch (caught) {
+        if (isUnknownQuestionError(caught)) await refreshPendingQuestions();
+        throw caught;
+      }
+      await refreshPendingQuestions();
+    },
+    [gatewayRequest, refreshPendingQuestions, supportsQuestions],
+  );
+
+  const declineQuestion = useCallback(
+    async (questionId: string) => {
+      if (!supportsQuestions) throw new Error('This gateway does not offer agent questions.');
+      try {
+        await gatewayRequest('question.decline', { questionId });
+      } catch (caught) {
+        if (isUnknownQuestionError(caught)) await refreshPendingQuestions();
+        throw caught;
+      }
+      await refreshPendingQuestions();
+    },
+    [gatewayRequest, refreshPendingQuestions, supportsQuestions],
+  );
+
   const decideApproval = useCallback(
     async (approvalId: string, decision: 'approve' | 'deny', options?: { refresh?: boolean }) => {
       setApprovalBusy(approvalId);
@@ -5802,6 +5891,29 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     [gatewayRequest, pendingApprovals, refreshPendingApprovals],
   );
 
+  // A newly seen question posts one local notice while the app is backgrounded
+  // (present refuses in the foreground). Once per questionId: repeated polls
+  // re-list the same open question and must stay quiet.
+  useEffect(() => {
+    for (const question of pendingQuestions) {
+      if (notifiedQuestionIdsRef.current.has(question.questionId)) continue;
+      notifiedQuestionIdsRef.current.add(question.questionId);
+      void notifyQuestionRequired(question);
+    }
+  }, [pendingQuestions]);
+
+  // Questions belong to the active Gateway, so a switch clears them at once
+  // rather than leaving the previous Gateway's card on screen while the new
+  // connection settles.
+  useEffect(() => {
+    const gatewayId = activeGateway?.id ?? null;
+    if (questionsGatewayRef.current === gatewayId) return;
+    questionsGatewayRef.current = gatewayId;
+    queueMicrotask(() => {
+      setPendingQuestions((current) => (current.length === 0 ? current : []));
+    });
+  }, [activeGateway?.id]);
+
   // The Gate owns the list, so read it whenever a connection is live and drop
   // it the moment one is not: a stale pending row must never outread the Gate.
   //
@@ -5813,6 +5925,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   // while the connection is live the inbox is read again at a bounded
   // interval, and the next read is armed only once the last one settled — a
   // Gate that is busy with a run is never asked twice over for the same list.
+  // Questions are read on the same timer, and only when the Gate lists the
+  // method in its capability table.
   useEffect(() => {
     // Deferred: the effect only schedules the read, so the setState inside it
     // never runs synchronously in the effect body (set-state-in-effect). A
@@ -5824,6 +5938,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         setPendingApprovals([]);
         setPendingApprovalsError(null);
         setPendingApprovalsState('unavailable');
+        setPendingQuestions((current) => (current.length === 0 ? current : []));
       });
       return undefined;
     }
@@ -5837,7 +5952,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // Still off the transcript's back: this read answers on a turn the Gate
       // serves one request at a time. It is not part of the self-heal guard —
       // an approval the operator has not answered does not wait 60s to appear.
-      void refreshPendingApprovals(firstRead ? undefined : { silent: true }).finally(() => {
+      void Promise.all([
+        refreshPendingApprovals(firstRead ? undefined : { silent: true }),
+        refreshPendingQuestions(),
+      ]).finally(() => {
         firstRead = false;
         if (live) cancelRead = scheduleConnectedRead(CONNECTED_APPROVALS_REFRESH_MS, readInbox);
       });
@@ -5847,7 +5965,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       live = false;
       cancelRead?.();
     };
-  }, [status, refreshPendingApprovals, scheduleConnectedRead]);
+  }, [status, refreshPendingApprovals, refreshPendingQuestions, scheduleConnectedRead]);
 
   // The poll above is the fallback, not the first word: the Gate already pushes
   // an approval notice to this phone the moment its card goes up, and while the
@@ -5859,19 +5977,28 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   // has the timer above; a push for another Gateway is not this inbox's news.
   useEffect(() => {
     if (status !== 'connected') return undefined;
-    return subscribeToApprovalPushes((push) => {
-      const gatewayKey = typeof push.gatewayKey === 'string' ? push.gatewayKey : undefined;
+    const isCurrentGatewayPush = (gatewayKeyValue: unknown): boolean => {
+      const gatewayKey = typeof gatewayKeyValue === 'string' ? gatewayKeyValue : undefined;
       const activeId = activeGatewayRef.current?.id;
       // A notice from another Gateway is not this inbox's news. Before the
       // profile ref has rendered on a cold connect, read anyway: the Gate in
       // front of us is the one the poll would ask.
-      if (gatewayKey && activeId && gatewayKey !== activeId) return;
-      if (statusRef.current !== 'connected') return;
-      // Silent: the operator may already be reading the rows this push is
-      // about, so the read must not replace them with the inbox's skeleton.
-      void refreshPendingApprovals({ silent: true });
-    });
-  }, [status, refreshPendingApprovals]);
+      if (gatewayKey && activeId && gatewayKey !== activeId) return false;
+      return statusRef.current === 'connected';
+    };
+    return subscribeToApprovalPushes(
+      (push) => {
+        if (!isCurrentGatewayPush(push.gatewayKey)) return;
+        // Silent: the operator may already be reading the rows this push is
+        // about, so the read must not replace them with the inbox's skeleton.
+        void refreshPendingApprovals({ silent: true });
+      },
+      (push) => {
+        if (!isCurrentGatewayPush(push.gatewayKey)) return;
+        void refreshPendingQuestions();
+      },
+    );
+  }, [status, refreshPendingApprovals, refreshPendingQuestions]);
 
   const runTask = useCallback(
     async (
@@ -9288,6 +9415,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       pendingApprovalsState,
       pendingApprovalsError,
       refreshPendingApprovals,
+      pendingQuestions,
+      refreshPendingQuestions,
+      answerQuestion,
+      declineQuestion,
       decideApproval,
       approvalBusy,
       tlsFingerprintChange: tlsFingerprintChange
@@ -9347,7 +9478,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       setAutoConnect, recentCommands, commandTranscripts, retryCommand, cancelCommand, capabilitySnapshot,
       refreshCapabilities, pendingConfirmation, confirmPendingAction, cancelPendingConfirmation,
       pendingRunApproval, resolveRunApproval,
-      pendingApprovals, pendingApprovalsState, pendingApprovalsError, refreshPendingApprovals, decideApproval, approvalBusy,
+      pendingApprovals, pendingApprovalsState, pendingApprovalsError, refreshPendingApprovals, pendingQuestions, refreshPendingQuestions, answerQuestion, declineQuestion, decideApproval, approvalBusy,
       approveTlsFingerprintChange,
       rejectTlsFingerprintChange,
       runTask, activityRuns, activityRunsForActiveGateway, stopActivityRun, loadRunEvents, modelPicker, openModelPicker, closeModelPicker,
