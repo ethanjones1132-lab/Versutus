@@ -32,6 +32,8 @@ import { CliAdapterRegistry } from './cli-environments/adapter-registry.mjs';
 import { CliEnvironmentService, chatEndpointForPort } from './cli-environments/supervisor.mjs';
 import { createEnvironmentRpc, sanitizeEnvironment } from './cli-environments/rpc.mjs';
 import { createApprovalRpc } from './approvals/rpc.mjs';
+import { QuestionService } from './questions/service.mjs';
+import { createQuestionRpc } from './questions/rpc.mjs';
 import { createDecisionLedger } from './approvals/decision-ledger.mjs';
 import { ApprovalService } from './cli-environments/approvals.mjs';
 import { createBackendManager } from './cli-environments/backend-manager.mjs';
@@ -897,6 +899,8 @@ const DEVICE_RPC_SCOPES = new Map([
   // with runs:start, so it asks for the scope the app is paired with.
   ['approval.approve', { scope: 'runs:start', action: 'decide a run approval' }],
   ['approval.deny', { scope: 'runs:start', action: 'decide a run approval' }],
+  ['question.answer', { scope: 'runs:start', action: 'answer an agent question' }],
+  ['question.decline', { scope: 'runs:start', action: 'answer an agent question' }],
 ]);
 
 /**
@@ -1967,6 +1971,58 @@ export async function createGate(config = {}) {
   // for. The class and summary are the supervisor's own; the inbox adds none.
   const approvalRpc = createApprovalRpc({ approvals: environmentService.approvals });
 
+  // Solution A — true push: runs, approvals, replies, routines and agent
+  // questions report here. The widget companion reads the same live state the
+  // manifest does. Created ahead of the services that emit through it.
+  const pushTokens = new PushTokenStore(join(gateHome, 'push-tokens.json'));
+  const pushSend = createPushSend({ fetchImpl: pushFetch ?? globalThis.fetch });
+  const notificationMethods = createPushRpc({ tokens: pushTokens, send: pushSend.send });
+  const pushNotifier = createPushNotifier({
+    tokens: pushTokens,
+    send: pushSend.send,
+    collectReceipts: pushSend.collectReceipts,
+    snapshot: () => {
+      // Runs, not environments: the card words this as "N runs in flight".
+      const busyRuns = environmentService.liveRunCount();
+      const pending = environmentService.approvals && typeof environmentService.approvals.list === 'function'
+        ? environmentService.approvals.list().length
+        : 0;
+      return widgetSnapshot({ busyRuns, approvalsPending: pending });
+    },
+  });
+  // Best-effort by design: a push failure must never break the Gate turn,
+  // run or approval it reports on. It is logged, though — the reply it reports
+  // is still on the Gate, and an operator whose phone was never told has to be
+  // able to see that. The reason only: a push payload carries device tokens.
+  const logPushFailure = (error) => {
+    const reason = typeof error?.message === 'string' ? error.message : String(error ?? 'unknown');
+    console.warn('Push delivery failed:', reason);
+  };
+  const notifyPush = (event) => {
+    try {
+      // A delivery that never happened comes back either as a rejection or as a
+      // refusal the sender reported (`{ ok: false }`), so both are watched.
+      Promise.resolve(pushNotifier.notify(event)).then(
+        (result) => { if (result?.ok === false) logPushFailure(result.error); },
+        (error) => logPushFailure(error),
+      );
+    } catch {
+      // The notifier already swallows observer faults; this guards sync throws.
+    }
+  };
+
+  // One QuestionService per Gate. Opening a question pushes only its ids, never
+  // the prompt text; the phone reads the prompts from questions.pending.
+  const questions = new QuestionService({
+    onOpen: (record) => notifyPush({
+      trigger: 'question',
+      questionId: record.questionId,
+      sessionId: record.sessionId,
+      botId: record.botId,
+    }),
+  });
+  const questionRpc = createQuestionRpc({ questions });
+
   // Environments that expose a native server become chat backends: they own
   // their own sessions, models and tools, and the Gate proxies to them rather
   // than reimplementing any of it.
@@ -1974,6 +2030,7 @@ export async function createGate(config = {}) {
     store: environmentStore,
     registry: environmentRegistry,
     approvals: environmentService.approvals,
+    questions,
     vault,
     environmentState: environmentService.environmentState,
     buildEnvironment: async ({ record, credentials }) =>
@@ -2188,44 +2245,6 @@ export async function createGate(config = {}) {
   // rpcMethods — a method added after that first build would be dispatchable
   // but invisible until the next reload.
   const deviceTokens = new DeviceTokenStore(join(root, '.device-tokens.json'));
-  const pushTokens = new PushTokenStore(join(gateHome, 'push-tokens.json'));
-  const pushSend = createPushSend({ fetchImpl: pushFetch ?? globalThis.fetch });
-  const notificationMethods = createPushRpc({ tokens: pushTokens, send: pushSend.send });
-  // Solution A — true push: runs, approvals, replies and routines report
-  // here. The widget companion reads the same live state the manifest does.
-  const pushNotifier = createPushNotifier({
-    tokens: pushTokens,
-    send: pushSend.send,
-    collectReceipts: pushSend.collectReceipts,
-    snapshot: () => {
-      // Runs, not environments: the card words this as "N runs in flight".
-      const busyRuns = environmentService.liveRunCount();
-      const pending = environmentService.approvals && typeof environmentService.approvals.list === 'function'
-        ? environmentService.approvals.list().length
-        : 0;
-      return widgetSnapshot({ busyRuns, approvalsPending: pending });
-    },
-  });
-  // Best-effort by design: a push failure must never break the Gate turn,
-  // run or approval it reports on. It is logged, though — the reply it reports
-  // is still on the Gate, and an operator whose phone was never told has to be
-  // able to see that. The reason only: a push payload carries device tokens.
-  const logPushFailure = (error) => {
-    const reason = typeof error?.message === 'string' ? error.message : String(error ?? 'unknown');
-    console.warn('Push delivery failed:', reason);
-  };
-  const notifyPush = (event) => {
-    try {
-      // A delivery that never happened comes back either as a rejection or as a
-      // refusal the sender reported (`{ ok: false }`), so both are watched.
-      Promise.resolve(pushNotifier.notify(event)).then(
-        (result) => { if (result?.ok === false) logPushFailure(result.error); },
-        (error) => logPushFailure(error),
-      );
-    } catch {
-      // The notifier already swallows observer faults; this guards sync throws.
-    }
-  };
   // A chat Session earns one notification per completed turn, and two replies
   // can read the same. The notifier keys a chat reply on the turn id this
   // seam attaches; a per-session sequence keeps it strictly per-turn, so a
@@ -2696,6 +2715,7 @@ export async function createGate(config = {}) {
     ...notificationMethods,
     ...voiceRpc.methods,
     ...approvalRpc.methods,
+    ...questionRpc.methods,
   };
 
   // Resolve the backend that answers a spoken turn the same way a typed turn
@@ -5773,6 +5793,7 @@ export async function createGate(config = {}) {
     async close() {
       await relay?.stop().catch(() => undefined);
       environmentService.approvals.close();
+      questions.close();
       await routineRegistry.stopAll();
       // The health table coalesces its write on a timer, so shutdown lands it
       // and seals it here, for the same reason the copy below is closed: a

@@ -4,6 +4,7 @@ import { answerAcpServerRequest } from './acp-permissions.mjs';
 import { isApprovalRequest } from './backends/codex.mjs';
 import { createPermissionBridge } from './claude-permissions.mjs';
 import { createOpenCodePermissionBridge } from './opencode-permissions.mjs';
+import { createOpenCodeQuestionBridge } from './opencode-questions.mjs';
 
 // How long a backend whose server will not start stays unretried. The first
 // cold read after a Gate restart otherwise pays the supervisor's whole start
@@ -27,6 +28,7 @@ export function createBackendManager({
   // behind them answered.
   environmentState,
   approvals,
+  questions,
   approvalTimeoutMs = 120_000,
   buildEnvironment,
   onDiagnostic,
@@ -69,6 +71,7 @@ export function createBackendManager({
   // the inbox never answers.
   const permissionBridges = new Map();
   const permissionBridgeOpening = new Map();
+  const questionBridges = new Map();
   const codexVoiceTurns = new Map();
 
   return { get, list, describe, methodsOf, stopAll, isBackendCapable, subscribe };
@@ -388,6 +391,9 @@ export function createBackendManager({
           timeoutMs: approvalTimeoutMs,
         })
       : undefined;
+    const opencodeQuestionBridge = record.adapterId === 'opencode' && questions
+      ? openQuestionBridge(record.id)
+      : undefined;
     const backend = isStdio
       ? adapter.createBackend({
           rpc: handle.rpc,
@@ -433,6 +439,7 @@ export function createBackendManager({
           credentials: backendCredentials,
           record,
           ...(opencodePermissionBridge ? { permissionBridge: opencodePermissionBridge } : {}),
+          ...(opencodeQuestionBridge ? { questionBridge: opencodeQuestionBridge } : {}),
         });
     backends.set(environmentId, { key, backend });
     return backend;
@@ -466,6 +473,19 @@ export function createBackendManager({
     });
     permissionBridgeOpening.set(environmentId, pending);
     return pending;
+  }
+
+  /** One OpenCode question bridge per environment, closed with the rest. */
+  function openQuestionBridge(environmentId) {
+    const existing = questionBridges.get(environmentId);
+    if (existing) return existing;
+    const bridge = createOpenCodeQuestionBridge({
+      questions,
+      backendId: environmentId,
+      environmentId,
+    });
+    questionBridges.set(environmentId, bridge);
+    return bridge;
   }
 
   /**
@@ -523,6 +543,8 @@ export function createBackendManager({
     for (const bridge of permissionBridges.values()) await bridge.close().catch(() => undefined);
     permissionBridges.clear();
     permissionBridgeOpening.clear();
+    for (const bridge of questionBridges.values()) await Promise.resolve(bridge.close?.()).catch(() => undefined);
+    questionBridges.clear();
     backends.clear();
     credentialsByEnvironment.clear();
     opening.clear();

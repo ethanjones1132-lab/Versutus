@@ -383,19 +383,24 @@ function scopeToSession(event, sessionId) {
   if (!props || typeof props !== 'object') return event;
   const part = props.part && typeof props.part === 'object' ? props.part : null;
   const info = props.info && typeof props.info === 'object' ? props.info : null;
+  const form = props.form && typeof props.form === 'object' ? props.form : null;
   const outer = sessionToken(props.sessionID);
   const nested = sessionToken(part?.sessionID);
   const fromInfo = sessionToken(info?.sessionID);
+  const fromForm = sessionToken(form?.sessionID);
   // A session named anywhere else is a foreign event, and identifiers that
   // disagree cannot all be this session, so neither reading is safe to guess.
   if (outer && outer !== sessionId) return null;
   if (nested && nested !== sessionId) return null;
   if (fromInfo && fromInfo !== sessionId) return null;
-  if (!outer && !nested && !fromInfo) return event;
-  if (outer === sessionId && (!part || nested === sessionId) && (!info || fromInfo === sessionId)) return event;
+  if (fromForm && fromForm !== sessionId) return null;
+  if (!outer && !nested && !fromInfo && !fromForm) return event;
+  if (outer === sessionId && (!part || nested === sessionId) && (!info || fromInfo === sessionId)
+    && (!form || fromForm === sessionId)) return event;
   const properties = { ...props, sessionID: sessionId };
   if (part && !nested) properties.part = { ...part, sessionID: sessionId };
   if (info && !fromInfo) properties.info = { ...info, sessionID: sessionId };
+  if (form && !fromForm) properties.form = { ...form, sessionID: sessionId };
   return { ...event, properties };
 }
 
@@ -798,6 +803,7 @@ export function createOpenCodeBackend({
   // The Gate only ever serves free models here (ADR 0016).
   freeOnly = true,
   permissionBridge,
+  questionBridge,
   writeFile = writeFileAtomic,
   readText = (path) => readFile(path, 'utf8'),
   removeFile = unlink,
@@ -832,6 +838,13 @@ export function createOpenCodeBackend({
 
   /** The v2 location scope, or '' when no workspace directory is configured. */
   const locationQuery = () => (workspace ? `?location[directory]=${encodeURIComponent(workspace)}` : '');
+  /** The v2 location scope plus a message query, joining with ? or & correctly. */
+  const cancelQuery = (message) => {
+    const parts = [];
+    if (workspace) parts.push(`location[directory]=${encodeURIComponent(workspace)}`);
+    parts.push(`message=${encodeURIComponent(message ?? '')}`);
+    return `?${parts.join('&')}`;
+  };
   const syntheticRoute = '/api/session/{sessionID}/synthetic';
   async function supportsSyntheticAppend() {
     // https://opencode.ai/docs/api (live OpenAPI at /openapi.json)
@@ -1094,10 +1107,12 @@ export function createOpenCodeBackend({
   function openTurnBus(sessionId, model, signal, major = 1, botId = null) {
     const controller = new AbortController();
     const runningTools = new Set();
-    // Approval requests this session is waiting on. Like a running tool, an
-    // open card is the turn working: the operator is deciding, not the model
-    // failing to answer, and the inbox still accepts a ruling.
+    // Approval requests and open questions this session is waiting on. Like a
+    // running tool, an open card or question is the turn working: the operator
+    // is deciding, not the model failing to answer, and the inbox still accepts
+    // a ruling or an answer.
     const openApprovals = new Set();
+    const openQuestions = new Set();
     let startedOutput = false;
     let retryNote = '';
     let feedDead = false;
@@ -1106,6 +1121,8 @@ export function createOpenCodeBackend({
     // no event and no tool/approval state may move it.
     let ceilingTimer = null;
     let releaseApprovalWatch = null;
+    let releaseQuestionWatch = null;
+    let ended = false;
     let settled = false;
     let idleController = null;
     let resolveOutcome;
@@ -1140,7 +1157,7 @@ export function createOpenCodeBackend({
       // opposite — no progress can arrive to clear the bound (and no ruling can
       // arrive for a card), so it stays armed even if a tool was running or a
       // card was open when the feed died.
-      if (!feedDead && (runningTools.size > 0 || openApprovals.size > 0)) return;
+      if (!feedDead && (runningTools.size > 0 || openApprovals.size > 0 || openQuestions.size > 0)) return;
       timer = setTimeout(() => finish({ kind: 'silent', boundMs: bound() }), bound());
       timer.unref?.();
     };
@@ -1194,9 +1211,15 @@ export function createOpenCodeBackend({
         ceilingTimer = null;
       }
       signal?.removeEventListener('abort', onCallerAbort);
-      // A closed turn must not keep watching the approval bridge.
+      // A closed turn must not keep watching the approval or question bridges.
       releaseApprovalWatch?.();
       releaseApprovalWatch = null;
+      releaseQuestionWatch?.();
+      releaseQuestionWatch = null;
+      if (!ended) {
+        ended = true;
+        questionBridge?.endSession?.(sessionId);
+      }
     };
     if (signal?.aborted) onCallerAbort();
     else signal?.addEventListener('abort', onCallerAbort, { once: true });
@@ -1267,6 +1290,12 @@ export function createOpenCodeBackend({
         else openApprovals.delete(requestId);
         arm();
       }) ?? null;
+      releaseQuestionWatch = questionBridge?.watch?.(({ phase, sessionId: owner, requestId } = {}) => {
+        if (settled || owner !== sessionId || typeof requestId !== 'string') return;
+        if (phase === 'open') openQuestions.add(requestId);
+        else openQuestions.delete(requestId);
+        arm();
+      }) ?? null;
       armCeiling();
       arm();
       subscription = backend.streamEvents(sessionId, onEvent, controller.signal, botId);
@@ -1319,6 +1348,32 @@ export function createOpenCodeBackend({
     error.status = status;
     return error;
   };
+
+  async function assertQuestionMajor() {
+    const { major } = await serverProfile();
+    if (major < 2) throw fail('OpenCode questions are only supported on OpenCode 2', 'backend_unsupported', 501);
+    return major;
+  }
+
+  async function replyQuestion(sessionId, formId, answer) {
+    const major = await assertQuestionMajor();
+    await call(
+      `/api/session/${encodeURIComponent(sessionId)}/form/${encodeURIComponent(formId)}/reply${locationQuery()}`,
+      { method: 'POST', body: JSON.stringify({ answer }) },
+      readTimeoutMs,
+      major,
+    );
+  }
+
+  async function cancelQuestion(sessionId, formId, message) {
+    const major = await assertQuestionMajor();
+    await call(
+      `/api/session/${encodeURIComponent(sessionId)}/form/${encodeURIComponent(formId)}${cancelQuery(message)}`,
+      { method: 'DELETE' },
+      readTimeoutMs,
+      major,
+    );
+  }
 
   async function readModels() {
     const { major } = await serverProfile();
@@ -1684,10 +1739,12 @@ export function createOpenCodeBackend({
       const release = permissionBridge?.registerVoiceTurn?.(sessionId, {
         deviceId: voiceDeviceId, botId: agent ?? voiceGate?.botId, signal, timeoutMs: voiceGate?.timeoutMs,
       });
+      const releaseQuestions = questionBridge?.registerVoiceTurn?.(sessionId);
       try {
         return await backend.sendNativeMessage(sessionId, options);
       } finally {
         release?.();
+        releaseQuestions?.();
       }
     },
 
@@ -2006,6 +2063,21 @@ export function createOpenCodeBackend({
             } catch {
               // An unavailable snapshot cannot prove a permission is expired;
               // later asked/replied events and reply-side 404s still reconcile.
+            }
+          }
+          if (questionBridge && major >= 2) {
+            const asOf = questionBridge.mark?.();
+            try {
+              const pending = await call(
+                `/api/session/${encodeURIComponent(sessionId)}/form${locationQuery()}`,
+                {},
+                readTimeoutMs,
+                2,
+              );
+              questionBridge.reconcile(sessionId, pending, botId, asOf);
+            } catch {
+              // An unavailable snapshot cannot prove a form vanished; later
+              // form.created/replied/cancelled events still reconcile.
             }
           }
           const decoder = new TextDecoder();
@@ -2390,6 +2462,11 @@ export function createOpenCodeBackend({
               } else if (permissionBridge && (parsed.type === 'permission.replied' || parsed.type === 'permission.v2.replied')) {
                 permissionBridge.replied(parsed);
               }
+              if (questionBridge && parsed.type === 'form.created') {
+                Promise.resolve(questionBridge.asked(parsed, botId)).catch(() => undefined);
+              } else if (questionBridge && (parsed.type === 'form.replied' || parsed.type === 'form.cancelled')) {
+                questionBridge.resolved(parsed);
+              }
               // The role of a message lives only on `message.updated`, and the
               // bus does not promise it lands before the parts of that message.
               if (parsed.type === 'message.updated') {
@@ -2574,5 +2651,9 @@ export function createOpenCodeBackend({
 
   permissionBridge?.setReplyApproval?.((sessionId, requestId, reply) =>
     backend.replyApproval(sessionId, requestId, reply));
+  questionBridge?.setTransport?.({
+    reply: (sessionId, formId, answer) => replyQuestion(sessionId, formId, answer),
+    cancel: (sessionId, formId, message) => cancelQuestion(sessionId, formId, message),
+  });
   return backend;
 }

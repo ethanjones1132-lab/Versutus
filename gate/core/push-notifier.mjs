@@ -67,7 +67,8 @@ function isQuiet(row, nowMinutes = localMinutes(row.timezone)) {
 // that needs the operator pierces the window rather than waiting until morning.
 function quietExemptsEvent(row, classified) {
   if (row.quietHoursAllowApprovals !== true) return false;
-  return classified?.data?.kind === 'approval';
+  const kind = classified?.data?.kind;
+  return kind === 'approval' || kind === 'question';
 }
 
 function allowedForBot(row, botId) {
@@ -133,6 +134,24 @@ function classifiedEvent(event) {
   if (trigger === 'approval') {
     const runId = nonEmptyString(event?.runId);
     return runId ? { trigger, id: runId, data: { kind: 'approval', runId } } : null;
+  }
+
+  if (trigger === 'question') {
+    // A question notice names its form so the tap can open that Bot's chat and
+    // the pending card. Without either id nothing on the phone can address it.
+    const questionId = nonEmptyString(event?.questionId);
+    const sessionId = nonEmptyString(event?.sessionId);
+    if (!questionId || !sessionId) return null;
+    return {
+      trigger,
+      id: questionId,
+      data: {
+        kind: 'question',
+        questionId,
+        sessionId,
+        ...(nonEmptyString(event.botId) ? { botId: event.botId } : {}),
+      },
+    };
   }
 
   if (trigger === 'routine') {
@@ -203,6 +222,19 @@ function messageFor(classified, event, row) {
       to: row.expoPushToken,
       title: 'Approval required',
       body,
+      data,
+      channelId: 'approvals',
+      sound: 'default',
+      priority: 'high',
+    };
+  }
+  if (classified.data.kind === 'question') {
+    // The prompt text stays on the Gate: a tray notice identifies that an agent
+    // is waiting, without leaking question content to the lock screen.
+    return {
+      to: row.expoPushToken,
+      title: 'An agent is asking',
+      body: '',
       data,
       channelId: 'approvals',
       sound: 'default',
