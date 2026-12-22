@@ -62,6 +62,50 @@ export async function readWorkspaceFile(fetchGate: GatewayFetch, location: FileL
   return json<FileRead>(await fetchGate(`/v1/files/read?${query(location)}`));
 }
 
+/**
+ * Where a picture a reply names could be: a relative path in any of the agent's
+ * folders, an absolute one only inside the folder that holds it. The Gate still
+ * checks every read.
+ */
+export function workspaceLocations(path: string, roots: WorkspaceRoot[]): { root: number; path: string }[] {
+  const slashed = path.replace(/\\/g, '/');
+  if (!slashed.startsWith('/') && !/^[a-z]:/i.test(slashed)) {
+    return roots.map((root) => ({ root: root.index, path: slashed.replace(/^(\.\/)+/, '') }));
+  }
+  return roots.flatMap((root) => {
+    const folder = root.path.replace(/\\/g, '/').replace(/\/+$/, '');
+    // Windows paths do not care about case; others do.
+    const fold = (value: string) => (/^[a-z]:/i.test(folder) ? value.toLowerCase() : value);
+    return fold(slashed).startsWith(`${fold(folder)}/`)
+      ? [{ root: root.index, path: slashed.slice(folder.length + 1) }]
+      : [];
+  });
+}
+
+/** A picture in the agent's folders, as a data address the image view can draw. */
+export async function loadWorkspaceImage(fetchGate: GatewayFetch, environmentId: string, path: string): Promise<string> {
+  const environment = (await listWorkspaceRoots(fetchGate)).find((entry) => entry.environmentId === environmentId);
+  if (!environment) throw new FilesRequestError('This agent has no folders to read from.', 'unknown_environment', 404);
+  let failure = new FilesRequestError('That picture is outside the agent’s folders.', 'outside_workspace', 403);
+  for (const location of workspaceLocations(path, environment.roots)) {
+    try {
+      const read = await json<{ kind: string; mime?: string; data?: string }>(
+        await fetchGate(`/v1/files/read?${query({ environmentId, ...location })}&image=1`),
+      );
+      if (read.kind === 'image') return `data:${read.mime};base64,${read.data}`;
+      throw new FilesRequestError(
+        read.kind === 'too_large' ? 'That picture is too large to show on the phone.' : 'That file is not a picture the phone can show.',
+        read.kind,
+        200,
+      );
+    } catch (error) {
+      if (!(error instanceof FilesRequestError) || error.code !== 'not_found') throw error;
+      failure = error;
+    }
+  }
+  throw failure;
+}
+
 /** Save text over the version `ifMatch` names; null creates a new file. */
 export async function saveWorkspaceFile(
   fetchGate: GatewayFetch,

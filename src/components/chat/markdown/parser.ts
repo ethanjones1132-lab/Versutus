@@ -1,8 +1,9 @@
 /**
  * Minimal, dependency-free markdown parser tuned for agent chat output.
  * Supports: fenced code blocks, headings (1-4), blockquotes, ordered/unordered
- * lists, horizontal rules, paragraphs, and inline bold / italic / code /
- * strikethrough / links. Bold spans may contain nested inline styles.
+ * lists, horizontal rules, pipe tables, paragraphs, images, and inline bold /
+ * italic / code / strikethrough / links. Bold spans may contain nested inline
+ * styles.
  */
 
 export type MdInline = {
@@ -12,7 +13,11 @@ export type MdInline = {
   code?: boolean;
   strike?: boolean;
   link?: string;
+  /** `![alt](src)`: the words stand in the text, the picture follows the block. */
+  image?: { src: string; alt: string };
 };
+
+export type MdAlign = 'left' | 'center' | 'right';
 
 export type MdBlock =
   | { type: 'paragraph'; spans: MdInline[] }
@@ -23,6 +28,8 @@ export type MdBlock =
   // (0 is valid). It is absent on unordered lists and on list blocks built by
   // hand before this field existed; the renderer treats absent as 1.
   | { type: 'list'; ordered: boolean; start?: number; items: MdInline[][] }
+  | { type: 'table'; align: MdAlign[]; header: MdInline[][]; rows: MdInline[][][] }
+  | { type: 'image'; src: string; alt: string }
   | { type: 'hr' };
 
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -30,6 +37,7 @@ const HEADING = /^(#{1,4})\s+(.*)$/;
 const FENCE = /^\s*(```+|~~~+)\s*([\w+-]*)\s*$/;
 const HR = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
 const QUOTE = /^>\s?(.*)$/;
+const DELIMITER_CELL = /^:?-+:?$/;
 
 const WORD_CHAR = /\w/;
 const SPACE_CHAR = /\s/;
@@ -116,7 +124,8 @@ function mergeAdjacent(spans: MdInline[]): MdInline[] {
       prev.italic === span.italic &&
       prev.code === span.code &&
       prev.strike === span.strike &&
-      prev.link === span.link
+      prev.link === span.link &&
+      prev.image === span.image
     ) {
       prev.text += span.text;
     } else {
@@ -124,6 +133,76 @@ function mergeAdjacent(spans: MdInline[]): MdInline[] {
     }
   }
   return merged;
+}
+
+/**
+ * `![alt](src)` starting at `at`. Brackets in the source are counted, because
+ * a file called `shot (1).png` is ordinary; a title and `<...>` are dropped.
+ */
+function readImage(text: string, at: number): { alt: string; src: string; end: number } | null {
+  const closeBracket = text.indexOf(']', at + 2);
+  if (closeBracket < 0 || text[closeBracket + 1] !== '(') return null;
+  let depth = 1;
+  let end = closeBracket + 2;
+  for (; end < text.length && text[end] !== '\n'; end += 1) {
+    if (text[end] === '(') depth += 1;
+    else if (text[end] === ')') {
+      depth -= 1;
+      if (depth === 0) break;
+    }
+  }
+  if (depth !== 0) return null;
+  const src = text
+    .slice(closeBracket + 2, end)
+    .trim()
+    .replace(/\s+("[^"]*"|'[^']*')$/, '')
+    .replace(/^<(.*)>$/, '$1');
+  return src ? { alt: text.slice(at + 2, closeBracket), src, end: end + 1 } : null;
+}
+
+/** A table row's cells. A pipe that is escaped or inside code stays in its cell. */
+function splitRow(line: string): string[] {
+  const cells: string[] = [];
+  let cell = '';
+  let inCode = false;
+  const row = line.trim();
+  for (let at = 0; at < row.length; at += 1) {
+    if (row[at] === '\\' && row[at + 1] === '|') {
+      cell += '|';
+      at += 1;
+    } else if (row[at] === '|' && !inCode) {
+      cells.push(cell);
+      cell = '';
+    } else {
+      if (row[at] === '`') inCode = !inCode;
+      cell += row[at];
+    }
+  }
+  cells.push(cell);
+  // The outer pipes are optional, and leave an empty cell at each end.
+  if (row.startsWith('|')) cells.shift();
+  if (row.endsWith('|') && !row.endsWith('\\|')) cells.pop();
+  return cells.map((entry) => entry.trim());
+}
+
+/** The column alignments when `header` and `delimiter` open a table. */
+function tableAlignment(header: string, delimiter: string | undefined): MdAlign[] | null {
+  if (!header.includes('|') || !delimiter?.includes('|')) return null;
+  const cells = splitRow(delimiter);
+  if (cells.length !== splitRow(header).length || !cells.every((cell) => DELIMITER_CELL.test(cell))) return null;
+  return cells.map((cell) => (cell.endsWith(':') ? (cell.startsWith(':') ? 'center' : 'right') : 'left'));
+}
+
+/** Push a block, then the pictures its text names. */
+function pushWithImages(blocks: MdBlock[], block: MdBlock, spans: MdInline[]) {
+  blocks.push(block);
+  pushImages(blocks, spans);
+}
+
+function pushImages(blocks: MdBlock[], spans: MdInline[]) {
+  for (const span of spans) {
+    if (span.image) blocks.push({ type: 'image', ...span.image });
+  }
 }
 
 export function parseInline(text: string): MdInline[] {
@@ -144,6 +223,18 @@ export function parseInline(text: string): MdInline[] {
         pushPlain(i);
         spans.push({ text: text.slice(i + ticks.length, close), code: true });
         i = close + ticks.length;
+        plainStart = i;
+        continue;
+      }
+    }
+
+    // Image ![alt](src)
+    if (text[i] === '!' && text[i + 1] === '[') {
+      const found = readImage(text, i);
+      if (found) {
+        pushPlain(i);
+        spans.push({ text: found.alt || 'image', image: { src: found.src, alt: found.alt } });
+        i = found.end;
         plainStart = i;
         continue;
       }
@@ -252,9 +343,11 @@ export function parseMarkdown(text: string): MdBlock[] {
   const flushParagraph = () => {
     if (paragraph.length === 0) return;
     const spans = parseInline(paragraph.join('\n'));
-    if (spans.some((span) => span.text.trim().length > 0)) {
+    // A paragraph that is only pictures is drawn as the pictures alone.
+    if (spans.some((span) => !span.image && span.text.trim().length > 0)) {
       blocks.push({ type: 'paragraph', spans });
     }
+    pushImages(blocks, spans);
     paragraph = [];
   };
 
@@ -291,11 +384,8 @@ export function parseMarkdown(text: string): MdBlock[] {
     const heading = line.match(HEADING);
     if (heading) {
       flushParagraph();
-      blocks.push({
-        type: 'heading',
-        level: heading[1].length as 1 | 2 | 3 | 4,
-        spans: parseInline(heading[2].trim()),
-      });
+      const spans = parseInline(heading[2].trim());
+      pushWithImages(blocks, { type: 'heading', level: heading[1].length as 1 | 2 | 3 | 4, spans }, spans);
       i += 1;
       continue;
     }
@@ -317,7 +407,8 @@ export function parseMarkdown(text: string): MdBlock[] {
         quoteLines.push(match[1]);
         i += 1;
       }
-      blocks.push({ type: 'quote', spans: parseInline(quoteLines.join('\n')) });
+      const spans = parseInline(quoteLines.join('\n'));
+      pushWithImages(blocks, { type: 'quote', spans }, spans);
       continue;
     }
 
@@ -340,11 +431,29 @@ export function parseMarkdown(text: string): MdBlock[] {
         items.push(parseInline(match[3]));
         i += 1;
       }
-      blocks.push(
+      pushWithImages(
+        blocks,
         start === undefined
           ? { type: 'list', ordered, items }
           : { type: 'list', ordered, start, items },
+        items.flat(),
       );
+      continue;
+    }
+
+    const align = tableAlignment(line, lines[i + 1]);
+    if (align) {
+      flushParagraph();
+      const header = splitRow(line).map(parseInline);
+      const rows: MdInline[][][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].includes('|')) {
+        const cells = splitRow(lines[i]);
+        // Every row has the header's width: missing cells are empty, extras go.
+        rows.push(align.map((_, column) => parseInline(cells[column] ?? '')));
+        i += 1;
+      }
+      pushWithImages(blocks, { type: 'table', align, header, rows }, [header, ...rows].flat(2));
       continue;
     }
 

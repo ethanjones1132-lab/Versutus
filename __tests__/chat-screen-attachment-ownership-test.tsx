@@ -208,6 +208,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { FlatList } from 'react-native';
 
 import { ChatScreen } from '@/components/chat/chat-screen';
+import { MarkdownImageProvider } from '@/components/chat/markdown/markdown-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -691,5 +692,28 @@ describe('ATTACH-6 — a Bot whose backend takes attachments offers them without
   it('offers none when the backend declares neither', async () => {
     await openBot(['chat']);
     expect(offered()).toEqual([false, false, false]);
+  });
+});
+
+describe('PICTURES-1 — a picture in a reply is read from the open thread’s own folders', () => {
+  it('asks the Bot’s backend for the file', async () => {
+    const reply = (body: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) }) as Response;
+    const gatewayFetch = jest.fn(async (path: string) => path === '/v1/files/roots'
+      ? reply({ environments: [{ environmentId: 'cli-1', label: 'CLI', roots: [{ index: 0, name: 'app', path: '/app' }] }] })
+      : reply({ kind: 'image', mime: 'image/png', data: 'AAAA' }));
+    reset({
+      gatewayFetch,
+      backends: [{ id: 'cli-1', label: 'CLI', capabilities: ['chat'] }],
+      listBots: jest.fn(async () => [{ id: 'bot-9', displayName: 'Ada', backendId: 'cli-1', routable: true }]),
+    });
+    await mount();
+    await openConfigurableThread();
+    await switchToBotThread();
+
+    const load = renderer.root.findByType(MarkdownImageProvider).props.load as (path: string) => Promise<string>;
+    await act(async () => {
+      await expect(load('a.png')).resolves.toBe('data:image/png;base64,AAAA');
+    });
+    expect(gatewayFetch).toHaveBeenCalledWith('/v1/files/read?environmentId=cli-1&root=0&path=a.png&image=1');
   });
 });

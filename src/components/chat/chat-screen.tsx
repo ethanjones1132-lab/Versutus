@@ -17,10 +17,12 @@ import { BotDetailSheet } from '@/components/chat/bot-detail-sheet';
 import { ChatComposer } from '@/components/chat/chat-composer';
 import { HandsfreeCallSheet } from '@/components/chat/handsfree-call-sheet';
 import { ChatRoster } from '@/components/chat/chat-roster';
+import { MarkdownImageProvider } from '@/components/chat/markdown/markdown-image';
 import { CreateGroupSheet } from '@/components/chat/create-group-sheet';
 import { GroupRoomActionSheet } from '@/components/chat/group-room-action-sheet';
 import { GroupRoomView } from '@/components/chat/group-room-view';
 import { NewAgentSheet } from '@/components/chat/new-agent-sheet';
+import { loadWorkspaceImage } from '@/lib/files/client';
 import { botRuntimes, runtimeForBot } from '@/lib/gateway/bot-runtimes';
 import { RoutinesPane } from '@/components/chat/routines-pane';
 import { SkillsPane } from '@/components/chat/skills-pane';
@@ -1591,6 +1593,11 @@ export function ChatScreen() {
   const threadBackendId = activeBotRow?.backendId ?? selectedBackendId;
   const threadBackend = backends.find((backend) => backend.id === threadBackendId);
   const { images: canAttach, files: canAttachFile } = attachmentSupport(selectedModelInfo, threadBackend?.capabilities);
+  // A reply that shows a file on the PC is read from this thread's own folders.
+  const loadPicture = useMemo(
+    () => (threadBackendId ? (path: string) => loadWorkspaceImage(gatewayFetch, threadBackendId, path) : null),
+    [gatewayFetch, threadBackendId],
+  );
 
   const handleAttach = useCallback(async () => {
     if (!canAttach) return;
@@ -3526,71 +3533,73 @@ export function ChatScreen() {
         </View>
       ) : (
       <View style={styles.listWrap}>
-        <FlatList
-          ref={listRef}
-          data={transcriptItems}
-          keyExtractor={(item) => item.message.id}
-          style={styles.list}
-          contentContainerStyle={[
-            styles.messages,
-            { paddingBottom: chatTranscriptContentPaddingBottom({ platform: Platform.OS, insetBottom: insets.bottom }) },
-          ]}
-          onScroll={handleScroll}
-          scrollEventThrottle={16}
-          removeClippedSubviews
-          initialNumToRender={12}
-          maxToRenderPerBatch={16}
-          windowSize={9}
-          onContentSizeChange={handleContentSizeChange}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          renderItem={renderMessage}
-          ListHeaderComponent={
-            hasMoreHistory && messages.length > 0 ? (
-              <View style={styles.loadEarlierWrap}>
-                <Button
-                  label={loadingEarlierHistory ? 'Loading…' : 'Load earlier messages'}
-                  variant="ghost"
-                  size="md"
-                  disabled={loadingEarlierHistory}
-                  busy={loadingEarlierHistory}
-                  onPress={() => void loadEarlierMessages()}
+        <MarkdownImageProvider load={loadPicture}>
+          <FlatList
+            ref={listRef}
+            data={transcriptItems}
+            keyExtractor={(item) => item.message.id}
+            style={styles.list}
+            contentContainerStyle={[
+              styles.messages,
+              { paddingBottom: chatTranscriptContentPaddingBottom({ platform: Platform.OS, insetBottom: insets.bottom }) },
+            ]}
+            onScroll={handleScroll}
+            scrollEventThrottle={16}
+            removeClippedSubviews
+            initialNumToRender={12}
+            maxToRenderPerBatch={16}
+            windowSize={9}
+            onContentSizeChange={handleContentSizeChange}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            renderItem={renderMessage}
+            ListHeaderComponent={
+              hasMoreHistory && messages.length > 0 ? (
+                <View style={styles.loadEarlierWrap}>
+                  <Button
+                    label={loadingEarlierHistory ? 'Loading…' : 'Load earlier messages'}
+                    variant="ghost"
+                    size="md"
+                    disabled={loadingEarlierHistory}
+                    busy={loadingEarlierHistory}
+                    onPress={() => void loadEarlierMessages()}
+                  />
+                </View>
+              ) : null
+            }
+            ListEmptyComponent={
+              historyLoading ? (
+                <ChatSkeleton />
+              ) : status === 'connected' ? (
+                // A connected, empty thread greets the operator by the Bot's
+                // name and offers starting points that fill the composer.
+                <ThreadWelcome
+                  botId={surface.kind === 'bot' ? surface.botId : undefined}
+                  botName={surface.kind === 'bot' ? activeBotRow?.displayName ?? surface.botId : undefined}
+                  purpose={surface.kind === 'bot' ? activeBotRow?.description : undefined}
+                  onPick={setDraft}
                 />
-              </View>
-            ) : null
-          }
-          ListEmptyComponent={
-            historyLoading ? (
-              <ChatSkeleton />
-            ) : status === 'connected' ? (
-              // A connected, empty thread greets the operator by the Bot's
-              // name and offers starting points that fill the composer.
-              <ThreadWelcome
-                botId={surface.kind === 'bot' ? surface.botId : undefined}
-                botName={surface.kind === 'bot' ? activeBotRow?.displayName ?? surface.botId : undefined}
-                purpose={surface.kind === 'bot' ? activeBotRow?.description : undefined}
-                onPick={setDraft}
+              ) : (
+                <EmptyState
+                  icon={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }}
+                  title="Waiting for connection"
+                  description="The chat goes live as soon as the gateway connects."
+                  actionLabel="Reconnect"
+                  onAction={() => void retryAutoConnect()}
+                />
+              )
+            }
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => void onRefresh()}
+                tintColor={tokens.accent}
+                colors={[tokens.accent]}
+                progressBackgroundColor={tokens.backgroundElevated}
               />
-            ) : (
-              <EmptyState
-                icon={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }}
-                title="Waiting for connection"
-                description="The chat goes live as soon as the gateway connects."
-                actionLabel="Reconnect"
-                onAction={() => void retryAutoConnect()}
-              />
-            )
-          }
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void onRefresh()}
-              tintColor={tokens.accent}
-              colors={[tokens.accent]}
-              progressBackgroundColor={tokens.backgroundElevated}
-            />
-          }
-        />
+            }
+          />
+        </MarkdownImageProvider>
 
         {jumpVisible ? (
           <Animated.View

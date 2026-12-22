@@ -4229,7 +4229,7 @@ export async function createGate(config = {}) {
             const path = url.searchParams.get('path') ?? '';
             result = pathname === '/v1/files/list'
               ? await workspaceFiles.list(environmentId, root, path)
-              : await workspaceFiles.read(environmentId, root, path);
+              : await workspaceFiles.read(environmentId, root, path, { image: url.searchParams.get('image') === '1' });
           } else {
             // A file is at most 1 MB; JSON escaping can roughly double that.
             const body = (await readJsonBody(req, { maxBytes: 3 * 1024 * 1024 })) ?? {};

@@ -1,11 +1,12 @@
 import * as WebBrowser from 'expo-web-browser';
 import { useMemo } from 'react';
-import { StyleSheet, Text as RNText, View } from 'react-native';
+import { ScrollView, StyleSheet, Text as RNText, useWindowDimensions, View } from 'react-native';
 
 import { Divider } from '@/components/ui';
 import { FontFamily, Palette, Spacing } from '@/constants/tokens';
 
 import { CodeBlock } from './code-block';
+import { MarkdownImage } from './markdown-image';
 import { markdownBlocksForDisplay, type MdBlock, type MdInline } from './parser';
 
 export type MarkdownTextProps = {
@@ -71,6 +72,42 @@ const HEADING_SIZES: Record<
   4: { fontSize: 16, lineHeight: 22, letterSpacing: -0.1 },
 };
 
+/**
+ * A table scrolls sideways rather than squeezing its columns. Each column is as
+ * wide as its longest cell, within limits, so rows line up without measuring.
+ */
+function TableView({ block, baseColor, maxFontSizeMultiplier }: { block: Extract<MdBlock, { type: 'table' }>; baseColor: string; maxFontSizeMultiplier?: number }) {
+  const cap = maxFontSizeMultiplier ?? 1.4;
+  const scale = Math.min(useWindowDimensions().fontScale, cap);
+  const widths = block.header.map((_, column) => {
+    const longest = Math.max(
+      ...[block.header, ...block.rows].map((row) => row[column].reduce((length, span) => length + span.text.length, 0)),
+    );
+    // 9 a character, plus the cell's padding, grown with the reader's text size.
+    return Math.ceil(Math.min(240, Math.max(56, longest * 9 + 2 * Spacing.two)) * scale);
+  });
+  const row = (cells: MdInline[][], key: number, header: boolean) => (
+    <View key={key} style={[styles.tableRow, header ? styles.tableHeader : null]}>
+      {cells.map((cell, column) => (
+        <RNText
+          key={column}
+          maxFontSizeMultiplier={cap}
+          style={[styles.tableCell, header ? styles.bold : null, { width: widths[column], textAlign: block.align[column], color: baseColor }]}>
+          <InlineSpans spans={cell} baseColor={baseColor} maxFontSizeMultiplier={cap} />
+        </RNText>
+      ))}
+    </View>
+  );
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={styles.table}>
+      <View>
+        {row(block.header, -1, true)}
+        {block.rows.map((cells, index) => row(cells, index, false))}
+      </View>
+    </ScrollView>
+  );
+}
+
 function BlockView({ block, baseColor, compact, maxFontSizeMultiplier }: { block: MdBlock; baseColor: string; compact: boolean; maxFontSizeMultiplier?: number }) {
   switch (block.type) {
     case 'heading':
@@ -114,6 +151,10 @@ function BlockView({ block, baseColor, compact, maxFontSizeMultiplier }: { block
       );
     case 'hr':
       return <Divider style={styles.hr} />;
+    case 'table':
+      return <TableView block={block} baseColor={baseColor} maxFontSizeMultiplier={maxFontSizeMultiplier} />;
+    case 'image':
+      return <MarkdownImage src={block.src} alt={block.alt} />;
     case 'paragraph':
     default:
       return (
@@ -233,5 +274,23 @@ const styles = StyleSheet.create({
   },
   hr: {
     marginVertical: Spacing.two,
+  },
+  table: {
+    paddingBottom: Spacing.one,
+  },
+  tableRow: {
+    flexDirection: 'row',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Palette.accentMuted,
+  },
+  tableHeader: {
+    backgroundColor: Palette.backgroundInset,
+  },
+  tableCell: {
+    fontFamily: FontFamily.sansRegular,
+    fontSize: 14,
+    lineHeight: 20,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one + 2,
   },
 });

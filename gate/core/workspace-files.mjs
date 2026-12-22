@@ -11,7 +11,8 @@ import { writeFileAtomic } from './atomic-file.mjs';
  * roots (`workspacePolicy.roots`), and nowhere a path or a link could lead out
  * of them: every path is resolved, links included, and must still be inside
  * the root. Files are read as UTF-8 text up to 1 MB; anything else is listed
- * but not opened. A save names the version it edited (`ifMatch`), so a file
+ * but not opened, except that a picture can be asked for by name (a reply in
+ * chat that shows one). A save names the version it edited (`ifMatch`), so a file
  * the agent changed meanwhile is never overwritten blind.
  *
  * Routes in server.mjs ask for the `terminal:use` grant: a phone allowed a
@@ -20,6 +21,7 @@ import { writeFileAtomic } from './atomic-file.mjs';
  */
 
 export const MAX_TEXT_BYTES = 1024 * 1024;
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_ENTRIES = 2000;
 const SNIFF_BYTES = 8192;
 
@@ -41,6 +43,16 @@ function etagOf(bytes) {
 function isInside(root, target) {
   const rel = relative(root, target);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('..'));
+}
+
+/** The picture type the bytes themselves say they are; the file's name is not believed. */
+function imageMime(bytes) {
+  const starts = (text, at = 0) => bytes.subarray(at, at + text.length).equals(Buffer.from(text, 'latin1'));
+  if (starts('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (starts('\xff\xd8\xff')) return 'image/jpeg';
+  if (starts('GIF87a') || starts('GIF89a')) return 'image/gif';
+  if (starts('RIFF') && starts('WEBP', 8)) return 'image/webp';
+  return null;
 }
 
 function looksBinary(bytes) {
@@ -156,12 +168,12 @@ export function createWorkspaceFiles({ listEnvironments }) {
       return { path: relPath(realRoot, real), entries, truncated: dirents.length > MAX_ENTRIES };
     },
 
-    async read(environmentId, rootIndex, path) {
+    async read(environmentId, rootIndex, path, { image = false } = {}) {
       const { realRoot, real } = await locate(environmentId, rootIndex, path);
       const info = await stat(real);
       if (!info.isFile()) throw new FilesError('not_a_file', 'That is a folder, not a file.', 400);
       const base = { path: relPath(realRoot, real), size: info.size, modifiedAt: info.mtime.toISOString() };
-      if (info.size > MAX_TEXT_BYTES) return { ...base, kind: 'too_large' };
+      if (info.size > (image ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES)) return { ...base, kind: 'too_large' };
       const handle = await open(real, 'r');
       let bytes;
       try {
@@ -169,6 +181,9 @@ export function createWorkspaceFiles({ listEnvironments }) {
       } finally {
         await handle.close();
       }
+      const mime = image ? imageMime(bytes) : null;
+      if (mime) return { ...base, kind: 'image', mime, data: bytes.toString('base64') };
+      if (bytes.length > MAX_TEXT_BYTES) return { ...base, kind: 'too_large' };
       if (looksBinary(bytes)) return { ...base, kind: 'binary', etag: etagOf(bytes) };
       return { ...base, kind: 'text', etag: etagOf(bytes), text: bytes.toString('utf8') };
     },
