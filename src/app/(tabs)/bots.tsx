@@ -18,7 +18,10 @@ import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { resolveDefaultBot } from '@/lib/gateway/bot-home';
 import { useBotHome } from '@/lib/gateway/bot-home-store';
 import { groupsListCopy } from '@/lib/gateway/groups';
+import type { TurnMeta } from '@/lib/gateway/turns';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
+
+const NO_TURNS: TurnMeta[] = [];
 
 /**
  * Every Bot this Gate has, what each one is doing, and the ways to add one.
@@ -37,6 +40,7 @@ export default function BotsScreen() {
     activityRunsForActiveGateway,
     pendingQuestions,
     pendingApprovals,
+    activityFeed,
   } = useGateway();
   const { bots, rows, loading, error, groups, refresh, revalidate } = useBotRoster();
   const { defaultId } = useBotHome(activeGateway?.id);
@@ -50,16 +54,34 @@ export default function BotsScreen() {
 
   useFocusEffect(useCallback(() => revalidate(), [revalidate]));
 
+  // The journal's turns, kept with the gateway that answered.
+  const gatewayId = activeGateway?.id;
+  const [journal, setJournal] = useState<{ gatewayId?: string; turns: TurnMeta[] }>({ turns: [] });
+  const readTurns = useCallback(async () => {
+    try {
+      const turns = await activityFeed?.readTurns();
+      setJournal({ gatewayId, turns: turns ?? [] });
+    } catch {
+      // A read that failed keeps what was last known.
+    }
+  }, [activityFeed, gatewayId]);
+  useFocusEffect(
+    useCallback(() => {
+      if (connected) void readTurns();
+    }, [connected, readTurns]),
+  );
+  const turns = journal.gatewayId === gatewayId ? journal.turns : NO_TURNS;
+
   const states = useMemo(
     () =>
       botStates({
         bots,
         runs: activityRunsForActiveGateway,
-        turns: [],
+        turns,
         questions: pendingQuestions,
         approvals: pendingApprovals,
       }),
-    [bots, activityRunsForActiveGateway, pendingQuestions, pendingApprovals],
+    [bots, activityRunsForActiveGateway, turns, pendingQuestions, pendingApprovals],
   );
   const openGroup = useCallback(
     (groupId: string) => {
@@ -108,7 +130,7 @@ export default function BotsScreen() {
           onNewAgent={hasBotManagement ? () => sheets.current?.newBot() : undefined}
           canManageAgents={hasBotManagement}
           canHostGroups={canHostGroups}
-          onRefresh={connected ? () => refresh().then(() => undefined) : undefined}
+          onRefresh={connected ? () => Promise.all([refresh(), readTurns()]).then(() => undefined) : undefined}
         />
         <TabBar active="bots" />
         <AddSheet

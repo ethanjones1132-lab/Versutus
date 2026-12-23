@@ -12,6 +12,7 @@ import { GroupRoomActionSheet } from '@/components/chat/group-room-action-sheet'
 import { NewAgentSheet } from '@/components/chat/new-agent-sheet';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
+import { foldDay, minutesToday } from '@/lib/activity/day-spans';
 import { fleetRoutineRead } from '@/lib/fleet/routine-read';
 import { resolveDefaultBot } from '@/lib/gateway/bot-home';
 import { saveDefaultBot, togglePin, useBotHome } from '@/lib/gateway/bot-home-store';
@@ -30,6 +31,7 @@ import { handoffShareAvailable, shareBotHandoff } from '@/lib/gateway/handoff-sh
 import { catalogueRows } from '@/lib/gateway/model-rows';
 import { scopeModelsToBackend } from '@/lib/gateway/model-selection';
 import { shareRefusalCopy } from '@/lib/gateway/transcript-export';
+import type { TurnMeta } from '@/lib/gateway/turns';
 import { nextRoutineLine } from '@/lib/routines/next-for-bot';
 
 type Handoff = Parameters<typeof shareBotHandoff>[0];
@@ -64,6 +66,8 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
     hasBotManagement,
     botGroups,
     routineRead,
+    activityFeed,
+    activityRunsForActiveGateway,
   } = useGateway();
   const { bots, inventoryLoaded, refresh, refreshGroups, applyRoom } = useBotRoster();
   const [newAgentVisible, setNewAgentVisible] = useState(false);
@@ -74,7 +78,7 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
   // Long-press target on the roster: which Bot's detail sheet is open.
   const [detailBot, setDetailBot] = useState<PublicBot | null>(null);
   // The Bot last opened and when, so its sheet keeps its shape while it closes.
-  const [opened, setOpened] = useState<{ bot: PublicBot; at: number } | null>(null);
+  const [opened, setOpened] = useState<{ bot: PublicBot; at: number; gatewayId?: string } | null>(null);
   const described = detailBot ?? opened?.bot;
   const gatewayId = activeGateway?.id;
   const home = useBotHome(gatewayId);
@@ -103,6 +107,34 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
     opened && routines.status !== 'unreported'
       ? nextRoutineLine(routines.jobs, opened.bot.id, opened.at)
       : undefined;
+  // The turns are read once per opening, and kept with the Bot and Gate asked.
+  const [day, setDay] = useState<{ opening: typeof opened; turns: TurnMeta[] } | null>(null);
+  useEffect(() => {
+    if (!opened) return;
+    let cancelled = false;
+    void Promise.resolve(activityFeed?.readTurns())
+      .then((turns) => {
+        if (!cancelled && turns) setDay({ opening: opened, turns });
+      })
+      // A read that failed says nothing about the day.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [opened, activityFeed]);
+  let today: string | undefined;
+  if (opened && day && day.opening === opened && opened.gatewayId === gatewayId) {
+    const marks = foldDay({
+      now: opened.at,
+      since: new Date(opened.at).setHours(0, 0, 0, 0),
+      turns: day.turns,
+      runs: activityRunsForActiveGateway ?? [],
+      items: [],
+      routines: [],
+    });
+    const minutes = minutesToday(marks, `bot:${opened.bot.id}`, opened.at);
+    if (minutes > 0) today = `${minutes} min from this phone`;
+  }
   // The soul is read only when a Bot is actually opened - it is off the roster
   // payload on purpose (a soul can be long, the roster is re-read constantly).
   const [soulState, setSoulState] = useState<BotSoulState & { botId: string | null }>({
@@ -228,13 +260,13 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
       },
       detail(bot) {
         setChoice(null);
-        setOpened({ bot, at: Date.now() });
+        setOpened({ bot, at: Date.now(), gatewayId });
         setDetailBot(bot);
       },
       groupDetail: setDetailGroup,
       look: setLookBot,
     }),
-    [],
+    [gatewayId],
   );
 
   return (
@@ -375,6 +407,7 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
         pinned={described ? home.pins.includes(described.id) : false}
         onTogglePin={described && gatewayId ? () => void pinOrUnpin(described.id) : undefined}
         next={next}
+        today={today}
         choiceNotice={choice && choice.botId === described?.id ? choice.notice : undefined}
         exportNotice={handoffShareNotice}
         onDismissExportNotice={() => setHandoffShareNotice(undefined)}

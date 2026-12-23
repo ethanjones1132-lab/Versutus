@@ -626,6 +626,8 @@ type GatewayContextValue = {
   activityFeed: {
     readActivity: (options: { since: string; backendId?: string }) => Promise<ActivityFeed>;
     readRoutines: (options?: { backendId?: string }) => Promise<RoutineFeed>;
+    /** The Gate's journal of chat turns; null when this gateway keeps none. */
+    readTurns: () => Promise<TurnMeta[] | null>;
   };
   botGroups: {
     list: () => Promise<BotGroupRoom[]>;
@@ -8359,6 +8361,19 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       const client = clientRef.current;
       if (!client?.getRoutineFeed) throw new Error('This gateway cannot report activity.');
       return client.getRoutineFeed(options?.backendId);
+    },
+    readTurns: async () => {
+      const client = clientRef.current;
+      if (!client?.listTurns || client.turnsUnsupported) return null;
+      try {
+        const turns = await client.listTurns({ limit: 300 });
+        // The Gate client answers a missing route with [] and latches it.
+        return client.turnsUnsupported ? null : turns;
+      } catch (error) {
+        const status = (error as { status?: unknown } | null)?.status;
+        if (status === 404 || status === 405 || status === 501) return null;
+        throw error;
+      }
     },
   }), []);
 

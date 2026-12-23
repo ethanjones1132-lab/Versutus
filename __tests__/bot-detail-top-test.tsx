@@ -99,3 +99,12 @@ test('a choice the phone could not keep says why', async () => {
   await open({ choiceNotice: 'You can pin four Bots. Unpin one first.' });
   expect(texts()).toContain('You can pin four Bots. Unpin one first.');
 });
+
+test('time spent today is a fact when there is some, and no row when there is none', async () => {
+  await open({ today: '12 min from this phone' });
+  const said = texts();
+  expect(said[said.indexOf('Today') + 1]).toBe('12 min from this phone');
+  act(() => renderer.unmount());
+  await open();
+  expect(texts()).not.toContain('Today');
+});

@@ -18,6 +18,8 @@ export type BotDetailTopProps = {
   about: string;
   /** Its next routine in words; absent while this Gate's routines are unread. */
   next?: string;
+  /** Time spent replying today; absent when unknown or none. */
+  today?: string;
   isDefault?: boolean;
   pinned?: boolean;
   onMessage?: () => void;
@@ -33,6 +35,7 @@ export function BotDetailTop({
   bot,
   about,
   next,
+  today,
   isDefault = false,
   pinned = false,
   onMessage,
@@ -47,6 +50,7 @@ export function BotDetailTop({
     ['Runs on', botRuntimeLabel(bot.runtime) || 'Hermes'],
   ];
   if (next) facts.push(['Next', next]);
+  if (today) facts.push(['Today', today]);
   return (
     <View style={styles.top}>
       <View style={styles.stand}>

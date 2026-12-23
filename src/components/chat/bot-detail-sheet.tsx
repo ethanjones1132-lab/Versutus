@@ -70,6 +70,8 @@ export type BotDetailSheetProps = {
   onTogglePin?: () => void;
   /** Its next routine in words; absent while this Gate's routines are unread. */
   next?: string;
+  /** Time spent replying today; absent when unknown or none. */
+  today?: string;
   /** Why the last default or pin did not hold. */
   choiceNotice?: string;
 };
@@ -113,6 +115,7 @@ export function BotDetailSheet({
   pinned,
   onTogglePin,
   next,
+  today,
   choiceNotice,
 }: BotDetailSheetProps) {
   const [held, setHeld] = useState(bot);
@@ -180,6 +183,7 @@ export function BotDetailSheet({
           bot={shown}
           about={detail.description || 'No description yet.'}
           next={next}
+          today={today}
           isDefault={isDefault}
           pinned={pinned}
           onMessage={detail.messagable ? onMessage : undefined}

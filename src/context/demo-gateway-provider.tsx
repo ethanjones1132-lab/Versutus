@@ -354,6 +354,7 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       // demo instead of claiming a Gateway reported nothing. Routines stay
       // unavailable because the demo has no job store behind them.
       activityFeed: {
+        readTurns: async () => [],
         readActivity: async ({ since: requestedSince }) => ({
           since: requestedSince,
           generatedAt: new Date().toISOString(),

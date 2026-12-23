@@ -12,6 +12,7 @@ import type { PublicBot } from '@/lib/gateway/bots';
 
 const mockNavigate = jest.fn();
 let mockFocused = true;
+let mockOnFocus: (effect: () => void) => void = () => undefined;
 let mockCanCall = true;
 let mockFontScale = 1;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -21,7 +22,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
 jest.mock('expo-router', () => ({
   useRouter: () => ({ navigate: mockNavigate, push: jest.fn() }),
   useIsFocused: () => mockFocused,
-  useFocusEffect: () => undefined,
+  useFocusEffect: (effect: () => void) => mockOnFocus(effect),
 }));
 jest.mock('react-native-reanimated', () => {
   const chain = (): unknown => {
@@ -122,6 +123,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   mockFontScale = 1;
   mockFocused = true;
+  mockOnFocus = () => undefined;
   mockCanCall = true;
   team(TEAM);
   Object.assign(mockRoster, {
@@ -326,4 +328,20 @@ test('Bots shown from before are explained in one line, unless the page already 
   Object.assign(mockGateway, { status: 'reconnecting' });
   await draw();
   expect(texts()).not.toContain(line);
+});
+
+test('cards say what the Gate journal shows each Bot doing, read on focus and on pull', async () => {
+  const running = { turnId: 't', botId: 'coder', status: 'running', startedAt: now - 60_000 };
+  const readTurns = jest.fn().mockResolvedValueOnce([running]).mockResolvedValue(null);
+  // Focus runs the screen's effects, as expo-router does on arrival.
+  mockOnFocus = (effect) => require('react').useEffect(effect, [effect]);
+  Object.assign(mockGateway, { activityFeed: { readTurns } });
+  await draw();
+  expect(texts()).toContain('Replying to you');
+  expect(readTurns).toHaveBeenCalledTimes(1);
+
+  const list = root().findAll((node) => node.props?.refreshControl != null)[0];
+  await act(async () => list.props.refreshControl.props.onRefresh());
+  expect(readTurns).toHaveBeenCalledTimes(2);
+  expect(texts()).not.toContain('Replying to you');
 });

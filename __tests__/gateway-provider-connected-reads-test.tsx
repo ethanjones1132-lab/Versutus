@@ -349,6 +349,7 @@ function mockMakeClient(callbacks: PortalClientCallbacks): FakeClient {
       return ROSTER;
     },
     ...(mockReadBots ? { readBots: () => mockReadBots!() } : {}),
+    ...(mockListTurns ? { listTurns: (filter?: { limit?: number }) => mockListTurns!(filter) } : {}),
     listJobs: async () => {
       client.listJobsCalls += 1;
       return [{ id: CRON_JOB.id, name: CRON_JOB.name, schedule: CRON_JOB.schedule }];
@@ -359,6 +360,9 @@ function mockMakeClient(callbacks: PortalClientCallbacks): FakeClient {
 
 /** When set, the built client also offers `readBots`, answering from here. */
 let mockReadBots: (() => Promise<{ bots: PublicBot[]; gaps: string[] }>) | null = null;
+
+/** When set, the built client keeps a turn journal answering from here. */
+let mockListTurns: ((filter?: { limit?: number; status?: string }) => Promise<unknown[]>) | null = null;
 
 /** What `getModels` answers; a promise that never settles stalls the whole point. */
 let modelsAnswer: (() => Promise<unknown[]>) | null = null;
@@ -499,6 +503,7 @@ beforeEach(async () => {
   cronAvailable = true;
   mockProbeOk = true;
   mockReadBots = null;
+  mockListTurns = null;
   modelsAnswer = null;
   approvalsReadHold = null;
   approvalsAnswer = [];
@@ -1455,5 +1460,48 @@ describe('a backend that did not answer keeps its Bots', () => {
 
     expect(alpha.map((entry) => entry.id)).toEqual(['alpha-bot']);
     expect(beta.map((entry) => entry.id)).toEqual(['beta-bot']);
+  });
+});
+
+describe('the day’s turns for the activity feed', () => {
+  async function connected(): Promise<void> {
+    const alpha = profile({ id: 'alpha', url: 'http://alpha.test:8642' });
+    mockState.gateways = [alpha];
+    mockState.activeId = alpha.id;
+    await mount();
+    await settle(4, 2_000);
+  }
+  const read = () => gatewayApi().activityFeed.readTurns();
+  const refusal = (status: number) => Object.assign(new Error('no'), { status });
+
+  test('asks the journal for its newest 300', async () => {
+    const turns = [{ turnId: 't', status: 'done' }];
+    const filters: unknown[] = [];
+    mockListTurns = async (filter) => {
+      filters.push(filter);
+      return turns;
+    };
+    await connected();
+    await expect(read()).resolves.toEqual(turns);
+    expect(filters).toContainEqual({ limit: 300 });
+  });
+
+  test('is null with no journal and throws what else goes wrong', async () => {
+    await connected();
+    await expect(read()).resolves.toBeNull();
+
+    const client = mockClients[mockClients.length - 1] as unknown as Record<string, unknown>;
+    for (const status of [404, 405, 501]) {
+      client.listTurns = async () => Promise.reject(refusal(status));
+      await expect(read()).resolves.toBeNull();
+    }
+    client.listTurns = async () => Promise.reject(refusal(500));
+    await expect(read()).rejects.toThrow('no');
+    // The Gate client answers a missing route with [] and latches this.
+    client.listTurns = async () => {
+      client.turnsUnsupported = true;
+      return [];
+    };
+    await expect(read()).resolves.toBeNull();
   });
 });

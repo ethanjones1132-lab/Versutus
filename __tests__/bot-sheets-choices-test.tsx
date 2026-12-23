@@ -83,3 +83,67 @@ test("only this Gate's routines say what is next", async () => {
   await open(mockTeam[0]);
   expect(sheet().next).toBeUndefined();
 });
+
+describe('time spent today', () => {
+  const MIN = 60_000;
+  // Noon, so no test turn crosses midnight.
+  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 11, 23, 12).getTime() }));
+  afterEach(() => jest.useRealTimers());
+  const turn = (botId: string, ago: number, minutes: number) => ({
+    turnId: `${botId}-${ago}`,
+    botId,
+    status: 'done',
+    startedAt: Date.now() - ago * MIN,
+    finishedAt: Date.now() - (ago - minutes) * MIN,
+  });
+  async function withFeed(gatewayId: string, readTurns: jest.Mock) {
+    await on(gatewayId);
+    mockGateway.activityFeed = { readTurns };
+    mockGateway.activityRunsForActiveGateway = [];
+    await act(async () => renderer.update(tree()));
+  }
+
+  test('reads turns once when the sheet opens and counts back to midnight', async () => {
+    // Ten hours ago is outside the timeline's window, and still today.
+    const readTurns = jest.fn().mockResolvedValue([turn('a', 30, 12), turn('a', 600, 5), turn('b', 90, 40)]);
+    await withFeed('day-1', readTurns);
+    await open(mockTeam[0]);
+    expect(sheet().today).toBe('17 min from this phone');
+    await act(async () => renderer.update(tree()));
+    expect(readTurns).toHaveBeenCalledTimes(1);
+  });
+
+  test('no journal, a failed read or no time leaves the row out', async () => {
+    const readTurns = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('slow'))
+      .mockResolvedValueOnce([]);
+    await withFeed('day-2', readTurns);
+    for (const bot of mockTeam.slice(0, 3)) {
+      await open(bot);
+      expect(sheet().today).toBeUndefined();
+    }
+    expect(readTurns).toHaveBeenCalledTimes(3);
+  });
+
+  test('an answer for another Bot or Gate is dropped', async () => {
+    let release: (turns: unknown[]) => void = () => undefined;
+    const readTurns = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockResolvedValue([turn('a', 30, 12)]);
+    await withFeed('day-3', readTurns);
+    await open(mockTeam[0]);
+    const late = release;
+    await open(mockTeam[1]);
+    await act(async () => late([turn('a', 30, 12), turn('b', 30, 3)]));
+    expect(sheet().today).toBeUndefined();
+
+    await open(mockTeam[0]);
+    expect(sheet().today).toBe('12 min from this phone');
+    mockGateway = { ...mockGateway, activeGateway: { id: 'day-4' } };
+    await act(async () => renderer.update(tree()));
+    expect(sheet().today).toBeUndefined();
+  });
+});
