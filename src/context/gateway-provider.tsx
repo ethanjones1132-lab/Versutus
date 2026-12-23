@@ -543,7 +543,10 @@ type GatewayContextValue = {
    * moves onto a Bot surface on a landed open. A genuine failure still rejects,
    * which is what a caller's own catch is for.
    */
-  openBot: (botId: string) => Promise<boolean>;
+  /** `fresh` starts a new conversation instead of the one this Bot reopens. */
+  openBot: (botId: string, options?: { fresh?: boolean }) => Promise<boolean>;
+  /** Leaves any Bot and starts a new conversation with no Bot in it. */
+  openDirectChat: () => Promise<boolean>;
   clearBot: () => void;
   /**
    * A surface the chat screen should move to, or null. Requested from outside
@@ -8753,7 +8756,53 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const clearRequestedRunFocus = useCallback(() => setRequestedRunFocus(null), []);
 
-  const openBot = useCallback(async (botId: string): Promise<boolean> => {
+  /**
+   * Makes a session that was just created the open conversation: pinned to the
+   * client and the profile, empty, and — for a Bot — the one it reopens.
+   */
+  const adoptNewSession = useCallback(
+    (client: PortalClient, created: HermesSession) => {
+      const gateway = activeGatewayRef.current ?? activeGateway ?? undefined;
+      // Gate createSession does not assign currentSessionId. Without this
+      // pin, disconnect still writes the previous session onto the profile
+      // and connect copies it back onto live — the new thread is orphaned.
+      const pinned = pinLiveSession({ client, sessionId: created.id, profile: gateway });
+      sessionIdRef.current = created.id;
+      setCurrentSessionId(created.id);
+      // A deliberately new thread is not the chat a first reply's pin belongs
+      // to: the old conversation must not be adopted back onto it.
+      const threadScope = gateway?.id;
+      const threadBot = selectedBotIdRef.current;
+      if (threadScope) {
+        forgetThreadSession({ gatewayId: threadScope, botId: threadBot ?? undefined });
+        // ...and it REPLACES the chat a Bot reopens from now on: only a
+        // deliberate New session moves a Bot off its conversation (VS-129).
+        if (threadBot) rememberBotChat({ gatewayId: threadScope, botId: threadBot }, created.id);
+      }
+      // A reply still streaming belongs to the thread being left; carrying
+      // its bubble keeps every later delta finding it instead of discarding
+      // them against an empty list.
+      const liveRunId = activeRunIdRef.current;
+      const carried = (prev: ChatMessage[]) =>
+        liveRunId ? preserveTurnBubbleAfterReload([], prev, liveRunId) : [];
+      // The mirror too, now: a send in this same tick reads the conversation
+      // from it, and must not send the last one's words into this one.
+      messagesRef.current = carried(messagesRef.current);
+      setMessages(carried);
+      setSessionListState((previous) => ({
+        ...previous,
+        sessions: [created, ...previous.sessions],
+      }));
+      if (pinned && pinned !== gateway) {
+        activeGatewayRef.current = pinned;
+        setActiveGateway(pinned);
+        persistGateway(pinned);
+      }
+    },
+    [activeGateway, forgetThreadSession, persistGateway, rememberBotChat],
+  );
+
+  const openBot = useCallback(async (botId: string, options?: { fresh?: boolean }): Promise<boolean> => {
     const requestId = ++botOpenRequestRef.current;
     // A Bot Chat is a different thread: the ladder's interrupted turn belongs
     // to the one being left, so its windows are dropped here.
@@ -8792,10 +8841,21 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // is not an identity that survives a restart (VS-129); the remembered id
     // is, and it is keyed by the Bot so one Bot can never answer for another.
     const gatewayId = scopeGateway?.id;
-    const remembered = gatewayId
+    const remembered = gatewayId && !options?.fresh
       ? readBotChatPin(botChatPinsRef.current, { gatewayId, botId })
       : undefined;
     try {
+      if (options?.fresh) {
+        // A session's model cannot be changed later, so the Bot's own is set here.
+        const created = await client.createSession(
+          undefined,
+          effectiveModel(scopeGateway, selectedBackendIdRef.current, botId),
+        );
+        if (!isCurrent()) return false;
+        adoptNewSession(client, created);
+        void repairStalePinRef.current?.(client, isCurrent, activeGatewayRef.current ?? undefined);
+        return true;
+      }
       const chat = await loadBotChat(
         () => client.getSessions(200),
         (title) => client.createSession!(title),
@@ -8866,7 +8926,27 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       setLastError(error instanceof Error ? error.message : String(error));
       throw error;
     }
-  }, [activeGateway, clearInterruptedRecovery, persistGateway, reloadHistoryFor, rememberBotChat, resetSessionSelector, rememberScopeGateway]);
+  }, [activeGateway, adoptNewSession, clearInterruptedRecovery, persistGateway, reloadHistoryFor, rememberBotChat, resetSessionSelector, rememberScopeGateway]);
+
+  const openDirectChat = useCallback(async (): Promise<boolean> => {
+    const requestId = ++botOpenRequestRef.current;
+    clearInterruptedRecovery();
+    const client = clientRef.current;
+    const isCurrent = () => requestId === botOpenRequestRef.current && clientRef.current === client;
+    if (!client?.createSession || statusRef.current !== 'connected') return false;
+    resetSessionSelector();
+    selectedBotIdRef.current = undefined;
+    client.setBotId?.(undefined);
+    setSelectedBotId(undefined);
+    rememberScopeGateway(activeGatewayRef.current);
+    const created = await client.createSession(
+      undefined,
+      effectiveModel(activeGatewayRef.current ?? activeGateway, selectedBackendIdRef.current, undefined),
+    );
+    if (!isCurrent()) return false;
+    adoptNewSession(client, created);
+    return true;
+  }, [activeGateway, adoptNewSession, clearInterruptedRecovery, rememberScopeGateway, resetSessionSelector]);
 
   useEffect(() => {
     repairStalePinRef.current = async (client, isCurrent, fallbackGateway) => {
@@ -9211,42 +9291,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         title,
         effectiveModel(activeGateway, selectedBackendId, selectedBotIdRef.current),
       );
-      // Gate createSession does not assign currentSessionId. Without this
-      // pin, disconnect still writes the previous session onto the profile
-      // and connect copies it back onto live — the new thread is orphaned.
-      const pinned = pinLiveSession({
-        client,
-        sessionId: created.id,
-        profile: activeGateway ?? undefined,
-      });
-      sessionIdRef.current = created.id;
-      setCurrentSessionId(created.id);
-      // A deliberately new thread is not the chat a first reply's pin belongs
-      // to: the old conversation must not be adopted back onto it.
-      const threadScope = activeGatewayRef.current?.id;
-      const threadBot = selectedBotIdRef.current;
-      if (threadScope) {
-        forgetThreadSession({ gatewayId: threadScope, botId: threadBot ?? undefined });
-        // ...and it REPLACES the chat a Bot reopens from now on: only a
-        // deliberate New session moves a Bot off its conversation (VS-129).
-        if (threadBot) rememberBotChat({ gatewayId: threadScope, botId: threadBot }, created.id);
-      }
-      setMessages((prev) => {
-        // A reply still streaming belongs to the thread being left; carrying
-        // its bubble keeps every later delta finding it instead of discarding
-        // them against an empty list.
-        const liveRunId = activeRunIdRef.current;
-        return liveRunId ? preserveTurnBubbleAfterReload([], prev, liveRunId) : [];
-      });
-      setSessionListState((previous) => ({
-        ...previous,
-        sessions: [created, ...previous.sessions],
-      }));
-      if (pinned && pinned !== activeGateway) {
-        activeGatewayRef.current = pinned;
-        setActiveGateway(pinned);
-        persistGateway(pinned);
-      }
+      adoptNewSession(client, created);
     } catch (error) {
       setLastError(error instanceof Error ? error.message : String(error));
     }
@@ -9255,11 +9300,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     resumeRunningTurnsRef.current('thread');
   }, [
     activeGateway,
+    adoptNewSession,
     clearInterruptedRecovery,
     closeSessionSelector,
-    forgetThreadSession,
-    persistGateway,
-    rememberBotChat,
     selectedBackendId,
     selectedBotIdRef,
   ]);
@@ -9392,6 +9435,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       hasBotManagement,
       hasGroupRooms,
       openBot,
+      openDirectChat,
       clearBot,
       requestedSurface,
       requestSurface,
@@ -9496,7 +9540,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       pairingDetails, submitPairingCode, pendingGatewayAddressUpdate,
       settings, isBootstrapped, needsOnboarding, refreshGateways, addGateway, deleteGateway,
       connectGateway, disconnectGateway, sendChatInput, stopStreaming, reloadHistory,
-      cron, activityFeed, gatewayRequest, gatewayFetch, backends, activeManifest, selectedBackendId, selectBackend, selectedBotId, listBots, canReadBotSessions, readBotSessions, createBot, updateBot, hasBotManagement, hasGroupRooms, openBot, clearBot, requestedSurface, requestSurface, clearRequestedSurface, requestedComposerFocus, requestComposerFocus, clearRequestedComposerFocus, requestedComposeRequest, requestComposeRequest, clearRequestedComposeRequest, requestedRunFocus, requestRunFocus, clearRequestedRunFocus, botJobs, routineJobs, routineRead, botGroups, runAgentCommand, setupFromPcAddress, acceptGatewayAddressUpdate, pendingGatewayAddressUpdate, retryAutoConnect, autoRetry,
+      cron, activityFeed, gatewayRequest, gatewayFetch, backends, activeManifest, selectedBackendId, selectBackend, selectedBotId, listBots, canReadBotSessions, readBotSessions, createBot, updateBot, hasBotManagement, hasGroupRooms, openBot, openDirectChat, clearBot, requestedSurface, requestSurface, clearRequestedSurface, requestedComposerFocus, requestComposerFocus, clearRequestedComposerFocus, requestedComposeRequest, requestComposeRequest, clearRequestedComposeRequest, requestedRunFocus, requestRunFocus, clearRequestedRunFocus, botJobs, routineJobs, routineRead, botGroups, runAgentCommand, setupFromPcAddress, acceptGatewayAddressUpdate, pendingGatewayAddressUpdate, retryAutoConnect, autoRetry,
       setAutoConnect, recentCommands, commandTranscripts, retryCommand, cancelCommand, capabilitySnapshot,
       refreshCapabilities, pendingConfirmation, confirmPendingAction, cancelPendingConfirmation,
       pendingRunApproval, resolveRunApproval,

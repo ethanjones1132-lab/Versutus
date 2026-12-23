@@ -42,7 +42,6 @@ import { Motion, Radius, Spacing } from '@/constants/tokens';
 import { entering } from '@/lib/motion/presets';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useChatSurface, useGateway } from '@/context/gateway-provider';
-import type { SendChatInputOutcome } from '@/context/gateway-provider';
 import type { SessionChanges } from '@/lib/gateway/manifest-client';
 import { useHandsfreeVoice } from '@/context/handsfree-voice-provider';
 import { describeGatewayError, errorBannerButton, humanizeGatewayError } from '@/lib/gateway/error-humanizer';
@@ -212,6 +211,7 @@ import {
   type BotVoice,
 } from '@/lib/voice/voice-preferences';
 import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
+import { turnCarriedAttachments, turnCarriedWords } from '@/lib/opening/send';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { BRAND_TONE, type StageRoom } from '@/lib/stage/lamp';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
@@ -228,27 +228,6 @@ const JUMP_PILL_THRESHOLD_PX = 260;
 // gesture pages back instead of reloading the same window (bounce rounding
 // and the header button keep tiny offsets live).
 const AT_TOP_PX = 8;
-
-/**
- * Whether a send put this turn on the wire with everything it was handed.
- * `sent` is the Gate's having accepted the turn — its stream started, or it
- * replayed the turn this line already named — and it is the only outcome that
- * says the photos in it travelled. Every other one left them on this phone.
- */
-function turnCarriedAttachments(outcome: SendChatInputOutcome): boolean {
-  return outcome === 'sent';
-}
-
-/**
- * Whether the words are somewhere the operator can still get them: taken by the
- * Gate (`sent`), parked in the durable outbox (`queued`), or already on screen
- * as this turn's own bubble (`failed`, and every command outcome, append one
- * first). `offline` and `busy` are the two answers that leave the composer
- * holding the only copy, so a refused send has to hand them back.
- */
-function turnCarriedWords(outcome: SendChatInputOutcome): boolean {
-  return outcome !== 'offline' && outcome !== 'busy';
-}
 
 /**
  * The disclosure consent this device already holds. Read-through: a refused

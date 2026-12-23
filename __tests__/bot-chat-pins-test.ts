@@ -157,6 +157,10 @@ describe('the wiring that remembers and reopens the chat', () => {
     provider.indexOf('const openBot = useCallback('),
     provider.indexOf('  useEffect(() => {\n    repairStalePinRef'),
   );
+  const adoptNewSession = provider.slice(
+    provider.indexOf('const adoptNewSession = useCallback('),
+    provider.indexOf('const openBot = useCallback('),
+  );
   const createNewSession = provider.slice(
     provider.indexOf('const createNewSession = useCallback('),
     provider.indexOf('useEffect(() => {\n    createNewSessionRef.current = createNewSession;'),
@@ -183,7 +187,7 @@ describe('the wiring that remembers and reopens the chat', () => {
     );
     // The title match is still there for a first open and for a remembered id
     // that is truly gone, but the remembered id is offered to the same call.
-    expect(openBot).toMatch(/const remembered = gatewayId\s*\n\s*\? readBotChatPin/);
+    expect(openBot).toMatch(/const remembered = gatewayId && !options\?\.fresh\s*\n\s*\? readBotChatPin/);
     expect(openBot).toContain('id: remembered,');
     // A partial or failed list may be asked for the id directly, scoped to the
     // Bot so another Bot's session can never answer.
@@ -196,7 +200,9 @@ describe('the wiring that remembers and reopens the chat', () => {
   });
 
   test('New session replaces the remembered chat, and adoption records it', () => {
-    expect(createNewSession).toContain(
+    expect(createNewSession).toContain('adoptNewSession(client, created);');
+    expect(openBot).toContain('adoptNewSession(client, created);');
+    expect(adoptNewSession).toContain(
       'rememberBotChat({ gatewayId: threadScope, botId: threadBot }, created.id)',
     );
     expect(adoptThreadSession).toContain('rememberBotChat(thread, wanted)');

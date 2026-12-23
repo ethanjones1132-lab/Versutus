@@ -315,6 +315,10 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
         setSelectedBotId(botId);
         return true;
       },
+      openDirectChat: async () => {
+        setSelectedBotId(undefined);
+        return true;
+      },
       clearBot: () => setSelectedBotId(undefined),
       requestedSurface,
       requestSurface: setRequestedSurface,

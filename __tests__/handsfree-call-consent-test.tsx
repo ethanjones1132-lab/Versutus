@@ -131,6 +131,7 @@ const passthrough = (name: string) => {
   Host.displayName = name;
   return Host;
 };
+jest.mock('@/components/nav/tab-bar', () => ({ TabBar: () => null }));
 jest.mock('@/components/chat/chat-composer', () => ({ ChatComposer: 'ChatComposer' }));
 jest.mock('@/components/chat/chat-roster', () => ({ ChatRoster: 'ChatRoster' }));
 jest.mock('@/components/chat/chat-header', () => ({ ChatHeader: 'ChatHeader' }));
