@@ -219,3 +219,15 @@ function activeRecorder(): BotShortcutRecorder {
 export function clearRecentBotShortcutsForGateway(gatewayId: string): Promise<void> {
   return activeRecorder().clear(gatewayId);
 }
+
+/**
+ * The Bots last written to on one gateway, newest first. The drawer shows the
+ * same three the launcher does, so a send is recorded once.
+ */
+export async function readRecentBots(gatewayId: string): Promise<string[]> {
+  try {
+    return readLedger(await keyValueStorage.getItem(RECENT_BOT_SHORTCUTS_KEY), 3).gateways[gatewayId] ?? [];
+  } catch {
+    return [];
+  }
+}

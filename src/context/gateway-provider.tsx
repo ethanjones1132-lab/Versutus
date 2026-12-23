@@ -25,6 +25,7 @@ import {
   clearRecentBotShortcutsForGateway,
   createBotShortcutRecorder,
 } from '@/lib/gateway/shortcut-donation';
+import { clearBotHomeForGateway } from '@/lib/gateway/bot-home-store';
 import { applyRecentBotShortcutsNative } from '@/lib/gateway/shortcut-donation-native';
 import {
   addStreamingPlaceholder,
@@ -1214,10 +1215,10 @@ function isUnknownQuestionError(error: unknown): boolean {
  * connectable gateway — its transcript, session labels, last-known-good cache
  * and donated launcher recents are keyed by that id and would outlive the
  * profile forever, exactly as a deleted profile's would. These are the same
- * four stores the delete path clears (`deleteGateway`): the transcripts, the
- * labels, the cache a screen paints from before the network answers, and the
- * recent-Bot shortcuts on the launcher. A sync that retired nothing is not a
- * store call at all.
+ * stores the delete path clears (`deleteGateway`): the transcripts, the labels,
+ * the cache a screen paints from before the network answers, the recent-Bot
+ * shortcuts on the launcher, and the default and pinned Bots. A sync that
+ * retired nothing is not a store call at all.
  */
 async function clearRetiredGatewayStores(ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return;
@@ -1231,6 +1232,7 @@ async function clearRetiredGatewayStores(ids: readonly string[]): Promise<void> 
   await Promise.allSettled(ids.map((id) => clearSessionLabelsForGateway(id)));
   await Promise.allSettled(ids.map((id) => clearCachedForGateway(id)));
   await Promise.allSettled(ids.map((id) => clearRecentBotShortcutsForGateway(id)));
+  await Promise.allSettled(ids.map((id) => clearBotHomeForGateway(id)));
 }
 
 /**
@@ -5164,6 +5166,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       Promise.all([...removedIds].map((removedId) => clearSessionLabelsForGateway(removedId))),
       Promise.all([...removedIds].map((removedId) => clearCachedForGateway(removedId))),
       Promise.all([...removedIds].map((removedId) => clearRecentBotShortcutsForGateway(removedId))),
+      Promise.all([...removedIds].map((removedId) => clearBotHomeForGateway(removedId))),
       Promise.all([...removedIds].map((removedId) => clearLastSeen(removedId))),
       (async () => {
         const load = await loadOfflineQueueFromStore();
