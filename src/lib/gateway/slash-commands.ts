@@ -24,6 +24,7 @@ import {
 } from '@/lib/gateway/paired-devices';
 import { matchSkillSlash, type Skill } from '@/lib/gateway/skills';
 import {
+  MAX_STEPS,
   applyWorkflowInput,
   createWorkflow,
   deleteWorkflow,
@@ -97,6 +98,7 @@ type SlashCommandContext = {
   agentRunsStatus?: 'ready' | 'unsupported' | 'unknown';
   /** This device's stored workflows, for `/workflow`. */
   workflows?: Workflow[];
+  runWorkflow?: (workflow: Workflow, input: string) => Promise<string>;
   /**
    * Persist a `/workflow` create/rename/delete. A rejection means the save did
    * not land and the reply says so. Absent means the command refuses.
@@ -912,6 +914,12 @@ async function runWorkflowCommand(
     return textResult(`Unknown workflow: ${name}\n\nSend /workflow to list them.`, '/workflow');
   }
   const { workflow, rest } = invocation;
+  if (context.runWorkflow) {
+    const reply = await context.runWorkflow(workflow, rest);
+    return textResult(workflow.name + ':\n' + reply, '/workflow');
+  }
+  // Older standalone command hosts expose only runTask. The app always
+  // supplies the shared Bot runner, including on unsupported Gates.
   if (!context.runTask) {
     return textResult(
       'This gateway does not support agentic runs (the Hermes run API is required).',
@@ -1014,6 +1022,7 @@ async function runWorkflowManagement(
     // Names are the lookup key, so a second workflow under a held name is refused.
     const held = findWorkflow(workflows, name);
     if (held) return textResult(`A workflow named ${held.name} already exists.`, '/workflow');
+    if (steps.length > MAX_STEPS) return textResult('Choose up to eight steps.', '/workflow');
     const next = createWorkflow(workflows, { name, steps });
     if (next === workflows) {
       return textResult('A workflow needs a name and at least one step.', '/workflow');

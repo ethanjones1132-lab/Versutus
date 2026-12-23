@@ -148,6 +148,9 @@ const CONTEXT_KEYS_WITHOUT_COMPONENT_CONSUMER = new Set<string>([
   // Passed into the slash-command execution context as
   // `runTask: (prompt, onEvent) => …` rather than destructured from useGateway.
   'runTask',
+  // Slash commands and retryCommand still run through the provider. The
+  // Workbench's independent PC commands no longer call this chat API.
+  'runAgentCommand',
 ]);
 
 function contextKeys(source: string): string[] {

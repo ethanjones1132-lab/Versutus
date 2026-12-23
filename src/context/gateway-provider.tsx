@@ -307,7 +307,10 @@ import {
 import { approvalRowsFromUnknown, type ApprovalRow } from '@/lib/gateway/approvals';
 import { parseQuestions, type AgentQuestion, type QuestionAnswer } from '@/lib/gateway/questions';
 import { buildChatContent, type ChatAttachment } from '@/lib/gateway/chat-parts';
-import { loadWorkflows, readWorkflowsForWrite, saveWorkflows, type Workflow } from '@/lib/gateway/workflows';
+import type { Workflow } from '@/lib/gateway/workflows';
+import { canAskBots } from '@/lib/gateway/ask-bot';
+import { deviceScope } from '@/lib/tools/device-scope';
+import { useWorkflowOwner } from '@/lib/tools/workflow-owner';
 import { glanceableSnapshot } from '@/lib/widget/snapshot';
 import { clearWidgetSnapshot, writeWidgetSnapshot } from '@/lib/widget/widget-device';
 import {
@@ -654,6 +657,7 @@ type GatewayContextValue = {
   runAgentCommand: (command: string, options?: { onDelta?: (delta: string) => void }) => Promise<string>;
   /** Stored workflows for the active gateway (P2's `/workflow` palette). */
   relatedWorkflows: Workflow[];
+  workflowTools?: ReturnType<typeof useWorkflowOwner>;
   dynamicCommands: GatewayCapabilityCommand[];
   deleteGateway: (id: string) => Promise<void>;
   connectGateway: (gateway: GatewayProfile) => Promise<void>;
@@ -6485,38 +6489,45 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  // This device's stored workflows, keyed by the gateway they were read for,
-  // per connected transition and refreshed when `/workflow` writes one. Feeds
-  // the palette's `/workflow <name>` rows; it is display state, not the
-  // command's own read (the executor re-reads the store at send time). A row
-  // whose gateway no longer matches the active one reads as none, so a
-  // disconnect never shows another gateway's workflows.
-  const [workflowStore, setWorkflowStore] = useState<{ gatewayId: string; workflows: Workflow[] }>({
-    gatewayId: '',
-    workflows: [],
-  });
+  const listBots = useCallback(async (): Promise<PublicBot[]> => {
+    const client = clientRef.current;
+    if (!client?.listBots) return [];
+    // The client's own gateway, taken before the await: a switch names the new
+    // gateway before the old client is gone, and can land mid-read.
+    const gatewayId = clientGatewayIdRef.current;
+    const read = client.readBots ? await client.readBots() : { bots: await client.listBots(), gaps: [] };
+    let bots = read.bots;
+    if (read.gaps.length > 0 && gatewayId) {
+      const known =
+        lastBotsRef.current.get(gatewayId) ??
+        (await readCached<PublicBot[]>('roster', gatewayId, 'bots').catch(() => null))?.value ??
+        [];
+      bots = keepUnanswered(bots, known, read.gaps);
+      markPartialRoster(bots);
+    }
+    if (gatewayId) lastBotsRef.current.set(gatewayId, withoutLastSeen(bots));
+    // Every surface that draws a crest reads the fleet from here, so the
+    // tones are assigned once across the whole team (no two Bots alike).
+    registerCrestFleet(bots.map((bot) => bot.id));
+    return bots;
+  }, []);
+
+  const workflowScope = useMemo(() => fetchGateId ? deviceScope({ id: fetchGateId, token: fetchToken }) : undefined,
+    [fetchGateId, fetchToken]);
+  const workflowTools = useWorkflowOwner({
+    scope: workflowScope, gatewayId: fetchGateId, fetch: gatewayFetch, listBots,
+  }, status === 'connected' && canAskBots(activeManifest), !!activeManifest?.capabilities?.freshSessions);
+  const relatedWorkflows = workflowTools.workflows;
+  const workflowAbort = useRef<AbortController | null>(null);
+
+  // Keep the end-of-fan-out marker at the original deadline. Workflow
+  // storage is local and now also serves Tools while disconnected.
   useEffect(() => {
-    const gatewayId = activeGateway?.id;
-    if (!gatewayId || status !== 'connected') return undefined;
-    // The last read of the set, and the one the palette is least urgent about:
-    // a row that exists by the time it lands is a row the operator never saw
-    // missing, so it takes the back of the queue rather than a place in it.
-    // Keyed by id, not by the profile object: every write that lands while
-    // connected (a default model pin, a new TLS fingerprint) is a new object,
-    // and re-scheduling the read behind each of them could push it anywhere.
+    if (!activeGateway?.id || status !== 'connected') return undefined;
     return scheduleConnectedRead(CONNECTED_WORKFLOWS_DELAY_MS, () => {
-      if (!connectedFanOutDueRef.current) return;
-      // The set is complete here, so this is the one read that proves it ran.
-      markConnectedFanOutRan();
-      void loadWorkflows(gatewayId).then((workflows) => {
-        setWorkflowStore({ gatewayId, workflows });
-      });
+      if (connectedFanOutDueRef.current) markConnectedFanOutRan();
     });
   }, [activeGateway?.id, status, scheduleConnectedRead, markConnectedFanOutRan]);
-  const relatedWorkflows = useMemo(
-    () => (workflowStore.gatewayId === (activeGateway?.id ?? '') ? workflowStore.workflows : []),
-    [workflowStore, activeGateway],
-  );
 
   const sendChatInput = useCallback(
     async (
@@ -6584,6 +6595,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // outcome honest, which is what lets the composer keep the pictures and
         // say they did not travel.
         if ((options?.attachments?.length ?? 0) > 0) return 'offline';
+        if (/^\/workflow(?:\s|$)/i.test(trimmed)) return 'offline';
         queueOfflineInput(trimmed, { botId: options?.botId, sessionId: options?.sessionId });
         // Written for Direct chat while a Bot was still selected here.
         const row = offlineQueueRef.current[offlineQueueRef.current.length - 1];
@@ -6713,28 +6725,22 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         if (!client || statusRef.current !== 'connected') throw new Error('Gateway not connected');
 
         // Execute gateway slash command — stream agent-transport output live.
-        // `/workflow` reads this device's stored step sequences for the
-        // active gateway; no gateway route carries them. The read is strict: a
-        // store that cannot be read gives management no save path, so a list
-        // built on an empty snapshot is never written back over the stored set.
-        const workflowsRead = activeGateway ? await readWorkflowsForWrite(activeGateway.id) : null;
-        const workflows = workflowsRead?.ok ? workflowsRead.workflows : [];
+        if (/^\/workflow(?:\s|$)/i.test(trimmed)) await workflowTools.load();
+        const stored = workflowTools.snapshot();
         const response = await executeGatewaySlashCommand(trimmed, {
           hello: activeHello,
-          workflows,
-          onWorkflowsChanged: workflowsRead?.ok
-            ? async (next) => {
-                const gateway = activeGatewayRef.current;
-                if (!gateway) throw new Error('No gateway is active.');
-                // The save's rejection reaches the reply, so a failed write is never reported as saved.
-                await saveWorkflows(gateway.id, next);
-                setWorkflowStore({ gatewayId: gateway.id, workflows: next });
-              }
-            : undefined,
-          workflowsUnavailable:
-            workflowsRead && !workflowsRead.ok
-              ? "Could not read this device's saved workflows, so nothing was changed."
-              : undefined,
+          workflows: stored.workflows,
+          runWorkflow: async (workflow, input) => {
+            const controller = new AbortController();
+            workflowAbort.current = controller;
+            try {
+              return await workflowTools.chat(workflow, input, controller.signal);
+            } finally {
+              if (workflowAbort.current === controller) workflowAbort.current = null;
+            }
+          },
+          onWorkflowsChanged: stored.ready ? next => workflowTools.replace(stored.workflows, next) : undefined,
+          workflowsUnavailable: stored.error,
           currentModel: activeGateway?.model,
           gatewayRequest,
           runAgentCommand,
@@ -6807,6 +6813,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
                   await upsertGateway(next).then(setGateways);
                 },
         });
+        if (clientGenerationRef.current !== commandGeneration) return 'cancelled';
         const duration = Date.now() - commandStartTimeRef.current;
         // The result supersedes any streamed preview still waiting: drop it so
         // a late scheduled write cannot paint old text over the final answer.
@@ -6892,6 +6899,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       updateLocalMessage,
       queueOfflineInput,
       recentBotShortcutRecorder,
+      workflowTools,
     ],
   );
 
@@ -7820,6 +7828,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   }, [sendChatInput]);
 
   const cancelCommand = useCallback((id: string) => {
+    abortAndClear(workflowAbort);
     // Cancelling has to actually stop the work. Without this the transcript
     // reads "cancelled" while the gateway keeps running, and its completion
     // then re-updates the very message the user cancelled.
@@ -8296,29 +8305,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
 
   // Each gateway's last good Bot list, for a read one of its backends misses.
   const lastBotsRef = useRef(new Map<string, PublicBot[]>());
-
-  const listBots = useCallback(async (): Promise<PublicBot[]> => {
-    const client = clientRef.current;
-    if (!client?.listBots) return [];
-    // The client's own gateway, taken before the await: a switch names the new
-    // gateway before the old client is gone, and can land mid-read.
-    const gatewayId = clientGatewayIdRef.current;
-    const read = client.readBots ? await client.readBots() : { bots: await client.listBots(), gaps: [] };
-    let bots = read.bots;
-    if (read.gaps.length > 0 && gatewayId) {
-      const known =
-        lastBotsRef.current.get(gatewayId) ??
-        (await readCached<PublicBot[]>('roster', gatewayId, 'bots').catch(() => null))?.value ??
-        [];
-      bots = keepUnanswered(bots, known, read.gaps);
-      markPartialRoster(bots);
-    }
-    if (gatewayId) lastBotsRef.current.set(gatewayId, withoutLastSeen(bots));
-    // Every surface that draws a crest reads the fleet from here, so the
-    // tones are assigned once across the whole team (no two Bots alike).
-    registerCrestFleet(bots.map((bot) => bot.id));
-    return bots;
-  }, []);
 
   /**
    * One Bot's catalogue for the per-Bot spend read. The caller gates on
@@ -9634,6 +9620,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       cron,
       activityFeed,
       relatedWorkflows,
+      workflowTools,
       runAgentCommand,
       dynamicCommands,
       setupFromPcAddress,
@@ -9734,6 +9721,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       tlsFingerprintChange,
       dynamicCommands,
       relatedWorkflows,
+      workflowTools,
       hasMoreHistory, loadingEarlierHistory, loadEarlierMessages,
     ],
   );

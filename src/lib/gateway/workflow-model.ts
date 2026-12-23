@@ -88,7 +88,7 @@ export function createWorkflow(
       prompt,
       ...(input.botId ? { botId: input.botId } : {}),
     }));
-  if (!name || steps.length === 0) return workflows;
+  if (!name || steps.length === 0 || steps.length > MAX_STEPS) return workflows;
   if (findWorkflow(workflows, name)) return workflows;
   return [...workflows, { id: makeId(), name, steps }];
 }
@@ -163,4 +163,17 @@ export function recordWorkflowRun(
       ? { ...workflow, runCount: (workflow.runCount ?? 0) + 1, lastRunAt: ranAt }
       : workflow,
   );
+}
+
+export const MAX_STEPS = 8;
+export const workflowNeedsInput = (workflow: Workflow) => workflow.steps.some(step => step.prompt.includes('{{input}}'));
+
+export function updateWorkflow(workflows: Workflow[], workflow: Workflow): Workflow[] {
+  const name = workflow.name.trim();
+  const steps = workflow.steps.map(step => ({ ...step, prompt: step.prompt.trim() }));
+  if (!name || !steps.length || steps.length > MAX_STEPS || steps.some(step => !step.prompt)) return workflows;
+  const held = findWorkflow(workflows, name);
+  if (held && held.id !== workflow.id) return workflows;
+  if (!workflows.some(w => w.id === workflow.id)) return [...workflows, { ...workflow, name, steps }];
+  return workflows.map(w => w.id === workflow.id ? { ...w, name, steps } : w);
 }

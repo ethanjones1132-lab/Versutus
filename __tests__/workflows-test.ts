@@ -1,3 +1,4 @@
+import { executeGatewaySlashCommand } from '@/lib/gateway/slash-commands';
 import { keyValueStorage } from '@/lib/storage/key-value';
 import {
   applyWorkflowInput,
@@ -173,4 +174,12 @@ describe('a run is tallied on the workflow', () => {
     expect(loaded[2].runCount).toBe(3);
     expect(loaded[2].lastRunAt).toBe(ranAt);
   });
+});
+
+test('the chat workflow command uses the shared Bot runner and shows every answer', async () => {
+  const runWorkflow = jest.fn().mockResolvedValue('Step 1: first\nStep 2: second');
+  const workflow = {id:'w',name:'Check',steps:[{id:'a',prompt:'Read {{input}}'},{id:'b',prompt:'Check'}]};
+  const result = await executeGatewaySlashCommand('/workflow Check notes',{hello:null,gatewayRequest:jest.fn(),runAgentCommand:jest.fn(),workflows:[workflow],runWorkflow});
+  expect(runWorkflow).toHaveBeenCalledWith(workflow,'notes');
+  expect(result.text).toContain('Step 1: first\nStep 2: second');
 });
