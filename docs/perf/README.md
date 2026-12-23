@@ -64,3 +64,21 @@ Idle, 3 runs each, builds alternated in opposite orders across passes (labels `b
 - So the layers are not the cost. When the shader's inputs change only on the 24-per-second clock, each draw shows as an expensive GPU frame (about 30 ms); when tilt and scroll keep nudging the inputs, the same app shows cheaper frames. The idle metric is therefore flattered by the tilt writes and cannot be read alone. The real cost is the shader draw itself.
 - The phone warms during a session: phase 1 drifted from 79-85% to 62-77% in later passes. Always compare builds run in the same session, in balanced order.
 
+
+## The live stone (2026-12-23)
+
+Idle, 10 s a run, one release build, A54, order alternated each round, battery 31.9 to 33.3 °C. Raw runs: `stone-2026-12-23-*` and `stone-split-2026-12-23-*`. The bar for the stone was: p95 no more than 2 ms worse than the current opening, and no larger share of frames at 34 ms or more.
+
+| Screen | p95 by run | Frames at 34 ms or more |
+|---|---|---|
+| Current opening (Bot list) | 19, 17, 17, then 17, 12, 19, 17, 18 ms | 0 |
+| Stage lamp alone | 15, 14, 15 ms | 0 |
+| Lamp and stone, both draws in one frame | 20, 20, 20, 20 ms | 0 |
+| Lamp and stone, draws in separate frames | 17, 17, 17, 17, 17 ms | 0 |
+| Lamp and stone, without its floor light | 17 ms | 0 |
+
+- Drawing the stone and its floor light in one frame missed the bar by 1 ms. Halving the rate would not have helped: each redraw would have cost the same.
+- `stoneTick` therefore gives each its own frame, with the light at half the rate. That passes, so `STONE_FPS` is 24.
+- The committed version was timed once more after tidying (`stone-final-2026-12-23-*`): 17 ms.
+- The opening's 12 ms run drew 256 frames where the others drew about 555, so it is not comparable. It was repeated twice.
+- No run here meets the general bar at the top of this file (p95 of 16 ms or less, 95% in budget) except the lamp alone.

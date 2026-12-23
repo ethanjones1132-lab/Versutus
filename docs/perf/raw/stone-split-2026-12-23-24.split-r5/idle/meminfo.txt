@@ -1,0 +1,45 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 112739749 Realtime: 196749194
+
+** MEMINFO in pid 5341 [com.versutus.app] **
+                   Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                 Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                ------   ------   ------   ------   ------   ------   ------   ------
+  Native Heap    80869    80800       48       35    81704   103948    86252    11480
+  Dalvik Heap    10821    10640       76       80    11900    16409     8205     8204
+ Dalvik Other     1667     1464        0        4     2324                           
+        Stack     2324     2324        0        0     2328                           
+       Ashmem       12        0        0        0      540                           
+    Other dev       34        4       24        0      372                           
+     .so mmap    14019      172    10396       19    41772                           
+    .jar mmap     4494        0     1524        0    36200                           
+    .apk mmap    31452     1308    27584        0    37532                           
+    .ttf mmap     3015        0     2944        0     3132                           
+    .dex mmap    29805        4    29784        0    30552                           
+    .oat mmap     1756        0      840        0    12580                           
+    .art mmap     7924     7112      208      129    20088                           
+   Other mmap     4429        4     4228        0     5612                           
+   EGL mtrack    17218    17218        0        0    17218                           
+    GL mtrack    42484    42484        0        0    42484                           
+      Unknown    22263    21920      336        5    22824                           
+        TOTAL   274858   185454    77992      272   369162   120357    94457    19684
+ 
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:    17960                          31988
+         Native Heap:    80800                          81704
+                Code:    74556                         162152
+               Stack:     2324                           2328
+            Graphics:    59702                          59702
+       Private Other:    28104
+              System:    11412
+             Unknown:                                   31288
+ 
+           TOTAL PSS:   274858            TOTAL RSS:   369162       TOTAL SWAP PSS:      272
+ 
+ Objects
+               Views:       44         ViewRootImpl:        1
+         AppContexts:        6           Activities:        1
+              Assets:       36        AssetManagers:        0
+       Local Binders:       25        Proxy Binders:       74
