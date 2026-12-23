@@ -1,3 +1,4 @@
+jest.mock('@/components/nav/tab-bar', () => ({ TabBar: () => null }));
 jest.mock('react-native-reanimated', () => ({
   Easing: {
     bezier: () => (value: number) => value,

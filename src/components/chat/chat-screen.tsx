@@ -17,6 +17,7 @@ import { ChatComposer } from '@/components/chat/chat-composer';
 import { QuestionCard, QuestionDock } from '@/components/chat/question-card';
 import { HandsfreeCallSheet } from '@/components/chat/handsfree-call-sheet';
 import { ChatRoster } from '@/components/chat/chat-roster';
+import { TabBar } from '@/components/nav/tab-bar';
 import { MarkdownImageProvider } from '@/components/chat/markdown/markdown-image';
 import { GroupRoomView } from '@/components/chat/group-room-view';
 import { loadWorkspaceImage } from '@/lib/files/client';
@@ -2625,6 +2626,7 @@ export function ChatScreen() {
           onGateways={() => router.push('/gateway/setup' as Href)}
           onSettings={() => router.push('/gateway/settings')}
         />
+        <TabBar active="chat" />
       </Screen>
     );
   }
@@ -3240,6 +3242,7 @@ export function ChatScreen() {
         selectedBackendId={activeBackend?.id}
         onSelectBackend={selectBackend}
       />
+      {surface.kind === 'roster' ? <TabBar active="chat" /> : null}
       </BotFigureAnimationProvider>
     </Screen>
   );

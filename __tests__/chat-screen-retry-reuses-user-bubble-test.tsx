@@ -16,6 +16,7 @@
  */
 import { createElement, type ElementType, type ReactNode } from 'react';
 
+jest.mock('@/components/nav/tab-bar', () => ({ TabBar: () => null }));
 jest.mock('react-native-reanimated', () => {
   const chain = {
     duration: () => chain,

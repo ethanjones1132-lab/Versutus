@@ -10,7 +10,7 @@ Palette landing was necessary and is largely done. **Recolour is not the mission
 
 North star: dark quiet stage; **assistant text is the hero**; chrome disappears; ≤3 taps from Chat.
 
-**Navigation (locked):** side drawer; **zero** bottom tabs. Home is not a destination.
+**Navigation (locked):** Four bottom tabs (Chat, Bots, Activity, Tools) drawn by our own bar, plus the side drawer. Reversed by Ethan 2026-12-22. Home is not a destination.
 
 ## Priority order (each turn — top Ready item that fits)
 
@@ -19,7 +19,7 @@ North star: dark quiet stage; **assistant text is the hero**; chrome disappears;
 3. **One-row header** — back · title+model subtitle · one menu
 4. **Strip background + borders** — flat stage; widen surface steps; delete drifting art; drop hairline-everywhere
 5. **Swipeable sheets** — grab handle + dismiss gesture on BaseSheet
-6. **Side drawer — kill bottom tabs** (LOCKED 2026-09-24: conversation screen + drawer for chats/bots/Activity/Tools/Gate; Home is not a tab)
+6. **Side drawer** (2026-09-24; bottom tabs came back 2026-12-22: conversation screen + drawer for chats/bots/Activity/Tools/Gate; Home is not a tab)
 7. Residuals: plain-language copy, secondary text AA (`#8A8F98`), avatar≠status mint, Regular 400 body, 150–250ms fade+rise motion
 
 ## Explicit non-goals / forbidden

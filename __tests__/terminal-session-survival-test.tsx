@@ -5,6 +5,7 @@ import { TerminalScreen } from '@/components/terminal/terminal-screen';
 import { useGateway } from '@/context/gateway-provider';
 import { openTerminalSession, sendTerminalInput } from '@/lib/terminal/client';
 
+jest.mock('@/components/nav/tab-bar', () => ({ TabBar: () => null }));
 jest.mock('react-native-reanimated', () => ({
   Easing: { bezier: () => (value: number) => value, elastic: () => (value: number) => value },
 }));

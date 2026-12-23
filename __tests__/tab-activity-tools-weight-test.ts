@@ -18,7 +18,7 @@ const readCommandChip = () => readSource(['src', 'components', 'terminal', 'comm
 
 /**
  * Contract test for Activity + Tools weight after the side-drawer IA:
- * no bottom tab bar chrome to tint; Activity and Tools screens still inherit
+ * the tab bar tints itself; Activity and Tools screens still inherit
  * the flat cool stage — brand violet at rest, never glass tiers or gold.
  */
 describe('Activity and Tools carry quieter weight than Chat', () => {

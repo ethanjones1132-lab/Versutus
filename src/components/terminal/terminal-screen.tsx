@@ -38,6 +38,7 @@ import {
 } from '@/lib/gateway/dashboard';
 import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
 import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
+import { TabBar } from '@/components/nav/tab-bar';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { appendTerminalChunk, type TerminalLine } from '@/lib/terminal/output';
 import { ansiPlainText } from '@/lib/terminal/ansi';
@@ -352,6 +353,7 @@ export function TerminalScreen() {
           onConnect={() => void retryAutoConnect()}
           onGateways={() => router.push('/gateway/setup')}
         />
+        <TabBar active="tools" />
       </Screen>
     );
   }
@@ -577,6 +579,7 @@ export function TerminalScreen() {
         />
       )}
 
+      <TabBar active="tools" />
       <CommandLogSheet visible={logSheetVisible} log={commandLog} onClose={() => setLogSheetVisible(false)} />
     </Screen>
   );

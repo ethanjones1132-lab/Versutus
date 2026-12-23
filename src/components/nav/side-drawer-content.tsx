@@ -524,7 +524,7 @@ const DrawerFooter = memo(function DrawerFooter({
  * Side drawer IA per CHARTER / visual-direction (LOCKED): chats, Activity,
  * Tools, settings entry, and a thin Gate/connect status. Home is not a
  * co-equal destination — Gate status here opens its retained controls under
- * Gateways settings. Zero bottom tabs.
+ * Gateways settings. The bottom tabs (tab-bar.tsx) sit beside it, not instead.
  *
  * Nocturne adds the team: the Bots the operator talks to are one tap from
  * anywhere, the way a messages app keeps your people in its sidebar.

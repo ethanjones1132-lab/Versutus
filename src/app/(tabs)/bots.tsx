@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import { BotSheets, type BotSheetsHandle } from '@/components/bots/bot-sheets';
 import { ChatRoster } from '@/components/chat/chat-roster';
 import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
+import { TabBar } from '@/components/nav/tab-bar';
 import { AppHeader, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useBotRoster } from '@/context/bot-roster-provider';
@@ -64,6 +65,7 @@ export default function BotsScreen() {
         canHostGroups={canHostGroups}
         onRefresh={connected ? () => refresh().then(() => undefined) : undefined}
       />
+      <TabBar active="bots" />
       <BotSheets ref={sheets} onOpenBot={openBotChat} onOpenGroup={openGroup} />
     </Screen>
   );

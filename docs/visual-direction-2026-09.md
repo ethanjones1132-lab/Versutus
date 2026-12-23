@@ -54,7 +54,7 @@ A dark, quiet stage where the **assistant’s words** are the hero. Chrome disap
 3. **One-row header**
 4. **Strip stage noise + most borders**; widen surface steps
 5. **Swipeable sheets**
-6. Then human decides: **kill bottom tabs → side drawer** (item still open)
+6. Then human decides: **kill bottom tabs → side drawer** (decided, then reversed: see Navigation)
 7. Plain-language pass + dim-text AA + avatar/status de-clash + motion/type weights
 
 ## Explicit non-goals / forbidden
@@ -64,16 +64,16 @@ A dark, quiet stage where the **assistant’s words** are the hero. Chrome disap
 - Honesty-only / ErrorCard-only unless ship-blocker
 - Weakening the verify gate
 - Using gold until it is visually distinct from warning amber
-- Bottom tabs as the end state (migration shim only; drawer is locked)
+- Platform tab bars (`NativeTabs`); the bar is our own
 
-## Navigation (LOCKED 2026-09-24 ~21:51 ET)
+## Navigation (LOCKED 2026-09-24, amended 2026-12-22)
 
-**Kill bottom tabs. Side drawer only** (Claude / ChatGPT style).
+Four bottom tabs (Chat, Bots, Activity, Tools) drawn by our own bar, plus the side drawer. Reversed by Ethan 2026-12-22.
 
 - One conversation screen is the product surface.
 - Drawer holds chats, agents/bots, Activity, Tools/settings entry, Gate/connect status.
 - Home is not a tab and not a co-equal product — thin Gate/status lives in the drawer (or Chat chrome), never a bottom destination.
-- Tab bar code may remain temporarily only as a migration shim; shipping end-state is **zero bottom tabs**.
+- The bar is hidden inside a conversation and while the keyboard is up.
 
 ## Still open (human)
 

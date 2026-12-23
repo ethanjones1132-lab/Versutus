@@ -19,13 +19,13 @@ const readTerminal = () => readSource(['src', 'components', 'terminal', 'termina
 const readDrawerContent = () => readSource(['src', 'components', 'nav', 'side-drawer-content.tsx']);
 
 /**
- * Contract test for the side-drawer IA (CHARTER / visual-direction LOCKED
- * 2026-09-24): Chat is the root land, NativeTabs are gone, the drawer holds
+ * Contract test for navigation (CHARTER / visual-direction, amended
+ * 2026-12-22): Chat is the root land, the bottom tabs are our own bar, the drawer holds
  * chats/Activity/Tools/settings + thin Gate status, and deep links to the
  * former tab destinations stay named. `/home` is a compatibility redirect,
  * not a user-facing destination.
  */
-describe('Side drawer IA — Chat root, zero bottom tabs', () => {
+describe('Navigation — Chat root, our own tabs, side drawer', () => {
   test('the index route hands / to Chat instead of the old dashboard', () => {
     const src = readRootLand();
     expect(src).toContain("from 'expo-router'");
@@ -47,7 +47,7 @@ describe('Side drawer IA — Chat root, zero bottom tabs', () => {
     expect(setup).toContain('<GatewayStatusSection');
   });
 
-  test('the (tabs) layout is a Drawer with zero NativeTabs', () => {
+  test('the (tabs) layout is a Drawer, with no platform tab bar', () => {
     const src = readTabsLayout();
     expect(src).toContain("from 'expo-router/drawer'");
     expect(src).toContain('<Drawer');
@@ -59,7 +59,7 @@ describe('Side drawer IA — Chat root, zero bottom tabs', () => {
 
   test('drawer keeps Chat/Activity/Tools and hides the legacy /home route', () => {
     const src = readTabsLayout();
-    for (const name of ['chat', 'activity', 'terminal', 'home']) {
+    for (const name of ['chat', 'bots', 'activity', 'terminal', 'home']) {
       expect(src).toContain(`name="${name}"`);
     }
     // `/home` remains registered only so legacy links can redirect to Chat.

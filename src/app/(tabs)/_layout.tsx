@@ -12,10 +12,10 @@ import { BotRosterProvider } from '@/context/bot-roster-provider';
 const renderDrawerContent = (props: DrawerContentComponentProps) => <SideDrawerContent {...props} />;
 
 /**
- * Navigation IA per docs/visual-direction-2026-09.md + CHARTER (LOCKED
- * 2026-09-24): side drawer, **zero** bottom tabs. Chat is the product
- * surface; Activity, Tools, settings, and a thin Gate/connect status live in
- * the drawer. `/home` is retained only as a legacy redirect to Chat.
+ * Navigation per docs/visual-direction-2026-09.md + CHARTER: four bottom tabs
+ * (Chat, Bots, Activity, Tools), drawn by our own TabBar inside each screen,
+ * and the side drawer over them. The drawer stays the navigator, so it slides
+ * over the bar. `/home` is retained only as a legacy redirect to Chat.
  *
  * The `(tabs)` group name is historical — Expo Router group folders do not
  * affect URLs, so `/chat`, `/activity`, and `/terminal` keep working.

@@ -1,5 +1,5 @@
 /**
- * Safe-area edges for a Screen under the side-drawer IA (zero bottom tabs).
+ * Safe-area edges for a Screen under the side drawer and the bottom tabs.
  *
  * `hasDock` means the screen owns a bottom chrome of its own (composer,
  * sticky dock). Those screens need Screen's bottom edge so the chrome clears

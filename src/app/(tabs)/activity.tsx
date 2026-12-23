@@ -1,4 +1,5 @@
 import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
+import { TabBar } from '@/components/nav/tab-bar';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Platform, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -148,6 +149,7 @@ export default function ActivityScreen() {
         ) : null}
       </View>
       </ScrollView>
+      <TabBar active="activity" />
     </Screen>
   );
 }

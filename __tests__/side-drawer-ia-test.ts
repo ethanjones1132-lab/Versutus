@@ -16,7 +16,7 @@ const exists = (rel: string[]) =>
   nodeFs.existsSync([__dirname, '..', ...rel].join(SEP));
 
 /**
- * Structural end-state for S6: zero bottom tabs, side drawer owns IA,
+ * Structural end-state: our own bottom tabs beside the side drawer,
  * Chat header opens the drawer on the roster, and Screen owns the bottom
  * safe-area edge now that NativeTabs is gone.
  */
@@ -45,6 +45,15 @@ describe('S6 side drawer structural end-state', () => {
     const drawer = readSource(['src', 'components', 'nav', 'side-drawer-content.tsx']);
     expect(drawer).toContain("presses['/gateway/setup']()");
     expect(drawer).not.toContain("go('/home')");
+  });
+
+  test('each main screen mounts the tab bar, and Chat only outside a conversation', () => {
+    expect(readSource(['src', 'app', '(tabs)', 'bots.tsx'])).toContain('<TabBar active="bots"');
+    expect(readSource(['src', 'app', '(tabs)', 'activity.tsx'])).toContain('<TabBar active="activity"');
+    expect(readSource(['src', 'components', 'terminal', 'terminal-screen.tsx'])).toContain('<TabBar active="tools"');
+    expect(readSource(['src', 'components', 'chat', 'chat-screen.tsx'])).toContain(
+      "{surface.kind === 'roster' ? <TabBar active=\"chat\"",
+    );
   });
 
   test('top-level screens and Gateway status respect the bottom safe area', () => {

@@ -7,6 +7,7 @@ import BotsScreen from '@/app/(tabs)/bots';
 import type { ChatRosterProps } from '@/components/chat/chat-roster';
 
 const mockNavigate = jest.fn();
+jest.mock('@/components/nav/tab-bar', () => ({ TabBar: () => null }));
 jest.mock('expo-router', () => ({
   useRouter: () => ({ navigate: mockNavigate, push: jest.fn() }),
   useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
