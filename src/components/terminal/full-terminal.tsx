@@ -104,6 +104,7 @@ export type FullTerminalProps = {
   /** The size the view can show, in cells. */
   onResize: (cols: number, rows: number) => void;
   /** Rows that scrolled off the top, oldest first. */
+  offer?: React.ReactNode;
   loadHistory?: () => Promise<ScreenRun[][]>;
 };
 
@@ -111,7 +112,7 @@ export type FullTerminalProps = {
  * A real terminal: the PC's screen drawn cell for cell, a hidden field that
  * takes the phone keyboard, and a key bar for the keys a phone keyboard lacks.
  */
-export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory }: FullTerminalProps) {
+export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory, offer }: FullTerminalProps) {
   const tokens = useTokens();
   const inputRef = useRef<TextFieldHandle>(null);
   const [fieldText, setFieldText] = useState(KEY_SENTINEL);
@@ -230,6 +231,7 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory 
         accessibilityLabel="Terminal keyboard input"
       />
 
+      {offer}
       <ScrollView horizontal style={styles.keyBarScroll} keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.keyBar}>
         {loadHistory && !screen.alt ? (
           <Pressable style={[styles.key, { borderColor: tokens.border }]} onPress={() => void showHistory()} accessibilityRole="button" accessibilityLabel={history ? 'Hide earlier output' : 'Show earlier output'}>

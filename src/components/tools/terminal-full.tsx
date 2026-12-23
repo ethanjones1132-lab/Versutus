@@ -15,10 +15,11 @@ import { ansiPlainText } from '@/lib/terminal/ansi';
 import { rowText } from '@/lib/terminal/screen';
 import { terminalKeyboardBehavior } from '@/lib/terminal/keyboard-behavior';
 import { haptics } from '@/lib/haptics';
+import { createTypedCommand, type Echo } from '@/lib/terminal/typed-command';
 import type { Origin } from './terminal-card';
 const HISTORY_LIMIT = 40;
 
-export function TerminalFull({from, onClose}: {from: Origin; onClose:()=>void}) {
+export function TerminalFull({from, onClose, onMake}: {from: Origin; onClose:()=>void; onMake?:(line:Echo)=>void}) {
   const { status } = useGateway();
   const tokens = useTokens();
   const reduced = useReducedMotion();
@@ -37,6 +38,15 @@ export function TerminalFull({from, onClose}: {from: Origin; onClose:()=>void}) 
   const { open: openShell, send: sendKeys, resize: resizeShell, history: loadShellHistory, screen, lines: terminalLines } = shell;
   const shellKind = shell.mode;
   const terminalConnected = shell.phase === 'live' && status === 'connected';
+  const [tracker] = useState(createTypedCommand);
+  const [offer, setOffer] = useState<Echo|null>(null);
+  useEffect(()=>{
+    if (!terminalConnected) tracker.clear();
+    else tracker.screen(screen);
+    const next=tracker.last();
+    const frame=requestAnimationFrame(()=>setOffer(next));
+    return ()=>cancelAnimationFrame(frame);
+  },[tracker,terminalConnected,screen]);
   const errorText = shell.error ?? shell.endedNote;
   const startTerminal = useCallback(() => openShell(initialTerminalSize()), [openShell]);
   const shown = useRef(false);
@@ -172,7 +182,15 @@ export function TerminalFull({from, onClose}: {from: Origin; onClose:()=>void}) 
               <FullTerminal
                 screen={screen}
                 connected={terminalConnected}
-                onKeys={(data)=>{ setTyped(true); void sendKeys(data); }}
+                offer={offer && onMake && <Button variant="ghost" label={'Make a button from ‘'+offer.command+'’'} onPress={()=>onMake(offer)} />}
+                onKeys={(data)=>{
+                  setTyped(true);
+                  tracker.keys(data,screen);
+                  void sendKeys(data).then(sent=>{
+                    if (!sent) tracker.clear();
+                    setOffer(tracker.last());
+                  });
+                }}
                 onResize={resizeShell}
                 loadHistory={loadShellHistory}
               />
