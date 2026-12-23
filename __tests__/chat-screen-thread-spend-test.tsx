@@ -15,6 +15,7 @@ import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatScreen } from '@/components/chat/chat-screen';
+import { BotRosterProvider } from '@/context/bot-roster-provider';
 import type { PublicBot } from '@/lib/gateway/bots';
 import type { BotGroupRoom } from '@/lib/gateway/groups';
 import {
@@ -291,7 +292,7 @@ let renderer: ReactTestRenderer | null = null;
 async function mount(patch: Record<string, unknown> = {}) {
   mockEnv.gateway = gatewayEnv(patch);
   await act(async () => {
-    renderer = create(createElement(ChatScreen));
+    renderer = create(createElement(BotRosterProvider, null, createElement(ChatScreen)));
   });
   await settle();
 }
@@ -301,7 +302,7 @@ async function mount(patch: Record<string, unknown> = {}) {
 async function redraw(patch: Record<string, unknown>) {
   mockEnv.gateway = { ...mockEnv.gateway, ...patch };
   await act(async () => {
-    renderer?.update(createElement(ChatScreen));
+    renderer?.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
   });
   await settle();
 }

@@ -196,6 +196,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { Platform } from 'react-native';
 
 import { ChatScreen } from '@/components/chat/chat-screen';
+import { BotRosterProvider } from '@/context/bot-roster-provider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { saveAppSettings } from '@/lib/settings/app-settings';
 import { HANDSFREE_CONSENT_STORAGE_KEY } from '@/lib/voice/handsfree-start-reason';
@@ -315,7 +316,7 @@ async function settle(rounds = 8, ms = 1): Promise<void> {
 
 async function mount(): Promise<void> {
   await act(async () => {
-    renderer = create(createElement(ChatScreen), {
+    renderer = create(createElement(BotRosterProvider, null, createElement(ChatScreen)), {
       createNodeMock: () => ({
         scrollToEnd: jest.fn(),
         scrollToIndex: jest.fn(),

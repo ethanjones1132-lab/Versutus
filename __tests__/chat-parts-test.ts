@@ -256,13 +256,13 @@ describe('a denied photo-library permission is never a silent no-op', () => {
 
 describe('a refused export handoff is never a silent no-op', () => {
   it('the export awaits the share result instead of discarding it', () => {
-    const screen = readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
+    const screen = readSource(['src', 'components', 'bots', 'bot-sheets.tsx']);
     expect(screen).not.toContain('void shareBotHandoff(');
     expect(screen).toMatch(/await shareBotHandoff\(/);
   });
 
   it('a false answer records the refusal line and a new attempt clears the old one', () => {
-    const screen = readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
+    const screen = readSource(['src', 'components', 'bots', 'bot-sheets.tsx']);
     expect(screen).toContain('setHandoffShareNotice(shareRefusalCopy())');
     expect(screen).toMatch(
       /const handleExportBot = useCallback\([\s\S]{0,200}?setHandoffShareNotice\(undefined\)/,
@@ -270,7 +270,7 @@ describe('a refused export handoff is never a silent no-op', () => {
   });
 
   it('the notice is threaded to the detail sheet and rendered under the export row', () => {
-    const screen = readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
+    const screen = readSource(['src', 'components', 'bots', 'bot-sheets.tsx']);
     expect(screen).toContain('exportNotice={handoffShareNotice}');
     const sheet = readSource(['src', 'components', 'chat', 'bot-detail-sheet.tsx']);
     expect(sheet).toMatch(/\{onExport && exportNotice \?/);
@@ -278,23 +278,27 @@ describe('a refused export handoff is never a silent no-op', () => {
   });
 
   it('closing the sheet clears the notice so a later Bot never inherits it', () => {
-    const screen = readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
+    const screen = readSource(['src', 'components', 'bots', 'bot-sheets.tsx']);
     expect(screen).toMatch(
       /onClose=\{\(\) => \{[\s\S]{0,120}?setDetailBot\(null\);[\s\S]{0,120}?setHandoffShareNotice\(undefined\)/,
     );
   });
 
   it('keep-working: the payload and readiness gate are untouched', () => {
-    const screen = readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
+    const screen = readSource(['src', 'components', 'bots', 'bot-sheets.tsx']);
     expect(screen).toContain(
-      'skills: skillsState.botId === bot.id ? skillsState.skills : []',
+      'skills: known?.skills ?? [],',
     );
     expect(screen).toContain(
-      'routines: routineState.botId === bot.id ? routineState.jobs : []',
+      'routines: known?.routines ?? [],',
     );
     expect(screen).toContain(
       'onExport={detailBot && handoffShareReady ? handleExportBot : undefined}',
     );
+    // Another Bot's skills or routines never leak into this one's packet.
+    const chat = readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
+    expect(chat).toContain('skills: skillsState.botId === botId ? skillsState.skills : []');
+    expect(chat).toContain('routines: routineState.botId === botId ? routineState.jobs : []');
     expect(screen).toContain('shareRefusalCopy()');
   });
 });

@@ -15,7 +15,7 @@ const SHEET = readFileSync(
   'utf8',
 );
 const SCREEN = readFileSync(
-  join(__dirname, '..', 'src', 'components', 'chat', 'chat-screen.tsx'),
+  join(__dirname, '..', 'src', 'components', 'bots', 'bot-sheets.tsx'),
   'utf8',
 );
 
@@ -110,7 +110,7 @@ describe('the New Agent sheet', () => {
     expect(SHEET).toContain('backendId: activeRuntime.id');
   });
 
-  test('the chat screen builds the runtimes from the unscoped catalogue and aims an edit at the owner', () => {
+  test('the Bot sheets build the runtimes from the unscoped catalogue and aim an edit at the owner', () => {
     expect(SCREEN).toContain('botRuntimes(backends, modelCatalog as Record<string, unknown>[])');
     const open = SCREEN.indexOf('<NewAgentSheet');
     const element = SCREEN.slice(open, SCREEN.indexOf('/>', open));

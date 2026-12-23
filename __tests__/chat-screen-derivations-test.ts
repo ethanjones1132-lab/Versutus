@@ -29,9 +29,9 @@ describe('chat-screen session and model derivations', () => {
     // are now computed once into a stable `modelRows` and passed by identity.
     expect(screen).not.toMatch(/models=\{\s*modelCatalog\.map\(/);
     // The catalog is still mapped, but inside a useMemo keyed by `modelCatalog` —
-    // after `visibleModelRows` has dropped the rows the Gate hid.
+    // after `catalogueRows` has dropped the rows the Gate hid.
     expect(screen).toMatch(/const modelRows = useMemo\(/);
-    expect(screen).toMatch(/visibleModelRows\(modelCatalog, threadModel\)\.map\(/);
+    expect(screen).toMatch(/catalogueRows\(modelCatalog, threadModel, /);
     // The rows are scoped to the selected backend, so the key carries it too —
     // plus the model locks the 2026-09-16 turn-failure feature reads, and the
     // pinned model, because a row the Gate hid is still this thread's row.

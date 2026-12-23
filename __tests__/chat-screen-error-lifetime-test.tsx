@@ -208,6 +208,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { FlatList } from 'react-native';
 
 import { ChatScreen } from '@/components/chat/chat-screen';
+import { BotRosterProvider } from '@/context/bot-roster-provider';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -344,7 +345,7 @@ async function settle(rounds = 6, ms = 1): Promise<void> {
 
 async function mount(): Promise<void> {
   await act(async () => {
-    renderer = create(createElement(ChatScreen), {
+    renderer = create(createElement(BotRosterProvider, null, createElement(ChatScreen)), {
       // react-test-renderer leaves every ref null unless the tree is told what a
       // host object is; the transcript list keeps its scrolling methods on its ref.
       createNodeMock: () => {
@@ -588,7 +589,7 @@ describe('ERROR-2 — a replacement error gets its own 12 seconds', () => {
     // the same stable `onDismiss` (the provider writes `lastError` directly).
     mockGateway.lastError = SECOND;
     await act(async () => {
-      renderer.update(createElement(ChatScreen));
+      renderer.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
     });
     await settle();
     // The banner on screen is now the SECOND error's, not the first one's.

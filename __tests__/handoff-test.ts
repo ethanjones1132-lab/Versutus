@@ -152,7 +152,7 @@ describe('the export is wired behind a share sheet', () => {
     expect(sheet).toContain('onExport');
     expect(sheet).toContain('Export handoff');
 
-    const screen = readSource('src', 'components', 'chat', 'chat-screen.tsx');
+    const screen = readSource('src', 'components', 'bots', 'bot-sheets.tsx');
     expect(screen).toContain('shareBotHandoff(');
     expect(screen).toContain(
       'onExport={detailBot && handoffShareReady ? handleExportBot : undefined}',

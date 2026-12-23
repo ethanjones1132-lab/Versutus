@@ -208,6 +208,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { FlatList } from 'react-native';
 
 import { ChatScreen } from '@/components/chat/chat-screen';
+import { BotRosterProvider } from '@/context/bot-roster-provider';
 import { MarkdownImageProvider } from '@/components/chat/markdown/markdown-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -345,7 +346,7 @@ async function settle(rounds = 6, ms = 1): Promise<void> {
 
 async function mount(): Promise<void> {
   await act(async () => {
-    renderer = create(createElement(ChatScreen), {
+    renderer = create(createElement(BotRosterProvider, null, createElement(ChatScreen)), {
       // react-test-renderer leaves every ref null unless the tree is told what a
       // host object is; the transcript list keeps its scrolling methods on its ref.
       createNodeMock: () => {

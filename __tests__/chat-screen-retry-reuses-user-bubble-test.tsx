@@ -198,6 +198,7 @@ jest.mock('@/context/handsfree-voice-provider', () => ({
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatScreen } from '@/components/chat/chat-screen';
+import { BotRosterProvider } from '@/context/bot-roster-provider';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -345,7 +346,7 @@ async function settle(rounds = 6, ms = 1): Promise<void> {
 
 async function mount(): Promise<void> {
   await act(async () => {
-    renderer = create(createElement(ChatScreen), {
+    renderer = create(createElement(BotRosterProvider, null, createElement(ChatScreen)), {
       createNodeMock: () => ({
         scrollToEnd: jest.fn(),
         scrollToIndex: jest.fn(),
@@ -374,7 +375,7 @@ async function openConfigurableThread(): Promise<void> {
 /** Re-render from the provider's own state, as a provider update would. */
 async function providerRender(): Promise<void> {
   await act(async () => {
-    renderer.update(createElement(ChatScreen));
+    renderer.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
   });
   await settle();
 }

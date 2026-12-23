@@ -3,7 +3,7 @@ import {
   rosterRowsAfterRead,
   rosterRowsForGateway,
   rosterRowsFromCache,
-} from '@/components/chat/chat-screen';
+} from '@/lib/gateway/roster-rows';
 import { type PublicBot, type RosterRow } from '@/lib/gateway/bots';
 import { applyRosterRead } from '@/lib/gateway/roster-read';
 
@@ -102,8 +102,8 @@ const nodeFs = jest.requireActual('fs') as {
   readFileSync(path: string, encoding: string): string;
 };
 
-const chatScreen = nodeFs
-  .readFileSync([__dirname, '..', 'src', 'components', 'chat', 'chat-screen.tsx'].join(SEP), 'utf8')
+const provider = nodeFs
+  .readFileSync([__dirname, '..', 'src', 'context', 'bot-roster-provider.tsx'].join(SEP), 'utf8')
   .replace(/\r\n/g, '\n');
 
 const BOTS: PublicBot[] = [
@@ -224,19 +224,19 @@ describe('rows belong to the gateway they came from', () => {
   });
 });
 
-describe('chat-screen wires the roster that way', () => {
+describe('the roster provider reads it that way', () => {
   test('the mount path paints the cached roster before it reads', () => {
-    expect(chatScreen).toContain("import { readCached, writeCached } from '@/lib/cache/swr-store';");
-    const paint = chatScreen.match(
-      /void readCached<PublicBot\[\]>\('roster', gatewayId, 'bots'\)[\s\S]*?\n  \}, \[surface\.kind, activeGateway\?\.id\]\);/,
+    expect(provider).toContain("import { readCached, writeCached } from '@/lib/cache/swr-store';");
+    const paint = provider.match(
+      /void readCached<PublicBot\[\]>\('roster', gatewayId, 'bots'\)[\s\S]*?\n  \}, \[activeGateway\?\.id\]\);/,
     )?.[0];
     expect(paint).toBeDefined();
-    // The effect it lives in is gated on the roster surface and a gateway.
-    const effect = chatScreen.match(
-      /const gatewayId = activeGateway\?\.id;\s*\n    if \(surface\.kind !== 'roster' \|\| !gatewayId\) return;[\s\S]*?void readCached<PublicBot\[\]>\('roster', gatewayId, 'bots'\)[\s\S]*?\n  \}, \[surface\.kind, activeGateway\?\.id\]\);/,
+    // The effect it lives in is gated on a gateway.
+    const effect = provider.match(
+      /const gatewayId = activeGateway\?\.id;\s*\n    if \(!gatewayId\) return;[\s\S]*?void readCached<PublicBot\[\]>\('roster', gatewayId, 'bots'\)[\s\S]*?\n  \}, \[activeGateway\?\.id\]\);/,
     )?.[0];
     expect(effect).toBeDefined();
-    expect(effect).toContain('if (surface.kind !== \'roster\' || !gatewayId) return;');
+    expect(effect).toContain('if (!gatewayId) return;');
     // Cached rows clear the loading flag: the screen is showing, not waiting.
     expect(paint).toContain('setRosterLoading(false);');
     // Which gateway the rows came from is carried into the paint and the fold,
@@ -270,13 +270,13 @@ describe('chat-screen wires the roster that way', () => {
     // The cached paint and the read that can beat it live in different effects,
     // so the flag has to be a ref shared by both, set by every read that really
     // answers — not just the mount one.
-    expect(chatScreen).toContain('const rosterAnsweredRef = useRef<string | undefined>(undefined);');
-    const stamps = chatScreen.match(/rosterAnsweredRef\.current = (gatewayId|activeGateway\.id);/g) ?? [];
-    expect(stamps).toHaveLength(3);
+    expect(provider).toContain('const rosterAnsweredRef = useRef<string | undefined>(undefined);');
+    const stamps = provider.match(/rosterAnsweredRef\.current = gatewayId;/g) ?? [];
+    expect(stamps).toHaveLength(2);
   });
 
   test('the rows are re-keyed when the active gateway changes', () => {
-    const rekey = chatScreen.match(
+    const rekey = provider.match(
       /const rosterRowsGatewayRef = useRef<string \| undefined>\(undefined\);[\s\S]*?\n  \}, \[activeGateway\?\.id\]\);/,
     )?.[0];
     expect(rekey).toBeDefined();
@@ -297,37 +297,34 @@ describe('chat-screen wires the roster that way', () => {
   });
 
   test('the mount read never collapses a good roster to the navigation row', () => {
-    expect(chatScreen).not.toContain('setRosterRows([{ kind: \'configurable\' }])');
-    const failure = chatScreen.match(/\.catch\(\(error: unknown\) => \{\s*if \(cancelled\) return;[\s\S]*?\}\);\s*\n    return \(\) => \{/)?.[0];
+    expect(provider).not.toContain('setRosterRows([{ kind: \'configurable\' }])');
+    const failure = provider.match(/\.catch\(\(error: unknown\) => \{\s*if \(cancelled\) return;[\s\S]*?\}\);\s*\n    return \(\) => \{/)?.[0];
     expect(failure).toBeDefined();
     expect(failure).toContain('rosterRowsAfterRead(previous, previousGatewayId, gatewayId, { ok: false })');
     expect(failure).toContain('setRosterError(');
   });
 
   test('a good read becomes the copy whoever asked for it, create included', () => {
-    const success = chatScreen.match(/\.then\(\(bots\) => \{[\s\S]*?\}\)\s*\n      \.catch\(/)?.[0];
+    const success = provider.match(/\.then\(\(bots\) => \{[\s\S]*?\}\)\s*\n      \.catch\(/)?.[0];
     expect(success).toBeDefined();
     expect(success).toContain('setRosterRows(buildRoster(bots));');
     expect(success).toContain('setRosterError(undefined);');
     expect(success).toContain("writeCached('roster', gatewayId, 'bots', bots)");
     // The create/edit path reads the roster too; a cold start after a create
-    // must not come back without the Bot that was just made. The read there is
-    // guarded (a refused one names itself on the roster — BOT-3), so the shape
-    // this pins is `listBots()` under a handler, not a bare await.
-    const created = chatScreen.match(
-      /const bots = await listBots\(\)[\s\S]*?if \(!target && bot\.routable\)/,
-    )?.[0];
-    expect(created).toBeDefined();
-    expect(created).toContain("writeCached('roster', activeGateway.id, 'bots', bots)");
-    // And it folds through the gateway key like every other roster read, so a
-    // create's answer cannot paint under a gateway the operator has left (V-1).
-    expect(created).toContain('rosterRowsAfterRead(previous, rosterRowsGatewayRef.current, activeGateway.id, {');
+    // must not come back without the Bot that was just made. It asks
+    // for the shared refresh, which writes the copy, keys the answer to its
+    // gateway (V-1) and names a refusal on the roster (BOT-3).
+    const sheets = nodeFs.readFileSync(
+      [__dirname, '..', 'src', 'components', 'bots', 'bot-sheets.tsx'].join(SEP),
+      'utf8',
+    );
+    expect(sheets).toMatch(/if \(!\(await refresh\(\)\)\) return;\s*if \(!target && bot\.routable\)/);
   });
 
   test('a status flip inside 20s does not re-read; an explicit refresh always does', () => {
-    expect(chatScreen).toContain('const ROSTER_REVALIDATE_MS = 20_000;');
-    expect(chatScreen).toContain('const rosterReadAtRef = useRef<{ gatewayId: string; at: number } | null>(null);');
-    const revalidate = chatScreen.match(
+    expect(provider).toContain('const ROSTER_REVALIDATE_MS = 20_000;');
+    expect(provider).toContain('const rosterReadAtRef = useRef<{ gatewayId: string; at: number } | null>(null);');
+    const revalidate = provider.match(
       /const lastRead = rosterReadAtRef\.current;[\s\S]*?rosterReadAtRef\.current = \{ gatewayId, at: Date\.now\(\) \};/,
     )?.[0];
     expect(revalidate).toBeDefined();
@@ -336,7 +333,7 @@ describe('chat-screen wires the roster that way', () => {
     );
     // Pull-to-refresh is a deliberate read: it is not behind the throttle, and it
     // folds through the same gateway key.
-    const refresh = chatScreen.match(/const refreshRoster = useCallback\([\s\S]*?\n  \}, \[listBots, refreshGroups, activeGateway\?\.id\]\);/)?.[0];
+    const refresh = provider.match(/const refresh = useCallback\([\s\S]*?\n  \}, \[listBots, refreshGroups, activeGateway\?\.id\]\);/)?.[0];
     expect(refresh).toBeDefined();
     expect(refresh).toContain('listBots()');
     expect(refresh).toContain('rosterReadAtRef.current = { gatewayId, at: Date.now() };');
@@ -347,7 +344,9 @@ describe('chat-screen wires the roster that way', () => {
   test('the roster still hands the empty-state verdict the same loading flag', () => {
     // The roster distinguishes "not read yet" from "read and empty"; the
     // cached paint must not make a connected gateway look unread forever.
-    expect(chatScreen).toMatch(/loading=\{rosterLoading && status === 'connected'\}/);
-    expect(chatScreen).toMatch(/error=\{rosterError\}/);
+    const page = nodeFs.readFileSync([__dirname, '..', 'src', 'app', '(tabs)', 'bots.tsx'].join(SEP), 'utf8');
+    expect(page).toContain("const connected = status === 'connected';");
+    expect(page).toContain('loading={loading && connected}');
+    expect(page).toContain('error={error}');
   });
 });

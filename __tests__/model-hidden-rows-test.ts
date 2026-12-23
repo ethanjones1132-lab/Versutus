@@ -147,16 +147,15 @@ describe('the repair never falls back onto a hidden row', () => {
 
 describe('the chat screen wiring', () => {
   const nodeFs = jest.requireActual('fs') as { readFileSync(path: string, encoding: string): string };
-  const screen = nodeFs.readFileSync(
-    [__dirname, '..', 'src', 'components', 'chat', 'chat-screen.tsx'].join(
-      __dirname.includes('\\') ? '\\' : '/',
-    ),
-    'utf8',
-  );
+  const read = (...rel: string[]) =>
+    nodeFs.readFileSync([__dirname, '..', 'src', ...rel].join(__dirname.includes('\\') ? '\\' : '/'), 'utf8');
+  const screen = read('components', 'chat', 'chat-screen.tsx');
+  const rows = read('lib', 'gateway', 'model-rows.ts');
 
   test('the picker rows are the curated ones, with the pinned model named', () => {
-    expect(screen).toMatch(
-      /visibleModelRows\(modelCatalog, threadModel\)\.map\(\(model: Record<string, unknown>\) => \(\{/,
+    expect(screen).toContain('catalogueRows(modelCatalog, threadModel, activeGateway?.modelLocks)');
+    expect(rows).toMatch(
+      /visibleModelRows\(catalog, threadModel\)\.map\(\(model: Record<string, unknown>\) => \(\{/,
     );
     expect(screen).toMatch(/\[modelCatalog, selectedBackendId, threadModel/);
   });
@@ -166,13 +165,13 @@ describe('the chat screen wiring', () => {
     // and that is the design that exists: no new component, no new field, and no
     // edit to the sheet. The Gate's `hiddenReason` becomes that `reason` when
     // this device recorded no turn failure of its own.
-    expect(screen).toMatch(
-      /modelLock: catalogueLock\(model, modelLockFor\(activeGateway\?\.modelLocks, String\(/,
+    expect(rows).toMatch(
+      /modelLock: catalogueLock\(model, modelLockFor\(locks, String\(/,
     );
-    expect(screen).toMatch(/const reason = typeof model\.hiddenReason === 'string'/);
+    expect(rows).toMatch(/const reason = typeof model\.hiddenReason === 'string'/);
     // Marked as the Gate's, so the sheet shows the Gate's reason and offers no
     // Clear this device cannot honour.
-    expect(screen).toMatch(
+    expect(rows).toMatch(
       /return \{\s*model: String\(model\.id[^}]*reason,\s*recordedAt: 0,\s*source: 'gate',?\s*\}/,
     );
   });
@@ -181,7 +180,7 @@ describe('the chat screen wiring', () => {
     // `modelCatalog` is never filtered on its own: the repair reads it by id,
     // and a row it cannot find condemns nothing but also fixes nothing.
     expect(screen).not.toMatch(/const modelCatalog = \w+\.filter\(/);
-    expect(screen).toMatch(/visibleModelRows\(modelCatalog, threadModel\)/);
+    expect(screen).toContain('catalogueRows(modelCatalog, threadModel');
   });
 });
 

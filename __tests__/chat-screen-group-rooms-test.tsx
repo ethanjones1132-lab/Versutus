@@ -17,6 +17,7 @@ import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatScreen } from '@/components/chat/chat-screen';
+import { BotRosterProvider } from '@/context/bot-roster-provider';
 import type { PublicBot } from '@/lib/gateway/bots';
 import {
   applyGroupRead,
@@ -293,7 +294,7 @@ let renderer: ReactTestRenderer | null = null;
 async function mount(patch: Record<string, unknown> = {}) {
   mockEnv.gateway = gatewayEnv(patch);
   await act(async () => {
-    renderer = create(createElement(ChatScreen));
+    renderer = create(createElement(BotRosterProvider, null, createElement(ChatScreen)));
   });
   await settle();
 }
@@ -303,7 +304,7 @@ async function mount(patch: Record<string, unknown> = {}) {
 async function redraw(patch: Record<string, unknown>) {
   mockEnv.gateway = { ...mockEnv.gateway, ...patch };
   await act(async () => {
-    renderer?.update(createElement(ChatScreen));
+    renderer?.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
   });
   await settle();
 }
@@ -551,13 +552,14 @@ describe('the room list across a gateway switch (GROUPS-4)', () => {
     expect(header()?.groupName).toBe('crew');
 
     // The gateway is switched from a sibling drawer screen while this screen
-    // stays mounted on the room.
+    // stays mounted on the room, and gateway B has not listed its own yet.
+    mockEnv.listGroups.mockReturnValue(new Promise(() => undefined));
     await redraw({ activeGateway: GATEWAY_B });
 
     // Gateway A's room is gone from here: no room name and no member ids in the
     // header, no room view, and nothing that would post that room id to gateway
     // B. What is left says the rooms could not be read, which is what an
-    // inventory for a gateway this screen has not asked yet really is.
+    // inventory that has not answered yet really is.
     expect(surface<OpenRoomProps>('GroupRoomView')).toBeUndefined();
     expect(header()?.groupName).toBeUndefined();
     expect(header()?.groupMemberIds).toBeUndefined();

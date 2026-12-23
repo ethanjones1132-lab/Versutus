@@ -14,7 +14,7 @@ const SHEET = readFileSync(
   'utf8',
 );
 const SCREEN = readFileSync(
-  join(__dirname, '..', 'src', 'components', 'chat', 'chat-screen.tsx'),
+  join(__dirname, '..', 'src', 'components', 'bots', 'bot-sheets.tsx'),
   'utf8',
 );
 
@@ -25,10 +25,9 @@ const CATALOG = [
 ];
 
 describe('the bot edit form pins a model from the catalogue', () => {
-  test('the sheet accepts a catalogue and the chat screen supplies the one it already has', () => {
+  test('the sheet accepts a catalogue and the Bot sheets supply the one the Gate serves', () => {
     expect(SHEET).toContain('models?: BotModelOption[]');
-    // Scope to the NewAgentSheet element: the screen renders more than one
-    // sheet that takes `models`, so a bare file-wide search cannot tell which
+    // Scope to the NewAgentSheet element: a later sheet may also take `models`, so a bare file-wide search cannot tell which
     // one got the catalogue and passes even when this sheet is left without.
     const open = SCREEN.indexOf('<NewAgentSheet');
     expect(open).toBeGreaterThan(-1);

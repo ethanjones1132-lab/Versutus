@@ -66,8 +66,8 @@ describe('bot detail soul retry', () => {
     expect(botSoulCopy(state)).toBe('The soul could not be read.');
   });
 
-  test('chat-screen wires the retry to the same bots.get re-read', () => {
-    const screen = readSource('src', 'components', 'chat', 'chat-screen.tsx');
+  test('the Bot sheets wire the retry to the same bots.get re-read', () => {
+    const screen = readSource('src', 'components', 'bots', 'bot-sheets.tsx');
     expect(screen).toContain('handleSoulRetry');
     expect(screen).toContain('onRetry={handleSoulRetry}');
     // The retry re-runs the detail effect's read: same method, same parse,

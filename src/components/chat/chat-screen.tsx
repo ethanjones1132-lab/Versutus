@@ -11,20 +11,15 @@ import Animated from 'react-native-reanimated';
 import { ApprovalSheet } from '@/components/chat/approval-sheet';
 import { BotChrome } from '@/components/chat/bot-chrome';
 import { BotPanelSheet } from '@/components/chat/bot-panel-sheet';
-import { LookStudioSheet } from '@/components/avatar/look-studio-sheet';
+import { BotSheets, type BotSheetsHandle } from '@/components/bots/bot-sheets';
 import { ThreadWelcome } from '@/components/chat/thread-welcome';
-import { BotDetailSheet } from '@/components/chat/bot-detail-sheet';
 import { ChatComposer } from '@/components/chat/chat-composer';
 import { QuestionCard, QuestionDock } from '@/components/chat/question-card';
 import { HandsfreeCallSheet } from '@/components/chat/handsfree-call-sheet';
 import { ChatRoster } from '@/components/chat/chat-roster';
 import { MarkdownImageProvider } from '@/components/chat/markdown/markdown-image';
-import { CreateGroupSheet } from '@/components/chat/create-group-sheet';
-import { GroupRoomActionSheet } from '@/components/chat/group-room-action-sheet';
 import { GroupRoomView } from '@/components/chat/group-room-view';
-import { NewAgentSheet } from '@/components/chat/new-agent-sheet';
 import { loadWorkspaceImage } from '@/lib/files/client';
-import { botRuntimes, runtimeForBot } from '@/lib/gateway/bot-runtimes';
 import { RoutinesPane } from '@/components/chat/routines-pane';
 import { SkillsPane } from '@/components/chat/skills-pane';
 import { ThreadSpendGlance } from '@/components/chat/thread-spend-glance';
@@ -44,12 +39,13 @@ import { SlashCommandPalette } from '@/components/chat/slash-command-palette';
 import { Button, Card, EmptyState, ErrorCard, Icon, PressableScale, Screen, Skeleton, Text, type IconName, type TextFieldHandle } from '@/components/ui';
 import { Motion, Radius, Spacing } from '@/constants/tokens';
 import { entering } from '@/lib/motion/presets';
+import { useBotRoster } from '@/context/bot-roster-provider';
 import { useChatSurface, useGateway } from '@/context/gateway-provider';
 import type { SendChatInputOutcome } from '@/context/gateway-provider';
 import type { SessionChanges } from '@/lib/gateway/manifest-client';
 import { useHandsfreeVoice } from '@/context/handsfree-voice-provider';
 import { describeGatewayError, errorBannerButton, humanizeGatewayError } from '@/lib/gateway/error-humanizer';
-import { modelLockFor, type ModelTurnLock } from '@/lib/gateway/run-failures';
+import { catalogueRows } from '@/lib/gateway/model-rows';
 import { useTokens } from '@/hooks/use-tokens';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { getSlashCommandSuggestions } from '@/lib/gateway/slash-commands';
@@ -72,34 +68,16 @@ import { openSessionById } from '@/lib/gateway/session-open-by-id';
 import type { ChatMessage, HermesSession } from '@/lib/gateway/types';
 import { botChromeCombined } from '@/lib/gateway/bot-chrome';
 import { composerFocusApplies } from '@/lib/gateway/composer-focus';
-import { applyRosterRead, type RosterRead } from '@/lib/gateway/roster-read';
-import { handoffShareAvailable, shareBotHandoff } from '@/lib/gateway/handoff-share';
-import { shareRefusalCopy } from '@/lib/gateway/transcript-export';
 import type { RoutineScope } from '@/lib/gateway/activity-feed';
 import {
-  applyBotSoulRead,
   botProfileFeatures,
   botRuntimeWritable,
-  botSoulReadFromUnknown,
-  botToEditInput,
-  buildBotUpdatePatch,
-  buildRoster,
-  EMPTY_BOT_SOUL,
-  type BotSoulState,
   type ChatSurface,
-  type PublicBot,
   type RosterRow,
 } from '@/lib/gateway/bots';
 import {
-  applyGroupRead,
-  applyGroupRoomKnown,
-  describeRoomError,
-  EMPTY_GROUPS,
   groupsListCopy,
   resolveOpenGroup,
-  rosterInventoryVerified,
-  type BotGroupRoom,
-  type GroupsState,
 } from '@/lib/gateway/groups';
 import {
   applyRoutineRead,
@@ -126,7 +104,6 @@ import {
   type SessionSpendRead,
   type SessionSpendState,
 } from '@/lib/gateway/session-analytics';
-import { readCached, writeCached } from '@/lib/cache/swr-store';
 import {
   applySkillsRead,
   EMPTY_SKILLS,
@@ -153,7 +130,7 @@ import {
   spokenDraftText,
 } from '@/lib/gateway/composer-draft';
 import { composeRequestApplies, composeRequestHoldCopy } from '@/lib/gateway/compose-request';
-import { effectiveModel, resolveSendModel, scopeModelsToBackend, visibleModelRows } from '@/lib/gateway/model-selection';
+import { effectiveModel, resolveSendModel, scopeModelsToBackend } from '@/lib/gateway/model-selection';
 import {
   chatAttachmentsFromPicker,
   chatFilesFromPicker,
@@ -324,70 +301,6 @@ function fileAttachmentRefusedCopy(refused: number): string {
 /** Said under the error banner when the clipboard would not take the details. */
 const CLIPBOARD_REFUSED_COPY =
   'The details could not be copied to the clipboard. The failure log in Diagnostics has them.';
-
-/**
- * How long the roster mount read counts for. The effect below re-runs whenever
- * `status` flips, and a reconnect storm (or a connect that settles twice) used
- * to re-read the whole roster each time. The cached copy paints in the gap, and
- * an explicit pull-to-refresh always reads.
- */
-const ROSTER_REVALIDATE_MS = 20_000;
-
-/**
- * The rows on screen belong to the gateway that produced them. "Keep the last
- * good rows" is only ever true WITHIN one gateway: a refused read on gateway B
- * must not leave gateway A's Bots on screen under B, and B's remembered copy
- * has to be free to paint over them. Any other gateway starts from the bare
- * navigation row, which claims nothing about the inventory.
- *
- * No active gateway is a DISCONNECT, not a switch: the same profile comes back
- * a moment later, and resetting on the way out threw away a good roster twice —
- * leaving the Bot's display name and pinned model to fall back to defaults.
- */
-export function rosterRowsForGateway(
-  previousRows: RosterRow[],
-  previousGatewayId: string | undefined,
-  gatewayId: string | undefined,
-): RosterRow[] {
-  if (gatewayId === undefined) return previousRows;
-  return previousGatewayId === gatewayId ? previousRows : [{ kind: 'configurable' }];
-}
-
-/**
- * A remembered roster may fill a blank thread of rows, or take over from ANOTHER
- * gateway's; it never trades away rows a live read produced for this one.
- *
- * `liveAnswered` says a live read has ALREADY settled for this gateway. The
- * rows it left may hold no Bots at all — an empty-but-ok read is the host
- * telling the truth — and a remembered roster landing after it would put Bots
- * back that were deleted. A failed read does not set this: a remembered
- * inventory beside the error is exactly what SPD-5 is for.
- */
-export function rosterRowsFromCache(
-  previousRows: RosterRow[],
-  previousGatewayId: string | undefined,
-  gatewayId: string,
-  cached: PublicBot[],
-  liveAnswered = false,
-): RosterRow[] {
-  const own = rosterRowsForGateway(previousRows, previousGatewayId, gatewayId);
-  if (liveAnswered) return own;
-  return own.some((row) => row.kind === 'bot') ? own : buildRoster(cached);
-}
-
-/**
- * What any roster read does to the rows on screen, keyed to the gateway it was
- * asked of. Same as `applyRosterRead`, plus the switch: a refused read never
- * keeps another gateway's Bots, and a good read is believed either way.
- */
-export function rosterRowsAfterRead(
-  previousRows: RosterRow[],
-  previousGatewayId: string | undefined,
-  gatewayId: string | undefined,
-  read: RosterRead,
-): RosterRow[] {
-  return applyRosterRead(rosterRowsForGateway(previousRows, previousGatewayId, gatewayId), read);
-}
 
 type SessionRecord = HermesSession & { sessionId?: string; name?: string };
 
@@ -595,9 +508,6 @@ export function ChatScreen() {
     backends,
     selectedBackendId,
     selectBackend,
-    listBots,
-    createBot,
-    updateBot,
     hasBotManagement,
     hasGroupRooms,
     openBot,
@@ -671,8 +581,6 @@ export function ChatScreen() {
   const [sessionChangesVisible, setSessionChangesVisible] = useState(false);
   // The Bot's own panel (voice, skills, tools, routines), opened from its name.
   const [botPanelVisible, setBotPanelVisible] = useState(false);
-  // The Look studio: which Bot's form, face and colour are being chosen.
-  const [lookBot, setLookBot] = useState<{ id: string; name?: string } | null>(null);
   const [backendPickerVisible, setBackendPickerVisible] = useState(false);
   const [paletteVisible, setPaletteVisible] = useState(false);
   const openPalette = useCallback(() => setPaletteVisible(true), [setPaletteVisible]);
@@ -685,6 +593,18 @@ export function ChatScreen() {
   const headerScrolledRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
   const [surface, setSurface] = useState<ChatSurface>({ kind: 'roster' });
+  const {
+    rows: rosterRows,
+    bots: rosterBots,
+    loading: rosterLoading,
+    error: rosterError,
+    inventoryLoaded,
+    groups: groupsState,
+    refresh: refreshRoster,
+    refreshGroups,
+    revalidate: revalidateRoster,
+  } = useBotRoster();
+  const sheetsRef = useRef<BotSheetsHandle>(null);
 
   const loadSessionChanges = useCallback(async (sessionId: string): Promise<SessionChanges> => {
     // A direct Hermes/OpenClaw connection is not a Gate-hosted CLI backend, so
@@ -718,106 +638,21 @@ export function ChatScreen() {
     }
     return body as SessionChanges;
   }, [backends.length, gatewayFetch, selectedBackendId, selectedBotId]);
-  const [rosterRows, setRosterRows] = useState<RosterRow[]>([{ kind: 'configurable' }]);
-  // Starts true: nothing has loaded yet. The roster effect's resolve/reject
-  // callbacks clear it — the flag is never written synchronously in an effect
-  // body (react-hooks/set-state-in-effect), and the skeleton only renders for
-  // a CONNECTED roster, so a gateway that never connects cannot pin it.
-  const [rosterLoading, setRosterLoading] = useState(true);
-  const [rosterError, setRosterError] = useState<string | undefined>();
-  const [newAgentVisible, setNewAgentVisible] = useState(false);
-  const [newAgentBusy, setNewAgentBusy] = useState(false);
-  const [newAgentError, setNewAgentError] = useState<string | undefined>();
-  // The Bot being edited, if any — keys the shared agent sheet so its state resets per target.
-  const [editingBot, setEditingBot] = useState<PublicBot | null>(null);
-  // Long-press target on the roster: which Bot's detail sheet is open.
-  const [detailBot, setDetailBot] = useState<PublicBot | null>(null);
-  // The soul is read only when a Bot is actually opened - it is off the roster
-  // payload on purpose (a soul can be long, the roster is re-read constantly).
-  const [soulState, setSoulState] = useState<BotSoulState & { botId: string | null }>({
-    botId: null,
-    ...EMPTY_BOT_SOUL,
-  });
-
-  useEffect(() => {
-    const openId = detailBot?.id ?? null;
-    if (!openId || status !== 'connected') return;
-    let cancelled = false;
-    const fold = (read: Parameters<typeof applyBotSoulRead>[1]) => {
-      if (cancelled) return;
-      setSoulState((prev) => {
-        const previous = prev.botId === openId ? prev : { botId: openId, ...EMPTY_BOT_SOUL };
-        return { botId: openId, ...applyBotSoulRead(previous, read) };
-      });
-    };
-    void gatewayRequest('bots.get', { id: openId })
-      .then((payload) => fold(botSoulReadFromUnknown(payload)))
-      .catch(() => fold({ ok: false }));
-    return () => {
-      cancelled = true;
-    };
-  }, [detailBot, status, gatewayRequest]);
-  const handleSoulRetry = useCallback(() => {
-    const openId = detailBot?.id ?? null;
-    if (!openId || status !== 'connected') return;
-    const target = openId;
-    const fold = (read: Parameters<typeof applyBotSoulRead>[1]) => {
-      setSoulState((prev) => {
-        const previous = prev.botId === target ? prev : { botId: target, ...EMPTY_BOT_SOUL };
-        return { botId: target, ...applyBotSoulRead(previous, read) };
-      });
-    };
-    void gatewayRequest('bots.get', { id: target })
-      .then((payload) => fold(botSoulReadFromUnknown(payload)))
-      .catch(() => fold({ ok: false }));
-  }, [detailBot, status, gatewayRequest]);
-  // D6: whether this device can share an exported Bot handoff. A platform
-  // without a share sheet draws no Export row.
-  const [handoffShareReady, setHandoffShareReady] = useState(false);
-  // A refused export is a line under the Export row, not a silent tap —
-  // same family as the attach notice, but keyed to this share attempt.
-  const [handoffShareNotice, setHandoffShareNotice] = useState<string | undefined>();
-  useEffect(() => {
-    let cancelled = false;
-    void handoffShareAvailable().then((ready) => {
-      if (!cancelled) setHandoffShareReady(ready);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  // Long-press target on the roster: which room's action sheet is open.
-  const [detailGroup, setDetailGroup] = useState<BotGroupRoom | null>(null);
   const [routineState, setRoutineState] = useState<RoutinesState & { botId?: string }>({
     ...EMPTY_ROUTINES,
   });
   const [skillsState, setSkillsState] = useState<SkillsState & { botId?: string }>({
     ...EMPTY_SKILLS,
   });
-  // D6: export the open Bot's handoff packet. Routines and skills travel only
-  // when they were read for this very Bot, so another Bot's never leaks in.
-  // Every attempt states its own outcome: the line the last tap left is
-  // dropped as this one starts, and a refusal (no sheet, failed write) is
-  // recorded under the Export row instead of vanishing with the discarded
-  // boolean — the same contract the transcript share keeps.
-  const handleExportBot = useCallback(async () => {
-    if (!detailBot) return;
-    const bot = detailBot;
-    setHandoffShareNotice(undefined);
-    const shared = await shareBotHandoff({
-      bot: {
-        id: bot.id,
-        name: bot.displayName,
-        description: bot.description ?? undefined,
-        soul: soulState.botId === bot.id ? soulState.soul ?? undefined : undefined,
-        modelId: bot.model?.default ?? undefined,
-      },
-      skills: skillsState.botId === bot.id ? skillsState.skills : [],
-      routines: routineState.botId === bot.id ? routineState.jobs : [],
-    });
-    if (shared) return;
-    setHandoffShareNotice(shareRefusalCopy());
-  }, [detailBot, soulState, skillsState, routineState]);
+  // A Bot's routines and skills travel with its export only when this screen
+  // has read them for that very Bot.
+  const handoffExtras = useCallback(
+    (botId: string) => ({
+      skills: skillsState.botId === botId ? skillsState.skills : [],
+      routines: routineState.botId === botId ? routineState.jobs : [],
+    }),
+    [routineState, skillsState],
+  );
   const [toolsetsState, setToolsetsState] = useState<ToolsetsState & { surfaceKey?: string }>({
     ...EMPTY_TOOLSETS,
   });
@@ -831,31 +666,6 @@ export function ChatScreen() {
   // A finished turn bumps this tick instead, so the only re-read a chat turn
   // still buys the glance is the one at its end.
   const [spendFinishTick, setSpendFinishTick] = useState(0);
-  // The room list is per-gateway inventory exactly like the rows: a gateway
-  // left behind in a room surface would keep drawing the previous gateway's
-  // room name and member ids, and `botGroups.send` posts that room id to the
-  // gateway the operator switched TO (GROUPS-4). KEYED rather than reset from
-  // the switch effect below, so a switch cannot leave the old list standing
-  // and nothing has to be written from that effect at all.
-  const [groupsInventory, setGroupsInventory] = useState<{
-    gatewayId: string | undefined;
-    state: GroupsState;
-  }>({ gatewayId: undefined, state: EMPTY_GROUPS });
-  const groupsState =
-    groupsInventory.gatewayId === activeGateway?.id ? groupsInventory.state : EMPTY_GROUPS;
-  const setGroupsState = useCallback(
-    (fold: (previous: GroupsState) => GroupsState) => {
-      const gatewayId = activeGateway?.id;
-      setGroupsInventory((previous) => ({
-        gatewayId,
-        state: fold(previous.gatewayId === gatewayId ? previous.state : EMPTY_GROUPS),
-      }));
-    },
-    [activeGateway?.id],
-  );
-  const [newGroupVisible, setNewGroupVisible] = useState(false);
-  const [newGroupBusy, setNewGroupBusy] = useState(false);
-  const [newGroupError, setNewGroupError] = useState<string | undefined>();
   const draftThread = useMemo(
     () =>
       composerDraftThread({
@@ -969,6 +779,10 @@ export function ChatScreen() {
       cancelled = true;
     };
   }, [sessionSelector.visible]);
+  // The list is back on screen: read what has grown old since it was last here.
+  useEffect(() => {
+    if (surface.kind === 'roster') revalidateRoster();
+  }, [revalidateRoster, surface.kind]);
   // The active Bot, named once for every Bot-keyed surface below (its skills,
   // its tools, and the voice its replies are read in).
   const botSurfaceId = surface.kind === 'bot' ? surface.botId : undefined;
@@ -1269,6 +1083,11 @@ export function ChatScreen() {
     [openBot, selectSession, showSurface],
   );
 
+  const showGroupSurface = useCallback(
+    (groupId: string) => showSurface({ kind: 'group', groupId }),
+    [showSurface],
+  );
+
   // A request to move the surface, from outside this screen — the quick-reply
   // path opens a Bot Chat in the provider, which reloads the transcript this
   // screen renders but cannot reach `showSurface`. Without this the header and
@@ -1508,35 +1327,10 @@ export function ChatScreen() {
   const modelRows = useMemo(
     () =>
       scopeModelsToBackend(
-        visibleModelRows(modelCatalog, threadModel).map((model: Record<string, unknown>) => ({
-          id: String(model.id || model.model || model.name || ''),
-          provider: model.provider as string | undefined,
-          providerId: (model.providerId ?? model.provider) as string | undefined,
-          modelId: (model.modelId as string | undefined) ?? undefined,
-          catalogState: (model.catalogSource ?? model.catalogState) as string | undefined,
-          available: model.available !== false,
-          context: (model.context ?? model.contextLength) as number | undefined,
-          price: (model.cost ?? model.price) as number | undefined,
-          auth: (model.authStatus ?? model.auth) as string | undefined,
-          usage: model.usage as string | undefined,
-          backendId: model.backendId as string | undefined,
-          // This device's recorded turn failure for the row, when one exists —
-          // the picker renders the row locked with its reason.
-          modelLock: catalogueLock(model, modelLockFor(activeGateway?.modelLocks, String(
-            model.id || model.model || model.name || '',
-          ))),
-        })),
+        catalogueRows(modelCatalog, threadModel, activeGateway?.modelLocks),
         selectedBackendId,
       ),
     [modelCatalog, selectedBackendId, threadModel, activeGateway?.modelLocks],
-  );
-
-  // Where a Bot can live (ADR 0016). Built from the unscoped catalogue: the
-  // picker above is narrowed to the selected chat backend, but a new Bot's
-  // runtime is its own choice, whatever the thread happens to be on.
-  const botRuntimeOptions = useMemo(
-    () => botRuntimes(backends, modelCatalog as Record<string, unknown>[]),
-    [backends, modelCatalog],
   );
 
   const modelLabel = threadModel ?? 'Default model';
@@ -2272,122 +2066,6 @@ export function ChatScreen() {
             ? 'Hands-free calls are unavailable right now.'
             : undefined;
 
-  // When the roster mount read last ran, and for which gateway. A `status`
-  // flip re-runs the effect below; it must not re-read every time.
-  const rosterReadAtRef = useRef<{ gatewayId: string; at: number } | null>(null);
-  // Which gateway the rows on screen came from. Every read below is for the
-  // gateway that was active when it started, so this is stamped when the active
-  // gateway changes and stays true for the lifetime of those rows.
-  const rosterRowsGatewayRef = useRef<string | undefined>(undefined);
-  // Which gateway a live read has already answered for. A remembered roster
-  // whose storage read is slower than the network must not paint over the
-  // answer that came back first — the cached effect and the read effect are
-  // separate, so neither one's `cancelled` flag can see the other's ordering.
-  const rosterAnsweredRef = useRef<string | undefined>(undefined);
-  // Which gateway the ROOMS on screen came from. It is stamped with the rows
-  // above when the active gateway changes, so an in-flight room read for a
-  // gateway the operator has left lands nowhere (see `refreshGroups`).
-  const groupsGatewayRef = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    const gatewayId = activeGateway?.id;
-    // A disconnect is not a gateway switch: `activeGateway` goes null and comes
-    // back as the SAME profile, and resetting on the way out wiped a good roster
-    // twice — leaving the header with no Bot name and the mount read throttled.
-    if (!gatewayId) return;
-    const previousGatewayId = rosterRowsGatewayRef.current;
-    rosterRowsGatewayRef.current = gatewayId;
-    // Neither the previous gateway's read counts as this one's: the throttle
-    // exists to absorb a `status` flip, and a switch is a different inventory.
-    // Leaving the stamp behind meant a switch back inside 20s read nothing AND
-    // refused the remembered copy, which is an empty roster.
-    rosterReadAtRef.current = null;
-    rosterAnsweredRef.current = undefined;
-    // The room list is keyed to the gateway it was read from above; only the
-    // in-flight reads need re-pointing, so an answer for a gateway the operator
-    // has left lands nowhere (see `refreshGroups`).
-    groupsGatewayRef.current = gatewayId;
-    setRosterRows((previous) => rosterRowsForGateway(previous, previousGatewayId, gatewayId));
-    // The error and the loading flag are about a read too: the old gateway's
-    // refusal is not this gateway's, and the new one has not been read yet.
-    setRosterError(undefined);
-    setRosterLoading(true);
-  }, [activeGateway?.id]);
-
-  // Last-known-good first: the roster this gateway really had, painted before
-  // any network call. A slow or refused first read used to be all the operator
-  // ever saw, even though this device had answered minutes ago.
-  useEffect(() => {
-    const gatewayId = activeGateway?.id;
-    if (surface.kind !== 'roster' || !gatewayId) return;
-    let cancelled = false;
-    void readCached<PublicBot[]>('roster', gatewayId, 'bots')
-      .then((cached) => {
-        // `cancelled` is what keeps this copy to ONE gateway: the effect depends
-        // on `activeGateway?.id`, so React tears the read down in the same commit
-        // that moves the screen to the new gateway, and a copy read for a gateway
-        // the screen has left has no writer left by the time it answers.
-        if (cancelled || !cached) return;
-        const previousGatewayId = rosterRowsGatewayRef.current;
-        const liveAnswered = rosterAnsweredRef.current === gatewayId;
-        setRosterRows((previous) =>
-          rosterRowsFromCache(previous, previousGatewayId, gatewayId, cached.value, liveAnswered),
-        );
-        setRosterLoading(false);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [surface.kind, activeGateway?.id]);
-
-  useEffect(() => {
-    const gatewayId = activeGateway?.id;
-    if (surface.kind !== 'roster' || status !== 'connected' || !gatewayId) return;
-    const lastRead = rosterReadAtRef.current;
-    if (lastRead && lastRead.gatewayId === gatewayId && Date.now() - lastRead.at < ROSTER_REVALIDATE_MS) return;
-    const stamp = { gatewayId, at: Date.now() };
-    rosterReadAtRef.current = stamp;
-    const previousGatewayId = rosterRowsGatewayRef.current;
-    let cancelled = false;
-    // Whether this read's answer actually reached the screen. Both handlers
-    // below return on `cancelled` before any state write, so a read cancelled
-    // mid-flight leaves nothing behind to clear `rosterLoading` — and the stamp
-    // it took keeps the reconnect inside ROSTER_REVALIDATE_MS from reading
-    // either, which is how the roster ended up a permanent skeleton: no rows,
-    // no error, no refresh control, no retry (ROSTER-1).
-    let answered = false;
-    void listBots()
-      .then((bots) => {
-        if (cancelled) return;
-        answered = true;
-        rosterAnsweredRef.current = gatewayId;
-        setRosterRows(buildRoster(bots));
-        setRosterError(undefined);
-        setRosterLoading(false);
-        void writeCached('roster', gatewayId, 'bots', bots).catch(() => undefined);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        answered = true;
-        // The same rule pull-to-refresh already follows: a failed RE-read keeps
-        // the rows the operator is looking at and names itself beside them.
-        // Only a first read that produced no rows at all falls back to the
-        // navigation row.
-        setRosterRows((previous) => rosterRowsAfterRead(previous, previousGatewayId, gatewayId, { ok: false }));
-        setRosterError(error instanceof Error ? error.message : String(error));
-        setRosterLoading(false);
-      });
-    return () => {
-      cancelled = true;
-      // Refund only a stamp nobody answered, and only while this read still
-      // owns it: a read that reached the screen keeps the window it earned, and
-      // an explicit refresh that re-stamped it (or a later read that replaced
-      // it) is never clobbered by a cancelled older one.
-      if (!answered && rosterReadAtRef.current === stamp) rosterReadAtRef.current = null;
-    };
-  }, [surface.kind, status, listBots, activeGateway?.id]);
-
   const spendSurfaceKey =
     surface.kind === 'bot'
       ? `bot:${surface.botId}`
@@ -2795,102 +2473,6 @@ export function ChatScreen() {
     };
   }, [spendEffectKey, spendSurfaceKey, status, gatewayRequest, currentSessionId]);
 
-  // Group rooms load alongside the roster. A gateway that does not advertise
-  // them answers with an empty list — no error, just no section.
-  const groupsOnRoster = surface.kind === 'roster';
-  // The order the room reads were asked in. The roster's own read re-runs on
-  // every `status` flip, and the rename / add-member / leave paths each fire one
-  // more, so two reads of different vintages are routinely in flight at once on
-  // a lossy link: without an order the older one can land last and put the
-  // pre-rename name or the pre-join membership back on screen with no error
-  // anywhere (GROUPS-5).
-  const groupsReadSeqRef = useRef(0);
-  const refreshGroups = useCallback(() => {
-    // The gateway this read was asked of, and the order it was asked in: a
-    // switch re-keys the room list (see the switch effect above), so an answer
-    // for a gateway the operator has left must land nowhere.
-    const gatewayId = activeGateway?.id;
-    const seq = ++groupsReadSeqRef.current;
-    const folds = () => gatewayId === groupsGatewayRef.current && seq === groupsReadSeqRef.current;
-    return botGroups
-      .list()
-      .then((rooms) => {
-        if (folds()) setGroupsState((previous) => applyGroupRead(previous, { ok: true, rooms }));
-        return rooms;
-      })
-      .catch(() => {
-        if (folds()) setGroupsState((previous) => applyGroupRead(previous, { ok: false }));
-        return [] as BotGroupRoom[];
-      });
-  }, [botGroups, activeGateway?.id, setGroupsState]);
-
-  useEffect(() => {
-    // refreshGroups stores the rooms itself, and React ignores a store after
-    // unmount. Out-of-order arrival is the case a local `cancelled` flag cannot
-    // see, so the read's ORDER is what it carries (above).
-    if (!groupsOnRoster || status !== 'connected') return;
-    void refreshGroups();
-  }, [groupsOnRoster, status, refreshGroups]);
-
-  // Pull-to-refresh on the roster: re-read BOTH inventories — agents and
-  // rooms — without leaving the surface. A failed RE-read never wipes rows
-  // the operator was just looking at (applyRosterRead / applyGroupRead keep
-  // the last good inventory; the error line explains the staleness). Only a
-  // SUCCESSFUL read may clear or replace the list.
-  const refreshRoster = useCallback(async () => {
-    const gatewayId = activeGateway?.id;
-    const [read] = await Promise.all([
-      listBots()
-        .then((bots) => ({ ok: true as const, bots }))
-        .catch((refreshError: unknown) => ({
-          ok: false as const,
-          reason: refreshError instanceof Error ? refreshError.message : String(refreshError),
-        })),
-      refreshGroups(),
-    ]);
-    // `listBots` asked whichever client was live when this was called, so a
-    // gateway switched mid-refresh answers for a gateway the operator is no
-    // longer on. Folding it with the ids captured BEFORE the await made
-    // `rosterRowsForGateway` a no-op — the switch effect had already re-keyed
-    // both sides to the same id — so the old gateway's Bots survived the switch
-    // the whole rule exists for, and the stamps below re-stamped the throttle
-    // and the answer for that same old gateway (V-1).
-    if (gatewayId !== rosterRowsGatewayRef.current) return;
-    const previousGatewayId = rosterRowsGatewayRef.current;
-    setRosterRows((previous) => rosterRowsAfterRead(previous, previousGatewayId, gatewayId, read));
-    if (read.ok) {
-      setRosterError(undefined);
-      if (gatewayId) {
-        // An explicit refresh is a real read: it counts against the mount
-        // throttle, becomes the copy a cold start paints from, and answers for
-        // this gateway as far as any in-flight cached paint is concerned.
-        rosterReadAtRef.current = { gatewayId, at: Date.now() };
-        rosterAnsweredRef.current = gatewayId;
-        void writeCached('roster', gatewayId, 'bots', read.bots).catch(() => undefined);
-      }
-    } else {
-      setRosterError(read.reason);
-    }
-  }, [listBots, refreshGroups, activeGateway?.id]);
-
-  const rosterBots = useMemo(
-    () =>
-      rosterRows.flatMap((row) => (row.kind === 'bot' ? [row.bot] : [])),
-    [rosterRows],
-  );
-
-  // Verified-inventory honesty, ONE source for every surface that draws
-  // routing/addable verdicts from the roster: the room view's plan/outcome
-  // lines AND both member pickers. A completed, error-free read verifies
-  // (even at zero bots — an empty gateway is a fact); a FAILED read
-  // verifies nothing, so pickers say the roster is unread instead of
-  // claiming exhaustion from zero knowledge (rook 2026-08-24T20:51;
-  // B10 2026-08-26).
-  const inventoryLoaded = rosterInventoryVerified({
-    loading: rosterLoading,
-    error: rosterError,
-    botCount: rosterBots.length,
-  });
   const openGroup = surface.kind === 'group'
     ? resolveOpenGroup(surface.groupId, groupsState)
     : undefined;
@@ -3094,225 +2676,11 @@ export function ChatScreen() {
         </Text>
       ) : null}
 
-      <NewAgentSheet
-        key={editingBot ? `edit-${editingBot.id}` : 'create'}
-        visible={newAgentVisible}
-        busy={newAgentBusy}
-        error={newAgentError}
-        initial={editingBot ? botToEditInput(editingBot) : undefined}
-        // The same normalized catalogue the chat model picker uses. Passing it
-        // turns the bot's model pin from a hand-typed `provider/model-id` into a
-        // pick, so a typo can no longer pin a model that does not exist.
-        models={modelRows}
-        runtimes={editingBot ? runtimeForBot(botRuntimeOptions, editingBot) : botRuntimeOptions}
-        onClose={() => {
-          setNewAgentVisible(false);
-          setEditingBot(null);
-        }}
-        onSubmit={(form) => {
-          setNewAgentBusy(true);
-          setNewAgentError(undefined);
-          const target = editingBot;
-          // Edit sends only what the form owns; null explicitly clears a model
-          // pin — or a description the Bot already had and the form emptied.
-          // `target` is handed over so a blank description field can be told
-          // from a Bot that had none to clear.
-          const request = target
-            ? updateBot({ id: target.id, ...buildBotUpdatePatch(form, target) })
-            : createBot({ ...form, modelId: form.modelId ?? undefined, providerId: form.providerId ?? undefined });
-          void request
-            .then(async (bot) => {
-              setNewAgentVisible(false);
-              setEditingBot(null);
-              // The create/edit landed; the roster re-read that follows is a
-              // SECOND read, and it names itself on the roster rather than in
-              // the sheet this one just closed. Before, the single `.catch` here
-              // covered the whole chain and its only effect was state the closed
-              // sheet owns, so a refused `listBots` left the new Agent missing
-              // from the roster with nothing on screen saying why (BOT-3).
-              const bots = await listBots().catch((error: unknown) => {
-                setRosterError(error instanceof Error ? error.message : String(error));
-                return undefined;
-              });
-              if (!bots) return;
-              // A good read is the last known good copy, whoever asked for it: a
-              // cold start right after a create must still find the new Bot.
-              // Folded through the same gateway key as every other read, so an
-              // answer that landed after a switch cannot paint here either.
-              if (activeGateway?.id === rosterRowsGatewayRef.current) {
-                rosterAnsweredRef.current = activeGateway.id;
-                setRosterRows((previous) =>
-                  rosterRowsAfterRead(previous, rosterRowsGatewayRef.current, activeGateway.id, {
-                    ok: true,
-                    bots,
-                  }),
-                );
-                void writeCached('roster', activeGateway.id, 'bots', bots).catch(() => undefined);
-              }
-              if (!target && bot.routable) showBotSurface(bot.id);
-            })
-            .catch((error: unknown) => {
-              // Desktop-parity: a refused create or edit speaks verdict +
-              // fix, not raw wire text — the new-agent sheet was the last
-              // bots-stack surface still rendering the Gate's raw stderr.
-              setNewAgentError(describeRoomError(error));
-            })
-            .finally(() => setNewAgentBusy(false));
-        }}
-      />
-
-      <CreateGroupSheet
-        // Keyed by visibility so every open remounts with clean fields —
-        // a half-typed name from a cancelled attempt never leaks back in.
-        key={newGroupVisible ? 'new-group-open' : 'new-group-closed'}
-        visible={newGroupVisible}
-        busy={newGroupBusy}
-        error={newGroupError}
-        bots={rosterBots}
-        inventoryLoaded={inventoryLoaded}
-        onClose={() => setNewGroupVisible(false)}
-        onCreate={({ name, memberIds }) => {
-          setNewGroupBusy(true);
-          setNewGroupError(undefined);
-          void botGroups
-            .create({ name, memberIds })
-            .then(async (room) => {
-              setNewGroupVisible(false);
-              // The Gate's own answer is the fact this navigation rests on: fold
-              // the room in before the re-read. The re-list that follows rides
-              // the same lossy link the create just did, and `applyGroupRead`
-              // keeps the previous list when it fails — so without this fold a
-              // room the Gate created a moment ago is missing from a list that
-              // claims to be read, and the surface about to open it answers
-              // "This room is gone" (GATE-2).
-              setGroupsState((previous) => applyGroupRoomKnown(previous, room));
-              await refreshGroups();
-              showSurface({ kind: 'group', groupId: room.id });
-            })
-            .catch((error: unknown) => {
-              // Desktop-parity: a refused create speaks verdict + fix, not
-              // raw wire text (same rule as every other room surface).
-              setNewGroupError(describeRoomError(error));
-            })
-            .finally(() => setNewGroupBusy(false));
-        }}
-      />
-
-      <LookStudioSheet botId={lookBot?.id ?? null} name={lookBot?.name} onClose={() => setLookBot(null)} />
-
-      <BotDetailSheet
-        bot={detailBot}
-        soul={detailBot && soulState.botId === detailBot.id ? soulState : undefined}
-        onClose={() => {
-          setDetailBot(null);
-          setHandoffShareNotice(undefined);
-        }}
-        onRetry={handleSoulRetry}
-        onMessage={
-          detailBot
-            ? () => {
-                // Same path as tapping the roster row itself; the detail sheet
-                // closes first so the chat owns the stage, and an open that
-                // lands neither way falls back to the roster exactly like a row
-                // tap does.
-                const id = detailBot.id;
-                setDetailBot(null);
-                showBotSurface(id);
-              }
-            : undefined
-        }
-        onEdit={
-          detailBot && hasBotManagement
-            ? () => {
-                // Same prefill path as the overflow menu's Edit agent — one form,
-                // two doors. The detail sheet closes so the form owns the stage.
-                setNewAgentError(undefined);
-                setEditingBot(detailBot);
-                setNewAgentVisible(true);
-                setDetailBot(null);
-              }
-            : undefined
-        }
-        onExport={detailBot && handoffShareReady ? handleExportBot : undefined}
-        onChangeLook={
-          detailBot
-            ? () => {
-                // The detail sheet closes so the studio owns the stage.
-                setLookBot({ id: detailBot.id, name: detailBot.displayName });
-                setDetailBot(null);
-              }
-            : undefined
-        }
-        exportNotice={handoffShareNotice}
-        onDismissExportNotice={() => setHandoffShareNotice(undefined)}
-      />
-
-      <GroupRoomActionSheet
-        room={detailGroup}
-        members={rosterBots}
-        inventoryLoaded={inventoryLoaded}
-        onClose={() => setDetailGroup(null)}
-        onOpen={
-          detailGroup
-            ? () => {
-                // Same path as tapping the roster row itself; the sheet
-                // closes first so the room owns the stage.
-                const id = detailGroup.id;
-                showSurface({ kind: 'group', groupId: id });
-                setDetailGroup(null);
-              }
-            : undefined
-        }
-        onRename={
-          detailGroup
-            ? (name) =>
-                botGroups.rename(detailGroup.id, name).then((room) => {
-                  // The Gate's answer is the truth: refresh the roster copy
-                  // AND feed the returned room back so the open sheet shows
-                  // the new name, not the stale snapshot.
-                  setDetailGroup(room);
-                  void refreshGroups();
-                  return room;
-                })
-            : undefined
-        }
-        onDisband={
-          detailGroup
-            ? () =>
-                botGroups.deleteGroup(detailGroup.id).then((result) => {
-                  // The room is gone from the Gate; the roster copy is now
-                  // authoritative.
-                  void refreshGroups();
-                  return result;
-                })
-            : undefined
-        }
-        onAddMembers={
-          detailGroup
-            ? (memberIds) =>
-                botGroups.addMembers(detailGroup.id, memberIds).then((room) => {
-                  // The Gate's answer is the truth: feed the returned room
-                  // back so the open sheet shows the joined roster, and
-                  // refresh the roster copy behind it.
-                  setDetailGroup(room);
-                  void refreshGroups();
-                  return room;
-                })
-            : undefined
-        }
-        onRemoveMember={
-          detailGroup
-            ? (memberId) =>
-                botGroups.leave(detailGroup.id, memberId).then((room) => {
-                  // The Gate's answer is the truth: feed the returned room
-                  // back so the open sheet shows the shrunken roster, and
-                  // refresh the roster copy behind it.
-                  setDetailGroup(room);
-                  void refreshGroups();
-                  return room;
-                })
-            : undefined
-        }
+      <BotSheets
+        ref={sheetsRef}
+        onOpenBot={showBotSurface}
+        onOpenGroup={showGroupSurface}
+        handoffExtras={handoffExtras}
       />
 
       <PairingSheet
@@ -3369,7 +2737,7 @@ export function ChatScreen() {
           botId={surface.botId}
           bot={activeBotRow}
           onChangeLook={() => {
-            setLookBot({ id: surface.botId, name: activeBotRow?.displayName });
+            sheetsRef.current?.look({ id: surface.botId, name: activeBotRow?.displayName });
             setBotPanelVisible(false);
           }}>
         <BotChrome
@@ -3455,29 +2823,22 @@ export function ChatScreen() {
           onSelectBot={(bot) => {
             showBotSurface(bot.id);
           }}
-          onBotDetail={setDetailBot}
+          onBotDetail={(bot) => sheetsRef.current?.detail(bot)}
           onSelectGroup={(group) => {
             showSurface({ kind: 'group', groupId: group.id });
           }}
-          onGroupDetail={setDetailGroup}
+          onGroupDetail={(group) => sheetsRef.current?.groupDetail(group)}
           // Honesty gating: gateways whose client cannot manage agents or
           // host rooms never see these rows at all — the refusal must not
           // wait until after the operator fills the sheet. The same verdicts
           // feed the roster's capability notes, so a shrunken roster still
           // says why instead of just being smaller.
-          onNewAgent={hasBotManagement ? () => {
-            setNewAgentError(undefined);
-            setEditingBot(null);
-            setNewAgentVisible(true);
-          } : undefined}
+          onNewAgent={hasBotManagement ? () => sheetsRef.current?.newBot() : undefined}
           onImportAgent={hasBotManagement ? () => router.push('/gateway/import') : undefined}
-          onNewGroup={status === 'connected' && hasGroupRooms ? () => {
-            setNewGroupError(undefined);
-            setNewGroupVisible(true);
-          } : undefined}
+          onNewGroup={status === 'connected' && hasGroupRooms ? () => sheetsRef.current?.newGroup() : undefined}
           canManageAgents={hasBotManagement}
           canHostGroups={status === 'connected' && hasGroupRooms}
-          onRefresh={status === 'connected' ? refreshRoster : undefined}
+          onRefresh={status === 'connected' ? () => refreshRoster().then(() => undefined) : undefined}
         />
       ) : surface.kind === 'group' ? (
         <View style={styles.listWrap}>
@@ -3811,9 +3172,7 @@ export function ChatScreen() {
                     candidate.kind === 'bot' && candidate.bot.id === surface.botId,
                 );
                 if (!row) return;
-                setNewAgentError(undefined);
-                setEditingBot(row.bot);
-                setNewAgentVisible(true);
+                sheetsRef.current?.edit(row.bot);
               }
             : undefined
         }
@@ -3884,32 +3243,6 @@ export function ChatScreen() {
       </BotFigureAnimationProvider>
     </Screen>
   );
-}
-
-/**
- * The lock a catalogue row is drawn with: this device's recorded turn failure
- * when there is one, and otherwise the Gate's own verdict on the row.
- *
- * `thread-config-sheet` renders exactly one reason for a locked row, and
- * `hiddenReason` is exactly that — why this row cannot be picked — so it rides
- * the slot that already exists rather than the sheet growing a second one.
- * `recordedAt: 0` because the Gate's verdict is standing, not a turn this device
- * watched fail, and a clock call inside the memo would make every re-render
- * build new rows.
- */
-function catalogueLock(
-  model: Record<string, unknown>,
-  deviceLock: ModelTurnLock | undefined,
-): ModelTurnLock | undefined {
-  if (deviceLock) return deviceLock;
-  const reason = typeof model.hiddenReason === 'string' ? model.hiddenReason : '';
-  if (!reason) return undefined;
-  return {
-    model: String(model.id || model.model || model.name || ''),
-    reason,
-    recordedAt: 0,
-    source: 'gate',
-  };
 }
 
 const styles = StyleSheet.create({

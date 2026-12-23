@@ -51,8 +51,9 @@ describe('the picker renders the lock', () => {
     // The device lock is consulted first; `catalogueLock` falls back to the
     // Gate's `hiddenReason` when this device recorded nothing, so the one
     // reason slot the sheet renders always has something to say.
-    expect(screen).toMatch(
-      /modelLock: catalogueLock\(model, modelLockFor\(activeGateway\?\.modelLocks,/,
+    expect(screen).toContain('catalogueRows(modelCatalog, threadModel, activeGateway?.modelLocks)');
+    expect(readSource('lib/gateway/model-rows.ts')).toMatch(
+      /modelLock: catalogueLock\(model, modelLockFor\(locks,/,
     );
   });
 

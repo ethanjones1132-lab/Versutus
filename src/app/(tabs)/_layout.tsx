@@ -2,6 +2,7 @@ import { Drawer, type DrawerContentComponentProps } from 'expo-router/drawer';
 
 import { SideDrawerContent } from '@/components/nav/side-drawer-content';
 import { Palette } from '@/constants/tokens';
+import { BotRosterProvider } from '@/context/bot-roster-provider';
 
 /**
  * The drawer's content renderer, built once at module level: a fresh function
@@ -21,53 +22,62 @@ const renderDrawerContent = (props: DrawerContentComponentProps) => <SideDrawerC
  */
 export default function TabsLayout() {
   return (
-    <Drawer
-      initialRouteName="chat"
-      drawerContent={renderDrawerContent}
-      screenOptions={{
-        headerShown: false,
-        drawerType: 'front',
-        swipeEnabled: true,
-        swipeEdgeWidth: 44,
-        overlayColor: 'rgba(0, 0, 0, 0.55)',
-        drawerStyle: {
-          backgroundColor: Palette.backgroundElevated,
-          width: 300,
-        },
-      }}>
-      <Drawer.Screen
-        name="chat"
-        options={{
-          title: 'Chats',
-          drawerLabel: 'Chats',
-        }}
-      />
-      <Drawer.Screen
-        name="activity"
-        options={{
-          title: 'Activity',
-          drawerLabel: 'Activity',
-        }}
-      />
-      <Drawer.Screen
-        name="terminal"
-        options={{
-          title: 'Tools',
-          drawerLabel: 'Tools',
-        }}
-      />
-      <Drawer.Screen
-        name="home"
-        options={{
-          drawerItemStyle: { display: 'none' },
-        }}
-      />
-      <Drawer.Screen
-        name="index"
-        options={{
-          drawerItemStyle: { display: 'none' },
-        }}
-      />
-    </Drawer>
+    <BotRosterProvider>
+      <Drawer
+        initialRouteName="chat"
+        drawerContent={renderDrawerContent}
+        screenOptions={{
+          headerShown: false,
+          drawerType: 'front',
+          swipeEnabled: true,
+          swipeEdgeWidth: 44,
+          overlayColor: 'rgba(0, 0, 0, 0.55)',
+          drawerStyle: {
+            backgroundColor: Palette.backgroundElevated,
+            width: 300,
+          },
+        }}>
+        <Drawer.Screen
+          name="chat"
+          options={{
+            title: 'Chats',
+            drawerLabel: 'Chats',
+          }}
+        />
+        <Drawer.Screen
+          name="bots"
+          options={{
+            title: 'Bots',
+            drawerLabel: 'Bots',
+          }}
+        />
+        <Drawer.Screen
+          name="activity"
+          options={{
+            title: 'Activity',
+            drawerLabel: 'Activity',
+          }}
+        />
+        <Drawer.Screen
+          name="terminal"
+          options={{
+            title: 'Tools',
+            drawerLabel: 'Tools',
+          }}
+        />
+        <Drawer.Screen
+          name="home"
+          options={{
+            drawerItemStyle: { display: 'none' },
+          }}
+        />
+        <Drawer.Screen
+          name="index"
+          options={{
+            drawerItemStyle: { display: 'none' },
+          }}
+        />
+      </Drawer>
+    </BotRosterProvider>
   );
 }
