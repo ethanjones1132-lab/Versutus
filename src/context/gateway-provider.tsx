@@ -69,6 +69,13 @@ import {
   historyToChatMessages,
   prependEarlier,
 } from '@/lib/gateway/messages';
+import {
+  placeLiveReplies,
+  sameReplyScope,
+  type LiveReplies,
+  type LiveReply,
+  type ReplyScope,
+} from '@/lib/gateway/live-reply';
 import { liveSessionId, pinLiveSession, resolveResumeSession } from '@/lib/gateway/session-resume';
 import {
   adoptTurnSession,
@@ -657,6 +664,8 @@ type GatewayContextValue = {
       skills?: Skill[];
       /** The Bot Chat a reply was typed for, so a queued reply keeps its destination. */
       botId?: string;
+      /** Written for Direct chat, so it still goes there if queued. */
+      direct?: boolean;
       sessionId?: string;
       /**
        * Which surface handed the text over. Omitted means the composer and
@@ -791,7 +800,8 @@ type GatewayContextValue = {
    * Bot, and a missing botId means no Bot. Calls without a scope keep using
    * the conversation's current selection.
    */
-  selectSession: (sessionId: string, scope?: { backendId: string; botId?: string }) => void;
+  /** Resolves false when the conversation could not be opened. */
+  selectSession: (sessionId: string, scope?: { backendId: string; botId?: string }) => void | Promise<boolean | undefined>;
   sessionList: any[];
   /** Set when the last session-list read failed. Empty is not the same fact. */
   sessionListError?: string;
@@ -2206,6 +2216,49 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     return { gatewayId, botId: selectedBotIdRef.current ?? undefined };
   }, []);
 
+  const openingSessionRef = useRef(new Map<string, Promise<{ sessionId: string | undefined }>>());
+  /** A send and a call that both need a chat for this thread share one. */
+  const openSessionOnce = useCallback((open: () => Promise<{ sessionId: string | undefined }>) => {
+    const key = `${clientGenerationRef.current}:${selectedBackendIdRef.current}:${selectedBotIdRef.current}`;
+    const running = openingSessionRef.current.get(key);
+    if (running) return running;
+    const opening = open().finally(() => openingSessionRef.current.delete(key));
+    openingSessionRef.current.set(key, opening);
+    return opening;
+  }, []);
+
+  // Replies being written, each with the conversation it was asked in.
+  const liveRepliesRef = useRef<LiveReplies>(new Map());
+  const replyScope = useCallback(
+    (): ReplyScope => ({
+      // The client's own Gate: it is named before the profile is on a first connect.
+      gatewayId: clientGatewayIdRef.current ?? activeGatewayRef.current?.id,
+      botId: selectedBotIdRef.current,
+      backendId: selectedBackendIdRef.current,
+    }),
+    [],
+  );
+  /** A writer for one reply: its own copy always, the screen only in its own conversation. */
+  const replyWriter = useCallback(
+    (reply: LiveReply) =>
+      (update: React.SetStateAction<ChatMessage[]>, settled?: (bubbles: ChatMessage[]) => void) => {
+        reply.bubbles = typeof update === 'function' ? update(reply.bubbles) : update;
+        settled?.(reply.bubbles);
+        if (sameReplyScope(reply.scope, replyScope())) setMessages(update);
+      },
+    [replyScope],
+  );
+  /** A reply finished on screen has nothing left to come back for. */
+  const closeReply = useCallback(
+    (turnId: string) => {
+      const reply = liveRepliesRef.current.get(turnId);
+      if (!reply) return;
+      reply.done = true;
+      if (sameReplyScope(reply.scope, replyScope())) liveRepliesRef.current.delete(turnId);
+    },
+    [replyScope],
+  );
+
   /**
    * Keep a session for the chat a turn was sent from, because that chat is not
    * the one on screen. Adopting it as the live session would put one
@@ -2305,21 +2358,25 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             return undefined;
           }
           try {
-            const created = await create(
-              undefined,
-              effectiveModel(gateway, selectedBackendIdRef.current, selectedBotIdRef.current),
-            );
+            let created: HermesSession | undefined;
+            const { sessionId: id } = await openSessionOnce(async () => {
+              created = await create(
+                undefined,
+                effectiveModel(gateway, selectedBackendIdRef.current, selectedBotIdRef.current),
+              );
+              return { sessionId: created?.id };
+            });
             // A read that was still in flight landed while this one opened:
             // keep the session that landed and drop the extra thread rather
             // than leaving an orphan row in the list.
             if (sessionIdRef.current) {
               const remove = clientRef.current?.deleteSession;
-              if (created?.id && remove) {
+              if (created?.id && created.id !== sessionIdRef.current && remove) {
                 void remove(created.id).catch(() => undefined);
               }
               return sessionIdRef.current;
             }
-            return created?.id;
+            return id;
           } catch {
             return undefined;
           }
@@ -2483,6 +2540,12 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // discarding every later delta. Carry it too.
       const liveRunId = activeRunIdRef.current;
       if (liveRunId) merged = preserveTurnBubbleAfterReload(merged, previous, liveRunId);
+      // And none of another conversation's, whichever of the above carried it.
+      merged = placeLiveReplies(liveRepliesRef.current, merged, previous, {
+        scope: replyScope(),
+        sessionId: sessionIdRef.current,
+        settled: liveHistoryPainted,
+      });
 
       setMessages(boundWindow(merged));
     };
@@ -2496,23 +2559,25 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         live: sessionIdRef.current,
       });
 
-      // Resume this app's own most recent session, or start a fresh one. The
-      // session selector still lists every session for deliberate switching.
+      // Resume this app's own most recent session. Never open one here: the
+      // first message or call does that, so a connect leaves no empty chats.
+      // The session selector still lists every session for deliberate switching.
       // A gate that cannot manage sessions (no `/v1/sessions` endpoint in its
       // manifest) degrades to stateless chat instead of failing the whole
       // reload — an operator connecting to such a gate still gets the
       // dashboard and every environment run.
       if (!sessionId) {
-        // Same reason as createNewSession: if this connect has to open a
-        // session, it must be born with the operator's model already on it.
+        // A session whose model is not the operator's is not resumed.
         const outcome = await resolveResumeSession(
           client,
           effectiveModel(gateway, selectedBackendIdRef.current, selectedBotIdRef.current),
+          { create: false },
         );
         if (requestId === historyRequestRef.current) {
           setSessionListState((previous) => ({ ...previous, sessions: outcome.sessions }));
         }
-        sessionId = outcome.sessionId;
+        // A send or a call may have opened one while the list was read.
+        sessionId = sessionIdRef.current ?? outcome.sessionId;
       }
 
       // Only the newest reload may claim the live thread. Cold start races
@@ -3032,6 +3097,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    */
   const settleTurn = useCallback(
     async (turnId: string, settlement: TurnSettlementVerdict) => {
+      closeReply(turnId);
       const gateway = activeGatewayRef.current;
       if (settlement.kind !== 'done' || !gateway) {
         setMessages((prev) => settleInterruptedFromTurns(prev, [{ turnId, settlement }]));
@@ -3054,7 +3120,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         ),
       );
     },
-    [reloadHistoryFor],
+    [closeReply, reloadHistoryFor],
   );
 
   /** Re-attach `turnId` one window further along the ladder than the last time. */
@@ -3098,8 +3164,17 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // reasoning or tool cards the bubble already streamed are replaced by it
       // rather than appended to (the live stream records no seq, so a dropped
       // send always re-attaches at 0).
-      setMessages((prev) => markTurnStreaming(prev, turnId, after === 0));
-      const batcher = createStreamBatcher({ runId: turnId, setMessages });
+      const reply: LiveReply = liveRepliesRef.current.get(turnId) ?? {
+        scope: replyScope(),
+        sessionId: sessionIdRef.current,
+        bubbles: messagesRef.current.filter((message) => message.turnId === turnId || message.id === `run-${turnId}`),
+        done: false,
+      };
+      reply.done = false;
+      liveRepliesRef.current.set(turnId, reply);
+      const writeReply = replyWriter(reply);
+      writeReply((prev) => markTurnStreaming(prev, turnId, after === 0));
+      const batcher = createStreamBatcher({ runId: turnId, setMessages: writeReply });
       void (async () => {
         try {
           const result: TurnStreamResult = await client.streamTurnEvents!(turnId, {
@@ -3128,14 +3203,16 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           if (!result.completed) {
             throw new Error('The turn stream closed before the turn ended.');
           }
-          setMessages((prev) => {
+          const finalize = (prev: ChatMessage[]) => {
             const bubble = prev.find(
               (message) => message.turnId === turnId || message.id === `run-${turnId}`,
             );
             // Stop settled this bubble on its own terms; a `[DONE]` that lands
             // after it must not re-open the turn or promote its tools.
             if (!bubble || isStoppedTurn(bubble)) return prev;
-            const next = finalizeStreamingMessage(prev, turnId);
+            return finalizeStreamingMessage(prev, turnId);
+          };
+          writeReply(finalize, (next) => {
             // The turn's own evidence is live only now: write its change record
             // before the next mount can only ask the store. A refused save is
             // caught inside, so this never fails the finished turn.
@@ -3147,9 +3224,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               outcome: 'finished',
               store: getSharedTurnChangeStore(),
             });
-            return next;
           });
           turnSeqRef.current.delete(turnId);
+          closeReply(turnId);
           turnAttemptsRef.current.delete(turnId);
         } catch (error) {
           batcher.flush();
@@ -3157,8 +3234,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             // A restart of the Gate under the turn is an interruption with a
             // reason, not a failure — and never a finished half answer.
             if (isGateRestartFailure(error)) {
-              setMessages((prev) => {
-                const next = markInterrupted(prev, turnId, interruptedTurnCopy('gate_restart'));
+              writeReply((prev) => markInterrupted(prev, turnId, interruptedTurnCopy('gate_restart')), (next) => {
                 // An interrupted turn has no claim to "nothing changed": it
                 // writes only when what streamed already names a change.
                 void captureTurnChange({
@@ -3169,7 +3245,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
                   outcome: 'interrupted',
                   store: getSharedTurnChangeStore(),
                 });
-                return next;
               });
             }
             // A dropped stream keeps the orb and its text: the turn may well be
@@ -3214,6 +3289,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // follow is the one that will settle it, and its ladder state is still in
       // use.
       if (turnControllersRef.current.has(turnId)) return;
+      closeReply(turnId);
       // Nothing is left to re-attach, so this follow's seq and spent windows go
       // with the answer.
       turnSeqRef.current.delete(turnId);
@@ -5098,6 +5174,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         backendId: destination?.backendId ?? selectedBackendIdRef.current,
         ...destination,
       };
+      // No Bot anywhere means it was typed in Direct chat.
+      if (!item.botId && !selectedBotIdRef.current) item.direct = true;
       // D8: the run shape rides the row ONLY when the parked words were a
       // run line — the Bot scope the composer held, so the flush re-runs it
       // exactly as it would have started live. A plain line (including a
@@ -5361,9 +5439,12 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         setMessages((prev) => addUserMessage(prev, trimmed, existingMessageId));
       } else if (existingMessageId) {
         setMessages((prev) =>
-          prev.map((message) =>
-            message.id === existingMessageId ? { ...message, queued: false } : message,
-          ),
+          // A queued line whose thread was opened for it is not on screen yet.
+          prev.some((message) => message.id === existingMessageId)
+            ? prev.map((message) =>
+                message.id === existingMessageId ? { ...message, queued: false } : message,
+              )
+            : addUserMessage(prev, trimmed, existingMessageId),
         );
       } else {
         setMessages((prev) => addUserMessage(prev, trimmed, undefined, files));
@@ -5399,6 +5480,18 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
 
       // Add streaming placeholder
       setMessages((prev) => addStreamingPlaceholder(prev, runId, runId));
+      const reply: LiveReply = {
+        scope: replyScope(),
+        sessionId: turnSessionId,
+        bubbles: addStreamingPlaceholder([], runId, runId),
+        done: false,
+      };
+      liveRepliesRef.current.set(runId, reply);
+      const writeReply = replyWriter(reply);
+      // A line about this turn belongs in its conversation and no other.
+      const note = (text: string) => {
+        if (sameReplyScope(reply.scope, replyScope())) setMessages((prev) => appendSystemNote(prev, text));
+      };
 
       // Declared outside the try so the catch can ask the signal itself
       // whether this failure was the user cancelling.
@@ -5414,7 +5507,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // Before: each SSE `data:` line triggered its own state write and FlatList pass.
       // After: deltas are buffered and flushed once per RAF (≈60fps), so 100
       // rapid chunks coalesce to ~1-2 renders with identical final text.
-      const batcher = createStreamBatcher({ runId, setMessages });
+      const batcher = createStreamBatcher({ runId, setMessages: writeReply });
 
       try {
         // Build bounded conversation context: last 20 real turns, no command payloads.
@@ -5448,16 +5541,19 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // refused to start with "no chat session". Resolve it here, the same
         // way connect would have, so the first turn heals the thread.
         if (!sessionIdRef.current) {
-          const outcome = await resolveResumeSession(
-            client,
-            effectiveModel(gateway, selectedBackendId, selectedBotId),
+          const outcome = await openSessionOnce(() =>
+            resolveResumeSession(client, effectiveModel(gateway, selectedBackendId, selectedBotId)),
           );
           if (outcome.sessionId && !sessionIdRef.current) {
-            sessionIdRef.current = outcome.sessionId;
-            setCurrentSessionId(outcome.sessionId);
+            // Only onto the chat these words were sent from.
+            if (sameReplyScope(reply.scope, replyScope())) {
+              sessionIdRef.current = outcome.sessionId;
+              setCurrentSessionId(outcome.sessionId);
+            }
           }
         }
         turnSessionId = sessionIdRef.current;
+        reply.sessionId = turnSessionId;
 
         await client.streamChat(
           conversationMessages,
@@ -5485,7 +5581,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               batcher.queueReasoning(reasoning);
             },
             onTelemetryWarning: (warning: string) => {
-              setMessages((prev) => appendSystemNote(prev, warning));
+              note(warning);
             },
             // A gateway may answer with a model the operator did not choose —
             // Hermes falls through `fallback_providers` and says so only in
@@ -5493,10 +5589,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             // the pick had been honoured, so a swap is now on the record.
             onModelReport: (report) => {
               if (!shouldShowModelSubstitution(report, lastSubstitutionRef.current)) return;
-              const note = modelSubstitutionNote(report);
-              if (note) {
+              const substitution = modelSubstitutionNote(report);
+              if (substitution) {
                 lastSubstitutionRef.current = report;
-                setMessages((prev) => appendSystemNote(prev, note));
+                note(substitution);
               }
             },
             // The turn's own id, so Stop can name it to the Gate: a detached
@@ -5509,6 +5605,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               // The turn's own session, even when this thread has already
               // pinned another: the change record keys on what ran.
               turnSessionId = sessionId;
+              reply.sessionId = sessionId;
               // A turn sent without a session makes the Gate create one. Not
               // adopting its id left the phone holding no thread: the next turn
               // created another, and this one was only reachable by history.
@@ -5544,12 +5641,11 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
 
         batcher.flush();
         // Mark as complete
-        setMessages((prev) => {
-          const next = finalizeStreamingMessage(prev, runId);
-          // The turn's tool arguments are live only here; write the change
-          // record the row will read on its next mount. A finished turn with no
-          // write-like call still saves an empty record, so "nothing changed"
-          // is an answer rather than a store miss.
+        // The turn's tool arguments are live only here; write the change
+        // record the row will read on its next mount. A finished turn with no
+        // write-like call still saves an empty record, so "nothing changed"
+        // is an answer rather than a store miss.
+        writeReply((prev) => finalizeStreamingMessage(prev, runId), (next) => {
           void captureTurnChange({
             turnId: ownTurnId ?? runId,
             sessionId: turnSessionId ?? sessionIdRef.current,
@@ -5558,7 +5654,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             outcome: 'finished',
             store: getSharedTurnChangeStore(),
           });
-          return next;
         });
         setLastError(null);
         // A turn that completed on the pinned model is the strongest proof it
@@ -5610,7 +5705,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           } catch (error) {
             rosterLoaded = false;
             const detail = error instanceof Error ? error.message : String(error);
-            setMessages((prev) => appendSystemNote(prev, rosterUnavailableNote(detail)));
+            note(rosterUnavailableNote(detail));
           }
           if (rosterLoaded) {
             const mentions = extractMentions(trimmed, roster.map((bot) => bot.id)).filter(
@@ -5621,7 +5716,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
                 await client.handoffMention({ fromId: selectedBotId, toId, text: trimmed });
               } catch (error) {
                 const detail = error instanceof Error ? error.message : String(error);
-                setMessages((prev) => appendSystemNote(prev, handoffFailedNote(toId, detail)));
+                note(handoffFailedNote(toId, detail));
               }
             }
           }
@@ -5659,7 +5754,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         const aborted = isUserAbort(error, abortController.signal);
         if (aborted) {
           batcher.cancel();
-          setMessages((prev) =>
+          writeReply((prev) =>
             // Stop already settled this bubble and kept the text it had. The
             // removal an aborted turn gets must not run over the top of it —
             // and the bubble itself is the record, so a send starting in the
@@ -5682,8 +5777,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           // answer — so the reason is the copy on the bubble and the journal
           // decides what the turn actually became.
           batcher.flush();
-          setMessages((prev) => {
-            const next = markInterrupted(prev, runId, interruptedTurnCopy('gate_restart'));
+          writeReply((prev) => markInterrupted(prev, runId, interruptedTurnCopy('gate_restart')), (next) => {
             // Interrupted: only what streamed can license a record.
             void captureTurnChange({
               turnId: ownTurnId ?? runId,
@@ -5693,7 +5787,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               outcome: 'interrupted',
               store: getSharedTurnChangeStore(),
             });
-            return next;
           });
           setLastError(null);
           resumeRunningTurnsRef.current('interrupted', runId);
@@ -5701,8 +5794,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         }
         if (isConnectionError(error)) {
           batcher.flush();
-          setMessages((prev) => {
-            const next = markInterrupted(prev, runId, message);
+          writeReply((prev) => markInterrupted(prev, runId, message), (next) => {
             // The stream may have already named a write-like call; that is
             // evidence, so it is saved. Nothing else is guessed for a turn whose
             // outcome is unknown.
@@ -5714,7 +5806,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               outcome: 'interrupted',
               store: getSharedTurnChangeStore(),
             });
-            return next;
           });
           setLastError(message);
           // The Gate keeps a turn running once this phone stops listening, so
@@ -5738,7 +5829,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           // `convertStreamError` keep the reply and note the failure.
           batcher.flush();
           const shown = formatRunFailure(message) ?? message;
-          setMessages((prev) => convertStreamError(prev, runId, shown, false));
+          writeReply((prev) => convertStreamError(prev, runId, shown, false));
           setLastError(message);
           // The Gate answered and refused, so this is a real refusal rather than
           // a line that never left: re-sending it would fail the same way. That
@@ -5762,6 +5853,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           isSendingRef.current = false;
         }
         if (activeRunIdRef.current === runId) activeRunIdRef.current = null;
+        closeReply(runId);
         // Only this send's own controller: an agent command parks its controller
         // in the same slot, and clearing it here would leave that command's
         // Cancel doing nothing. Dropping out of the live set is what lets that
@@ -6410,7 +6502,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         messageId?: string;
         skills?: Skill[];
         botId?: string;
-        sessionId?: string;
+        direct?: boolean;
+      sessionId?: string;
         source?: ChatInputSource;
         onVoiceApproval?: (approval: import('@/lib/voice/voice-stream-protocol').VoiceApprovalFrame) => void;
         signal?: AbortSignal;
@@ -6468,6 +6561,12 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // say they did not travel.
         if ((options?.attachments?.length ?? 0) > 0) return 'offline';
         queueOfflineInput(trimmed, { botId: options?.botId, sessionId: options?.sessionId });
+        // Written for Direct chat while a Bot was still selected here.
+        const row = offlineQueueRef.current[offlineQueueRef.current.length - 1];
+        if (options?.direct && row) {
+          row.direct = true;
+          persistOfflineQueue();
+        }
         return 'queued';
       }
 
@@ -8135,9 +8234,11 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       persistGateway(pinned);
     }
     const gateway = pinned ?? scopedGateway;
+    let opened = true;
     if (gateway) {
       const read = await reloadHistoryFor(gateway);
       if (!read) {
+        opened = false;
         // The new thread's history could not be read: the transcript on screen
         // is still the old thread's, so the identity must go back with it
         // rather than the header naming a thread the operator has never seen.
@@ -8162,6 +8263,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // The thread that was just opened may have a turn running on the Gate that
     // this phone never saw start — the same read the foreground edge makes.
     resumeRunningTurnsRef.current('thread');
+    return opened;
   }, [adoptThreadScope, clearInterruptedRecovery, closeSessionSelector, activeGateway, persistGateway, reloadHistoryFor]);
 
   useEffect(() => {
@@ -8813,12 +8915,15 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // deliberate New session moves a Bot off its conversation (VS-129).
         if (threadBot) rememberBotChat({ gatewayId: threadScope, botId: threadBot }, created.id);
       }
-      // A reply still streaming belongs to the thread being left; carrying
-      // its bubble keeps every later delta finding it instead of discarding
-      // them against an empty list.
+      // A reply still streaming moves to the new thread only under the Gate,
+      // Bot and backend it belongs to. Any other starts empty, and the reply
+      // waits in its own copy for its conversation to be opened again.
       const liveRunId = activeRunIdRef.current;
+      const reply = liveRunId ? liveRepliesRef.current.get(liveRunId) : undefined;
+      const theirs = reply !== undefined && !sameReplyScope(reply.scope, replyScope());
+      if (reply && !theirs) reply.sessionId = created.id;
       const carried = (prev: ChatMessage[]) =>
-        liveRunId ? preserveTurnBubbleAfterReload([], prev, liveRunId) : [];
+        liveRunId && !theirs ? preserveTurnBubbleAfterReload([], prev, liveRunId) : [];
       // The mirror too, now: a send in this same tick reads the conversation
       // from it, and must not send the last one's words into this one.
       messagesRef.current = carried(messagesRef.current);
@@ -9119,6 +9224,17 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     [activeHello, appendLocalMessage, gatewayRequest, runAgentCommand, updateLocalMessage],
   );
 
+  // A queued Direct chat line leaves whatever Bot is selected before it is sent.
+  const returnToDirectChatRef = useRef<() => Promise<boolean>>(async () => true);
+  useEffect(() => {
+    returnToDirectChatRef.current = async () => {
+      if (selectedBotIdRef.current === undefined) return true;
+      if (!(await openDirectChat().catch(() => false))) return false;
+      requestSurface({ kind: 'configurable' });
+      return true;
+    };
+  }, [openDirectChat, requestSurface]);
+
   /**
    * Flush the durable outbox once the connection is back.
    *
@@ -9228,6 +9344,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             // The shared transcript is that Bot Chat's now, so the screen is
             // asked to follow — the request the live reply path makes.
             requestSurface({ kind: 'bot', botId: botToOpen });
+          } else if (item.direct && selectedBotIdRef.current && !(await returnToDirectChatRef.current())) {
+            // Nothing opened: this row and the rest stay queued.
+            break;
           }
           // A run-shaped row re-sends through the run dispatch, not chat
           // (D8): the parked line is a RUN, and its result arrives through

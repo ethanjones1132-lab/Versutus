@@ -22,7 +22,7 @@ import { tabContentPaddingBottom } from '@/lib/motion/tab-insets';
 export default function ActivityScreen() {
   const router = useRouter();
   const tokens = useTokens();
-  const { status, requestRunFocus, selectSession, refreshPendingApprovals } = useGateway();
+  const { status, requestRunFocus, selectSession, requestSurface, refreshPendingApprovals } = useGateway();
   const focused = useIsFocused();
   const day = useActivityDay(focused);
 
@@ -168,8 +168,14 @@ export default function ActivityScreen() {
                   // thread, then show it. The row's own backend and Bot travel
                   // with the tap so it opens that exact scope, never the
                   // conversation that happened to be selected.
-                  selectSession(sessionId, { backendId, botId });
+                  requestSurface(botId ? { kind: 'bot', botId } : { kind: 'configurable' });
+                  let opened: unknown;
+                  opened = selectSession(sessionId, { backendId, botId });
                   router.push('/chat');
+                  // One that would not open leaves the opening, not another Bot's thread.
+                  void (opened as Promise<boolean | undefined> | undefined)?.then((ok) => {
+                    if (!ok) requestSurface({ kind: 'opening' });
+                  });
                 }}
                 onAllRoutines={openRoutines}
                 onAddGateway={() => router.push('/gateway/add')}

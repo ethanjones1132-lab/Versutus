@@ -104,6 +104,11 @@ const mockState = {
   turnsUnsupported: false,
   turnListCalls: 0,
   turnEventCalls: 0,
+  /** What the session list answers, and every session this run asked to open. */
+  listed: null as HermesSession[] | null,
+  creates: 0,
+  /** Holds a create until the test lets it land. */
+  holdCreate: null as null | Promise<void>,
 };
 
 jest.mock('@/lib/gateway/storage', () => ({
@@ -220,7 +225,8 @@ jest.mock('@/lib/portal/adapters', () => ({
 }));
 
 const HELLO = { type: 'hello-ok', protocol: 1, server: { version: '0.18.0' } };
-const SESSION = { id: 'live-session', title: 'Live', createdAt: 0 } as unknown as HermesSession;
+// The app's own session, which is what a connect resumes.
+const SESSION = { id: 'live-session', title: 'Live', createdAt: 0, source: 'api_server' } as unknown as HermesSession;
 const HEALTHY = { status: 'ok' };
 
 type StreamOptions = NonNullable<Parameters<PortalClient['streamChat']>[2]>;
@@ -446,8 +452,12 @@ function mockMakeClient(callbacks: PortalClientCallbacks, gateway: GatewayProfil
     },
     getModels: async () => [{ id: 'm1', object: 'model' }],
     getCapabilities: async () => ({ chat: true, models: true }),
-    getSessions: async () => [SESSION],
-    createSession: async () => SESSION,
+    getSessions: async () => mockState.listed ?? [SESSION],
+    createSession: async () => {
+      mockState.creates += 1;
+      await mockState.holdCreate;
+      return mockState.listed ? ({ ...SESSION, id: `opened-${mockState.creates}` } as HermesSession) : SESSION;
+    },
     getSessionMessages: async () => {
       client.historyReads += 1;
       if (mockState.holdHistory && !mockState.historyGate) {
@@ -644,6 +654,9 @@ beforeEach(() => {
   mockState.turnsUnsupported = false;
   mockState.turnListCalls = 0;
   mockState.turnEventCalls = 0;
+  mockState.listed = null;
+  mockState.creates = 0;
+  mockState.holdCreate = null;
   mockState.history = [
     { id: 'm1', role: 'user', content: 'ping', timestamp: 1 },
     { id: 'm2', role: 'assistant', content: 'pong', timestamp: 2 },
@@ -1595,5 +1608,195 @@ describe('journal reads that finish after their follow was stopped', () => {
     expect(readTurn).toHaveBeenCalledTimes(2);
     expect(bubbleByTurn('turn-recoverable-read')?.text).toBe('recovered reply');
     expect(bubbleByTurn('turn-recoverable-read')?.streaming).toBe(false);
+  });
+});
+
+describe('a reply never moves into another conversation', () => {
+  beforeEach(() => {
+    stageActive({ id: 'alpha', url: 'http://alpha.test:8642' });
+  });
+
+  /** A send whose reply the test writes a piece at a time. */
+  function heldReply() {
+    const held = { delta: (_text: string) => {}, finish: () => {}, contexts: [] as string[][] };
+    liveClient().streamChat = (async (
+      messages: { content: string }[],
+      onDelta: (text: string) => void,
+      options?: StreamOptions,
+    ) => {
+      held.contexts.push(messages.map((message) => message.content));
+      options?.onAccepted?.(options.turnId ?? '');
+      if (held.contexts.length > 1) return 'ok';
+      held.delta = onDelta;
+      await new Promise<void>((resolve) => (held.finish = resolve));
+      return 'done';
+    }) as unknown as PortalClient['streamChat'];
+    return held;
+  }
+  const replies = () => chatApi().messages.filter((message) => message.text.startsWith('Alpha '));
+
+  test('a new Bot chat starts empty, and the reply is there when its own is opened again', async () => {
+    await mount();
+    const held = heldReply();
+    await startSend('question for direct chat');
+    await act(async () => held.delta('Alpha '));
+    await settleStream();
+    liveClient().createSession = async () => ({ ...SESSION, id: 'writer-session' });
+    await act(async () => {
+      await gatewayApi().openBot('writer', { fresh: true });
+    });
+    await act(async () => held.delta('beta '));
+    await settleStream();
+    expect(chatApi().messages).toEqual([]);
+
+    await act(async () => held.finish());
+    await settleStream();
+    expect(chatApi().messages).toEqual([]);
+    await startSend('hello writer');
+    expect(held.contexts[1]).toEqual(['hello writer']);
+
+    await act(async () => {
+      await gatewayApi().selectSession('live-session', { backendId: undefined as never });
+    });
+    await settleStream();
+    expect(replies()).toHaveLength(1);
+    expect(replies()[0]).toMatchObject({ text: 'Alpha beta ', streaming: false });
+  });
+
+  test('a reply still coming in is picked up again where it was', async () => {
+    await mount();
+    const held = heldReply();
+    await startSend('question for direct chat');
+    await act(async () => held.delta('Alpha '));
+    await settleStream();
+    liveClient().createSession = async () => ({ ...SESSION, id: 'writer-session' });
+    await act(async () => {
+      await gatewayApi().openBot('writer', { fresh: true });
+    });
+    await act(async () => held.delta('beta '));
+    await act(async () => {
+      await gatewayApi().selectSession('live-session', { backendId: undefined as never });
+    });
+    await settleStream();
+    await act(async () => held.delta('gamma'));
+    await settleStream();
+    expect(replies()).toHaveLength(1);
+    expect(replies()[0]).toMatchObject({ text: 'Alpha beta gamma', streaming: true });
+    await act(async () => held.finish());
+  });
+});
+
+describe('connecting does not open chats', () => {
+  beforeEach(() => {
+    stageActive({ id: 'alpha', url: 'http://alpha.test:8642' });
+    mockState.listed = [];
+    mockState.history = [];
+  });
+
+  test('a connect with nothing to resume opens nothing and is not an error', async () => {
+    await mount();
+    expect(mockState.creates).toBe(0);
+    expect(gatewayApi().currentSessionId).toBeUndefined();
+    expect(gatewayApi().historyLoading).toBe(false);
+    expect(gatewayApi().lastError).toBeNull();
+    await act(async () => {
+      await gatewayApi().reloadHistory();
+    });
+    expect(mockState.creates).toBe(0);
+  });
+
+  test('two sends at once open one chat', async () => {
+    await mount();
+    await act(async () => {
+      void gatewayApi().sendChatInput('one');
+      void gatewayApi().sendChatInput('two');
+    });
+    await settleStream();
+    expect(mockState.creates).toBe(1);
+    expect(gatewayApi().currentSessionId).toBe('opened-1');
+  });
+
+  test('a call and a send at once open one chat', async () => {
+    await mount();
+    let release!: () => void;
+    mockState.holdCreate = new Promise<void>((resolve) => (release = resolve));
+    await act(async () => {
+      void gatewayApi().prepareCallSession();
+      void gatewayApi().sendChatInput('one');
+    });
+    await settleStream();
+    await act(async () => release());
+    await settleStream();
+    expect(mockState.creates).toBe(1);
+    expect(liveClient().streams[0]?.sessionId).toBe('opened-1');
+  });
+
+  test('a history reload while the first send opens its chat keeps that chat', async () => {
+    await mount();
+    let release!: () => void;
+    mockState.holdCreate = new Promise<void>((resolve) => (release = resolve));
+    await startSend('one');
+    let listed!: () => void;
+    liveClient().getSessions = () => new Promise((resolve) => (listed = () => resolve([])));
+    await act(async () => {
+      void gatewayApi().reloadHistory();
+    });
+    await act(async () => release());
+    await settleStream();
+    await act(async () => listed());
+    await settleStream();
+    expect(mockState.creates).toBe(1);
+    expect(gatewayApi().currentSessionId).toBe('opened-1');
+  });
+
+  test('a call from a chat with no session opens one', async () => {
+    await mount();
+    let session: string | undefined;
+    await act(async () => {
+      session = await gatewayApi().prepareCallSession();
+    });
+    expect(session).toBe('opened-1');
+  });
+});
+
+describe('an offline Direct chat message knows where it goes', () => {
+  beforeEach(() => {
+    stageActive({ id: 'alpha', url: 'http://alpha.test:8642' });
+  });
+
+  test('it is not sent to the Bot an earlier queued line opened', async () => {
+    await mount();
+    const sentAs: { text: string; bot?: string }[] = [];
+    let bot: string | undefined;
+    const client = liveClient();
+    client.setBotId = (id?: string) => {
+      bot = id;
+    };
+    client.streamChat = (async (
+      messages: { content: string }[],
+      _onDelta: unknown,
+      options?: StreamOptions,
+    ) => {
+      sentAs.push({ text: messages[messages.length - 1].content, bot });
+      options?.onAccepted?.(options.turnId ?? '');
+      return 'ok';
+    }) as unknown as PortalClient['streamChat'];
+    await act(async () => client.callbacks.onStatus?.('disconnected'));
+    await settle();
+    await act(async () => {
+      await gatewayApi().sendChatInput('for writer', { botId: 'writer' });
+    });
+    await act(async () => {
+      await gatewayApi().sendChatInput('for direct chat');
+    });
+    await act(async () => client.goConnected());
+    await settle(20, 30);
+
+    expect(sentAs).toEqual([
+      { text: 'for writer', bot: 'writer' },
+      { text: 'for direct chat', bot: undefined },
+    ]);
+    expect(chatApi().messages.some((message) => message.text === 'for direct chat')).toBe(true);
+    expect(gatewayApi().requestedSurface).toEqual({ kind: 'configurable' });
   });
 });

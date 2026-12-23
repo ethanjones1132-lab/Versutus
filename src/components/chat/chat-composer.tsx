@@ -66,6 +66,8 @@ type ChatComposerProps = {
   quickActions?: { label: string; draft: string; icon: IconName }[];
   isStreaming: boolean;
   canSend: boolean;
+  /** A message is on its way: the send button waits for it to leave. */
+  sending?: boolean;
   status: ConnectionStatus;
   queuedCount?: number;
   /**
@@ -128,6 +130,7 @@ export const ChatComposer = memo(function ChatComposer({
   quickActions = [],
   isStreaming,
   canSend,
+  sending = false,
   status,
   queuedCount,
   inputRef,
@@ -322,7 +325,7 @@ export const ChatComposer = memo(function ChatComposer({
   // A live call holds manual send and dictation for its thread: speech is the
   // call's to send, and a typed draft is preserved untouched rather than
   // cleared.
-  const isActionDisabled = callActive || !canSend || (!isStreaming && !draft.trim());
+  const isActionDisabled = callActive || !canSend || (!isStreaming && (sending || !draft.trim()));
   // Input stays editable whenever the user can queue or send (including offline).
   const inputEditable = !callActive && canSend && !isStreaming;
   const micDisabled = callActive || micState.kind !== 'live';
@@ -736,7 +739,7 @@ export const ChatComposer = memo(function ChatComposer({
               disabled={isActionDisabled}
               accessibilityRole="button"
               accessibilityLabel={copy.sendLabel}
-              accessibilityState={{ disabled: isActionDisabled, busy: isStreaming }}>
+              accessibilityState={{ disabled: isActionDisabled, busy: isStreaming || sending }}>
               <LaunchRing tone={tone} launches={launches} />
               {isStreaming ? (
                 <View style={[styles.sendOrb, styles.stopLift, { backgroundColor: tokens.textPrimary }]}>

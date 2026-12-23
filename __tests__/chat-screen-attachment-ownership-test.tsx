@@ -720,3 +720,65 @@ describe('PICTURES-1 — a picture in a reply is read from the open thread’s o
     expect(gatewayFetch).toHaveBeenCalledWith('/v1/files/read?environmentId=cli-1&root=0&path=a.png&image=1');
   });
 });
+
+describe('one send from the opening', () => {
+  type Composer = { draft: string; sending?: boolean; onSend: () => void; onChangeText: (text: string) => void };
+  const composer = () => find(COMPOSER).props as unknown as Composer;
+  const type = async (text: string) => {
+    await act(async () => composer().onChangeText(text));
+    await settle();
+  };
+  const tapTwice = async () => {
+    const { onSend } = composer();
+    await act(async () => {
+      onSend();
+      onSend();
+    });
+    await settle();
+  };
+
+  test.each(['connected', 'disconnected'])('two taps before a re-render send once, %s', async (status) => {
+    const send = jest.fn(() => new Promise<string>((resolve) => setTimeout(() => resolve('queued'), 5)));
+    const openDirectChat = jest.fn(async () => true);
+    reset({ status, sendChatInput: send, openDirectChat });
+    await mount();
+    await type('hello');
+    await tapTwice();
+    await settle();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  test('the send button is busy while the conversation opens', async () => {
+    const opening = deferredValue<boolean>();
+    reset({ openDirectChat: jest.fn(() => opening.promise) });
+    await mount();
+    await type('hello');
+    expect(composer().sending).toBe(false);
+    await act(async () => {
+      void composer().onSend();
+    });
+    expect(composer().sending).toBe(true);
+    await act(async () => opening.resolve(false));
+    await settle();
+    expect(composer().sending).toBe(false);
+  });
+
+  test.each([
+    ['rewritten', 'something else entirely', 'something else entirely'],
+    ['added to', 'hello and more', 'and more'],
+  ])('words %s while the conversation opens stay with their Bot', async (_name, typed, kept) => {
+    const opening = deferredValue<boolean>();
+    reset({ openDirectChat: jest.fn(() => opening.promise) });
+    await mount();
+    await type('hello');
+    await act(async () => {
+      void composer().onSend();
+    });
+    await type(typed);
+    await act(async () => opening.resolve(true));
+    await settle();
+    await act(async () => (find(HEADER).props as { onRosterPress: () => void }).onRosterPress());
+    await settle();
+    expect(composer().draft).toBe(kept);
+  });
+});

@@ -1629,25 +1629,42 @@ export function ChatScreen() {
   );
   const forgetOpeningDraft = useCallback((gatewayId: string, botId: string | undefined, sent: string) => {
     const thread = openingDraftThread(gatewayId, botId);
-    // Anything typed while the conversation was opening is still being written.
-    const now = liveRef.current.draft;
-    const rest = now !== sent && now.startsWith(sent) ? now.slice(sent.length).trimStart() : '';
+    // Anything typed while the conversation was opening is still being written,
+    // and it is read from this Bot's draft even if another is in front by now.
+    const live = liveRef.current;
+    const now =
+      live.writingKey === composerDraftKey(thread) ? live.draft : (live.drafts[composerDraftKey(thread)] ?? sent);
+    const added = now.startsWith(sent) ? now.slice(sent.length).trimStart() : now;
+    const rest = now === sent ? '' : added;
     setEarlyWords(undefined);
     setDrafts((prev) => applyComposerDraft(prev, thread, rest));
     void saveComposerDraft(thread, rest);
   }, []);
   // What a send reads after it has waited for a conversation to open.
-  const liveRef = useRef({ status, openBot, openDirectChat, sendChatInput, draft, setDraft, surface });
+  const writingKey = writingThread ? composerDraftKey(writingThread) : undefined;
+  const liveRef = useRef({
+    status, openBot, openDirectChat, sendChatInput, draft, setDraft, surface, drafts, writingKey,
+  });
   useEffect(() => {
-    liveRef.current = { status, openBot, openDirectChat, sendChatInput, draft, setDraft, surface };
+    liveRef.current = {
+      status, openBot, openDirectChat, sendChatInput, draft, setDraft, surface, drafts, writingKey,
+    };
   });
   const onOpenedRef = useRef<(botId: string | undefined) => void>(() => undefined);
   const openingSendRef = useRef<ReturnType<typeof createOpeningSend> | null>(null);
+  // One send per message: the guard is let go once the words have left the composer.
+  const [openingBusy, setOpeningBusy] = useState(false);
+  const [wordsLeft, setWordsLeft] = useState(0);
+  const releaseSendRef = useRef<() => void>(undefined);
+  useEffect(() => {
+    releaseSendRef.current?.();
+    releaseSendRef.current = undefined;
+  }, [wordsLeft]);
   const handleOpeningSend = useCallback(async () => {
     const text = draft;
     const files = attachments;
     const gatewayId = activeGateway?.id;
-    if (!gatewayId || (!text.trim() && files.length === 0)) return;
+    if (!gatewayId || (!text.trim() && files.length === 0) || openingSendRef.current?.busy()) return;
     if (nobodyYet) {
       setAttachNotice('Still finding your Bots. Your message is here.');
       return;
@@ -1658,6 +1675,11 @@ export function ChatScreen() {
       openDirectChat: () => liveRef.current.openDirectChat(),
       sendChatInput: (words, options) => liveRef.current.sendChatInput(words, options),
       onOpened: (id) => onOpenedRef.current(id),
+      afterLeft: (release) => {
+        releaseSendRef.current = release;
+        setOpeningBusy(false);
+        setWordsLeft((count) => count + 1);
+      },
     });
     const botId = openingBotId;
     const name = openingBot?.displayName;
@@ -1671,7 +1693,14 @@ export function ChatScreen() {
       opening.goHome();
       enterThread(botId, name);
     };
-    const result = await openingSendRef.current({ botId, text, attachments: files });
+    setOpeningBusy(true);
+    let result;
+    try {
+      result = await openingSendRef.current({ botId, text, attachments: files });
+    } finally {
+      // Once it has left, the button may belong to a later message.
+      if (!opened) setOpeningBusy(false);
+    }
     if (result.kind === 'kept') setAttachNotice(result.reason);
     if (result.kind === 'queued' && !opened) {
       forgetOpeningDraft(gatewayId, botId, text);
@@ -3245,6 +3274,7 @@ export function ChatScreen() {
         // Allow send while disconnected so the offline outbox can queue; the
         // provider flushes on reconnect. Block only when no gateway exists.
         canSend={!!activeGateway && (onOpening || !isCommandRunning)}
+        sending={onOpening && openingBusy}
         // Offered only where the provider says a tap can start a session.
         onStartCall={canStartHandsfree ? (onOpening ? handleOpeningCall : openCallSheet) : undefined}
         callActive={handsfreeActive}

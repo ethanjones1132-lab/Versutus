@@ -54,40 +54,72 @@ type OpeningSendDeps = {
   openDirectChat: () => Promise<boolean>;
   sendChatInput: (
     text: string,
-    options?: { botId?: string; attachments?: ChatAttachment[] },
+    options?: { botId?: string; attachments?: ChatAttachment[]; direct?: boolean },
   ) => Promise<SendChatInputOutcome>;
   /** The new conversation is open and the message is about to go into it. */
   onOpened: (botId: string | undefined) => void;
+  /** The words are leaving the composer; `release` once the screen has let go of them. */
+  afterLeft?: (release: () => void) => void;
+};
+
+export type OpeningSend = ((input: OpeningSendInput) => Promise<OpeningSendResult>) & {
+  busy: () => boolean;
 };
 
 /**
  * Sends what was written on the opening into a new conversation. The guard
- * holds only while the conversation opens: `sendChatInput` answers when the
- * whole reply is in, and the opening has to work before that.
+ * holds until the words have left the composer, so one message is one send.
+ * It does not wait for `sendChatInput`, which answers when the whole reply is
+ * in: the opening has to work before that.
  */
-export function createOpeningSend(deps: OpeningSendDeps): (input: OpeningSendInput) => Promise<OpeningSendResult> {
-  let opening = false;
-  return async ({ botId, text, attachments }) => {
-    if (opening) return { kind: 'busy' };
+export function createOpeningSend(deps: OpeningSendDeps): OpeningSend {
+  let held: number | null = null;
+  let turns = 0;
+  const run = async (
+    { botId, text, attachments }: OpeningSendInput,
+    left: () => void,
+  ): Promise<OpeningSendResult> => {
     if (!deps.isConnected()) {
       if (attachments.length > 0) return { kind: 'kept', reason: FILES_CANNOT_WAIT };
-      const outcome = await deps.sendChatInput(text, { botId });
-      return outcome === 'queued' || outcome === 'sent' ? { kind: outcome } : { kind: 'kept', reason: NOT_OPENED };
+      const outcome = await deps.sendChatInput(text, botId ? { botId } : { botId, direct: true });
+      if (outcome !== 'queued' && outcome !== 'sent') return { kind: 'kept', reason: NOT_OPENED };
+      left();
+      return { kind: outcome };
     }
-    opening = true;
     try {
       const opened = botId ? await deps.openBot(botId, { fresh: true }) : await deps.openDirectChat();
       if (!opened) return { kind: 'kept', reason: NOT_OPENED };
     } catch {
       return { kind: 'kept', reason: NOT_OPENED };
-    } finally {
-      opening = false;
     }
     deps.onOpened(botId);
+    left();
     const outcome = await deps.sendChatInput(text, { botId, attachments });
     if (outcome === 'queued') return { kind: 'queued' };
     const words = !turnCarriedWords(outcome);
     const files = attachments.length > 0 && !turnCarriedAttachments(outcome);
     return words || files ? { kind: 'refused', words, attachments: files } : { kind: 'sent' };
   };
+  const send = async (input: OpeningSendInput): Promise<OpeningSendResult> => {
+    if (held !== null) return { kind: 'busy' };
+    const turn = (held = ++turns);
+    const release = () => {
+      if (held === turn) held = null;
+    };
+    let leaving = false;
+    const left = () => {
+      leaving = true;
+      (deps.afterLeft ?? ((done) => done()))(release);
+    };
+    try {
+      const result = await run(input, left);
+      // Kept or handed back: it can be sent again at once.
+      if (!leaving || result.kind === 'refused') release();
+      return result;
+    } catch (error) {
+      release();
+      throw error;
+    }
+  };
+  return Object.assign(send, { busy: () => held !== null });
 }

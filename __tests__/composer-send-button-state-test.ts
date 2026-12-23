@@ -29,7 +29,7 @@ describe('Chat composer Send/Stop button screen-reader state', () => {
     // prop and whose busy mirrors `isStreaming` — the two flags that change
     // what the screen reader user needs to hear.
     expect(src).toMatch(
-      /<PressableScale[\s\S]*?disabled=\{isActionDisabled\}[\s\S]*?accessibilityLabel=\{copy\.sendLabel\}[\s\S]*?accessibilityState=\{\{\s*disabled:\s*isActionDisabled,\s*busy:\s*isStreaming\s*\}\}/,
+      /<PressableScale[\s\S]*?disabled=\{isActionDisabled\}[\s\S]*?accessibilityLabel=\{copy\.sendLabel\}[\s\S]*?accessibilityState=\{\{\s*disabled:\s*isActionDisabled,\s*busy:\s*isStreaming \|\| sending\s*\}\}/,
     );
   });
 
@@ -84,7 +84,7 @@ describe('Chat composer Send/Stop button screen-reader state', () => {
     const sendBlock = src.match(/<PressableScale\s+style=\{\[styles\.sendButton, card && styles\.cardTrailing\]\}[\s\S]*?<\/PressableScale>/)?.[0];
     expect(sendBlock).toBeDefined();
     expect(sendBlock).toMatch(
-      /accessibilityState=\{\{\s*disabled:\s*isActionDisabled,\s*busy:\s*isStreaming\s*\}\}/,
+      /accessibilityState=\{\{\s*disabled:\s*isActionDisabled,\s*busy:\s*isStreaming \|\| sending\s*\}\}/,
     );
     // Ensure no other PressableScale in the file carries the same state
     // tuple (the chip rows must NOT grow an accessibilityState prop).

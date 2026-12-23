@@ -113,6 +113,8 @@ export async function resolveResumeSession(
    * chosen anything.
    */
   model?: string,
+  /** `create: false` resumes what is there: connecting must not open chats. */
+  options?: { create?: boolean },
 ): Promise<SessionResumeOutcome> {
   if (client.canManageSessions === false) return { sessionId: undefined, sessions: [] };
 
@@ -127,7 +129,7 @@ export async function resolveResumeSession(
   const own = pickAppSession(sessions);
   if (own && canServeModel(own, model)) return { sessionId: own.id, sessions };
 
-  if (!client.createSession) return { sessionId: undefined, sessions };
+  if (!client.createSession || options?.create === false) return { sessionId: undefined, sessions };
 
   try {
     const created = await client.createSession(undefined, model);

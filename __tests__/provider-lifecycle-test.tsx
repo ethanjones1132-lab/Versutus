@@ -159,7 +159,8 @@ const HISTORY = [
 ];
 
 const HELLO = { type: 'hello-ok', protocol: 1, server: { version: '0.18.0' } };
-const SESSION = { id: 'live-session', title: 'Live', createdAt: 0 } as unknown as HermesSession;
+// The app's own session, which is what a connect resumes.
+const SESSION = { id: 'live-session', title: 'Live', createdAt: 0, source: 'api_server' } as unknown as HermesSession;
 const HEALTHY = { status: 'ok' };
 
 type SetStatus = (next: ConnectionStatus) => void;

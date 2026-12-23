@@ -211,6 +211,7 @@ beforeEach(() => {
     decideApproval: jest.fn(async () => undefined),
     requestRunFocus: jest.fn(),
     selectSession: jest.fn(),
+    requestSurface: jest.fn(),
     stopActivityRun: jest.fn(),
     openBot: jest.fn(async () => true),
     sendChatInput: jest.fn(async () => 'complete'),

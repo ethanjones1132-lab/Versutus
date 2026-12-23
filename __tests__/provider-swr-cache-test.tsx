@@ -193,7 +193,8 @@ jest.mock('@/lib/portal/adapters', () => ({
 }));
 
 const HELLO = { type: 'hello-ok', protocol: 1, server: { version: '0.18.0' } };
-const SESSION = { id: 'live-session', title: 'Live', createdAt: 0 } as unknown as HermesSession;
+// The app's own session, which is what a connect resumes.
+const SESSION = { id: 'live-session', title: 'Live', createdAt: 0, source: 'api_server' } as unknown as HermesSession;
 const HEALTHY = { status: 'ok' };
 
 type FakeClient = PortalClient & { sessionReads: number; modelReads: number };
@@ -648,6 +649,10 @@ describe('the model picker paints its last known catalog', () => {
 });
 
 describe('a thread paints its last known turns', () => {
+  // The app's own thread is there to be resumed.
+  beforeEach(() => {
+    mockState.sessions = [{ ...SESSION, source: 'api_server' }];
+  });
   test('the cached thread is on screen before the history read answers, then the read replaces it', async () => {
     mockState.historyHold = new Promise<SessionMessage[]>(() => undefined);
     await writeCached(

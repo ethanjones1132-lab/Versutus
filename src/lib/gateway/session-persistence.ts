@@ -38,6 +38,8 @@ export type OfflineQueueItem = {
    * absent destination flushes exactly as it always did.
    */
   botId?: string;
+  /** Typed for Direct chat: sent with no Bot, whoever is selected by then. */
+  direct?: boolean;
   /**
    * The session the notice was about. Carried as the row's own record: the Bot
    * is what steers the flush, because the destination is that Bot's canonical
@@ -94,7 +96,7 @@ export function isRunQueuedRow(item: OfflineQueueItem): boolean {
 }
 
 /** Where a queued line was typed for, when it was a reply to a notice. */
-export type OfflineQueueDestination = Pick<OfflineQueueItem, 'botId' | 'sessionId' | 'backendId'>;
+export type OfflineQueueDestination = Pick<OfflineQueueItem, 'botId' | 'direct' | 'sessionId' | 'backendId'>;
 
 function isOfflineQueueItem(value: unknown): value is OfflineQueueItem {
   if (!value || typeof value !== 'object') return false;
@@ -128,6 +130,7 @@ function normalizeOfflineQueueItem(item: OfflineQueueItem): OfflineQueueItem {
   };
   const botId = destinationId(item.botId);
   if (botId) next.botId = botId;
+  else if (item.direct === true) next.direct = true;
   const sessionId = destinationId(item.sessionId);
   if (sessionId) next.sessionId = sessionId;
   const backendId = destinationId(item.backendId);
@@ -268,7 +271,8 @@ export function resurfaceOfflineQueue(
   return items.filter(
     (item) =>
       item.gatewayId === scope.gatewayId &&
-      (item.botId === undefined || item.botId === scope.botId),
+      (item.botId === undefined || item.botId === scope.botId) &&
+      !(item.direct && scope.botId),
   );
 }
 

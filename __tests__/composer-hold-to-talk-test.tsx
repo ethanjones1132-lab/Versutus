@@ -435,3 +435,16 @@ describe('hold-to-talk keeps the mic until release and stops on leave', () => {
     renderer.unmount();
   });
 });
+
+describe('a send that is on its way', () => {
+  test('the send button is busy and cannot be pressed again', () => {
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(createElement(ChatComposer, { ...baseProps, draft: 'hello', onChangeText: jest.fn(), sending: true }));
+    });
+    const send = renderer.root.findAll((node) => node.props.accessibilityState?.busy !== undefined)[0];
+    expect(send.props.accessibilityState).toEqual({ disabled: true, busy: true });
+    expect(send.props.disabled).toBe(true);
+    act(() => renderer.unmount());
+  });
+});

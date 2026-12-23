@@ -100,3 +100,73 @@ test('each Gate and Bot has its own opening draft, apart from any conversation',
   expect(readComposerDraft(drafts, openingDraftThread('g1', 'a'))).toBe('half a thought');
   expect(readComposerDraft(drafts, openingDraftThread('g1', 'b'))).toBe('');
 });
+
+describe('one send per message', () => {
+  const releases: (() => void)[] = [];
+  beforeEach(() => {
+    releases.length = 0;
+    send = createOpeningSend({
+      isConnected: () => connected,
+      openBot,
+      openDirectChat,
+      sendChatInput: sendChatInput as never,
+      onOpened,
+      afterLeft: (release) => releases.push(release),
+    });
+  });
+
+  test('a second tap before the words leave the composer does nothing, online', async () => {
+    expect(await send(hello)).toEqual({ kind: 'sent' });
+    expect(await send(hello)).toEqual({ kind: 'busy' });
+    expect(sendChatInput).toHaveBeenCalledTimes(1);
+    releases[0]();
+    expect(await send({ ...hello, text: 'another' })).toEqual({ kind: 'sent' });
+  });
+
+  test('a second tap offline queues once', async () => {
+    connected = false;
+    const [, second] = await Promise.all([send(hello), send(hello)]);
+    expect(second).toEqual({ kind: 'busy' });
+    expect(await send(hello)).toEqual({ kind: 'busy' });
+    expect(sendChatInput).toHaveBeenCalledTimes(1);
+    releases[0]();
+    expect(await send(hello)).toEqual({ kind: 'queued' });
+  });
+
+  test('a new message goes while the first reply is still streaming', async () => {
+    sendChatInput.mockImplementationOnce(() => new Promise<string>(() => undefined));
+    void send(hello);
+    await Promise.resolve();
+    await Promise.resolve();
+    releases[0]();
+    expect(await send({ ...hello, text: 'another' })).toEqual({ kind: 'sent' });
+  });
+
+  test('a late answer does not let go of the next message’s guard', async () => {
+    let answer!: (outcome: string) => void;
+    sendChatInput.mockImplementationOnce(() => new Promise<string>((resolve) => (answer = resolve)));
+    const first = send(hello);
+    await Promise.resolve();
+    await Promise.resolve();
+    releases[0]();
+    await send({ ...hello, text: 'another' });
+    answer('failed');
+    await first;
+    expect(send.busy()).toBe(true);
+  });
+
+  test.each([
+    ['not opened', () => openBot.mockResolvedValueOnce(false), 'kept'],
+    ['refused', () => sendChatInput.mockResolvedValueOnce('busy'), 'refused'],
+  ])('a message %s can be sent again at once', async (_name, fail, kind) => {
+    fail();
+    expect((await send(hello)).kind).toBe(kind);
+    expect(send.busy()).toBe(false);
+  });
+
+  test('offline Direct chat is queued as Direct chat', async () => {
+    connected = false;
+    await send({ ...hello, botId: undefined });
+    expect(sendChatInput).toHaveBeenCalledWith('hello', expect.objectContaining({ direct: true }));
+  });
+});

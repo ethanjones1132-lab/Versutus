@@ -162,7 +162,8 @@ type FakeClient = PortalClient & {
 };
 
 function mockSessionFor(gatewayId: string): HermesSession {
-  return { id: `${gatewayId}-session`, title: 'Live', createdAt: 0 } as unknown as HermesSession;
+  // The app's own session, which is what a connect resumes.
+  return { id: `${gatewayId}-session`, title: 'Live', createdAt: 0, source: 'api_server' } as unknown as HermesSession;
 }
 
 function mockMakeClient(callbacks: PortalClientCallbacks, gateway: GatewayProfile): FakeClient {
