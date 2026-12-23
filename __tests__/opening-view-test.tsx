@@ -4,7 +4,7 @@
  * chat screen is rendered; only the provider and the native drawing stand in.
  */
 import { createElement } from 'react';
-import { BackHandler, Platform } from 'react-native';
+import { BackHandler, Platform, StyleSheet } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatScreen } from '@/components/chat/chat-screen';
@@ -422,6 +422,12 @@ afterEach(async () => {
 });
 
 describe('who is in frame', () => {
+  test('the greeting has the whole line, so a tight measure cannot drop its last word', async () => {
+    await open();
+    const line = renderer!.root.findAll((node) => node.props.adjustsFontSizeToFit === true)[0];
+    expect(StyleSheet.flatten(line.props.style)).toMatchObject({ alignSelf: 'stretch', textAlign: 'center' });
+  });
+
   test('opens on the default Bot alone, with a composer', async () => {
     await saveDefaultBot('gw-a', 'writer');
     await open([CODER, WRITER, CLOSER]);

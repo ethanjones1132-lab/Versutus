@@ -277,7 +277,7 @@ function Title({ text, italic, size }: { text: string; italic: boolean; size: nu
   const split = italic ? text.lastIndexOf(' ') : -1;
   const set = { fontSize: size, lineHeight: Math.round(size * 1.08), textAlign: 'center' as const };
   return (
-    <Text variant="display" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} style={set}>
+    <Text variant="display" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} style={[set, styles.title]}>
       {split < 0 ? text : text.slice(0, split + 1)}
       {split < 0 ? null : (
         <Text variant="display" maxFontSizeMultiplier={1.3} style={[set, styles.italic]}>
@@ -293,6 +293,9 @@ const styles = StyleSheet.create({
   target: { position: 'absolute', left: '50%', top: 0 },
   words: { position: 'absolute', left: 0, right: 0, top: 0, paddingHorizontal: Spacing.four },
   lines: { alignItems: 'center' },
+  // The whole line, not its own width: Android measures two faces in one line a
+  // hair short, and the last word then wraps out of sight.
+  title: { alignSelf: 'stretch' },
   italic: { fontFamily: FontFamily.serifItalic },
   line: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginTop: Spacing.two, maxWidth: '100%' },
   lineText: { flexShrink: 1, textAlign: 'center' },

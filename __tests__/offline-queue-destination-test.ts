@@ -487,8 +487,8 @@ describe('the open answers whether it opened', () => {
     between(provider(), 'const openBot = useCallback(', '}, [activeGateway, reloadHistoryFor]);');
 
   test('the context hands its callers the answer, not a promise of nothing', () => {
-    expect(provider()).toContain('openBot: (botId: string) => Promise<boolean>;');
-    expect(open()).toContain('async (botId: string): Promise<boolean> => {');
+    expect(provider()).toContain('openBot: (botId: string, options?: { fresh?: boolean }) => Promise<boolean>;');
+    expect(open()).toContain('async (botId: string, options?: { fresh?: boolean }): Promise<boolean> => {');
   });
 
   test('a gateway that cannot scope Bots answers false instead of throwing', () => {

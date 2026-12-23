@@ -163,6 +163,11 @@ const Veil = memo(function Veil({ color }: { color: string }) {
   );
 });
 
+/** How far the light falls either side of the bar's own foot, so no edge cuts it. */
+const SPILL = 52;
+const AT = `${(100 * TAB_BAR_HEIGHT) / (TAB_BAR_HEIGHT + SPILL)}%`;
+const REACH = `${(100 * SPILL) / (TAB_BAR_HEIGHT + SPILL)}%`;
+
 /** The light under the tab you are in. It slides from the tab you were in. */
 function Light({ index, step, color }: { index: number; step: number; color: string }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
@@ -180,7 +185,7 @@ function Light({ index, step, color }: { index: number; step: number; color: str
     <Animated.View pointerEvents="none" style={[styles.light, { width: step }, place]}>
       <Svg width="100%" height="100%">
         <Defs>
-          <RadialGradient id={`beam${id}`} cx="50%" cy="100%" rx="48%" ry="74%" fx="50%" fy="100%">
+          <RadialGradient id={`beam${id}`} cx="50%" cy={AT} rx="48%" ry={REACH} fx="50%" fy={AT}>
             <Stop offset="0" stopColor={color} stopOpacity={0.3} />
             <Stop offset="1" stopColor={color} stopOpacity={0} />
           </RadialGradient>
@@ -225,11 +230,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     top: 0,
-    bottom: 0,
+    bottom: -SPILL,
   },
   bead: {
     position: 'absolute',
-    bottom: 0,
+    bottom: SPILL,
     alignSelf: 'center',
     width: 34,
     height: 2.5,
