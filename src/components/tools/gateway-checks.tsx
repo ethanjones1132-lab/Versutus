@@ -18,8 +18,17 @@ import { terminalRpcContentPaddingBottom } from '@/lib/terminal/rpc-insets';
 import { haptics } from '@/lib/haptics';
 
 export function GatewayChecks() {
-  const { gatewayRequest, capabilitySnapshot, retryAutoConnect, status } = useGateway();
   const [visible, show] = useState(false);
+  return (
+    <>
+      <Button label="Gateway checks" variant="secondary" onPress={() => show(true)} />
+      {visible && <ChecksModal close={() => show(false)} />}
+    </>
+  );
+}
+
+function ChecksModal({ close }: { close: () => void }) {
+  const { gatewayRequest, capabilitySnapshot, retryAutoConnect, status } = useGateway();
   const tokens = useTokens();
   const insets = useSafeAreaInsets();
   const [commandOutput, setCommandOutput] = useState('');
@@ -54,18 +63,29 @@ export function GatewayChecks() {
     [gatewayRequest, status],
   );
   const commandList = filterExecutableCommands(homeQuickCommands(), capabilitySnapshot.methods);
-  return <>
-    <Button label="Gateway checks" variant="secondary" onPress={() => show(true)} />
-    <Modal visible={visible} onRequestClose={() => show(false)}>
+  return (
+    <Modal visible onRequestClose={close}>
       <Screen>
-        <Button label="Back to Diagnostics" variant="ghost" onPress={() => show(false)} />
-        {terminalError && <ErrorCard cause={terminalError} affected="Command" next="Check the connection, then try again."
-          retryLabel="Retry command" onRetry={lastFailedCommand ? () => void runGatewayCommand(lastFailedCommand) : undefined} />}
+        <Button label="Back to Diagnostics" variant="ghost" onPress={close} />
+        {terminalError && (
+          <ErrorCard
+            cause={terminalError}
+            affected="Command"
+            next="Check the connection, then try again."
+            retryLabel="Retry command"
+            onRetry={lastFailedCommand ? () => void runGatewayCommand(lastFailedCommand) : undefined}
+          />
+        )}
         <FlatList
           style={styles.commandContent}
           contentContainerStyle={[
             styles.commandScroll,
-            { paddingBottom: terminalRpcContentPaddingBottom({ platform: Platform.OS, insetBottom: insets.bottom }) },
+            {
+              paddingBottom: terminalRpcContentPaddingBottom({
+                platform: Platform.OS,
+                insetBottom: insets.bottom,
+              }),
+            },
           ]}
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
@@ -111,10 +131,14 @@ export function GatewayChecks() {
             )
           }
         />
-      <CommandLogSheet visible={logSheetVisible} log={commandLog} onClose={() => setLogSheetVisible(false)} />
+        <CommandLogSheet
+          visible={logSheetVisible}
+          log={commandLog}
+          onClose={() => setLogSheetVisible(false)}
+        />
       </Screen>
     </Modal>
-  </>;
+  );
 }
 
 const styles = StyleSheet.create({

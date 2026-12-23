@@ -1,19 +1,12 @@
 import { expect, test } from '@playwright/test';
 
-import {
-  expectSameEdge,
-  expectShowcaseRoster,
-  firstPillFrame,
-  openShowcase,
-  recordFirstPillFrame,
-} from './showcase';
+import { expectShowcaseRoster, openShowcase } from './showcase';
 
 /**
  * The 390 px showcase suite (VS-082, spec §4).
  *
- * Every journey is both a screenshot baseline and a handful of structural
- * assertions, because a pixel baseline alone cannot say *what* changed: a pill
- * at the wrong x is a number, not a feeling.
+ * Structural checks cover navigation and state changes alongside the
+ * screenshot baselines.
  */
 
 test.describe('showcase at 390 px', () => {
@@ -67,37 +60,24 @@ test.describe('showcase at 390 px', () => {
     await expect(page.getByRole('link', { name: 'Open the Versutus Gate setup guide' })).toBeVisible();
   });
 
-  test('tools: the pill is on the selected mode from its first frame', async ({ page }) => {
-    await openShowcase(page, '/chat');
-    await expectShowcaseRoster(page);
-
-    await page.getByRole('button', { name: 'Open navigation menu' }).click();
-    await recordFirstPillFrame(page);
-    await page.getByRole('button', { name: 'Tools', exact: true }).first().click();
-
-    // The screen opens on Commands (`terminal-screen.tsx:72` selects 'rpc').
-    const first = await firstPillFrame(page);
-    const rpc = await page.getByTestId('segment-rpc').boundingBox();
-    expect(rpc).not.toBeNull();
-    expectSameEdge(first.x, rpc!.x);
-
-    await expect(page).toHaveScreenshot('tools-commands.png');
+  test('tools: the terminal leads and a Gate without command support explains the limit', async ({ page }) => {
+    await openShowcase(page, '/terminal');
+    const terminal = page.getByText('Terminal', { exact: true });
+    const deck = page.getByText('Your buttons', { exact: true });
+    await expect(terminal).toBeVisible();
+    await expect(deck).toBeVisible();
+    expect((await terminal.boundingBox())!.y).toBeLessThan((await deck.boundingBox())!.y);
+    await expect(page.getByText('Update the Gate to run commands.')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'New button' })).toHaveCount(0);
+    await expect(page.getByTestId('segment-rpc')).toHaveCount(0);
   });
 
-  test('tools: a tap moves the one selection signal with its label', async ({ page }) => {
+  test('tools: the file browser returns to the Workbench', async ({ page }) => {
     await openShowcase(page, '/terminal');
-
-    const pill = page.getByTestId('segmented-indicator');
-    const shell = page.getByTestId('segment-shell');
-    await expect(pill).toBeVisible();
-    await shell.click();
-
-    await expect
-      .poll(async () => {
-        const [p, s] = [await pill.boundingBox(), await shell.boundingBox()];
-        return p && s ? Math.abs(p.x - s.x) : Number.POSITIVE_INFINITY;
-      })
-      .toBeLessThanOrEqual(2);
+    await page.getByRole('button', { name: 'Browse', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to Tools', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'New file', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open Spend' })).toBeVisible();
   });
 
   test('activity: Today keeps decisions above scoped history', async ({ page }) => {

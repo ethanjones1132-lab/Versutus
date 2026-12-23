@@ -83,6 +83,7 @@ jest.mock('@/context/gateway-provider', () => ({
   useGateway: () => mockGateway,
 }));
 jest.mock('@/context/demo-gateway-provider', () => ({ DemoGatewayProvider: () => null }));
+jest.mock('@/context/tools-provider', () => ({ ToolsProvider: ({ children }: React.PropsWithChildren) => children }));
 jest.mock('@/context/handsfree-voice-provider', () => ({
   HandsfreeVoiceProvider: ({ children }: { children?: unknown }) => children,
 }));

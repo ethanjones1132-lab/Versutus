@@ -601,16 +601,17 @@ describe('the child-profile sync path', () => {
     // it, and the swallow-all `.catch` would hide that: the session would stay
     // up on a profile the roster no longer holds. Every store is therefore
     // cleared best-effort, so the retire behind them always runs.
-    expect(helper.match(/Promise\.allSettled\(ids\.map\(/g)).toHaveLength(5);
+    expect(helper.match(/Promise\.allSettled\(ids\.map\(/g)).toHaveLength(6);
     // Naming every store keeps the shortcut cleanup from being dropped in a
     // later edit: the transcript, labels, cache, donated recent Bots and
-    // default Bot each settle on their own, so one refusal cannot skip the rest.
+    // default Bot and Workbench data each settle on their own.
     for (const store of [
       'clearTranscriptsForGateway',
       'clearSessionLabelsForGateway',
       'clearCachedForGateway',
       'clearRecentBotShortcutsForGateway',
       'clearBotHomeForGateway',
+      'clearToolButtonsForGateway',
     ]) {
       expect(helper).toContain(`Promise.allSettled(ids.map((id) => ${store}(id)))`);
     }

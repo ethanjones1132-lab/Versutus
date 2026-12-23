@@ -28,6 +28,7 @@ import {
 } from '@/context/gateway-provider';
 import { DemoGatewayProvider } from '@/context/demo-gateway-provider';
 import { HandsfreeVoiceProvider } from '@/context/handsfree-voice-provider';
+import { ToolsProvider } from '@/context/tools-provider';
 import { ShellProvider } from '@/context/shell-provider';
 import { isShowcaseMode } from '@/lib/demo/showcase-mode';
 import { installGlobalFailureHandlers, recordFailure } from '@/lib/diagnostics/failure-log';
@@ -191,7 +192,8 @@ export function NotificationRouter() {
   // first-run redirect (the wait GatewayDeepLinkRouter already does). A tap
   // delivered to the live listener during that same window is held here too.
   const launchReadRef = useRef(false);
-  const pendingTapRef = useRef<'/chat' | '/runs' | '/activity' | null>(null);
+  type TapTarget = '/chat' | '/runs' | '/activity' | {pathname:'/terminal';params:{run:string;pc?:string}};
+  const pendingTapRef = useRef<TapTarget | null>(null);
   // The run a held tap named, applied with the held destination. A run notice
   // is usually tapped from a cold start, and a focus dropped on the way through
   // the bootstrap wait is the mis-landing this router exists to prevent.
@@ -304,8 +306,11 @@ export function NotificationRouter() {
     // awaiting the decision, named beside the destination by the run focus
     // below. Anything unrecognized stays on Activity, where the scheduled work
     // is monitored.
-    const destinationFor = (data: unknown): '/chat' | '/runs' | '/activity' => {
+    const destinationFor = (data: unknown): TapTarget => {
       const route = routeForTap(data);
+      if (route?.kind === 'button') {
+        return { pathname: '/terminal', params: { run: route.runId, pc: route.gatewayKey } };
+      }
       if (route?.kind === 'routine' || route?.kind === 'reply') return '/chat';
       if (route?.kind === 'run' || route?.kind === 'approval' || route?.kind === 'weekly-report') return '/runs';
       return '/activity';
@@ -670,6 +675,7 @@ export default function RootLayout() {
     <GatewayProvider>
       {/* Above the screens, so leaving a page does not end the shell. */}
       <ShellProvider>
+        <ToolsProvider>
         <HandsfreeVoiceProvider>
           <FontProvider>
             <ThemeProvider value={VersutusDarkTheme}>
@@ -806,6 +812,7 @@ export default function RootLayout() {
             </ThemeProvider>
           </FontProvider>
         </HandsfreeVoiceProvider>
+        </ToolsProvider>
       </ShellProvider>
     </GatewayProvider>
   );

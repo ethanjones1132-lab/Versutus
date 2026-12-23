@@ -11,6 +11,7 @@ import { createCouncil, isPending, type CouncilAsk, type CouncilRound } from '@/
 import { useStageHold } from '@/lib/stage/use-stage-hold';
 import { keyValueStorage } from '@/lib/storage/key-value';
 import { useDeviceScope } from '@/lib/tools/use-device-scope';
+import { needsInput } from '@/lib/tools/pending-input';
 import { useToolBots } from './use-tool-bots';
 
 const storage = councilRoomLedger(keyValueStorage, Platform.OS === 'web' ? () => globalThis.localStorage : undefined);
@@ -22,7 +23,8 @@ export function CouncilPanel(props: Props) {
 }
 
 function Panel({ scope, onClose }: Props & { scope?: string }) {
-  const { gatewayFetch, activeManifest, botGroups, selectSession, requestSurface, selectedBackendId, backends } = useGateway();
+  const gateway = useGateway();
+  const { gatewayFetch, activeManifest, botGroups, selectSession, requestSurface, selectedBackendId, backends } = gateway;
   const { bots, front, online, error, retry } = useToolBots();
   const router = useRouter();
   const hold = useStageHold();
@@ -116,7 +118,7 @@ function Panel({ scope, onClose }: Props & { scope?: string }) {
             <BotAvatar botId={ask.botId} name={ask.label} size={44} />
             <Text variant="headline" style={styles.grow}>{ask === round?.summary ? 'Summary · ' : ''}{ask.label}</Text>
           </View>
-          <Text selectable style={styles.answer}>{ask.error || ask.text || ({
+          <Text selectable style={styles.answer}>{isPending(ask)&&needsInput(gateway,ask)?'Waiting on you':ask.error || ask.text || ({
             stopped: 'Stopped', silent: 'No answer', waiting: 'Waiting for the Gate', running: 'Thinking…',
             answered: 'No answer', failed: 'Could not answer',
           })[ask.state]}</Text>
