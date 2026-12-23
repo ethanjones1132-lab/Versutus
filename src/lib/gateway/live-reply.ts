@@ -52,3 +52,19 @@ export function placeLiveReplies(
   }
   return thread;
 }
+
+/**
+ * The same client, held to the Bot, backend and session it is scoped to now. A
+ * request reads them when it is made, and a send makes some after the operator
+ * may have moved on. A client with no scope of its own is handed back as it is.
+ */
+export function holdScope<T extends object>(client: T): T {
+  if (!('setBotId' in client)) return client;
+  const now = client as { botId?: string; backendId?: string; currentSessionId?: string };
+  const held = (value: string | undefined) => ({ value, writable: true });
+  return Object.create(client, {
+    botId: held(now.botId),
+    backendId: held(now.backendId),
+    currentSessionId: held(now.currentSessionId),
+  }) as T;
+}

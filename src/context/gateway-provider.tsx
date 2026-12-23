@@ -72,6 +72,7 @@ import {
 import {
   placeLiveReplies,
   sameReplyScope,
+  holdScope,
   type LiveReplies,
   type LiveReply,
   type ReplyScope,
@@ -2345,6 +2346,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     if (sessionIdRef.current) return sessionIdRef.current;
     if (callSessionRef.current) return callSessionRef.current;
     const thread = currentThread();
+    const scope = replyScope();
     const run = (async () => {
       const found = await resolveCallThreadSession({
         current: () => sessionIdRef.current,
@@ -2382,6 +2384,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           }
         },
       });
+      // Set up for a chat that has since been left: nothing here takes it.
+      if (!sameReplyScope(scope, replyScope())) return undefined;
       if (found) adoptThreadSession(found);
       return found;
     })();
@@ -5422,6 +5426,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       const selectedBackendId = selectedBackendIdRef.current;
       const selectedBotId = selectedBotIdRef.current;
       const client = clientRef.current;
+      // For the requests made after a wait: they stay addressed to where these
+      // words were written, whatever the client is pointed at by then.
+      const held = client ? holdScope(client) : client;
       // The chat these words are sent from, captured NOW: the reply's session
       // header can arrive after the operator has moved to another chat, and it
       // belongs to this one whichever surface is open by then (VS-124).
@@ -5540,28 +5547,32 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // nothing retried it: chat still answered, statelessly, while a call
         // refused to start with "no chat session". Resolve it here, the same
         // way connect would have, so the first turn heals the thread.
+        let sessionId = sessionIdRef.current;
         if (!sessionIdRef.current) {
           const outcome = await openSessionOnce(() =>
-            resolveResumeSession(client, effectiveModel(gateway, selectedBackendId, selectedBotId)),
+            resolveResumeSession(held!, effectiveModel(gateway, selectedBackendId, selectedBotId)),
           );
+          const here = sameReplyScope(reply.scope, replyScope());
           if (outcome.sessionId && !sessionIdRef.current) {
             // Only onto the chat these words were sent from.
-            if (sameReplyScope(reply.scope, replyScope())) {
+            if (here) {
               sessionIdRef.current = outcome.sessionId;
               setCurrentSessionId(outcome.sessionId);
             }
           }
+          // Moved on: the session in front now is somebody else's.
+          sessionId = here ? sessionIdRef.current : outcome.sessionId;
         }
-        turnSessionId = sessionIdRef.current;
+        turnSessionId = sessionId;
         reply.sessionId = turnSessionId;
 
-        await client.streamChat(
+        await held!.streamChat(
           conversationMessages,
           (delta) => {
             batcher.queueDelta(delta);
           },
           {
-            sessionId: sessionIdRef.current,
+            sessionId,
             ...resolveSendModel(gateway, selectedBackendId, selectedBotId),
             providerId: selectedBotId ? undefined : gateway.providerId,
             signal: abortController.signal,

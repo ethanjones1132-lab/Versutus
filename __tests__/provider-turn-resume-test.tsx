@@ -1800,3 +1800,222 @@ describe('an offline Direct chat message knows where it goes', () => {
     expect(gatewayApi().requestedSurface).toEqual({ kind: 'configurable' });
   });
 });
+
+describe('words stay with the Bot they were written for', () => {
+  beforeEach(() => {
+    stageActive({ id: 'alpha', url: 'http://alpha.test:8642' });
+    mockState.listed = [];
+    mockState.history = [];
+  });
+
+  type Scoped = { botId?: string; backendId?: string; currentSessionId?: string };
+  type Asked = { gate: string; bot?: string; session?: string; text?: string };
+
+  /**
+   * Makes a client scope requests the way the real one does (read when the call
+   * is made), recording each. The first chat it is asked to open is held.
+   */
+  function watch(gate: string, client: FakeClient, chats: Asked[], creates: Asked[]) {
+    const scoped = client as unknown as Scoped & Record<string, unknown>;
+    let release!: () => void;
+    let held: Promise<void> | undefined = new Promise<void>((resolve) => (release = resolve));
+    scoped.setBotId = (id?: string) => {
+      scoped.botId = id;
+    };
+    scoped.createSession = async function (this: Scoped) {
+      const session = `chat-${gate}-${creates.length + 1}`;
+      creates.push({ gate, bot: this.botId, session });
+      const wait = held;
+      held = undefined;
+      await wait;
+      return { ...SESSION, id: session };
+    };
+    scoped.streamChat = async function (
+      this: Scoped,
+      messages: { content: string }[],
+      _onDelta: unknown,
+      options?: StreamOptions,
+    ) {
+      chats.push({ gate, bot: this.botId, session: options?.sessionId, text: messages[messages.length - 1].content });
+      options?.onAccepted?.(options.turnId ?? '');
+      return 'ok';
+    };
+    return () => act(async () => release());
+  }
+
+  async function moveBetween(from: string | undefined, to: string) {
+    await mount();
+    const chats: Asked[] = [];
+    const creates: Asked[] = [];
+    const release = watch('alpha', liveClient(), chats, creates);
+    if (from) {
+      // The Bot's thread has no session: its chat could not be opened.
+      await act(async () => {
+        (liveClient() as unknown as Scoped).botId = from;
+        await gatewayApi().openBot(from, { fresh: true });
+      });
+    }
+    return { chats, creates, release, to };
+  }
+
+  test('a Direct chat line does not go to the Bot opened while its chat was opening', async () => {
+    const { chats, creates, release } = await moveBetween(undefined, 'writer');
+    await startSend('for direct chat');
+    await settleStream();
+    await act(async () => {
+      await gatewayApi().openBot('writer', { fresh: true });
+    });
+    await release();
+    await settleStream();
+
+    expect(creates).toEqual([
+      { gate: 'alpha', bot: undefined, session: 'chat-alpha-1' },
+      { gate: 'alpha', bot: 'writer', session: 'chat-alpha-2' },
+    ]);
+    expect(chats).toEqual([{ gate: 'alpha', bot: undefined, session: 'chat-alpha-1', text: 'for direct chat' }]);
+    expect(gatewayApi().currentSessionId).toBe('chat-alpha-2');
+    expect(chatApi().messages).toEqual([]);
+  });
+
+  test('a chat the list did not have is not created under the Bot switched to', async () => {
+    await mount();
+    const chats: Asked[] = [];
+    const creates: Asked[] = [];
+    const release = watch('alpha', liveClient(), chats, creates);
+    await release();
+    let listed!: () => void;
+    liveClient().getSessions = () => new Promise((resolve) => (listed = () => resolve([])));
+    await startSend('for direct chat');
+    await settleStream();
+    liveClient().getSessions = async () => [];
+    await act(async () => {
+      await gatewayApi().openBot('writer', { fresh: true });
+    });
+    await act(async () => listed());
+    await settleStream();
+
+    expect(creates.map((create) => create.bot)).toEqual(['writer', undefined]);
+    expect(chats.map(({ bot, session }) => ({ bot, session }))).toEqual([{ bot: undefined, session: 'chat-alpha-2' }]);
+  });
+
+  test('a line for one Bot does not go to the next', async () => {
+    await mount();
+    const chats: Asked[] = [];
+    const creates: Asked[] = [];
+    const release = watch('alpha', liveClient(), chats, creates);
+    await release();
+    // A opens with no chat of its own to send into.
+    await act(async () => {
+      await gatewayApi().openBot('a', { fresh: true });
+    });
+    await act(async () => {
+      await gatewayApi().selectSession(undefined as never);
+    });
+    creates.length = 0;
+    let open!: () => void;
+    liveClient().getSessions = () => new Promise((resolve) => (open = () => resolve([])));
+    await startSend('for a');
+    await settleStream();
+    liveClient().getSessions = async () => [];
+    await act(async () => {
+      await gatewayApi().openBot('b', { fresh: true });
+    });
+    await act(async () => open());
+    await settleStream();
+
+    expect(creates.map((create) => create.bot)).toEqual(['b', 'a']);
+    expect(chats.map(({ bot, session }) => ({ bot, session }))).toEqual([{ bot: 'a', session: creates[1].session }]);
+  });
+
+  test('nothing is sent to a Gate switched to while the chat was opening', async () => {
+    mockState.gateways = [...mockState.gateways, { ...mockState.gateways[0], id: 'beta', url: 'http://beta.test:8642' }];
+    await mount();
+    const chats: Asked[] = [];
+    const creates: Asked[] = [];
+    const first = liveClient();
+    const release = watch('alpha', first, chats, creates);
+    await startSend('for alpha');
+    await settleStream();
+    await act(async () => {
+      await gatewayApi().connectGateway(mockState.gateways[1]);
+    });
+    await settle();
+    if (liveClient() !== first) watch('beta', liveClient(), chats, creates);
+    await release();
+    await settle(20, 30);
+
+    expect(liveClient()).not.toBe(first);
+    expect(creates.filter((create) => create.gate === 'beta')).toEqual([]);
+    expect(chats.filter((chat) => chat.gate === 'beta')).toEqual([]);
+    expect(chats).toEqual([{ gate: 'alpha', bot: undefined, session: 'chat-alpha-1', text: 'for alpha' }]);
+  });
+
+  test('a line sent with no chat does not borrow the session of the Bot switched to', async () => {
+    await mount();
+    const client = liveClient();
+    const chats: Asked[] = [];
+    let session: string | undefined;
+    const scoped = client as unknown as Scoped & Record<string, unknown>;
+    scoped.setBotId = (id?: string) => {
+      scoped.botId = id;
+    };
+    scoped.setSessionId = (id?: string) => {
+      scoped.currentSessionId = id;
+    };
+    let refuse!: () => void;
+    scoped.createSession = () =>
+      new Promise<HermesSession>((_resolve, reject) => (refuse = () => reject(new Error('refused'))));
+    scoped.streamChat = async function (this: Scoped, _messages: unknown, _onDelta: unknown, options?: StreamOptions) {
+      // As the real client does when a send names no session.
+      chats.push({ gate: 'alpha', bot: this.botId, session: options?.sessionId ?? this.currentSessionId });
+      return 'ok';
+    };
+    await startSend('for direct chat');
+    await settleStream();
+    const first = refuse;
+    scoped.createSession = async () => ({ ...SESSION, id: 'writer-chat' });
+    await act(async () => {
+      await gatewayApi().openBot('writer', { fresh: true });
+    });
+    await act(async () => first());
+    await settleStream();
+
+    expect(chats).toEqual([{ gate: 'alpha', bot: undefined, session: undefined }]);
+  });
+
+  test('a call set up in one chat does not hand its session to the Bot switched to', async () => {
+    await mount();
+    let release!: () => void;
+    liveClient().createSession = () =>
+      new Promise<HermesSession>((resolve) => (release = () => resolve({ ...SESSION, id: 'direct-chat' })));
+    let call!: Promise<string | undefined>;
+    await act(async () => {
+      call = gatewayApi().prepareCallSession();
+    });
+    const first = release;
+    liveClient().createSession = async () => ({ ...SESSION, id: 'writer-chat' });
+    await act(async () => {
+      await gatewayApi().openBot('writer', { fresh: true });
+    });
+    await act(async () => first());
+    await settleStream();
+
+    expect(await call).toBeUndefined();
+    expect(gatewayApi().currentSessionId).toBe('writer-chat');
+  });
+
+  test('a new Bot chat still opening is not adopted after the backend is switched', async () => {
+    await mount();
+    let release!: () => void;
+    liveClient().createSession = () =>
+      new Promise<HermesSession>((resolve) => (release = () => resolve({ ...SESSION, id: 'writer-chat' })));
+    await act(async () => {
+      void gatewayApi().openBot('writer', { fresh: true });
+    });
+    await act(async () => gatewayApi().selectBackend('other'));
+    await act(async () => release());
+    await settleStream();
+
+    expect(gatewayApi().currentSessionId).toBeUndefined();
+  });
+});
