@@ -39,6 +39,11 @@ export interface PortalClient {
    */
   readonly authRejected?: boolean;
   updateProfile(profile: GatewayProfile): void;
+  /**
+   * Take on a manifest read after this client was built, and publish what it
+   * now offers. Only a manifest-driven client has one.
+   */
+  adoptManifest?(manifest: import('@/lib/portal/manifest').GatewayManifest): Promise<void>;
   get sessionId(): string | undefined;
   setSessionId(id: string | undefined): void;
   healthCheck(timeoutMs?: number): Promise<HealthResponse | null>;

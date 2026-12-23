@@ -37,7 +37,7 @@ import {
 import { streamingFetch } from '@/lib/net/streaming-fetch';
 import { withHeaderDeadline } from '@/lib/net/chat-header-deadline';
 import type { GatewayIdentity } from '@/lib/portal/identify';
-import type { GatewayBackend } from '@/lib/portal/manifest';
+import { manifestProviders, type GatewayBackend, type GatewayManifest } from '@/lib/portal/manifest';
 import type { PortalClient, PortalClientCallbacks } from '@/lib/portal/adapters';
 import type {
   ConnectionStatus,
@@ -433,6 +433,7 @@ export class ManifestClient implements PortalClient {
     }
 
     let capabilities: GatewayCapabilities | null = null;
+    const described = this.identity.manifest;
     try {
       capabilities = await this.getCapabilities();
       if (this.connectEpoch !== epoch) return;
@@ -454,6 +455,12 @@ export class ManifestClient implements PortalClient {
     }
     if (this.connectEpoch !== epoch) return;
 
+    // A newer manifest may have been adopted while the auth proof was in flight.
+    if (capabilities && this.identity.manifest !== described) {
+      capabilities = await this.getCapabilities();
+      if (this.connectEpoch !== epoch) return;
+    }
+
     this.authRejectedState = false;
     this.setStatus('connected');
     this.callbacks.onHello?.({ type: 'hello-ok', protocol: 1, server: { version: this.identity.version } });
@@ -464,6 +471,14 @@ export class ManifestClient implements PortalClient {
     // only resume() clears it. A connect that just succeeded re-arms it.
     this.monitor.resume();
     this.monitor.start();
+  }
+
+  async adoptManifest(manifest: GatewayManifest): Promise<void> {
+    this.identity = { ...this.identity, manifest, providers: manifestProviders(manifest) };
+    this.endpoints = manifest.endpoints ?? {};
+    const epoch = this.connectEpoch;
+    const capabilities = await this.getCapabilities();
+    if (this.connectEpoch === epoch) this.callbacks.onCapabilities?.(capabilities);
   }
 
   disconnect() {

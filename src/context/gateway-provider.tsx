@@ -262,6 +262,7 @@ import {
 } from '@/lib/portal/manifest';
 import {
   cachedManifestIpv4ByProfileId,
+  createManifestReread,
   lateManifestUpgradesClient,
   loadCachedGateManifest,
   manifestForAttach,
@@ -3675,6 +3676,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
        * manifest-less attach still owes end up here, so a connect never reads
        * the same document twice.
        */
+      // The client this attach builds. A manifest read after it was built has
+      // to reach it: what the Gate offers is read off the client's copy.
+      let attachedClient: PortalClient | null = null;
+      const manifestReread = createManifestReread();
       const adoptLiveManifest = (manifest: GatewayManifest, source: AttachManifestSource) => {
         refreshedManifest = manifest;
         setActiveManifest(manifest);
@@ -3691,6 +3696,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           void upgradeClientRef.current(gateway).catch(reportAutoConnectFailure);
           return;
         }
+        void attachedClient?.adoptManifest?.(manifest);
         syncManifestRoster(manifest);
       };
 
@@ -3843,6 +3849,16 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             if (info?.authRejected) authFailureRef.current = true;
             applyStatus(nextStatus);
             setStatusDetail(detail ?? '');
+            if (manifestReread(nextStatus) && gateway.kind !== 'openclaw') {
+              void fetchGatewayManifestWithLookupRetry(
+                manifestUrlForGateway(gateway, parentUrl),
+                manifestAlternateIpv4(gateway, refreshedManifest ?? fetchedManifest),
+              )
+                .then((manifest) => {
+                  if (manifest && isCurrent()) adoptLiveManifest(manifest, attachSource);
+                })
+                .catch(() => undefined);
+            }
 
             const decision = decideConnectionPhase(connectionPhaseRef.current, nextStatus);
             applyConnectionPhase(decision.phase);
@@ -4019,6 +4035,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         },
         identityForClient,
       );
+      attachedClient = client;
+      // It can also land before the client exists.
+      if (refreshedManifest) void client.adoptManifest?.(refreshedManifest);
       // The stored fingerprint is a discovery record. Fetch cannot present the
       // certificate in use, so connect does not compare that record with itself,
       // does not grant trust, and does not prompt. A beacon that presented a

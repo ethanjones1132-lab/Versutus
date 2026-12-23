@@ -178,6 +178,7 @@ jest.mock('@/lib/portal/manifest', () => {
 
 jest.mock('@/lib/portal/attach-manifest', () => ({
   cachedManifestIpv4ByProfileId: jest.fn(async () => ({})),
+  createManifestReread: jest.requireActual('@/lib/portal/attach-manifest').createManifestReread,
   lateManifestUpgradesClient: jest.fn(() => false),
   loadCachedGateManifest: jest.fn(async () => null),
   manifestForAttach: jest.fn(async () => ({ manifest: null, source: 'none' })),

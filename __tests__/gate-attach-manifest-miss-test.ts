@@ -312,6 +312,17 @@ describe('the provider connects through that seam', () => {
     expect(src).toContain('upgradeClientRef.current = (gateway: GatewayProfile) => attachClient(gateway, { upgrade: true });');
   });
 
+  test('a manifest that lands after the client was built is handed to that client', () => {
+    expect(attach).toContain('void attachedClient?.adoptManifest?.(manifest);');
+    // It can also land before the client exists.
+    expect(attach).toContain('if (refreshedManifest) void client.adoptManifest?.(refreshedManifest);');
+  });
+
+  test('a link that dropped and came back reads the manifest again', () => {
+    expect(attach).toContain('const manifestReread = createManifestReread();');
+    expect(attach).toContain('if (manifestReread(nextStatus)');
+  });
+
   test('a manifest this attach was just served is not fetched a second time', () => {
     // `live` was fetched milliseconds ago and `cached` is already refreshing in
     // the background behind `onLive`; only a manifest-less connect still owes

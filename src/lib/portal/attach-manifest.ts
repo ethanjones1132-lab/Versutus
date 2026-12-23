@@ -11,12 +11,14 @@
  * the Gate setup screen's usual state.
  *
  * So a profile already known to be a Gate is built from the last manifest it
- * served — a Gate's routes do not change between launches — rather than the
- * wrong client, and the live document is asked for alongside the connect
- * instead of in front of it. Pure over injected reads, so it is tested without
+ * served, rather than the wrong client, and the live document is asked for
+ * alongside the connect instead of in front of it. A Gate that was updated
+ * offers more than the cached copy says, so the live document is then handed to
+ * the client already built. Pure over injected reads, so it is tested without
  * a network.
  */
 
+import type { ConnectionStatus } from '@/lib/gateway/types';
 import { keyValueStorage } from '@/lib/storage/key-value';
 
 import { isGatewayManifest, type GatewayManifest } from './manifest';
@@ -137,4 +139,19 @@ export async function cachedManifestIpv4ByProfileId(
       }),
   );
   return Object.fromEntries(entries);
+}
+
+/**
+ * Says when a connection's manifest should be read again: once a link that
+ * dropped comes back, because the Gate may have restarted with a new version
+ * (or the read made while connecting never reached it). Feed it every status.
+ */
+export function createManifestReread(): (status: ConnectionStatus) => boolean {
+  let dropped = false;
+  return (status) => {
+    if (status === 'disconnected' || status === 'reconnecting') dropped = true;
+    if (status !== 'connected' || !dropped) return false;
+    dropped = false;
+    return true;
+  };
 }
