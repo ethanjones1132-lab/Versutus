@@ -113,6 +113,7 @@ import {
   type ChatSurface,
   type PublicBot,
 } from '@/lib/gateway/bots';
+import { keepUnanswered, withoutLastSeen } from '@/lib/gateway/roster-gaps';
 import {
   decideCallSend,
   isHandsfreeCallSource,
@@ -1886,6 +1887,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const authRejectedTokenRef = useRef<string | undefined>(undefined);
 
   const clientRef = useRef<PortalClient | null>(null);
+  /** Which gateway `clientRef` talks to; `activeGateway` moves first on a switch. */
+  const clientGatewayIdRef = useRef<string | undefined>(undefined);
   // The stored-pin repair, shared by the connect path and a landed Bot Chat
   // open. Bot pins live per Bot, so checking only at connect (when usually no
   // Bot is selected yet) never looked at them: a Bot pinned to a provider its
@@ -4061,6 +4064,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // turn can leave through a client that does not know where it is.
       applyClientScope(client, gateway);
       clientRef.current = client;
+      clientGatewayIdRef.current = gateway.id;
       historyLoadedForRef.current = null;
       // Capability verdicts ride the client install: manifest clients answer
       // from their declared endpoints, every other adapter from method
@@ -8162,10 +8166,25 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     selectSessionRef.current = selectSession;
   }, [selectSession]);
 
+  // Each gateway's last good Bot list, for a read one of its backends misses.
+  const lastBotsRef = useRef(new Map<string, PublicBot[]>());
+
   const listBots = useCallback(async (): Promise<PublicBot[]> => {
     const client = clientRef.current;
     if (!client?.listBots) return [];
-    const bots = await client.listBots();
+    // The client's own gateway, taken before the await: a switch names the new
+    // gateway before the old client is gone, and can land mid-read.
+    const gatewayId = clientGatewayIdRef.current;
+    const read = client.readBots ? await client.readBots() : { bots: await client.listBots(), gaps: [] };
+    let bots = read.bots;
+    if (read.gaps.length > 0 && gatewayId) {
+      const known =
+        lastBotsRef.current.get(gatewayId) ??
+        (await readCached<PublicBot[]>('roster', gatewayId, 'bots').catch(() => null))?.value ??
+        [];
+      bots = keepUnanswered(bots, known, read.gaps);
+    }
+    if (gatewayId) lastBotsRef.current.set(gatewayId, withoutLastSeen(bots));
     // Every surface that draws a crest reads the fleet from here, so the
     // tones are assigned once across the whole team (no two Bots alike).
     registerCrestFleet(bots.map((bot) => bot.id));

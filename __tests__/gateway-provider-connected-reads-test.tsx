@@ -10,6 +10,9 @@ import {
   type ChatSurfaceContextValue,
   type GatewayContextValue,
 } from '@/context/gateway-provider';
+import { registerCrestFleet } from '@/lib/bot-avatar';
+import { writeCached } from '@/lib/cache/swr-store';
+import type { PublicBot } from '@/lib/gateway/bots';
 import { gateManifestCacheKey, saveCachedGateManifest } from '@/lib/portal/attach-manifest';
 import { saveWorkflows } from '@/lib/gateway/workflows';
 import { keyValueStorage } from '@/lib/storage/key-value';
@@ -345,6 +348,7 @@ function mockMakeClient(callbacks: PortalClientCallbacks): FakeClient {
       client.listBotsCalls += 1;
       return ROSTER;
     },
+    ...(mockReadBots ? { readBots: () => mockReadBots!() } : {}),
     listJobs: async () => {
       client.listJobsCalls += 1;
       return [{ id: CRON_JOB.id, name: CRON_JOB.name, schedule: CRON_JOB.schedule }];
@@ -352,6 +356,9 @@ function mockMakeClient(callbacks: PortalClientCallbacks): FakeClient {
   };
   return client as unknown as FakeClient;
 }
+
+/** When set, the built client also offers `readBots`, answering from here. */
+let mockReadBots: (() => Promise<{ bots: PublicBot[]; gaps: string[] }>) | null = null;
 
 /** What `getModels` answers; a promise that never settles stalls the whole point. */
 let modelsAnswer: (() => Promise<unknown[]>) | null = null;
@@ -491,6 +498,7 @@ beforeEach(async () => {
   connectScript = CONNECT_OK;
   cronAvailable = true;
   mockProbeOk = true;
+  mockReadBots = null;
   modelsAnswer = null;
   approvalsReadHold = null;
   approvalsAnswer = [];
@@ -1360,5 +1368,92 @@ describe('agent questions ride the approvals poll and push', () => {
     await settle(2, 0);
 
     expect(questionsReads(client)).toBe(questionsBeforeApprovalPush);
+  });
+});
+
+describe('a backend that did not answer keeps its Bots', () => {
+  const bot = (id: string, backendId: string): PublicBot => ({ id, displayName: id, routable: true, backendId });
+  const answer = (bots: PublicBot[], gaps: string[] = []) => async () => ({ bots, gaps });
+  const lastFleet = () => jest.mocked(registerCrestFleet).mock.calls.at(-1)?.[0];
+
+  async function connectTo(id: string): Promise<GatewayProfile> {
+    const gateway = profile({ id, url: `http://${id}.test:8642` });
+    mockState.gateways = [gateway];
+    mockState.activeId = id;
+    await mount();
+    await settle(4, 2_000);
+    expect(gatewayApi().status).toBe('connected');
+    return gateway;
+  }
+
+  async function switchTo(id: string): Promise<void> {
+    await act(async () => {
+      void gatewayApi().connectGateway(profile({ id, url: `http://${id}.test:8642` }));
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    await settle(4, 2_000);
+    expect(gatewayApi().activeGateway?.id).toBe(id);
+  }
+
+  test('a gap keeps the Bots, marked, and their place in the crest fleet', async () => {
+    mockReadBots = answer([bot('scout', 'h'), bot('coder', 'o')]);
+    await connectTo('gap-one');
+    await act(async () => {
+      await gatewayApi().listBots();
+    });
+
+    mockReadBots = answer([bot('coder', 'o')], ['h']);
+    let bots: PublicBot[] = [];
+    await act(async () => {
+      bots = await gatewayApi().listBots();
+    });
+
+    expect(bots).toEqual([{ ...bot('scout', 'h'), lastSeen: true }, bot('coder', 'o')]);
+    expect(lastFleet()).toEqual(['scout', 'coder']);
+  });
+
+  test('with nothing read yet, the gap is filled from this gateway\'s remembered roster', async () => {
+    await writeCached('roster', 'gap-cold', 'bots', [bot('scout', 'h')]);
+    mockReadBots = answer([], ['h']);
+    await connectTo('gap-cold');
+
+    let bots: PublicBot[] = [];
+    await act(async () => {
+      bots = await gatewayApi().listBots();
+    });
+
+    expect(bots).toEqual([{ ...bot('scout', 'h'), lastSeen: true }]);
+  });
+
+  test('a gateway switch never mixes two gateways, even mid-read', async () => {
+    mockReadBots = answer([bot('alpha-bot', 'h')]);
+    await connectTo('gap-alpha');
+    await act(async () => {
+      await gatewayApi().listBots();
+    });
+
+    let release: () => void = () => undefined;
+    mockReadBots = () =>
+      new Promise((resolve) => {
+        release = () => resolve({ bots: [], gaps: ['h'] });
+      });
+    let held: Promise<PublicBot[]> = Promise.resolve([]);
+    await act(async () => {
+      held = gatewayApi().listBots();
+    });
+    const releaseAlpha = release;
+
+    mockReadBots = answer([bot('beta-bot', 'o')], ['h']);
+    await switchTo('gap-beta');
+    let beta: PublicBot[] = [];
+    let alpha: PublicBot[] = [];
+    await act(async () => {
+      releaseAlpha();
+      alpha = await held;
+      beta = await gatewayApi().listBots();
+    });
+
+    expect(alpha.map((entry) => entry.id)).toEqual(['alpha-bot']);
+    expect(beta.map((entry) => entry.id)).toEqual(['beta-bot']);
   });
 });

@@ -20,6 +20,8 @@
  *     written, and 20 entries are held in memory in front of the disk.
  */
 
+import type { PublicBot } from '@/lib/gateway/bots';
+import { withoutLastSeen } from '@/lib/gateway/roster-gaps';
 import { keyValueStorage } from '@/lib/storage/key-value';
 
 const PREFIX = 'versutus:swr:';
@@ -188,7 +190,10 @@ export async function writeCached<T>(
   value: T,
 ): Promise<void> {
   const storageKey = swrCacheKey(namespace, gatewayId, key);
-  const envelope: StoredEnvelope = { v: 1, savedAt: Date.now(), value: stripSecretFields(value) as unknown };
+  // A Bot's `lastSeen` is true only of the read that set it, so it is not kept.
+  const kept =
+    namespace === 'roster' && Array.isArray(value) ? withoutLastSeen(value as PublicBot[]) : value;
+  const envelope: StoredEnvelope = { v: 1, savedAt: Date.now(), value: stripSecretFields(kept) as unknown };
   let raw: string;
   try {
     raw = JSON.stringify(envelope);

@@ -37,6 +37,8 @@ export type PublicBot = {
   runtime?: string | null;
   /** The environment that owns the Bot — the one a create or edit is aimed at. */
   backendId?: string | null;
+  /** Its backend did not answer the last read; this is the row from before. */
+  lastSeen?: true;
 };
 
 /**

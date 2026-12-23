@@ -136,6 +136,8 @@ export interface PortalClient {
   createSession?(title?: string, model?: string): Promise<HermesSession>;
   /** Hermes profile selector on a Gate. Omitted on adapters that are not the Gate. */
   listBots?(): Promise<PublicBot[]>;
+  /** `listBots` with the backends that did not answer named beside the rows. */
+  readBots?(): Promise<{ bots: PublicBot[]; gaps: string[] }>;
   createBot?(input: {
     name: string;
     soul?: string;

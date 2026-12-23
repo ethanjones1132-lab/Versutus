@@ -347,3 +347,11 @@ describe('the in-memory front', () => {
     expect(mockGet).not.toHaveBeenCalled();
   });
 });
+describe('the remembered roster', () => {
+  test('never says a Bot was last seen', async () => {
+    const bot = { id: 'a', displayName: 'A', routable: true };
+    await store.writeCached('roster', 'g1', 'bots', [{ ...bot, lastSeen: true }]);
+    expect((await store.readCached('roster', 'g1', 'bots'))?.value).toEqual([bot]);
+    expect(backing.values().next().value).not.toContain('lastSeen');
+  });
+});

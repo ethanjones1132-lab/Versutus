@@ -23,6 +23,7 @@ import { errorCodeFromHttpBody, messageFromHttpErrorBody } from '@/lib/gateway/h
 import { advertisedIpv4 } from '@/lib/gateway/host-lookup';
 import { HttpTransport, assertChatStreamComplete } from '@/lib/gateway/http-transport';
 import { GatewayRpcError, rpcParamsWithScope } from '@/lib/gateway/rpc-scope';
+import { rosterGaps } from '@/lib/gateway/roster-gaps';
 import { isRunEventFrame } from '@/lib/gateway/runs';
 import { ConnectionMonitor, hasRecentContact } from '@/lib/gateway/connection-monitor';
 import {
@@ -1151,11 +1152,15 @@ export class ManifestClient implements PortalClient {
     return result?.data ?? [];
   }
 
-  async listBots(): Promise<PublicBot[]> {
+  async readBots(): Promise<{ bots: PublicBot[]; gaps: string[] }> {
     const path = this.endpoints.bots;
-    if (!path) return [];
+    if (!path) return { bots: [], gaps: [] };
     const result = await this.rootTransport.request<unknown>('GET', path);
-    return botRosterFromResponse(result);
+    return { bots: botRosterFromResponse(result), gaps: rosterGaps(result) };
+  }
+
+  async listBots(): Promise<PublicBot[]> {
+    return (await this.readBots()).bots;
   }
 
   /**

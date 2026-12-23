@@ -310,3 +310,20 @@ test('at the largest text sizes the cards stand in one column', async () => {
   await draw();
   expect(rows()).toHaveLength(2);
 });
+
+test('Bots shown from before are explained in one line, unless the page already says why it is old', async () => {
+  const line = 'Hermes did not answer, so its Bots are shown as last seen.';
+  expect(texts()).not.toContain(line);
+  team([bot('writer', { backendId: 'h', lastSeen: true }), bot('coder')]);
+  await draw();
+  expect(texts()).toContain(line);
+
+  Object.assign(mockRoster, { error: 'The Gate did not answer' });
+  await draw();
+  expect(texts()).not.toContain(line);
+
+  Object.assign(mockRoster, { error: undefined });
+  Object.assign(mockGateway, { status: 'reconnecting' });
+  await draw();
+  expect(texts()).not.toContain(line);
+});

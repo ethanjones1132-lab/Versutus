@@ -74,6 +74,12 @@ describe('ManifestClient bot roster shape', () => {
     (globalThis as { fetch: unknown }).fetch = realFetch;
   });
 
+  test('readBots names the backends that did not answer; listBots still answers the rows', async () => {
+    jsonResponse({ object: 'list', data: ROWS, warnings: [{ backendId: 'h', code: 'backend_unavailable', message: 'x' }] });
+    await expect(client().readBots()).resolves.toEqual({ bots: ROWS, gaps: ['h'] });
+    await expect(client().listBots()).resolves.toEqual(ROWS);
+  });
+
   test('an HTML 200 is refused instead of read as an empty roster', async () => {
     respondWith('<!doctype html><html><body>Cannot GET /v1/bots</body></html>');
     const error = await client()

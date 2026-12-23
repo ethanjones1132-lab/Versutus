@@ -20,6 +20,7 @@ import {
   type PublicBot,
   type RosterRow,
 } from '@/lib/gateway/bots';
+import { lastSeenLine } from '@/lib/gateway/roster-gaps';
 import { filterGroupRooms, groupMemberLine, type BotGroupRoom } from '@/lib/gateway/groups';
 import { filterRosterBots, rosterBackendFilters } from '@/lib/gateway/roster-filter';
 import { groupRosterRows } from '@/lib/gateway/roster-sections';
@@ -352,6 +353,9 @@ function BotsPageImpl({
     !connected && gatewayName && status
       ? gateLineFor({ gatewayName, status, readyBots: readyBotCount, totalBots: totalBotCount })
       : undefined;
+  // An offline or failed-read line already says why the rows are old.
+  const staleLine =
+    error || gateLine ? null : lastSeenLine(rows.flatMap((row) => (row.kind === 'bot' ? [row.bot] : [])));
 
   const sections = groupRosterRows(visibleRows);
   const botsIn = (shelf: RosterRow[]) => shelf.flatMap((row) => (row.kind === 'bot' ? [row.bot] : []));
@@ -441,6 +445,11 @@ function BotsPageImpl({
           {error ? (
             <Text variant="caption" color="secondary" style={styles.error}>
               {error}
+            </Text>
+          ) : null}
+          {staleLine ? (
+            <Text variant="caption" color="secondary" style={styles.error}>
+              {staleLine}
             </Text>
           ) : null}
           {groupsError ? (
