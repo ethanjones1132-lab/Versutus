@@ -250,7 +250,7 @@ export type RosterRow =
   | { kind: 'bot'; bot: PublicBot };
 
 export type ChatSurface =
-  | { kind: 'roster' }
+  | { kind: 'opening' }
   | { kind: 'configurable' }
   | { kind: 'bot'; botId: string }
   | { kind: 'group'; groupId: string };

@@ -119,7 +119,7 @@ test('the open toggle hides the count the way Skills does', () => {
 test('the tools pane belongs on configurable chat, not only Bot Chat', () => {
   expect(toolsetsVisibleOn({ kind: 'configurable' })).toBe(true);
   expect(toolsetsVisibleOn({ kind: 'bot' })).toBe(true);
-  expect(toolsetsVisibleOn({ kind: 'roster' })).toBe(false);
+  expect(toolsetsVisibleOn({ kind: 'opening' })).toBe(false);
   expect(toolsetsVisibleOn({ kind: 'group' })).toBe(false);
 });
 

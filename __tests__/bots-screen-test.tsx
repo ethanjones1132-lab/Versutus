@@ -71,7 +71,7 @@ test('a Bot opens its own conversation in Chat', async () => {
 test('a Bot that will not open never leaves Chat on an empty thread', async () => {
   mockGateway.openBot.mockResolvedValue(false);
   await act(async () => list().onSelectBot(bot));
-  expect(mockGateway.requestSurface).toHaveBeenLastCalledWith({ kind: 'roster' });
+  expect(mockGateway.requestSurface).toHaveBeenLastCalledWith({ kind: 'opening' });
 });
 
 test('a room and a direct chat open in Chat too', async () => {

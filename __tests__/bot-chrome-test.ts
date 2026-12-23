@@ -20,7 +20,7 @@ describe('botChromeCombined', () => {
   test('Bot Chat uses one strip; configurable chat still shows Tools alone', () => {
     expect(botChromeCombined({ kind: 'bot' })).toBe(true);
     expect(botChromeCombined({ kind: 'configurable' })).toBe(false);
-    expect(botChromeCombined({ kind: 'roster' })).toBe(false);
+    expect(botChromeCombined({ kind: 'opening' })).toBe(false);
     expect(botChromeCombined({ kind: 'group' })).toBe(false);
   });
 });

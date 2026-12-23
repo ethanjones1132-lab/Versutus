@@ -18,10 +18,10 @@ export function useOpenBotChat(): (botId: string, sessionId?: string) => void {
       router.navigate('/chat');
       void openBot(botId)
         .then((opened) => {
-          if (!opened) requestSurface({ kind: 'roster' });
+          if (!opened) requestSurface({ kind: 'opening' });
           else if (sessionId) selectSession(sessionId);
         })
-        .catch(() => requestSurface({ kind: 'roster' }));
+        .catch(() => requestSurface({ kind: 'opening' }));
     },
     [openBot, requestSurface, router, selectSession],
   );

@@ -119,7 +119,7 @@ export default function FleetScreen() {
   // route owns navigation; the sheet lives there (chat-screen's detailBot),
   // so this hands over the way every other cross-tab surface request does.
   const showRosterFallback = useCallback(() => {
-    requestSurface({ kind: 'roster' });
+    requestSurface({ kind: 'opening' });
     router.navigate('/chat');
   }, [requestSurface, router]);
 

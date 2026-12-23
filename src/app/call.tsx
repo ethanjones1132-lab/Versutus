@@ -34,7 +34,7 @@ export default function CallLinkLanding() {
     let focusedRequest = true;
     const finish = (opened: boolean) => {
       if (!focusedRequest) return;
-      requestSurface(opened ? { kind: 'bot', botId } : { kind: 'roster' });
+      requestSurface(opened ? { kind: 'bot', botId } : { kind: 'opening' });
       router.replace(opened ? destination : '/chat');
     };
     void openBot(botId).then(finish, () => finish(false));

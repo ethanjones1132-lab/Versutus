@@ -103,7 +103,7 @@ describe('composeRequestApplies (which thread may take the shared text)', () => 
     expect(composeRequestApplies({ text: 'look', botId: 'scout' }, { kind: 'bot', botId: 'coder' })).toBe(false);
     expect(composeRequestApplies({ text: 'look', botId: 'scout' }, { kind: 'configurable' })).toBe(false);
     expect(composeRequestApplies({ text: 'look', botId: 'scout' }, { kind: 'group', groupId: 'scout' })).toBe(false);
-    expect(composeRequestApplies({ text: 'look', botId: 'scout' }, { kind: 'roster' })).toBe(false);
+    expect(composeRequestApplies({ text: 'look', botId: 'scout' }, { kind: 'opening' })).toBe(false);
   });
 
   test('a request naming no Bot lands on the thread already up', () => {
@@ -117,7 +117,7 @@ describe('composeRequestApplies (which thread may take the shared text)', () => 
     // The roster has no composer of this screen's, so a shared text handed to
     // it could not be written — the screen holds the request instead of
     // consuming it.
-    expect(composeRequestApplies({ text: 'look' }, { kind: 'roster' })).toBe(false);
+    expect(composeRequestApplies({ text: 'look' }, { kind: 'opening' })).toBe(false);
   });
 
   test('a request naming no Bot lands in the room the operator is sitting in', () => {

@@ -69,7 +69,7 @@ describe('composerFocusApplies (which screen may open the keyboard)', () => {
     expect(composerFocusApplies({ botId: 'scout' }, { kind: 'bot', botId: 'coder' })).toBe(false);
     expect(composerFocusApplies({ botId: 'scout' }, { kind: 'group', groupId: 'scout' })).toBe(false);
     expect(composerFocusApplies({ botId: 'scout' }, { kind: 'configurable' })).toBe(false);
-    expect(composerFocusApplies({ botId: 'scout' }, { kind: 'roster' })).toBe(false);
+    expect(composerFocusApplies({ botId: 'scout' }, { kind: 'opening' })).toBe(false);
   });
 
   test('nothing pending applies to nothing', () => {

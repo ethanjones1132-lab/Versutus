@@ -120,7 +120,7 @@ describe('the fleet route projects the fleet and adds no protocol', () => {
     // The verdict travels from the roster read: only reported-routable opens a chat.
     expect(src).toMatch(/bot \?\? \{ id: botId \}/);
     // The unroutable destination is the roster surface, not a silent no-op.
-    expect(src).toContain("requestSurface({ kind: 'roster' })");
+    expect(src).toContain("requestSurface({ kind: 'opening' })");
     // And the chat path is the decision's onChat, not an unconditional open.
     expect(src).toMatch(/onChat: \(\) => \{\s*void openBot\(botId\)/);
     expect(src).toMatch(/onDetail: showRosterFallback/);

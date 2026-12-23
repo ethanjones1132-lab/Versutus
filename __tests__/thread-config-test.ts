@@ -86,7 +86,7 @@ describe('threadConfigBackendsAllowed', () => {
   });
 
   test('any other surface refuses the section regardless of backends', () => {
-    for (const kind of ['bot', 'roster', 'group']) {
+    for (const kind of ['bot', 'opening', 'group']) {
       expect(threadConfigBackendsAllowed(kind, 3)).toBe(false);
     }
   });
@@ -113,7 +113,7 @@ describe('mode/offered-modes agreement', () => {
     { label: 'models+backends', visibility: { sessionsVisible: false, modelsVisible: true, backendsVisible: true } },
     { label: 'all open', visibility: { sessionsVisible: true, modelsVisible: true, backendsVisible: true } },
   ];
-  const surfaceKinds = ['configurable', 'bot', 'roster', 'group', 'unknown'];
+  const surfaceKinds = ['configurable', 'bot', 'opening', 'group', 'unknown'];
   const backendsCounts = [0, 1, 2, 5];
 
   test('the resolved mode is always one of the offered options', () => {
@@ -139,7 +139,7 @@ describe('mode/offered-modes agreement', () => {
     // emptied) — the active mode resolved to 'backends' but the offered list
     // no longer contained it, so the SegmentedControl highlighted index 0
     // ('Sessions') over the backends body.
-    for (const surfaceKind of ['bot', 'roster', 'group', 'unknown']) {
+    for (const surfaceKind of ['bot', 'opening', 'group', 'unknown']) {
       const mode = resolveThreadConfigMode({ sessionsVisible: false, modelsVisible: false, backendsVisible: true });
       const offered = threadConfigOfferedModes({ backendsVisible: true, surfaceKind, backendsCount: 0 });
       expect(mode).toBe('backends');

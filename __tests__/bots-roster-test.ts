@@ -279,8 +279,8 @@ test('ensureBotChat creates Bot Chat when missing', async () => {
 });
 
 test('the tab starts on the roster, not a session', () => {
-  const initial: ChatSurface = { kind: 'roster' };
-  expect(initial.kind).toBe('roster');
+  const initial: ChatSurface = { kind: 'opening' };
+  expect(initial.kind).toBe('opening');
 });
 
 test('botRowSubtitle shows the pinned default model on routable rows', () => {

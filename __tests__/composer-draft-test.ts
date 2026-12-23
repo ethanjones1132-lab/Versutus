@@ -85,7 +85,7 @@ describe('composerDraftThread', () => {
     expect(
       composerDraftThread({
         gatewayId: GATE,
-        surface: { kind: 'roster' },
+        surface: { kind: 'opening' },
         sessionId: 'ses_x',
       }),
     ).toBeUndefined();

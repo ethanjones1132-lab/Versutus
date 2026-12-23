@@ -37,14 +37,14 @@ describe('surfaceKey (which surface a request names)', () => {
   test('each kind keys to itself, and the two ids carry their kind', () => {
     // A Bot's id and a group's id are unrelated identifiers: the prefix is what
     // keeps a group room from reading as a Bot Chat.
-    expect(surfaceKey({ kind: 'roster' })).toBe('roster');
+    expect(surfaceKey({ kind: 'opening' })).toBe('opening');
     expect(surfaceKey({ kind: 'configurable' })).toBe('configurable');
     expect(surfaceKey({ kind: 'bot', botId: 'scout' })).toBe('bot:scout');
     expect(surfaceKey({ kind: 'group', groupId: 'a:b' })).not.toBe(surfaceKey({ kind: 'bot', botId: 'a:b' }));
   });
 
   test('roster and configurable are different surfaces, not "the non-Bot one"', () => {
-    expect(surfaceKey({ kind: 'roster' })).not.toBe(surfaceKey({ kind: 'configurable' }));
+    expect(surfaceKey({ kind: 'opening' })).not.toBe(surfaceKey({ kind: 'configurable' }));
   });
 
   test('two Bots are two surfaces', () => {

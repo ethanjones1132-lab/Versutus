@@ -114,7 +114,7 @@ export default function ImportBotScreen() {
         // The new Bot is on the receiving gateway: show the roster, where it
         // now appears, rather than a sheet that would open a thread the app
         // has not read yet.
-        requestSurface({ kind: 'roster' });
+        requestSurface({ kind: 'opening' });
         router.navigate('/chat');
       })
       .catch((cause: unknown) => {

@@ -34,7 +34,7 @@ describe('S6 side drawer structural end-state', () => {
 
     const screen = readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
     expect(screen).toContain("type: 'OPEN_DRAWER'");
-    expect(screen).toContain("surface.kind === 'roster'");
+    expect(screen).toContain("surface.kind === 'opening'");
   });
 
   test('Activity and Tools mount a drawer menu; Gateway status remains a settings entry', () => {
@@ -52,7 +52,7 @@ describe('S6 side drawer structural end-state', () => {
     expect(readSource(['src', 'app', '(tabs)', 'activity.tsx'])).toContain('<TabBar active="activity"');
     expect(readSource(['src', 'components', 'terminal', 'terminal-screen.tsx'])).toContain('<TabBar active="tools"');
     expect(readSource(['src', 'components', 'chat', 'chat-screen.tsx'])).toContain(
-      "{surface.kind === 'roster' ? <TabBar active=\"chat\"",
+      "{surface.kind === 'opening' ? <TabBar active=\"chat\"",
     );
   });
 

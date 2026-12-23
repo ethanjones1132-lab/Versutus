@@ -81,6 +81,6 @@ test('a refused named Bot lands on the roster without requesting a call', async 
   await act(async () => {
     tree = create(<CallLinkLanding />);
   });
-  expect(mockRequestSurface).toHaveBeenCalledWith({ kind: 'roster' });
+  expect(mockRequestSurface).toHaveBeenCalledWith({ kind: 'opening' });
   expect(mockReplace).toHaveBeenCalledWith('/chat');
 });

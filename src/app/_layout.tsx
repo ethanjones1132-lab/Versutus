@@ -543,13 +543,13 @@ function GatewayDeepLinkRouter() {
       void openBot(botId)
         .then((opened) => {
           if (!opened) {
-            requestSurface({ kind: 'roster' });
+            requestSurface({ kind: 'opening' });
             return;
           }
           requestSurface({ kind: 'bot', botId });
           requestComposeRequest({ text: target.text, botId });
         })
-        .catch(() => requestSurface({ kind: 'roster' }));
+        .catch(() => requestSurface({ kind: 'opening' }));
       return;
     }
 
@@ -584,13 +584,13 @@ function GatewayDeepLinkRouter() {
     void openBot(target.botId)
       .then((opened) => {
         if (!opened) {
-          requestSurface({ kind: 'roster' });
+          requestSurface({ kind: 'opening' });
           return;
         }
         requestSurface({ kind: 'bot', botId: target.botId });
         requestComposerFocus({ botId: target.botId });
       })
-      .catch(() => requestSurface({ kind: 'roster' }));
+      .catch(() => requestSurface({ kind: 'opening' }));
   }, [router, url, isBootstrapped, status, openBot, requestSurface, requestComposerFocus, requestComposeRequest]);
 
   return null;

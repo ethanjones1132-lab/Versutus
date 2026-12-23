@@ -437,13 +437,13 @@ export default function CouncilScreen() {
     void openBot(column.botId)
       .then((opened) => {
         if (!opened) {
-          requestSurface({ kind: 'roster' });
+          requestSurface({ kind: 'opening' });
           return;
         }
         requestSurface({ kind: 'bot', botId: column.botId });
         router.navigate('/chat');
       })
-      .catch(() => requestSurface({ kind: 'roster' }));
+      .catch(() => requestSurface({ kind: 'opening' }));
   };
 
   return (

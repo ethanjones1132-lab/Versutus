@@ -57,10 +57,10 @@ describe('chat header render cost', () => {
       /onBackendPress=\{surface\.kind === 'configurable' && backends\.length > 0 \? handleHeaderBackendPress : undefined\}/,
     );
     expect(header).toMatch(
-      /onRosterPress=\{surface\.kind === 'roster' \? undefined : handleHeaderRosterPress\}/,
+      /onRosterPress=\{surface\.kind === 'opening' \? undefined : handleHeaderRosterPress\}/,
     );
     expect(header).toMatch(
-      /onCallPress=\{surface\.kind === 'roster' \? undefined : handleCallHeaderPress\}/,
+      /onCallPress=\{surface\.kind === 'opening' \? undefined : handleCallHeaderPress\}/,
     );
 
     const sheet = readChatScreenSource().match(/<ChatOverflowSheet[\s\S]*?\/>/)?.[0];
@@ -89,7 +89,7 @@ describe('chat header render cost', () => {
     expect(src).toMatch(/const handleHeaderOverflowPress = useCallback\(\(\) => \{\s*setOverflowVisible\(true\);\s*\}, \[\]\);/);
     expect(src).toMatch(/const handleHeaderBackendPress = useCallback\(\(\) => \{\s*setBackendPickerVisible\(true\);\s*\}, \[\]\);/);
     expect(src).toMatch(
-      /const handleHeaderRosterPress = useCallback\(\(\) => \{\s*clearBot\(\);\s*showSurface\(\{ kind: 'roster' \}\);\s*\}, \[clearBot, showSurface\]\);/,
+      /const handleHeaderRosterPress = useCallback\(\(\) => \{\s*clearBot\(\);\s*showSurface\(\{ kind: 'opening' \}\);\s*\}, \[clearBot, showSurface\]\);/,
     );
   });
 });

@@ -133,6 +133,7 @@ const passthrough = (name: string) => {
   Host.displayName = name;
   return Host;
 };
+jest.mock('@/components/nav/tab-bar', () => ({ TabBar: () => null }));
 jest.mock('@/components/chat/chat-composer', () => ({ ChatComposer: 'ChatComposer' }));
 jest.mock('@/components/chat/chat-roster', () => ({ ChatRoster: 'ChatRoster' }));
 jest.mock('@/components/chat/chat-header', () => ({ ChatHeader: 'ChatHeader' }));
@@ -545,7 +546,7 @@ describe('ending a shared call from Chat', () => {
     });
     expect(mockEnd).not.toHaveBeenCalled();
 
-    mockGateway.requestedSurface = { kind: 'roster' };
+    mockGateway.requestedSurface = { kind: 'opening' };
     await act(async () => {
       renderer.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
     });

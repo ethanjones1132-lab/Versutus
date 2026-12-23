@@ -331,7 +331,7 @@ describe('GatewayDeepLinkRouter routes on that target', () => {
 
     // The same landing a failed roster tap takes: the operator reads the Bot
     // list rather than a header naming a thread that never opened.
-    expect(chat).toContain("requestSurface({ kind: 'roster' })");
+    expect(chat).toContain("requestSurface({ kind: 'opening' })");
   });
 
   test('the Bot surface is asked for only on a landed open, the roster on a refusal', () => {
@@ -351,7 +351,7 @@ describe('GatewayDeepLinkRouter routes on that target', () => {
       chat.indexOf("requestSurface({ kind: 'bot', botId: target.botId })"),
     );
 
-    expect(refusal).toContain("requestSurface({ kind: 'roster' })");
+    expect(refusal).toContain("requestSurface({ kind: 'opening' })");
     expect(refusal).toContain('return;');
   });
 
@@ -435,7 +435,7 @@ describe('GatewayDeepLinkRouter routes on that target', () => {
     const refusalStart = compose.indexOf('if (!opened) {');
     const refusal = compose.slice(refusalStart, compose.indexOf('return;', refusalStart));
 
-    expect(refusal).toContain("requestSurface({ kind: 'roster' })");
+    expect(refusal).toContain("requestSurface({ kind: 'opening' })");
     // A refused open is a Bot Chat that never opened: nothing waits on it, so
     // the words are not held for a thread that is not there.
     expect(refusal).not.toContain('requestComposeRequest');

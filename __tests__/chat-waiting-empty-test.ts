@@ -74,6 +74,6 @@ describe('Bot Chat waiting-for-connection empty state', () => {
     const match = src.match(/<EmptyState[\s\S]*?'This room is gone'[\s\S]*?\/>/);
     expect(match).not.toBeNull();
     expect(match![0]).toContain('actionLabel="Back to the roster"');
-    expect(match![0]).toContain('onAction={() => showSurface({ kind: \'roster\' })}');
+    expect(match![0]).toContain('onAction={() => showSurface({ kind: \'opening\' })}');
   });
 });

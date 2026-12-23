@@ -145,7 +145,7 @@ describe('the Call control is separate from push-to-talk', () => {
     expect(micAt).toBeGreaterThan(callAt);
     expect(screen).toContain('onStartCall={canStartHandsfree ? openCallSheet : undefined}');
     expect(screen).toContain('callActive={handsfreeActive}');
-    expect(screen).toContain('onCallPress={surface.kind === \'roster\' ? undefined : handleCallHeaderPress}');
+    expect(screen).toContain('onCallPress={surface.kind === \'opening\' ? undefined : handleCallHeaderPress}');
     expect(header).toContain("callMode?: 'start' | 'live-here' | 'live-elsewhere'");
     expect(header).toContain("onPress={onCallPress}");
   });

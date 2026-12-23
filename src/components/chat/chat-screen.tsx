@@ -572,7 +572,7 @@ export function ChatScreen() {
   const [headerScrolled, setHeaderScrolled] = useState(false);
   const headerScrolledRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [surface, setSurface] = useState<ChatSurface>({ kind: 'roster' });
+  const [surface, setSurface] = useState<ChatSurface>({ kind: 'opening' });
   const {
     rows: rosterRows,
     bots: rosterBots,
@@ -761,7 +761,7 @@ export function ChatScreen() {
   }, [sessionSelector.visible]);
   // The list is back on screen: read what has grown old since it was last here.
   useEffect(() => {
-    if (surface.kind === 'roster') revalidateRoster();
+    if (surface.kind === 'opening') revalidateRoster();
   }, [revalidateRoster, surface.kind]);
   // The active Bot, named once for every Bot-keyed surface below (its skills,
   // its tools, and the voice its replies are read in).
@@ -1029,9 +1029,9 @@ export function ChatScreen() {
   // the keyboard are native consumers and get the press first; this only sees
   // what they did not take.
   useEffect(() => {
-    if (Platform.OS !== 'android' || surface.kind === 'roster') return undefined;
+    if (Platform.OS !== 'android' || surface.kind === 'opening') return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      showSurface({ kind: 'roster' });
+      showSurface({ kind: 'opening' });
       return true;
     });
     return () => subscription.remove();
@@ -1051,13 +1051,13 @@ export function ChatScreen() {
       void openBot(botId)
         .then((opened) => {
           if (!opened) {
-            showSurface({ kind: 'roster' });
+            showSurface({ kind: 'opening' });
             return;
           }
           if (sessionId) selectSession(sessionId);
         })
         .catch(() => {
-          showSurface({ kind: 'roster' });
+          showSurface({ kind: 'opening' });
         });
     },
     [openBot, selectSession, showSurface],
@@ -1174,7 +1174,7 @@ export function ChatScreen() {
   }, []);
   const handleHeaderRosterPress = useCallback(() => {
     clearBot();
-    showSurface({ kind: 'roster' });
+    showSurface({ kind: 'opening' });
   }, [clearBot, showSurface]);
   const handleHeaderMenuPress = useCallback(() => {
     navigation.dispatch({ type: 'OPEN_DRAWER' });
@@ -2633,12 +2633,12 @@ export function ChatScreen() {
         botId={surface.kind === 'bot' ? surface.botId : undefined}
         onBotPress={surface.kind === 'bot' ? () => setBotPanelVisible(true) : undefined}
         botThinking={surface.kind === 'bot' && isStreaming}
-        titleHidden={surface.kind === 'roster'}
+        titleHidden={surface.kind === 'opening'}
         spendNote={threadSurface && !spendRetry ? spendCopy : undefined}
         onBackendPress={surface.kind === 'configurable' && backends.length > 0 ? handleHeaderBackendPress : undefined}
-        onRosterPress={surface.kind === 'roster' ? undefined : handleHeaderRosterPress}
-        onMenuPress={surface.kind === 'roster' ? handleHeaderMenuPress : undefined}
-        onCallPress={surface.kind === 'roster' ? undefined : handleCallHeaderPress}
+        onRosterPress={surface.kind === 'opening' ? undefined : handleHeaderRosterPress}
+        onMenuPress={surface.kind === 'opening' ? handleHeaderMenuPress : undefined}
+        onCallPress={surface.kind === 'opening' ? undefined : handleCallHeaderPress}
         callMode={callMode}
         callLabel={handsfree.label}
         callStartedAtMs={handsfree.startedAtMs}
@@ -2778,7 +2778,7 @@ export function ChatScreen() {
         />
       ) : null}
 
-      {surface.kind === 'roster' ? (
+      {surface.kind === 'opening' ? (
         <ChatRoster
           rows={rosterRows}
           loading={rosterLoading && status === 'connected'}
@@ -2880,7 +2880,7 @@ export function ChatScreen() {
                   void refreshGroups();
                   // The room is gone from the Gate; the roster copy is now
                   // authoritative, so leave the room surface behind.
-                  showSurface({ kind: 'roster' });
+                  showSurface({ kind: 'opening' });
                   return result;
                 })
               }
@@ -2895,7 +2895,7 @@ export function ChatScreen() {
                   : 'The Gate no longer lists this group room.'
               }
               actionLabel="Back to the roster"
-              onAction={() => showSurface({ kind: 'roster' })}
+              onAction={() => showSurface({ kind: 'opening' })}
             />
           )}
         </View>
@@ -3221,7 +3221,7 @@ export function ChatScreen() {
         selectedBackendId={activeBackend?.id}
         onSelectBackend={selectBackend}
       />
-      {surface.kind === 'roster' ? <TabBar active="chat" /> : null}
+      {surface.kind === 'opening' ? <TabBar active="chat" /> : null}
       </BotFigureAnimationProvider>
     </Screen>
   );
