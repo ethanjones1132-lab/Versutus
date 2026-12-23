@@ -10,7 +10,7 @@ import { useStoneStill } from '@/lib/avatar/stone-still';
 import { hexAlpha } from '@/lib/stage/composer-light';
 
 import { FaceLayer } from './face-layer';
-import { CUT_MARGIN, FigureBody, GLOW_FROM } from './figure-body';
+import { CUT_MARGIN, FigureBody, GLOW_FROM, stoneGlow } from './figure-body';
 import { useFaceTracks } from './use-face-tracks';
 
 export type { FigureMood } from '@/lib/avatar/figure-motion';
@@ -104,20 +104,7 @@ export function BotFigure({
       ) : null}
       {size >= GLOW_FROM && !cutout ? (
         // Seated in the light: a soft pool of the stone's own colour beneath it.
-        <View
-          pointerEvents="none"
-          style={[
-            styles.abs,
-            {
-              left: size * 0.18,
-              top: size * 0.3,
-              width: size * 0.64,
-              height: size * 0.6,
-              borderRadius: size,
-              boxShadow: `0 ${Math.round(size * 0.1)}px ${Math.round(size * 0.34)}px ${hexAlpha(look.tone.to, 0.55)}`,
-            } as ViewStyle,
-          ]}
-        />
+        <View pointerEvents="none" style={[styles.abs, stoneGlow(size, look.tone.to) as ViewStyle]} />
       ) : null}
       <StoneBody look={look} size={size} cutout={cutout} still={still} />
       <FaceLayer look={look} size={size} tracks={tracks} inset={cutout ? CUT_MARGIN : 0} />

@@ -1,3 +1,4 @@
+import { hexAlpha } from '@/lib/stage/composer-light';
 import { useId } from 'react';
 import { StyleSheet } from 'react-native';
 import Svg, { Defs, Ellipse, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
@@ -76,4 +77,20 @@ export function FigureBody({ look, size, cutout }: { look: Pick<BotLook, 'form' 
       <Path d={geometry.body} fill="none" stroke={`url(#${ids.rim})`} strokeWidth={rim} strokeLinejoin="round" />
     </Svg>
   );
+}
+
+/**
+ * The pool of the stone's own colour it sits in. Android leaves a hole in a
+ * box shadow where its box is, so the box is small enough for every stone to
+ * hide and the shadow is spread back out to full width.
+ */
+export function stoneGlow(size: number, colour: string) {
+  return {
+    left: size * 0.4,
+    top: size * 0.52,
+    width: size * 0.2,
+    height: size * 0.16,
+    borderRadius: size,
+    boxShadow: `0 ${Math.round(size * 0.1)}px ${Math.round(size * 0.34)}px ${Math.round(size * 0.22)}px ${hexAlpha(colour, 0.55)}`,
+  };
 }
