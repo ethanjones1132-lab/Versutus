@@ -81,7 +81,7 @@ describe('Chat composer Send/Stop button screen-reader state', () => {
     // mention picks, Browse-all-commands row) are flat navigation buttons with
     // no state to announce and must remain accessibilityRole="button" with
     // no accessibilityState.
-    const sendBlock = src.match(/<PressableScale\s+style=\{styles\.sendButton\}[\s\S]*?<\/PressableScale>/)?.[0];
+    const sendBlock = src.match(/<PressableScale\s+style=\{\[styles\.sendButton, card && styles\.cardTrailing\]\}[\s\S]*?<\/PressableScale>/)?.[0];
     expect(sendBlock).toBeDefined();
     expect(sendBlock).toMatch(
       /accessibilityState=\{\{\s*disabled:\s*isActionDisabled,\s*busy:\s*isStreaming\s*\}\}/,

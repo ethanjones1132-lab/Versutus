@@ -16,6 +16,7 @@
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import BotsScreen from '@/app/(tabs)/bots';
 import { ChatScreen } from '@/components/chat/chat-screen';
 import { BotRosterProvider } from '@/context/bot-roster-provider';
 import type { PublicBot } from '@/lib/gateway/bots';
@@ -31,6 +32,8 @@ import {
 // chat-screen pulls in the whole visual tree. None of it is what these tests
 // are about, so the native seams are mocked and every stand-in is built INSIDE
 // its factory (chat-screen is imported at the top of this file).
+jest.mock('@/components/opening/opening-view', () => ({ OpeningView: () => null }));
+jest.mock('@/components/opening/stone-travel', () => ({ StoneTravel: () => null }));
 jest.mock('react-native-reanimated', () => {
   const chain = (): unknown => {
     const proxy: unknown = new Proxy(function () {}, {
@@ -81,7 +84,7 @@ jest.mock('react-native-reanimated', () => {
   return new Proxy(known, { get: (target, key) => (key in target ? target[key as string] : chain()) });
 });
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ replace: jest.fn(), push: jest.fn(), back: jest.fn() }),
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn(), back: jest.fn(), navigate: jest.fn() }),
   useFocusEffect: () => undefined,
   useIsFocused: () => true,
   useLocalSearchParams: () => ({}),
@@ -280,7 +283,12 @@ function gatewayEnv(patch: Record<string, unknown> = {}): Record<string, unknown
     relatedWorkflows: [],
     gatewayRequest: jest.fn().mockResolvedValue({ sessions: [] }),
     requestedSurface: undefined,
-    clearRequestedSurface: jest.fn(),
+    requestSurface: (next: unknown) => {
+      mockEnv.gateway = { ...mockEnv.gateway, requestedSurface: next };
+    },
+    clearRequestedSurface: () => {
+      mockEnv.gateway = { ...mockEnv.gateway, requestedSurface: undefined };
+    },
     requestedComposerFocus: undefined,
     clearRequestedComposerFocus: jest.fn(),
     requestedComposeRequest: undefined,
@@ -291,10 +299,17 @@ function gatewayEnv(patch: Record<string, unknown> = {}): Record<string, unknown
 
 let renderer: ReactTestRenderer | null = null;
 
+/**
+ * Chat and Bots, both mounted over one roster as the drawer keeps them. The
+ * list lives on Bots; what it opens, Chat shows.
+ */
+const tabs = () =>
+  createElement(BotRosterProvider, null, createElement(ChatScreen), createElement(BotsScreen));
+
 async function mount(patch: Record<string, unknown> = {}) {
   mockEnv.gateway = gatewayEnv(patch);
   await act(async () => {
-    renderer = create(createElement(BotRosterProvider, null, createElement(ChatScreen)));
+    renderer = create(tabs());
   });
   await settle();
 }
@@ -304,7 +319,7 @@ async function mount(patch: Record<string, unknown> = {}) {
 async function redraw(patch: Record<string, unknown>) {
   mockEnv.gateway = { ...mockEnv.gateway, ...patch };
   await act(async () => {
-    renderer?.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
+    renderer?.update(tabs());
   });
   await settle();
 }
@@ -313,7 +328,7 @@ async function redraw(patch: Record<string, unknown>) {
 async function settle(rounds = 4) {
   for (let index = 0; index < rounds; index += 1) {
     await act(async () => {
-      await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(1);
     });
   }
 }
@@ -421,6 +436,13 @@ type RoomSheetProps = {
   onCreate: (input: { name: string; memberIds: string[] }) => void;
 };
 
+/** The Bots tab's own sheet; Chat keeps a closed one of its own. */
+function roomSheet(): RoomSheetProps {
+  return renderer!.root
+    .findAll((node) => (node.type as { name?: string }).name === 'CreateGroupSheet' || (node.type as unknown) === 'CreateGroupSheet')
+    .at(-1)!.props as RoomSheetProps;
+}
+
 type OpenRoomProps = { group: BotGroupRoom; onSend: (text: string, mentionedIds: string[]) => Promise<unknown> };
 
 type EmptyStateProps = { title: string; description?: string; actionLabel?: string };
@@ -460,12 +482,13 @@ describe('a room the Gate just created (GATE-2)', () => {
     });
     await settle();
     await act(async () => {
-      surface<RoomSheetProps>('CreateGroupSheet')!.onCreate({
+      roomSheet().onCreate({
         name: 'crew',
         memberIds: ['one', 'two'],
       });
     });
     await settle();
+    await redraw({});
 
     // The room the Gate created is the room on screen, not a "gone" verdict.
     expect(surface<OpenRoomProps>('GroupRoomView')?.group).toEqual(created);
@@ -486,12 +509,13 @@ describe('a room the Gate just created (GATE-2)', () => {
     });
     await settle();
     await act(async () => {
-      surface<RoomSheetProps>('CreateGroupSheet')!.onCreate({
+      roomSheet().onCreate({
         name: 'crew',
         memberIds: ['one', 'two'],
       });
     });
     await settle();
+    await redraw({});
 
     expect(surface<OpenRoomProps>('GroupRoomView')?.group).toEqual(created);
     expect(emptyState()?.title).not.toBe('This room is gone');
@@ -547,7 +571,7 @@ describe('the room list across a gateway switch (GROUPS-4)', () => {
     await act(async () => {
       roster().onSelectGroup!(crew);
     });
-    await settle();
+    await redraw({});
     expect(surface<OpenRoomProps>('GroupRoomView')?.group).toEqual(crew);
     expect(header()?.groupName).toBe('crew');
 

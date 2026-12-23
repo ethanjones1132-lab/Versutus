@@ -48,6 +48,7 @@ export function parseBotHome(raw: string | null): Homes {
 
 let homes: Homes = {};
 let loading: Promise<boolean> | null = null;
+let asked = false;
 let work: Promise<unknown> = Promise.resolve();
 const listeners = new Set<() => void>();
 
@@ -60,11 +61,14 @@ function draw(next: Homes): void {
 export function ensureBotHomeLoaded(): Promise<boolean> {
   loading ??= keyValueStorage.getItem(BOT_HOME_KEY).then(
     (raw) => {
+      asked = true;
       draw({ ...parseBotHome(raw), ...homes });
       return true;
     },
     () => {
       loading = null;
+      asked = true;
+      draw(homes);
       return false;
     },
   );
@@ -157,9 +161,16 @@ export function useBotHome(gatewayId: string | null | undefined): BotHome {
   return useSyncExternalStore(subscribe, read, read);
 }
 
+/** Whether this device has answered yet; until then a Gate with a choice looks like one without. */
+export function useBotHomeAsked(): boolean {
+  const read = () => asked;
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 /** Tests only: start from nothing read. */
 export function resetBotHomeForTests(): void {
   homes = {};
+  asked = false;
   loading = null;
   work = Promise.resolve();
 }

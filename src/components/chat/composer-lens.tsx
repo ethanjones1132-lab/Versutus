@@ -12,7 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 
-import { Icon } from '@/components/ui';
+import { Icon, type IconName } from '@/components/ui';
 import { useTokens } from '@/hooks/use-tokens';
 import type { BotCrestTone } from '@/lib/bot-avatar';
 import { ORB_BODY_STOPS, hexAlpha, mixHex, orbGlyphIsDark } from '@/lib/stage/composer-light';
@@ -40,6 +40,7 @@ export function ComposerBezel({
   listening,
   keystrokes,
   sweeps,
+  corner,
   children,
   style,
 }: {
@@ -50,6 +51,8 @@ export function ComposerBezel({
   keystrokes: number;
   /** Bumped when the glass takes focus or a message leaves: one glint sweeps. */
   sweeps: number;
+  /** The glass's corner. A pill's is half its height. */
+  corner?: number;
   children: React.ReactNode;
   style?: React.ComponentProps<typeof View>['style'];
 }) {
@@ -115,7 +118,7 @@ export function ComposerBezel({
   };
 
   const { width, height } = size;
-  const radius = height / 2;
+  const radius = Math.min(height / 2, corner ?? height / 2);
   const glintWidth = Math.max(60, width * 0.28);
 
   return (
@@ -202,6 +205,10 @@ export function ComposerBezel({
   );
 }
 
+const SEND_GLYPH: IconName = { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' };
+/** The orb while there is nothing to send: speak instead. */
+export const CALL_GLYPH: IconName = { ios: 'waveform', android: 'graphic_eq', web: 'graphic_eq' };
+
 const orbBloom = new Keyframe({
   0: { opacity: 0, transform: [{ scale: 0.62 }] },
   100: { opacity: 1, transform: [{ scale: 1 }], easing: Easing.out(Easing.cubic) },
@@ -216,9 +223,11 @@ const orbBloom = new Keyframe({
 export function SendOrb({
   tone,
   disabled,
+  glyph = SEND_GLYPH,
 }: {
   tone: BotCrestTone;
   disabled: boolean;
+  glyph?: IconName;
 }) {
   const tokens = useTokens();
   const reduced = useReducedMotion();
@@ -259,7 +268,7 @@ export function SendOrb({
           <Circle cx={r} cy={r} r={r - 0.6} fill="none" stroke={`url(#rim-${id})`} strokeWidth={1.2} />
         </Svg>
         <Icon
-          name={{ ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' }}
+          name={glyph}
           size={18}
           weight="semibold"
           color={dark ? tokens.textInverse : tokens.textPrimary}

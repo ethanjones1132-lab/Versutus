@@ -17,6 +17,9 @@
 import { createElement, type ElementType, type ReactNode } from 'react';
 
 jest.mock('@/components/nav/tab-bar', () => ({ TabBar: () => null }));
+jest.mock('@/components/opening/opening-view', () => ({ OpeningView: () => null }));
+jest.mock('@/components/opening/stone-travel', () => ({ StoneTravel: () => null }));
+jest.mock('@/components/opening/switch-bot-sheet', () => ({ SwitchBotSheet: () => null }));
 jest.mock('react-native-reanimated', () => {
   const chain = {
     duration: () => chain,
@@ -142,7 +145,6 @@ const passthrough = (name: string) => {
   return Host;
 };
 jest.mock('@/components/chat/chat-composer', () => ({ ChatComposer: 'ChatComposer' }));
-jest.mock('@/components/chat/chat-roster', () => ({ ChatRoster: 'ChatRoster' }));
 jest.mock('@/components/chat/chat-header', () => ({ ChatHeader: 'ChatHeader' }));
 jest.mock('@/components/chat/message-bubble', () => ({ MessageBubble: 'MessageBubble' }));
 jest.mock('@/components/chat/bot-chrome', () => ({ BotChrome: 'BotChrome' }));
@@ -207,7 +209,6 @@ import { addUserMessage } from '@/lib/gateway/message-reducer';
 import type { ChatMessage } from '@/lib/gateway/types';
 
 const COMPOSER = 'ChatComposer' as ElementType;
-const ROSTER = 'ChatRoster' as ElementType;
 const BUBBLE = 'MessageBubble' as ElementType;
 
 const GATEWAY = { id: 'gw-1', name: 'Home PC', url: 'http://gate.test', kind: 'hermes', model: 'vision-1' };
@@ -366,11 +367,12 @@ function find(type: ElementType): ReactTestInstance {
 
 /** Open the plain thread, which is the surface that owns the composer. */
 async function openConfigurableThread(): Promise<void> {
-  const roster = find(ROSTER);
+  mockGateway.requestedSurface = { kind: 'configurable' };
   await act(async () => {
-    (roster.props as { onSelectConfigurable: () => void }).onSelectConfigurable();
+    renderer.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
   });
   await settle();
+  mockGateway.requestedSurface = undefined;
 }
 
 /** Re-render from the provider's own state, as a provider update would. */

@@ -143,7 +143,7 @@ describe('the Call control is separate from push-to-talk', () => {
     const micAt = composer.indexOf("name={{ ios: 'mic.fill'");
     expect(callAt).toBeGreaterThan(-1);
     expect(micAt).toBeGreaterThan(callAt);
-    expect(screen).toContain('onStartCall={canStartHandsfree ? openCallSheet : undefined}');
+    expect(screen).toContain('onStartCall={canStartHandsfree ? (onOpening ? handleOpeningCall : openCallSheet) : undefined}');
     expect(screen).toContain('callActive={handsfreeActive}');
     expect(screen).toContain('onCallPress={surface.kind === \'opening\' ? undefined : handleCallHeaderPress}');
     expect(header).toContain("callMode?: 'start' | 'live-here' | 'live-elsewhere'");

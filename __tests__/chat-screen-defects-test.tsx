@@ -11,6 +11,9 @@
 import { createElement, type ElementType, type ReactNode } from 'react';
 
 jest.mock('@/components/nav/tab-bar', () => ({ TabBar: () => null }));
+jest.mock('@/components/opening/opening-view', () => ({ OpeningView: () => null }));
+jest.mock('@/components/opening/stone-travel', () => ({ StoneTravel: () => null }));
+jest.mock('@/components/opening/switch-bot-sheet', () => ({ SwitchBotSheet: () => null }));
 jest.mock('react-native-reanimated', () => {
   const chain = {
     duration: () => chain,
@@ -136,7 +139,6 @@ const passthrough = (name: string) => {
   return Host;
 };
 jest.mock('@/components/chat/chat-composer', () => ({ ChatComposer: 'ChatComposer' }));
-jest.mock('@/components/chat/chat-roster', () => ({ ChatRoster: 'ChatRoster' }));
 jest.mock('@/components/chat/chat-header', () => ({ ChatHeader: 'ChatHeader' }));
 jest.mock('@/components/chat/message-bubble', () => ({ MessageBubble: 'MessageBubble' }));
 jest.mock('@/components/chat/bot-chrome', () => ({ BotChrome: 'BotChrome' }));
@@ -197,6 +199,7 @@ jest.mock('@/context/handsfree-voice-provider', () => ({
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { FlatList, Platform } from 'react-native';
 
+import { BotSheets } from '@/components/bots/bot-sheets';
 import { ChatScreen } from '@/components/chat/chat-screen';
 import { BotRosterProvider } from '@/context/bot-roster-provider';
 import * as ImagePicker from 'expo-image-picker';
@@ -209,7 +212,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ChatMessage } from '@/lib/gateway/types';
 
 const COMPOSER = 'ChatComposer' as ElementType;
-const ROSTER = 'ChatRoster' as ElementType;
 const HEADER = 'ChatHeader' as ElementType;
 const BUBBLE = 'MessageBubble' as ElementType;
 const OVERFLOW = 'ChatOverflowSheet' as ElementType;
@@ -348,11 +350,12 @@ async function mount(): Promise<void> {
 
 /** Open the plain thread, which is the surface that owns the composer. */
 async function openConfigurableThread(): Promise<void> {
-  const roster = find(ROSTER);
+  mockGateway.requestedSurface = { kind: 'configurable' };
   await act(async () => {
-    (roster.props as { onSelectConfigurable: () => void }).onSelectConfigurable();
+    renderer.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
   });
   await settle();
+  mockGateway.requestedSurface = undefined;
 }
 
 function find(type: ElementType): ReactTestInstance {
@@ -541,10 +544,7 @@ describe('ATTACH-3 — staged photos belong to one thread', () => {
     });
     await settle();
     await act(async () => {
-      (find(ROSTER).props as { onSelectBot: (bot: unknown) => void }).onSelectBot({
-        id: 'bot-9',
-        displayName: 'Ada',
-      });
+      (find(BotSheets as unknown as ElementType).props as { onOpenBot: (id: string) => void }).onOpenBot('bot-9');
     });
     await settle();
 
@@ -624,10 +624,7 @@ describe('VOICE-1 — the one voice blob is written through one queue', () => {
     });
     await settle();
     await act(async () => {
-      (find(ROSTER).props as { onSelectBot: (bot: unknown) => void }).onSelectBot({
-        id: 'bot-9',
-        displayName: 'Ada',
-      });
+      (find(BotSheets as unknown as ElementType).props as { onOpenBot: (id: string) => void }).onOpenBot('bot-9');
     });
     await settle();
 

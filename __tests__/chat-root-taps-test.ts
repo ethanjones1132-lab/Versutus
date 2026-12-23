@@ -38,13 +38,13 @@ describe('Every high-value action is ≤3 taps from the Chat root', () => {
     expect(src).toContain('href="/chat"');
   });
 
-  test('Bot Chat opens from a roster row — one tap', () => {
+  test('Bot Chat opens from a row on the Bots tab — two taps', () => {
     const roster = readChatRoster();
     expect(roster).toContain('onPress={onSelectConfigurable}');
     expect(roster).toContain('onPress={rosterBotTap(row.bot, {');
-    const screen = readChatScreen();
-    expect(screen).toContain('onSelectBot={(bot) => {');
-    expect(screen).toContain('onSelectConfigurable={() => {');
+    const bots = readSource(['src', 'app', '(tabs)', 'bots.tsx']);
+    expect(bots).toContain('onSelectBot={(bot) => openBotChat(bot.id)}');
+    expect(bots).toContain('onSelectConfigurable={openDirect}');
   });
 
   test('the model is the header subtitle and sessions sit in the header menu', () => {
@@ -96,7 +96,8 @@ describe('Every high-value action is ≤3 taps from the Chat root', () => {
     // Empty-state door: the disconnected Chat root opens Gateways directly.
     expect(screen).toContain('onSettings={() => router.push(\'/gateway/settings\')}');
     expect(screen).toContain("onGateways={() => router.push('/gateway/setup' as Href)}");
-    expect(screen).toContain("onGatePress={() => router.push('/gateway/setup' as Href)}");
+    // On the opening the Gate's own line is that door.
+    expect(screen).toContain("() => router.push('/gateway/setup' as Href)");
     // Neither door routes through /home first.
     expect(screen).not.toMatch(/onSettings[^=]*=\{[^}]*\/home/);
 

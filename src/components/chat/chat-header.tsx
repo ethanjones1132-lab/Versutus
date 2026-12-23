@@ -46,6 +46,8 @@ export type ChatHeaderProps = {
    * there is only its two controls: no title competes with the greeting.
    */
   titleHidden?: boolean;
+  /** The crest is on its way here: keep its place, draw nothing in it yet. */
+  crestHidden?: boolean;
   /**
    * What this thread has cost ("18k · $0.42"). Rides the subtitle line after
    * the model, so the header stays one row instead of growing a glance
@@ -92,6 +94,7 @@ function ChatHeaderImpl({
   botId,
   onBotPress,
   titleHidden = false,
+  crestHidden = false,
   spendNote,
   botThinking = false,
   scrolled = false,
@@ -179,7 +182,7 @@ function ChatHeaderImpl({
     <View style={styles.titles} />
   ) : (
     <View style={styles.identity}>
-      {crest}
+      {crestHidden && crest ? <View style={styles.crestComing}>{crest}</View> : crest}
       <View style={styles.titles}>
         {botId && onBotPress ? (
           // A Bot's name opens the Bot's own panel. A plain door: the panel
@@ -368,6 +371,7 @@ const styles = StyleSheet.create({
     gap: Spacing.two + 2,
     paddingLeft: Spacing.one,
   },
+  crestComing: { opacity: 0 },
   titles: {
     flex: 1,
     flexShrink: 1,

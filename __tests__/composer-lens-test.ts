@@ -77,8 +77,8 @@ describe('the Lens contracts', () => {
 
   test('the launch ring lives in the send slot, so it outlasts the orb turning to Stop', () => {
     const slot = composer.slice(
-      composer.indexOf('style={styles.sendButton}'),
-      composer.indexOf('</PressableScale>', composer.indexOf('style={styles.sendButton}')),
+      composer.indexOf('style={[styles.sendButton, card && styles.cardTrailing]}'),
+      composer.indexOf('</PressableScale>', composer.indexOf('style={[styles.sendButton, card && styles.cardTrailing]}')),
     );
     const ringAt = slot.indexOf('<LaunchRing tone={tone} launches={launches} />');
     expect(ringAt).toBeGreaterThan(-1);
@@ -87,7 +87,8 @@ describe('the Lens contracts', () => {
 
   test('the room tone flows from the thread\'s Bot crest to the composer', () => {
     const screen = readChat('chat-screen.tsx');
-    expect(screen).toContain("const composerTone = surface.kind === 'bot' ? threadCrest.tone : BRAND_TONE;");
+    expect(screen).toContain('const composerTone = lightBotId ? threadCrest.tone : BRAND_TONE;');
+    expect(screen).toContain("const lightBotId = surface.kind === 'bot' ? surface.botId : onOpening ? openingBotId : undefined;");
     expect(screen).toContain('tone={composerTone}');
   });
 

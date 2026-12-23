@@ -82,11 +82,12 @@ describe('roster New Group Room under the two-bot floor', () => {
     );
   });
 
-  test('onNewGroup is still gated only by connected-and-can-host in chat-screen', () => {
+  test('onNewGroup is still gated only by connected-and-can-host on the Bots screen', () => {
     // The row's presence still means "this gateway can host rooms" — the
     // roster no longer adds its own member-count verdict on top.
-    const src = readSource('src', 'components', 'chat', 'chat-screen.tsx');
-    expect(src).toMatch(/onNewGroup=\{status === 'connected' && hasGroupRooms/);
+    const src = readSource('src', 'app', '(tabs)', 'bots.tsx');
+    expect(src).toContain('const canHostGroups = connected && hasGroupRooms;');
+    expect(src).toMatch(/onNewGroup=\{canHostGroups \?/);
   });
 
   test('the no-rooms capability note is untouched', () => {

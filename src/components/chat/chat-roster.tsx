@@ -48,14 +48,6 @@ export type ChatRosterProps = {
    * agent-inventory `error` — a rooms blip must not look like agents failed.
    */
   groupsError?: string;
-  /**
-   * The line for a shared text this roster is holding: there is no thread up
-   * to take it, so the operator's own tap on a row is what decides which
-   * composer the words land in. Authored by the module that holds the request
-   * (`composeRequestHoldCopy`) — absent where nothing is held, so the roster
-   * draws no copy of its own about it.
-   */
-  heldShareCopy?: string;
   /** The Gate's name, for the line under the greeting. */
   gatewayName?: string;
   /** The Gate's connection, for the same line and its dot. */
@@ -243,7 +235,6 @@ function ChatRosterImpl({
   connected,
   groups = [],
   groupsError,
-  heldShareCopy,
   gatewayName,
   status,
   onGatePress,
@@ -529,11 +520,6 @@ function ChatRosterImpl({
               </PressableScale>
             ) : null}
           </View>
-          {heldShareCopy ? (
-            <Text variant="caption" color="secondary" style={styles.heldShare}>
-              {heldShareCopy}
-            </Text>
-          ) : null}
           {rows.length > 1 ? (
             <TextField
               value={query}
@@ -730,6 +716,5 @@ const styles = StyleSheet.create({
   gap: { marginTop: Spacing.three },
   gapSmall: { marginTop: Spacing.two },
   error: { marginBottom: Spacing.two },
-  heldShare: { marginBottom: Spacing.two },
   capability: { marginTop: Spacing.three, paddingHorizontal: Spacing.one },
 });

@@ -9,52 +9,17 @@ import { FontFamily, Radius, Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useTokens } from '@/hooks/use-tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
-import { approvalClassLabel, approvalInboxCopy, batchApprovableRows } from '@/lib/gateway/approvals';
+import {
+  approvalClassLabel,
+  approvalInboxCopy,
+  approvalNoLongerWaiting,
+  batchApprovableRows,
+  refusalMessage,
+} from '@/lib/gateway/approvals';
 import { BRAND_TONE } from '@/lib/stage/lamp';
 
 const GLOW_W = 260;
 const GLOW_H = 180;
-
-/**
- * A refused decision is usually about the decision — a scope or auth refusal
- * the operator has to read the Gate's own sentence for. One refusal is not:
- * the approval was already settled while this list still showed it (decided on
- * another device, the run that raised it ended, the Gate's own timeout), so
- * `approval.approve` / `approval.deny` answers 404 `unknown_approval` with
- * `Unknown approval "<id>"`. Quoted that way the Gate's sentence reads as a bug
- * in the operator's own tap, and the row it names is already dead.
- */
-const SETTLED_APPROVAL_NOTICE =
-  'This request is no longer waiting — the Gate already settled it or it expired.';
-
-/** The Gate's own sentence for that one refusal, for a rejection that lost its code. */
-const UNKNOWN_APPROVAL_SENTENCE = /^Unknown approval "[^"]*"$/;
-
-/**
- * Whether a refused decision is the "no longer waiting" outcome rather than a
- * refusal of the decision itself.
- *
- * The Gate's machine-readable code decides it whenever the rejection carries
- * one (`GatewayRpcError` from the RPC route, `GatewayHttpError` from a plain
- * route), so an auth or scope refusal that happens to quote these words is
- * never rewritten into the wrong story. Only an error with no code at all —
- * a transport that dropped it — falls back to the Gate's exact sentence.
- */
-function approvalNoLongerWaiting(caught: unknown): boolean {
-  const code = (caught as { code?: unknown } | null | undefined)?.code;
-  if (typeof code === 'string' && code.trim()) return code.trim() === 'unknown_approval';
-  if (!(caught instanceof Error)) return false;
-  return UNKNOWN_APPROVAL_SENTENCE.test(caught.message.trim());
-}
-
-/**
- * The line a refused decision is named with: plain language for the settled
- * case, and the Gate's own message unchanged for every other refusal.
- */
-function refusalMessage(caught: unknown): string {
-  if (approvalNoLongerWaiting(caught)) return SETTLED_APPROVAL_NOTICE;
-  return caught instanceof Error ? caught.message : String(caught);
-}
 
 /**
  * The one thing on Activity that needs the operator is lit by whoever is

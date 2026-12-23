@@ -24,6 +24,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { ChatRoster } from '@/components/chat/chat-roster';
 import { GroupRoomView } from '@/components/chat/group-room-view';
 import { NewAgentSheet } from '@/components/chat/new-agent-sheet';
+import BotsScreen from '@/app/(tabs)/bots';
 import { ChatScreen } from '@/components/chat/chat-screen';
 import { BotRosterProvider } from '@/context/bot-roster-provider';
 import type { PublicBot } from '@/lib/gateway/bots';
@@ -32,6 +33,8 @@ import type { BotGroupRoom } from '@/lib/gateway/groups';
 // chat-screen pulls in the whole visual tree. None of it is what these tests
 // are about, so the native seams are mocked and every stand-in is built INSIDE
 // its factory (chat-screen is imported at the top of this file).
+jest.mock('@/components/opening/opening-view', () => ({ OpeningView: () => null }));
+jest.mock('@/components/opening/stone-travel', () => ({ StoneTravel: () => null }));
 jest.mock('react-native-reanimated', () => {
   const chain = (): unknown => {
     const proxy: unknown = new Proxy(function () {}, {
@@ -82,7 +85,7 @@ jest.mock('react-native-reanimated', () => {
   return new Proxy(known, { get: (target, key) => (key in target ? target[key as string] : chain()) });
 });
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ replace: jest.fn(), push: jest.fn(), back: jest.fn() }),
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn(), back: jest.fn(), navigate: jest.fn() }),
   useFocusEffect: () => undefined,
   useIsFocused: () => true,
   useLocalSearchParams: () => ({}),
@@ -281,7 +284,12 @@ function gatewayEnv(patch: Record<string, unknown> = {}): Record<string, unknown
     relatedWorkflows: [],
     gatewayRequest: jest.fn().mockResolvedValue({ sessions: [] }),
     requestedSurface: undefined,
-    clearRequestedSurface: jest.fn(),
+    requestSurface: (next: unknown) => {
+      mockEnv.gateway = { ...mockEnv.gateway, requestedSurface: next };
+    },
+    clearRequestedSurface: () => {
+      mockEnv.gateway = { ...mockEnv.gateway, requestedSurface: undefined };
+    },
     requestedComposerFocus: undefined,
     clearRequestedComposerFocus: jest.fn(),
     requestedComposeRequest: undefined,
@@ -292,10 +300,17 @@ function gatewayEnv(patch: Record<string, unknown> = {}): Record<string, unknown
 
 let renderer: ReactTestRenderer | null = null;
 
+/**
+ * Chat and Bots, both mounted over one roster as the drawer keeps them. The
+ * list lives on Bots; what it opens, Chat shows.
+ */
+const tabs = () =>
+  createElement(BotRosterProvider, null, createElement(ChatScreen), createElement(BotsScreen));
+
 async function mount(patch: Record<string, unknown> = {}) {
   mockEnv.gateway = gatewayEnv(patch);
   await act(async () => {
-    renderer = create(createElement(BotRosterProvider, null, createElement(ChatScreen)));
+    renderer = create(tabs());
   });
   await settle();
 }
@@ -305,7 +320,7 @@ async function mount(patch: Record<string, unknown> = {}) {
 async function redraw(patch: Record<string, unknown>) {
   mockEnv.gateway = { ...mockEnv.gateway, ...patch };
   await act(async () => {
-    renderer?.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
+    renderer?.update(tabs());
   });
   await settle();
 }
@@ -355,7 +370,7 @@ type RoomProps = { group: BotGroupRoom; onSend: (text: string, mentionedIds: str
 function surface<T>(name: string): T | undefined {
   const match = renderer!.root.findAll(
     (node) => typeof node.type !== 'string' && (node.type as { name?: string }).name === name,
-  )[0];
+  ).at(-1);
   return match?.props as T | undefined;
 }
 
@@ -701,7 +716,7 @@ describe('a create whose follow-up read fails (BOT-3)', () => {
 });
 
 describe('a Bot open that answers false (OPEN-7)', () => {
-  test('the operator goes back to the roster, not into an unnamed thread', async () => {
+  test('the operator goes back to the opening, not into an unnamed thread', async () => {
     mockEnv.listBots.mockResolvedValue([bot('forge')]);
     // `openBot` answers a refusal instead of throwing: a client re-attach or a
     // second Bot open supersedes this one, so `isCurrent()` is false and the
@@ -712,13 +727,13 @@ describe('a Bot open that answers false (OPEN-7)', () => {
     await act(async () => {
       roster().onSelectBot!(bot('forge'));
     });
-    await settle();
+    await redraw({});
 
-    expect(surface<RosterProps>('ChatRosterImpl')).toBeTruthy();
+    expect(surface('OpeningView')).toBeTruthy();
     expect(mockEnv.openBot).toHaveBeenCalledWith('forge');
   });
 
-  test('an open that throws still falls back to the roster', async () => {
+  test('an open that throws still falls back to the opening', async () => {
     mockEnv.listBots.mockResolvedValue([bot('forge')]);
     mockEnv.openBot.mockRejectedValue(new Error('bots unavailable'));
     await mount();
@@ -726,9 +741,9 @@ describe('a Bot open that answers false (OPEN-7)', () => {
     await act(async () => {
       roster().onSelectBot!(bot('forge'));
     });
-    await settle();
+    await redraw({});
 
-    expect(surface<RosterProps>('ChatRosterImpl')).toBeTruthy();
+    expect(surface('OpeningView')).toBeTruthy();
   });
 
   test('an open that lands keeps the operator in that Bot Chat', async () => {
@@ -739,9 +754,9 @@ describe('a Bot open that answers false (OPEN-7)', () => {
     await act(async () => {
       roster().onSelectBot!(bot('forge'));
     });
-    await settle();
+    await redraw({});
 
-    expect(surface<RosterProps>('ChatRosterImpl')).toBeUndefined();
+    expect(surface('OpeningView')).toBeUndefined();
     expect(mockEnv.openBot).toHaveBeenCalledWith('forge');
   });
 });

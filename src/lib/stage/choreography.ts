@@ -21,7 +21,9 @@ import { STAGE_BASE, type Rgb, type StageLamp, type StageLights } from './lamp';
 
 export const STAGE_TIMING = {
   /** The first light of a session: the lamp warms up from a dark room. */
-  lampOnMs: 2400,
+  lampOnMs: 2260,
+  /** It waits this long in the dark first, while a Bot's eyes open. */
+  lampWaitMs: 760,
   /** A room change: one colour gives way to the next. */
   tintMs: 1600,
   /** A room change under Reduce Motion. */
@@ -100,7 +102,7 @@ export function tintDipGain(blend: number): number {
 export function lampOnGain(elapsedMs: number | null): number {
   'worklet';
   if (elapsedMs === null) return 1;
-  return smootherstep(elapsedMs / STAGE_TIMING.lampOnMs);
+  return smootherstep((elapsedMs - STAGE_TIMING.lampWaitMs) / (STAGE_TIMING.lampOnMs - STAGE_TIMING.lampWaitMs));
 }
 
 /** How brightly the lamp burns for the Gate's connection. */

@@ -56,7 +56,8 @@ describe('choreography curves', () => {
 
   test('the first light warms up from dark; a lit lamp stays lit', () => {
     expect(lampOnGain(0)).toBe(0);
-    expect(lampOnGain(STAGE_TIMING.lampOnMs / 2)).toBeCloseTo(0.5, 9);
+    expect(lampOnGain(STAGE_TIMING.lampWaitMs)).toBe(0);
+    expect(lampOnGain((STAGE_TIMING.lampWaitMs + STAGE_TIMING.lampOnMs) / 2)).toBeCloseTo(0.5, 9);
     expect(lampOnGain(STAGE_TIMING.lampOnMs)).toBe(1);
     expect(lampOnGain(null)).toBe(1);
   });

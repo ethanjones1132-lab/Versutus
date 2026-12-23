@@ -11,8 +11,8 @@ export type StoneStageProps = {
   /** False while the stone is off screen or its page is not focused. */
   active: boolean;
   /** How far its lamp is up, 0 to 1. */
-  on: SharedValue<number>;
-  joy: SharedValue<number>;
+  on: Pick<SharedValue<number>, 'get'>;
+  joy: Pick<SharedValue<number>, 'get'>;
   tiltX: SharedValue<number>;
   tiltY: SharedValue<number>;
   /** Overrides the measured redraw rate. */

@@ -1,9 +1,15 @@
 /** The header row above the Bot. */
-const HEADER = 64;
+export const OPENING_HEADER = 56;
 /** Under this much room, the Bot stands alone. */
 const ROOM_FOR_WORDS = 285;
 const SMALLEST = 36;
 const LARGEST = 106;
+
+/** The biggest this screen ever draws the Bot. */
+export function largestStone(width: number): number {
+  return Math.min(LARGEST, width * 0.244);
+}
+
 /** The words start this far below the Bot's centre, in Bot sizes. */
 export const WORDS_BELOW = 0.98;
 
@@ -26,7 +32,8 @@ export function openingLayout(input: {
   topInset: number;
   textBlock: number;
 }): OpeningLayout {
-  const top = input.topInset + HEADER;
+  'worklet';
+  const top = input.topInset + OPENING_HEADER;
   const room = Math.max(0, input.dockTop - top);
   const place = (text: boolean): OpeningLayout => {
     const size = Math.min(LARGEST, Math.max(SMALLEST, Math.min(input.width * 0.244, room * (text ? 0.22 : 0.268))));

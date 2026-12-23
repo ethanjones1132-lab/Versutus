@@ -12,7 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-import { ComposerBezel, LaunchRing, SendOrb } from '@/components/chat/composer-lens';
+import { CALL_GLYPH, ComposerBezel, LaunchRing, SendOrb } from '@/components/chat/composer-lens';
 import { ComposerKeyboardLift } from '@/components/layout/ComposerKeyboardLift';
 import { MicDisclosureSheet } from '@/components/chat/mic-disclosure-sheet';
 import { Badge, Card, Icon, PressableScale, Text, TextField, type IconName, type TextFieldHandle } from '@/components/ui';
@@ -102,6 +102,11 @@ type ChatComposerProps = {
   /** The Bot this thread talks to, named in the empty pill ("Message Forge"). */
   recipientName?: string;
   /**
+   * The model the first message will go to. Given one, the composer is a card
+   * with a line for its controls under the words, as the opening draws it.
+   */
+  modelLabel?: string;
+  /**
    * The room's colours — the crest tone of the Bot this thread talks to, the
    * house violet otherwise. The glass kindles in them when it holds the
    * cursor, and the send orb is cut from them.
@@ -134,9 +139,11 @@ export const ChatComposer = memo(function ChatComposer({
   attachments = [],
   onRemoveAttachment,
   recipientName,
+  modelLabel,
   tone = BRAND_TONE,
 }: ChatComposerProps) {
   const tokens = useTokens();
+  const card = modelLabel !== undefined;
   const [focused, setFocused] = useState(false);
   // The glass's light, as counters the Lens animates on: a shimmer for each
   // burst of typing, one glint when the glass takes focus or a message
@@ -202,6 +209,8 @@ export const ChatComposer = memo(function ChatComposer({
   // the draft must not swap this control for send, or press-out never
   // arrives and the recognizer stays hot.
   const showSend = !listening && (draft.trim().length > 0 || isStreaming);
+  // The card has room for both, so an empty one keeps the mic and offers a call.
+  const callOrb = card && !showSend && !listening && !callActive && Boolean(onStartCall);
   // What the `+` menu can offer right now. With nothing to offer there is no
   // control to draw rather than a `+` that opens an empty panel.
   const canOpenMenu = Boolean(
@@ -642,11 +651,12 @@ export const ChatComposer = memo(function ChatComposer({
           listening={listening}
           keystrokes={keystrokes}
           sweeps={sweeps}
+          corner={card ? CARD_CORNER : undefined}
           style={styles.lens}>
-        <Card variant="hero" padding={Spacing.one} style={[styles.pill, { backgroundColor: tokens.backgroundRaised }]}>
+        <Card variant="hero" padding={card ? 0 : Spacing.one} style={[styles.pill, { backgroundColor: tokens.backgroundRaised }, card && styles.card]}>
           {/* The glass's own depth: a faint lift of light at the top of the
               body, falling to nothing, so the pill reads as curved glass. */}
-          <GlassDepth />
+          <GlassDepth corner={card ? CARD_CORNER : Radius.full} />
           {canOpenMenu ? (
             // The one control on the left: borderless, and the door to the
             // affordances the pill has no room to draw inline (attach, call,
@@ -659,7 +669,7 @@ export const ChatComposer = memo(function ChatComposer({
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="Add image or command"
-              style={styles.plusButton}>
+              style={[styles.plusButton, card && styles.cardPlus]}>
               <Icon
                 name={
                   menuOpen
@@ -691,7 +701,7 @@ export const ChatComposer = memo(function ChatComposer({
             }}
             onBlur={() => setFocused(false)}
             accessibilityLabel="Message input"
-            style={[styles.input, BARE_FIELD_ON_WEB]}
+            style={[styles.input, BARE_FIELD_ON_WEB, card && styles.cardInput]}
           />
           {!showSend && micState.kind !== 'hidden' ? (
             // The empty pill's trailing control: drawn from the one fold and
@@ -699,7 +709,11 @@ export const ChatComposer = memo(function ChatComposer({
             // the gateway is away, live while it is connected. A build with
             // no recognizer draws no mic at all.
             <PressableScale
-              style={[styles.micButton, micDisabled && styles.micDisabled]}
+              style={[
+                styles.micButton,
+                card && (callOrb ? styles.cardMicBesideCall : styles.cardTrailing),
+                micDisabled && styles.micDisabled,
+              ]}
               disabled={micDisabled}
               onPressIn={handleMicPressIn}
               onPressOut={handleMicPressOut}
@@ -717,7 +731,7 @@ export const ChatComposer = memo(function ChatComposer({
             // plain white Stop while a reply is streaming — the one control
             // that changes meaning changes material, and nothing else does.
             <PressableScale
-              style={styles.sendButton}
+              style={[styles.sendButton, card && styles.cardTrailing]}
               onPress={() => void handleAction()}
               disabled={isActionDisabled}
               accessibilityRole="button"
@@ -732,6 +746,25 @@ export const ChatComposer = memo(function ChatComposer({
                 <SendOrb tone={tone} disabled={isActionDisabled} />
               )}
             </PressableScale>
+          ) : null}
+          {callOrb ? (
+            <PressableScale
+              style={[styles.sendButton, styles.cardTrailing]}
+              onPress={() => {
+                void haptics.light();
+                onStartCall?.();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={recipientName ? `Start a call with ${recipientName}` : 'Start hands-free call'}>
+              <SendOrb tone={tone} disabled={false} glyph={CALL_GLYPH} />
+            </PressableScale>
+          ) : null}
+          {card ? (
+            <View style={[styles.cardModel, canOpenMenu ? null : styles.cardModelAlone]} pointerEvents="none">
+              <Text variant="caption" color="secondary" numberOfLines={1}>
+                {modelLabel}
+              </Text>
+            </View>
           ) : null}
         </Card>
         </ComposerBezel>
@@ -800,9 +833,9 @@ function getKeyboardHeight(): number {
 const BARE_FIELD_ON_WEB = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : null;
 
 /** The glass body's depth: light at its top lip falling away, like curved glass. */
-function GlassDepth() {
+function GlassDepth({ corner }: { corner: number }) {
   return (
-    <View pointerEvents="none" style={styles.depth}>
+    <View pointerEvents="none" style={[styles.depth, { borderRadius: corner }]}>
       <Svg width="100%" height="100%">
         <Defs>
           <LinearGradient id="composer-depth" x1="0" y1="0" x2="0" y2="1">
@@ -816,6 +849,8 @@ function GlassDepth() {
     </View>
   );
 }
+
+const CARD_CORNER = 28;
 
 const styles = StyleSheet.create({
   dock: {
@@ -890,9 +925,22 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: Radius.full,
     overflow: 'hidden',
   },
+  // The opening's card: words across the top, controls along the bottom. The
+  // tree is the pill's own, so the field keeps its words and the cursor when
+  // the conversation opens and the card becomes the pill.
+  card: {
+    borderRadius: CARD_CORNER,
+    paddingTop: Spacing.one,
+    paddingBottom: 50,
+  },
+  cardInput: { paddingHorizontal: Spacing.three - 4 },
+  cardPlus: { position: 'absolute', left: Spacing.one + 2, bottom: 3, width: 44 },
+  cardTrailing: { position: 'absolute', right: Spacing.one, bottom: 3 },
+  cardMicBesideCall: { position: 'absolute', right: 54, bottom: 3 },
+  cardModel: { position: 'absolute', left: 54, right: 104, bottom: 3, height: 48, justifyContent: 'center' },
+  cardModelAlone: { left: Spacing.three },
   plusButton: {
     width: 36,
     minHeight: 48,

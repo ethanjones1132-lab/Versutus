@@ -116,14 +116,15 @@ function readSource(...parts: string[]): string {
 }
 
 describe('the waiting verdict is wired to the connection, not to luck', () => {
-  test('chat-screen hands the roster the same status gate the read itself uses', () => {
-    const src = readSource('src', 'components', 'chat', 'chat-screen.tsx');
-    const roster = src.match(/<ChatRoster[\s\S]*?\/>/)?.[0];
+  test('the Bots screen hands the roster the same status gate the read itself uses', () => {
+    const src = readSource('src', 'app', '(tabs)', 'bots.tsx');
+    const roster = src.match(/<ChatRoster[\s\S]*?\n      \/>/)?.[0];
     expect(roster).toBeDefined();
-    expect(roster).toMatch(/connected=\{status === 'connected'\}/);
+    expect(src).toContain("const connected = status === 'connected';");
+    expect(roster).toMatch(/connected=\{connected\}/);
     // The read above it is gated on the identical condition, so `connected`
     // cannot drift from "the read ran".
-    expect(roster).toMatch(/loading=\{rosterLoading && status === 'connected'\}/);
+    expect(roster).toMatch(/loading=\{loading && connected\}/);
   });
 
   test('the roster feeds that verdict into the empty-state decision', () => {

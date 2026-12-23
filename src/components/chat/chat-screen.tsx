@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { type Href, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, FlatList, Platform, RefreshControl, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { AppState, BackHandler, FlatList, Platform, RefreshControl, StyleSheet, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
 
@@ -16,7 +16,11 @@ import { ThreadWelcome } from '@/components/chat/thread-welcome';
 import { ChatComposer } from '@/components/chat/chat-composer';
 import { QuestionCard, QuestionDock } from '@/components/chat/question-card';
 import { HandsfreeCallSheet } from '@/components/chat/handsfree-call-sheet';
-import { ChatRoster } from '@/components/chat/chat-roster';
+import { OpeningView, type InFrame } from '@/components/opening/opening-view';
+import { StoneTravel, type StonePlace } from '@/components/opening/stone-travel';
+import { SwitchBotSheet } from '@/components/opening/switch-bot-sheet';
+import { useOpeningBot } from '@/components/opening/use-opening-bot';
+import { WaitingTray } from '@/components/opening/waiting-tray';
 import { TabBar } from '@/components/nav/tab-bar';
 import { MarkdownImageProvider } from '@/components/chat/markdown/markdown-image';
 import { GroupRoomView } from '@/components/chat/group-room-view';
@@ -76,7 +80,6 @@ import {
   type RosterRow,
 } from '@/lib/gateway/bots';
 import {
-  groupsListCopy,
   resolveOpenGroup,
 } from '@/lib/gateway/groups';
 import {
@@ -129,7 +132,7 @@ import {
   saveComposerDraft,
   spokenDraftText,
 } from '@/lib/gateway/composer-draft';
-import { composeRequestApplies, composeRequestHoldCopy } from '@/lib/gateway/compose-request';
+import { composeRequestApplies } from '@/lib/gateway/compose-request';
 import { effectiveModel, resolveSendModel, scopeModelsToBackend } from '@/lib/gateway/model-selection';
 import {
   chatAttachmentsFromPicker,
@@ -211,8 +214,17 @@ import {
   type BotVoice,
 } from '@/lib/voice/voice-preferences';
 import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
-import { turnCarriedAttachments, turnCarriedWords } from '@/lib/opening/send';
+import {
+  createOpeningSend,
+  openingDraftThread,
+  turnCarriedAttachments,
+  turnCarriedWords,
+} from '@/lib/opening/send';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
+import { botStates, waitingQueue } from '@/lib/activity/bot-state';
+import type { ApprovalRow } from '@/lib/gateway/approvals';
+import type { ActivityRun } from '@/lib/gateway/runs';
+import { gateLineFor } from '@/lib/home/greeting';
 import { BRAND_TONE, type StageRoom } from '@/lib/stage/lamp';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { signalSent, signalSpeaking, signalWorking } from '@/lib/stage/signals';
@@ -413,6 +425,9 @@ const NO_PENDING_QUESTIONS: AgentQuestion[] = [];
 const noQuestionRefresh = async (): Promise<void> => undefined;
 const noQuestionAnswer = async (_questionId: string, _answer: QuestionAnswer): Promise<void> => undefined;
 const noQuestionDecline = async (_questionId: string): Promise<void> => undefined;
+const NO_PENDING_APPROVALS: ApprovalRow[] = [];
+const NO_ACTIVITY_RUNS: ActivityRun[] = [];
+const noDecision = async (_id: string, _decision: 'approve' | 'deny'): Promise<void> => undefined;
 const QUESTION_REFRESH_INTERVAL_MS = 3_000;
 
 export function ChatScreen() {
@@ -474,6 +489,9 @@ export function ChatScreen() {
     refreshPendingQuestions = noQuestionRefresh,
     answerQuestion = noQuestionAnswer,
     declineQuestion = noQuestionDecline,
+    pendingApprovals = NO_PENDING_APPROVALS,
+    decideApproval = noDecision,
+    activityRunsForActiveGateway: activityRuns = NO_ACTIVITY_RUNS,
     recentCommands,
     historyLoading,
     hasMoreHistory,
@@ -489,8 +507,8 @@ export function ChatScreen() {
     selectedBackendId,
     selectBackend,
     hasBotManagement,
-    hasGroupRooms,
     openBot,
+    openDirectChat,
     clearBot,
     botJobs,
     botGroups,
@@ -646,6 +664,24 @@ export function ChatScreen() {
   // A finished turn bumps this tick instead, so the only re-read a chat turn
   // still buys the glance is the one at its end.
   const [spendFinishTick, setSpendFinishTick] = useState(0);
+  // ── The opening: who stands in the light, and what waits on you ──
+  const waiting = useMemo(() => waitingQueue(pendingQuestions, pendingApprovals), [pendingQuestions, pendingApprovals]);
+  const opening = useOpeningBot({
+    gatewayId: activeGateway?.id,
+    bots: rosterBots,
+    loading: rosterLoading,
+    status,
+    waiting,
+  });
+  const onOpening = surface.kind === 'opening';
+  const gatewayLabel = settings.pcName ?? activeGateway?.name ?? 'your Gate';
+  const { height: windowHeight } = useWindowDimensions();
+  const openingBotId = opening.botId;
+  const openingBot = opening.front;
+  const [switchVisible, setSwitchVisible] = useState(false);
+  // Words typed before this device knows who the Bot is. They belong to
+  // whoever steps into the light, so nothing typed from the first frame is lost.
+  const [earlyWords, setEarlyWords] = useState<{ gatewayId: string; text: string }>();
   const draftThread = useMemo(
     () =>
       composerDraftThread({
@@ -655,18 +691,32 @@ export function ChatScreen() {
       }),
     [activeGateway?.id, surface, currentSessionId],
   );
-  const draft = draftThread ? readComposerDraft(drafts, draftThread) : '';
+  // Where the composer on screen writes: the conversation's own draft, or on
+  // the opening the one kept for the Bot in the light.
+  const writingThread = useMemo(
+    () => (onOpening && activeGateway?.id ? openingDraftThread(activeGateway.id, openingBotId) : draftThread),
+    [activeGateway?.id, draftThread, onOpening, openingBotId],
+  );
+  const nobodyYet = onOpening && opening.pending && !openingBotId;
+  const early = onOpening && earlyWords?.gatewayId === activeGateway?.id ? earlyWords?.text : undefined;
+  const stored = writingThread && !nobodyYet ? readComposerDraft(drafts, writingThread) : '';
+  const draft = early ? spokenDraftText(stored, early) : stored;
   const setDraft = useCallback(
     (text: string) => {
-      if (!draftThread) return;
-      setDrafts((prev) => applyComposerDraft(prev, draftThread, text));
-      void saveComposerDraft(draftThread, text);
+      if (!writingThread) return;
+      if (nobodyYet) {
+        setEarlyWords({ gatewayId: writingThread.gatewayId, text });
+        return;
+      }
+      setEarlyWords(undefined);
+      setDrafts((prev) => applyComposerDraft(prev, writingThread, text));
+      void saveComposerDraft(writingThread, text);
     },
-    [draftThread],
+    [nobodyYet, writingThread],
   );
   useEffect(() => {
-    if (!draftThread) return;
-    const thread = draftThread;
+    if (!writingThread) return;
+    const thread = writingThread;
     const key = composerDraftKey(thread);
     let cancelled = false;
     void loadComposerDraft(thread).then((text) => {
@@ -679,7 +729,7 @@ export function ChatScreen() {
     return () => {
       cancelled = true;
     };
-  }, [draftThread]);
+  }, [writingThread]);
   // A chat whose first reply named its session after the operator had already
   // left it reopens on that session. The id was kept for the chat the turn was
   // SENT from, not for whatever was open when the header arrived, so this is
@@ -718,7 +768,7 @@ export function ChatScreen() {
   //
   // Deferred a tick like every other producer in this repo: writing state
   // straight from an effect body trips react-hooks/set-state-in-effect.
-  const attachmentsThread = draftThread ? composerDraftKey(draftThread) : undefined;
+  const attachmentsThread = writingThread ? composerDraftKey(writingThread) : undefined;
   // The thread the staged photos belong to, readable from an async continuation.
   // Every attachment path waits on the OS (a permission prompt, the picker, a
   // file read), and the surface can change while it waits — a Bot Chat from a
@@ -1125,8 +1175,8 @@ export function ChatScreen() {
   // the draft key's own gateway (`draftThread.gatewayId`) — so words shared
   // into one workspace are never written into another's thread.
   useEffect(() => {
-    if (!requestedComposeRequest || !isFocused || !draftThread) return undefined;
-    if (!composeRequestApplies(requestedComposeRequest, surface, draftThread.gatewayId)) return undefined;
+    if (!requestedComposeRequest || !isFocused || !writingThread || nobodyYet) return undefined;
+    if (!composeRequestApplies(requestedComposeRequest, surface, writingThread.gatewayId)) return undefined;
     // The thread's own stored draft has to have been read first. On a cold
     // start the load above and this effect are in flight together, and that
     // load keeps whatever a thread already holds (`if (prev[key] !== undefined)
@@ -1134,7 +1184,7 @@ export function ChatScreen() {
     // that stays, and the words the operator had left in that thread never
     // arrive. A reading is recorded even when it is empty, so the key's
     // presence is the answer.
-    if (drafts[composerDraftKey(draftThread)] === undefined) return undefined;
+    if (drafts[composerDraftKey(writingThread)] === undefined) return undefined;
     // Deferred a tick like every other producer in this repo — and the field
     // has to be mounted before it can take the cursor.
     const timer = setTimeout(() => {
@@ -1146,7 +1196,8 @@ export function ChatScreen() {
   }, [
     requestedComposeRequest,
     isFocused,
-    draftThread,
+    writingThread,
+    nobodyYet,
     drafts,
     draft,
     surface,
@@ -1314,6 +1365,9 @@ export function ChatScreen() {
   );
 
   const modelLabel = threadModel ?? 'Default model';
+  // On the opening nothing is open yet: this is what the first message will go to.
+  const openingModelId = effectiveModel(activeGateway, selectedBackendId, openingBotId) ?? openingBot?.model?.default;
+  const openingModel = openingModelId ?? 'Default model';
   // Only the backend actually routing this thread. The `?? backends[0]`
   // fallback that used to be here labelled the chip "Claude Code" whenever the
   // selection had not resolved — the same lie the Gate setup screen told, and
@@ -1371,12 +1425,14 @@ export function ChatScreen() {
   // P1: the attach control is offered when the thread's model declares the input
   // or its backend takes attachments. Unknown on both sides is no attach.
   const selectedModelInfo = useMemo(() => {
-    const modelId = resolveSendModel(activeGateway, selectedBackendId, selectedBotId)?.model ?? botOwnModel;
+    const modelId = onOpening
+      ? openingModelId
+      : (resolveSendModel(activeGateway, selectedBackendId, selectedBotId)?.model ?? botOwnModel);
     if (!modelId) return undefined;
     return modelCatalog.find((model) => model.id === modelId || model.modelId === modelId);
-  }, [activeGateway, selectedBackendId, selectedBotId, botOwnModel, modelCatalog]);
+  }, [activeGateway, selectedBackendId, selectedBotId, botOwnModel, modelCatalog, onOpening, openingModelId]);
   // A Bot answers on its own backend, whatever configurable chat is set to.
-  const threadBackendId = activeBotRow?.backendId ?? selectedBackendId;
+  const threadBackendId = (onOpening ? openingBot : activeBotRow)?.backendId ?? selectedBackendId;
   const threadBackend = backends.find((backend) => backend.id === threadBackendId);
   const { images: canAttach, files: canAttachFile } = attachmentSupport(selectedModelInfo, threadBackend?.capabilities);
   // A reply that shows a file on the PC is read from this thread's own folders.
@@ -1556,6 +1612,164 @@ export function ChatScreen() {
     if (!turnCarriedWords(outcome)) setDraft(text);
     requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
   }, [attachments, draft, sendChatInput, setDraft, skillsState.skills]);
+
+  // ── From the opening into a conversation ──
+  const stonePlaceRef = useRef<StonePlace | null>(null);
+  const [travel, setTravel] = useState<{ key: number; botId: string; name?: string; from: StonePlace }>();
+  const endTravel = useCallback(() => setTravel(undefined), []);
+  /** Take the stone up into the header as its conversation appears. */
+  const enterThread = useCallback(
+    (botId: string | undefined, name?: string) => {
+      const from = stonePlaceRef.current;
+      if (botId && from) setTravel((was) => ({ key: (was?.key ?? 0) + 1, botId, name, from }));
+      pinnedRef.current = true;
+      showSurface(botId ? { kind: 'bot', botId } : { kind: 'configurable' });
+    },
+    [showSurface],
+  );
+  const forgetOpeningDraft = useCallback((gatewayId: string, botId: string | undefined, sent: string) => {
+    const thread = openingDraftThread(gatewayId, botId);
+    // Anything typed while the conversation was opening is still being written.
+    const now = liveRef.current.draft;
+    const rest = now !== sent && now.startsWith(sent) ? now.slice(sent.length).trimStart() : '';
+    setEarlyWords(undefined);
+    setDrafts((prev) => applyComposerDraft(prev, thread, rest));
+    void saveComposerDraft(thread, rest);
+  }, []);
+  // What a send reads after it has waited for a conversation to open.
+  const liveRef = useRef({ status, openBot, openDirectChat, sendChatInput, draft, setDraft, surface });
+  useEffect(() => {
+    liveRef.current = { status, openBot, openDirectChat, sendChatInput, draft, setDraft, surface };
+  });
+  const onOpenedRef = useRef<(botId: string | undefined) => void>(() => undefined);
+  const openingSendRef = useRef<ReturnType<typeof createOpeningSend> | null>(null);
+  const handleOpeningSend = useCallback(async () => {
+    const text = draft;
+    const files = attachments;
+    const gatewayId = activeGateway?.id;
+    if (!gatewayId || (!text.trim() && files.length === 0)) return;
+    if (nobodyYet) {
+      setAttachNotice('Still finding your Bots. Your message is here.');
+      return;
+    }
+    openingSendRef.current ??= createOpeningSend({
+      isConnected: () => liveRef.current.status === 'connected',
+      openBot: (id, options) => liveRef.current.openBot(id, options),
+      openDirectChat: () => liveRef.current.openDirectChat(),
+      sendChatInput: (words, options) => liveRef.current.sendChatInput(words, options),
+      onOpened: (id) => onOpenedRef.current(id),
+    });
+    const botId = openingBotId;
+    const name = openingBot?.displayName;
+    let opened = false;
+    setAttachNotice(undefined);
+    onOpenedRef.current = () => {
+      opened = true;
+      signalSent();
+      forgetOpeningDraft(gatewayId, botId, text);
+      setAttachments([]);
+      opening.goHome();
+      enterThread(botId, name);
+    };
+    const result = await openingSendRef.current({ botId, text, attachments: files });
+    if (result.kind === 'kept') setAttachNotice(result.reason);
+    if (result.kind === 'queued' && !opened) {
+      forgetOpeningDraft(gatewayId, botId, text);
+      setAttachNotice(`Kept on this phone. ${name ?? 'Your message'} ${name ? 'gets it' : 'goes'} when ${gatewayLabel} is back.`);
+    }
+    if (result.kind === 'refused') {
+      // Let the conversation's own composer be the one on screen first.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const live = liveRef.current;
+      const there = botId
+        ? live.surface.kind === 'bot' && live.surface.botId === botId
+        : live.surface.kind === 'configurable';
+      if (there) {
+        if (result.words) live.setDraft(live.draft ? spokenDraftText(text, live.draft) : text);
+        if (result.attachments) {
+          setAttachments((current) => [...files, ...current]);
+          setAttachNotice(ATTACHMENTS_NOT_SENT_COPY);
+        }
+      } else if (result.words) {
+        const thread = openingDraftThread(gatewayId, botId);
+        setDrafts((prev) => applyComposerDraft(prev, thread, text));
+        void saveComposerDraft(thread, text);
+      }
+    }
+  }, [
+    activeGateway?.id, attachments, draft, enterThread, forgetOpeningDraft, gatewayLabel, nobodyYet, opening,
+    openingBot?.displayName, openingBotId,
+  ]);
+  // A call is spoken into a conversation, so the Bot's own opens first and the
+  // sheet asks there, exactly as a call link does.
+  const handleOpeningCall = useCallback(() => {
+    const botId = openingBotId;
+    const ask = () =>
+      router.setParams({ call: '1', callRequest: String(Date.now()), callBot: botId, engine: undefined });
+    if (!botId) {
+      clearBot();
+      enterThread(undefined);
+      ask();
+      return;
+    }
+    enterThread(botId, openingBot?.displayName);
+    void openBot(botId).then(
+      (ok) => (ok ? ask() : showSurface({ kind: 'opening' })),
+      () => showSurface({ kind: 'opening' }),
+    );
+  }, [clearBot, enterThread, openBot, openingBot?.displayName, openingBotId, router, showSurface]);
+  const decideWaiting = useCallback(
+    async (id: string, decision: 'approve' | 'deny') => {
+      await decideApproval(id, decision);
+    },
+    [decideApproval],
+  );
+  const openSwitch = useCallback(() => setSwitchVisible(true), []);
+  const closeSwitch = useCallback(() => setSwitchVisible(false), []);
+  const pickBot = (botId: string) => {
+    setSwitchVisible(false);
+    opening.pick(botId);
+  };
+
+  // ── What the opening says ──
+  const openingStates = useMemo(
+    () =>
+      botStates({
+        bots: rosterBots,
+        runs: activityRuns,
+        turns: [],
+        questions: pendingQuestions,
+        approvals: pendingApprovals,
+      }),
+    [rosterBots, activityRuns, pendingQuestions, pendingApprovals],
+  );
+  const openingState = openingBotId ? openingStates.get(openingBotId) : undefined;
+  const inFrame = useMemo<InFrame>(() => {
+    if (openingBot) {
+      return {
+        botId: openingBot.id,
+        name: openingBot.displayName,
+        about: openingBot.description?.trim() || (openingModelId ? `Bot · ${openingModelId}` : 'Bot'),
+      };
+    }
+    return opening.pending ? { botId: openingBotId } : { name: 'Direct chat' };
+  }, [opening.pending, openingBot, openingBotId, openingModelId]);
+  const rosterFailed = Boolean(rosterError) && rosterBots.length === 0;
+  const openingLine = rosterFailed
+    ? rosterError!
+    : gateLineFor({
+        gatewayName: gatewayLabel,
+        status,
+        readyBots: opening.ready.length,
+        totalBots: rosterBots.length,
+      });
+  const { isDefault: openingIsDefault, makeDefault, pending: openingPending, ready: readyBots } = opening;
+  const openingAction = useMemo(() => {
+    if (openingPending) return undefined;
+    if (!openingBot) return { label: 'Set up a Bot', onPress: () => router.navigate('/bots' as Href) };
+    if (!openingIsDefault) return { label: 'Make this my default', onPress: () => void makeDefault(openingBot) };
+    return readyBots.length > 1 ? { label: 'Switch Bot', onPress: openSwitch } : undefined;
+  }, [makeDefault, openSwitch, openingBot, openingIsDefault, openingPending, readyBots.length, router]);
 
   // The call target is built here, not derived by the provider: this screen is
   // the one place that holds the current surface, the draft thread and the
@@ -2480,12 +2694,14 @@ export function ChatScreen() {
     if (surface.kind === 'bot') return { kind: 'bot', botId: surface.botId };
     if (surface.kind === 'group' && activeGroup) return { kind: 'room', memberIds: activeGroup.memberIds };
     if (surface.kind === 'configurable') return { kind: 'direct' };
+    if (surface.kind === 'opening') return { kind: 'opening', botId: openingBotId, name: openingBot?.displayName };
     return { kind: 'lobby' };
-  }, [surface, activeGroup]);
+  }, [surface, activeGroup, openingBotId, openingBot?.displayName]);
   // The composer is glass in this room's light: it kindles in the Bot's crest
   // colours in the Bot's own thread, and in the house violet elsewhere.
-  const threadCrest = useBotCrest(surface.kind === 'bot' ? surface.botId : '');
-  const composerTone = surface.kind === 'bot' ? threadCrest.tone : BRAND_TONE;
+  const lightBotId = surface.kind === 'bot' ? surface.botId : onOpening ? openingBotId : undefined;
+  const threadCrest = useBotCrest(lightBotId ?? '');
+  const composerTone = lightBotId ? threadCrest.tone : BRAND_TONE;
   const spendCopy =
     spendState.surfaceKey === spendSurfaceKey ? threadSpendCopy(spendState, currentSessionId) : undefined;
   const spendRetry =
@@ -2613,6 +2829,7 @@ export function ChatScreen() {
   return (
     <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} parallaxY={parallaxY} room={stageRoom}>
       <BotFigureAnimationProvider active={isFocused}>
+      {travel ? <StoneTravel key={travel.key} botId={travel.botId} name={travel.name} from={travel.from} onArrived={endTravel} /> : null}
       <ChatHeader
         scrolled={headerScrolled}
         gatewayName={settings.pcName ?? activeGateway.name}
@@ -2634,6 +2851,7 @@ export function ChatScreen() {
         onBotPress={surface.kind === 'bot' ? () => setBotPanelVisible(true) : undefined}
         botThinking={surface.kind === 'bot' && isStreaming}
         titleHidden={surface.kind === 'opening'}
+        crestHidden={travel !== undefined}
         spendNote={threadSurface && !spendRetry ? spendCopy : undefined}
         onBackendPress={surface.kind === 'configurable' && backends.length > 0 ? handleHeaderBackendPress : undefined}
         onRosterPress={surface.kind === 'opening' ? undefined : handleHeaderRosterPress}
@@ -2779,47 +2997,21 @@ export function ChatScreen() {
       ) : null}
 
       {surface.kind === 'opening' ? (
-        <ChatRoster
-          rows={rosterRows}
-          loading={rosterLoading && status === 'connected'}
-          error={rosterError}
-          // The read above only runs while connected, so a down gateway has
-          // an UNREAD roster — the footer waits instead of calling it empty.
-          connected={status === 'connected'}
-          groups={groupsState.rooms}
-          groupsError={groupsListCopy(groupsState)}
-          // The shared text this screen is holding, stated where the operator
-          // can see it: the roster has no composer to write it into, so their
-          // own tap on a row is what decides the thread it lands in. Read from
-          // the same pending request the writer consumes, folded against this
-          // workspace so the line can never promise a draft it would refuse.
-          heldShareCopy={composeRequestHoldCopy(requestedComposeRequest, activeGateway?.id)}
-          gatewayName={settings.pcName ?? activeGateway.name}
+        <OpeningView
+          front={inFrame}
+          isDefault={opening.isDefault}
+          line={openingLine}
+          onLine={
+            rosterFailed ? () => void refreshRoster() : () => router.push('/gateway/setup' as Href)
+          }
           status={status}
-           onGatePress={() => router.push('/gateway/setup' as Href)}
-          onSelectConfigurable={() => {
-            clearBot();
-            showSurface({ kind: 'configurable' });
-          }}
-          onSelectBot={(bot) => {
-            showBotSurface(bot.id);
-          }}
-          onBotDetail={(bot) => sheetsRef.current?.detail(bot)}
-          onSelectGroup={(group) => {
-            showSurface({ kind: 'group', groupId: group.id });
-          }}
-          onGroupDetail={(group) => sheetsRef.current?.groupDetail(group)}
-          // Honesty gating: gateways whose client cannot manage agents or
-          // host rooms never see these rows at all — the refusal must not
-          // wait until after the operator fills the sheet. The same verdicts
-          // feed the roster's capability notes, so a shrunken roster still
-          // says why instead of just being smaller.
-          onNewAgent={hasBotManagement ? () => sheetsRef.current?.newBot() : undefined}
-          onImportAgent={hasBotManagement ? () => router.push('/gateway/import') : undefined}
-          onNewGroup={status === 'connected' && hasGroupRooms ? () => sheetsRef.current?.newGroup() : undefined}
-          canManageAgents={hasBotManagement}
-          canHostGroups={status === 'connected' && hasGroupRooms}
-          onRefresh={status === 'connected' ? () => refreshRoster().then(() => undefined) : undefined}
+          action={openingAction}
+          said={opening.said}
+          tone={composerTone}
+          mood={openingState?.kind === 'working' ? 'thinking' : 'idle'}
+          active={isFocused}
+          onStonePress={opening.ready.length > 1 ? openSwitch : undefined}
+          placeRef={stonePlaceRef}
         />
       ) : surface.kind === 'group' ? (
         <View style={styles.listWrap}>
@@ -2992,9 +3184,22 @@ export function ChatScreen() {
 
       )}
 
-      {threadSurface ? (
+      {threadSurface || onOpening ? (
+      // One composer for both, so the field keeps its cursor and the keyboard
+      // as the opening becomes the conversation.
       <>
-      {openQuestion ? (
+      {onOpening ? (
+        <WaitingTray
+          items={waiting}
+          nameOf={mentionDisplayName}
+          open={opening.trayOpen}
+          onOpenChange={opening.setTray}
+          maxHeight={Math.max(132, Math.min(320, windowHeight * 0.36))}
+          onAnswer={answerQuestion}
+          onDecline={declineQuestion}
+          onDecide={decideWaiting}
+        />
+      ) : openQuestion ? (
         <QuestionDock>
           <QuestionCard
             key={openQuestion.questionId}
@@ -3020,7 +3225,7 @@ export function ChatScreen() {
       <ChatComposer
         draft={draft}
         onChangeText={setDraft}
-        onSend={handleSend}
+        onSend={onOpening ? handleOpeningSend : handleSend}
         onStop={stopStreaming}
         slashSuggestions={slashSuggestions}
         onSelectSlashSuggestion={setDraft}
@@ -3029,17 +3234,17 @@ export function ChatScreen() {
         mentionDisplayName={mentionDisplayName}
         onBrowseCommands={openPalette}
         quickActions={quickActions}
-        isStreaming={isStreaming}
+        isStreaming={threadSurface && isStreaming}
         status={status}
-        queuedCount={queuedCount}
+        queuedCount={threadSurface ? queuedCount : 0}
         // The cursor a Bot Chat link asked for lands in this field; the screen
         // owns the handle and focuses it only on the Bot Chat the link named.
         inputRef={composerInputRef}
         // Allow send while disconnected so the offline outbox can queue; the
         // provider flushes on reconnect. Block only when no gateway exists.
-        canSend={!!activeGateway && !isCommandRunning}
+        canSend={!!activeGateway && (onOpening || !isCommandRunning)}
         // Offered only where the provider says a tap can start a session.
-        onStartCall={canStartHandsfree ? openCallSheet : undefined}
+        onStartCall={canStartHandsfree ? (onOpening ? handleOpeningCall : openCallSheet) : undefined}
         callActive={handsfreeActive}
         // P1: offered only when the selected model declares image input.
         onAttach={canAttach ? handleAttach : undefined}
@@ -3048,7 +3253,8 @@ export function ChatScreen() {
         attachments={attachments}
         tone={composerTone}
         onRemoveAttachment={handleRemoveAttachment}
-        recipientName={surface.kind === 'bot' ? activeBotRow?.displayName : undefined}
+        recipientName={onOpening ? openingBot?.displayName : surface.kind === 'bot' ? activeBotRow?.displayName : undefined}
+        modelLabel={onOpening ? openingModel : undefined}
       />
       </>
       ) : null}
@@ -3221,7 +3427,16 @@ export function ChatScreen() {
         selectedBackendId={activeBackend?.id}
         onSelectBackend={selectBackend}
       />
-      {surface.kind === 'opening' ? <TabBar active="chat" /> : null}
+      {surface.kind === 'opening' ? <TabBar active="chat" botId={opening.isDefault ? undefined : openingBotId} onReselect={opening.goHome} /> : null}
+      <SwitchBotSheet
+        visible={onOpening && switchVisible}
+        bots={opening.ready}
+        states={openingStates}
+        currentId={openingBotId}
+        defaultId={opening.home?.id}
+        onPick={pickBot}
+        onClose={closeSwitch}
+      />
       </BotFigureAnimationProvider>
     </Screen>
   );

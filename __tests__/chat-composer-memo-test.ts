@@ -48,7 +48,7 @@ describe('chat composer render cost', () => {
     const composer = src.match(/<ChatComposer[\s\S]*?\/>/)?.[0];
     expect(composer).toBeDefined();
 
-    expect(composer).toMatch(/onSend=\{handleSend\}/);
+    expect(composer).toMatch(/onSend=\{onOpening \? handleOpeningSend : handleSend\}/);
     expect(composer).toMatch(/onStop=\{stopStreaming\}/);
 
     // No leftover inline arrow wrappers at the composer call site — those are

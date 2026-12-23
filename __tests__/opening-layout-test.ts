@@ -14,7 +14,7 @@ test.each([
   const { size, centreY, showText } = openingLayout({ width, dockTop, topInset: 24, textBlock });
   expect(size).toBeGreaterThanOrEqual(36);
   expect(size).toBeLessThanOrEqual(106);
-  expect(centreY - size / 2).toBeGreaterThanOrEqual(24 + 64);
+  expect(centreY - size / 2).toBeGreaterThanOrEqual(24 + 56);
   expect(centreY + size * 0.98 + (showText ? textBlock : 0)).toBeLessThanOrEqual(dockTop);
 });
 
