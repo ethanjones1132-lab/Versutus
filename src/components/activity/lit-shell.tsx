@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text as RNText, View } from 'react-native';
 
 import { CARD_GROUND, CARD_RADIUS, CardLight, WorkingLine } from '@/components/bots/bot-card';
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { Icon } from '@/components/ui';
+import { FontFamily } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import type { FigureMood } from '@/components/avatar/bot-figure';
@@ -59,16 +60,32 @@ export function Face({
   size,
   mood,
   tile = 'terminal',
+  mark,
 }: {
   botId?: string;
   size: number;
   mood?: FigureMood;
   tile?: 'terminal' | 'shield';
+  /** A named backend's monogram, worn when there is no Bot. */
+  mark?: string;
 }) {
   const tokens = useTokens();
   if (botId) return <BotAvatar botId={botId} size={size} mood={mood} />;
+  const circle = [styles.tile, { width: size, height: size, borderRadius: size / 2, backgroundColor: tokens.accentMuted }];
+  if (mark) {
+    // A picture, not words: the row beside it already says the name.
+    return (
+      <View style={circle} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <RNText
+          allowFontScaling={false}
+          style={{ fontFamily: FontFamily.sansSemiBold, fontSize: size * 0.36, color: tokens.accent }}>
+          {mark}
+        </RNText>
+      </View>
+    );
+  }
   return (
-    <View style={[styles.tile, { width: size, height: size, borderRadius: size / 2, backgroundColor: tokens.accentMuted }]}>
+    <View style={circle}>
       <Icon
         name={
           tile === 'shield'

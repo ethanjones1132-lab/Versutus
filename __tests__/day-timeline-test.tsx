@@ -7,6 +7,7 @@ import { drawnBars, foldDay, markCaption, type DayMark } from '@/lib/activity/da
 import type { PublicBot } from '@/lib/gateway/bots';
 import type { TurnMeta } from '@/lib/gateway/turns';
 
+const mockTiming = jest.fn((value: unknown) => value);
 jest.mock('react-native-reanimated', () => {
   const chain = (): unknown => {
     const proxy: unknown = new Proxy(function () {}, {
@@ -21,6 +22,7 @@ jest.mock('react-native-reanimated', () => {
     useSharedValue: box,
     useAnimatedStyle: () => ({}),
     useReducedMotion: () => true,
+    withTiming: (value: unknown) => mockTiming(value),
     Easing: new Proxy({}, { get: () => () => (value: number) => value }),
   };
   return new Proxy(known, { get: (target, key) => (key in target ? target[key as string] : chain()) });
@@ -35,6 +37,8 @@ jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
 jest.mock('@/hooks/use-crest-fleet', () => ({ useBotCrest: () => ({ tone: { from: '#8b7cff', to: '#4a3fb0' } }) }));
 
 const MIN = 60_000;
+// Times carry a no-break space before AM and PM.
+const plain = (text: string) => text.replace(/\u00a0/g, ' ');
 const HOUR = 60 * MIN;
 const now = new Date(2026, 11, 23, 15, 0, 0).getTime();
 const at = (hour: number, minute = 0) => new Date(2026, 11, 23, hour, minute).getTime();
@@ -92,17 +96,17 @@ describe('drawnBars', () => {
 describe('markCaption', () => {
   const now2 = at(15);
   test('says what each mark knows, and never that a dot worked', () => {
-    expect(markCaption(bar('a', at(14, 10), at(14, 14)), 'Writer', now2)).toBe('Writer, 2:10 PM to 2:14 PM');
-    expect(markCaption(bar('a', at(14, 10), now2, true), 'Writer', now2)).toBe('Writer, since 2:10 PM');
-    expect(markCaption({ ...bar('a', at(13, 2), at(13, 2)), shape: 'dot' }, 'Coder', now2)).toBe('Coder, last active 1:02 PM');
-    expect(markCaption({ ...bar('a', at(18), at(18)), shape: 'outline' }, 'Curator', now2)).toBe('Curator, due 6:00 PM');
+    expect(plain(markCaption(bar('a', at(14, 10), at(14, 14)), 'Writer', now2))).toBe('Writer, 2:10 PM to 2:14 PM');
+    expect(plain(markCaption(bar('a', at(14, 10), now2, true), 'Writer', now2))).toBe('Writer, since 2:10 PM');
+    expect(plain(markCaption({ ...bar('a', at(13, 2), at(13, 2)), shape: 'dot' }, 'Coder', now2))).toBe('Coder, last active 1:02 PM');
+    expect(plain(markCaption({ ...bar('a', at(18), at(18)), shape: 'outline' }, 'Curator', now2))).toBe('Curator, due 6:00 PM');
   });
 
   test('a turn that did not end well says so', () => {
     for (const [status, word] of [['failed', 'failed'], ['cancelled', 'stopped'], ['interrupted', 'interrupted']] as const) {
       const [mark] = marksOf([turn('t', 'writer', at(14, 10), at(14, 14), { status })]);
       expect(mark.ended).toBe(status);
-      expect(markCaption(mark, 'Writer', now2)).toBe(`Writer, 2:10 PM to 2:14 PM, ${word}`);
+      expect(plain(markCaption(mark, 'Writer', now2))).toBe(`Writer, 2:10 PM to 2:14 PM, ${word}`);
     }
     expect(marksOf([turn('t', 'writer', at(14, 10), at(14, 14))])[0].ended).toBeUndefined();
   });
@@ -134,7 +138,7 @@ const draw = (patch: Partial<Props> = {}) => {
 const texts = () =>
   renderer.root
     .findAllByType('Text' as never)
-    .map((node) => [node.props.children].flat().filter((part) => typeof part === 'string' || typeof part === 'number').join(''))
+    .map((node) => plain([node.props.children].flat().filter((part) => typeof part === 'string' || typeof part === 'number').join('')))
     .filter(Boolean);
 const lanes = () => renderer.root.findAll((node) => node.props?.accessibilityRole === 'adjustable' && typeof node.type === 'string');
 const lane = (label: string): ReactTestInstance =>
@@ -147,7 +151,8 @@ const layout = (width: number) =>
   });
 // The lane is pressed; the track starts after the face and the gap.
 const tap = (label: string, x: number) => act(async () => lane(label).props.onPress({ nativeEvent: { locationX: 42 + x } }));
-const caption = (label: string) => renderer.root.findAll((node) => node.props?.accessibilityLabel === label).length > 0;
+const caption = (label: string) =>
+  renderer.root.findAll((node) => plain(String(node.props?.accessibilityLabel)) === label).length > 0;
 const x = (time: number, width = 600) => ((time - (now - 8 * HOUR)) / (10 * HOUR)) * width;
 
 afterEach(() => {
@@ -200,11 +205,11 @@ describe('DayTimeline', () => {
     draw({ marks, todayMarks: marks });
     const step = (actionName: string) => act(() => lane('Writer').props.onAccessibilityAction({ nativeEvent: { actionName } }));
     step('increment');
-    expect(lane('Writer').props.accessibilityValue).toEqual({ text: 'Writer, 9:00 AM to 9:30 AM' });
+    expect({ text: plain(lane('Writer').props.accessibilityValue.text) }).toEqual({ text: 'Writer, 9:00 AM to 9:30 AM' });
     step('increment');
-    expect(lane('Writer').props.accessibilityValue).toEqual({ text: 'Writer, 2:10 PM to 2:14 PM' });
+    expect({ text: plain(lane('Writer').props.accessibilityValue.text) }).toEqual({ text: 'Writer, 2:10 PM to 2:14 PM' });
     step('decrement');
-    expect(lane('Writer').props.accessibilityValue).toEqual({ text: 'Writer, 9:00 AM to 9:30 AM' });
+    expect({ text: plain(lane('Writer').props.accessibilityValue.text) }).toEqual({ text: 'Writer, 9:00 AM to 9:30 AM' });
   });
 
   test('a mark that cannot be opened has no Open button', async () => {
@@ -222,8 +227,9 @@ describe('DayTimeline', () => {
     expect(texts()).not.toContain('Tap a lane to see what it was.');
     act(() => renderer.update(createElement(DayTimeline, props({ emptyProven: false }))));
     expect(texts()).not.toContain('Nothing in the last 8 hours.');
-    act(() => renderer.update(createElement(DayTimeline, props({ loading: true }))));
+    act(() => renderer.update(createElement(DayTimeline, props({ loading: true, emptyProven: true }))));
     expect(renderer.root.findAllByType('Skeleton' as never)).toHaveLength(3);
+    expect(texts()).not.toContain('Nothing in the last 8 hours.');
     act(() => renderer.update(createElement(DayTimeline, props({ journal: 'none' }))));
     expect(texts()).toContain('This Gate does not record when Bots worked, so chats show as dots.');
     act(() => renderer.update(createElement(DayTimeline, props({ journal: 'failed' }))));
@@ -231,7 +237,10 @@ describe('DayTimeline', () => {
   });
 
   const flat = (node: ReactTestInstance) => StyleSheet.flatten(node.props.style) as Record<string, any>;
-  const picked = () => lane('Writer').props.accessibilityValue?.text as string | undefined;
+  const picked = () => {
+    const said = lane('Writer').props.accessibilityValue?.text as string | undefined;
+    return said && plain(said);
+  };
 
   test('Now is named on its line, and an hour that would touch it is left out', () => {
     const marks = marksOf([turn('one', 'writer', at(9), at(9, 30))]);
@@ -287,5 +296,55 @@ describe('DayTimeline', () => {
       renderer.root.findAll((node) => String(node.type) === 'View' && !!node.props.style && test(flat(node) ?? {}));
     expect(styled((style) => style.minHeight === 60)).toHaveLength(1);
     expect(styled((style) => style.marginLeft === -4)).toHaveLength(1);
+  });
+
+  test('marks are drawn before the feed lands, and do not enter twice', () => {
+    const marks = marksOf([turn('one', 'writer', at(9), at(9, 30))]);
+    draw({ marks, todayMarks: marks, loading: true });
+    layout(600);
+    expect(lanes()).toHaveLength(1);
+    expect(renderer.root.findAllByType('Skeleton' as never)).toHaveLength(0);
+    expect(texts().join('|')).not.toContain('quiet');
+    const more = marksOf([turn('one', 'writer', at(9), at(9, 30)), turn('two', 'coder', at(10), at(10, 30))]);
+    act(() => renderer.update(createElement(DayTimeline, props({ marks: more, todayMarks: more }))));
+    expect(lanes()).toHaveLength(2);
+    expect(texts()).toContain('1 Bot was quiet');
+    expect(mockTiming).toHaveBeenCalledTimes(1);
+  });
+
+  // One pixel a minute, so Now sits at 480.
+  const drawnAt = (style: (flat: Record<string, any>) => boolean) =>
+    flat(renderer.root.find((node) => String(node.type) === 'View' && !!node.props.style && style(flat(node) ?? {})));
+
+  test('a finished bar never passes Now, however short or recent', async () => {
+    for (const ended of [now, now - 30_000]) {
+      const marks = marksOf([turn('one', 'writer', ended - 10_000, ended)]);
+      draw({ marks, todayMarks: marks });
+      layout(600);
+      // The 7 px minimum ends on the line, and the tap still lands on it.
+      expect(drawnAt((style) => style.minWidth === 7).left).toBe(473);
+      await tap('Writer', 474);
+      expect(picked()).toBeDefined();
+      act(() => renderer.unmount());
+    }
+  });
+
+  test('a dot rests on Now too, picked or not, and a routine past it is left alone', async () => {
+    const dot: DayMark = { ...bar('d', now, now), shape: 'dot' };
+    const due: DayMark = { ...bar('r', at(15, 30), at(15, 30)), shape: 'outline', kind: 'routine' };
+    draw({ marks: [dot, due], todayMarks: [dot] });
+    layout(600);
+    // Placed by its centre: the margin takes half its width back.
+    expect(drawnAt((style) => style.width === 7 && style.marginLeft === -3.5).left).toBe(476.5);
+    await tap('Writer', 478);
+    expect(drawnAt((style) => style.width === 13).left).toBe(473.5);
+    expect(drawnAt((style) => style.borderWidth === 1.5 && style.width === 16).left).toBe(502);
+  });
+
+  test('a bar well before Now stays where its times put it', () => {
+    const marks = marksOf([turn('one', 'writer', at(9), at(9, 30))]);
+    draw({ marks, todayMarks: marks });
+    layout(600);
+    expect(typeof drawnAt((style) => style.minWidth === 7).left).toBe('string');
   });
 });

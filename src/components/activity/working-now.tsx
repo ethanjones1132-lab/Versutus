@@ -14,6 +14,7 @@ import { haptics } from '@/lib/haptics';
 type Card = {
   key: string;
   botId?: string;
+  mark?: string;
   title: string;
   line: string;
   unknown?: boolean;
@@ -30,6 +31,7 @@ export function WorkingNow({
   focused,
   nameOf,
   titleOf,
+  markOf,
   onOpenRun,
   onOpenSession,
   onStop,
@@ -39,6 +41,7 @@ export function WorkingNow({
   focused: boolean;
   nameOf: (botId?: string) => string | undefined;
   titleOf: (turn: TurnMeta) => string;
+  markOf: (backendId?: string | null) => string | undefined;
   onOpenRun: (runId: string) => void;
   onOpenSession: (target: { sessionId: string; backendId: string; botId?: string }) => void;
   onStop: (runId: string) => void;
@@ -65,6 +68,7 @@ export function WorkingNow({
       return {
         key: `turn:${turn.turnId}`,
         botId,
+        mark: markOf(backendId),
         title: titleOf(turn),
         line: 'Replying to you',
         startedAt: turn.startedAt,
@@ -97,7 +101,7 @@ export function WorkingNow({
           ) : null}
           <View pointerEvents="box-none" style={styles.row}>
             <View pointerEvents="none">
-              <Face botId={card.botId} size={58} mood="thinking" />
+              <Face botId={card.botId} mark={card.mark} size={58} mood="thinking" />
             </View>
             <View pointerEvents="none" style={styles.text}>
               <Text variant="body" numberOfLines={2} style={styles.title}>{card.title}</Text>

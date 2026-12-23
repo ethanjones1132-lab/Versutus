@@ -167,7 +167,9 @@ describe('while the phone is not connected', () => {
     expect(marks.find((mark) => mark.id === 'run:r1')).toMatchObject({ shape: 'bar', live: false, to: away.runs, lastSeen: true });
     expect(minutesToday(marks, 'bot:a', now)).toBe(20);
     expect(minutesToday(marks, 'bot:a', now + HOUR)).toBe(20);
-    expect(markCaption(marks.find((mark) => mark.id === 'turn:t1')!, 'Writer', now)).toBe('Writer, 1:30 PM, last seen 1:50 PM');
+    expect(markCaption(marks.find((mark) => mark.id === 'turn:t1')!, 'Writer', now).replace(/\u00a0/g, ' ')).toBe(
+      'Writer, 1:30 PM, last seen 1:50 PM',
+    );
   });
 
   test('a run the Gate listed as going stops at the feed’s read', () => {

@@ -14,7 +14,17 @@ import { glow } from '@/components/bots/bot-card';
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { PressableScale, Skeleton, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
-import { DAY_WINDOW, drawnBars, durationWords, markCaption, markPlace, minutesToday, type DayMark } from '@/lib/activity/day-spans';
+import { backendBook, untitledName } from '@/lib/activity/backends';
+import {
+  DAY_WINDOW,
+  drawnBars,
+  durationWords,
+  markCaption,
+  markPlace,
+  minutesToday,
+  NOT_RECORDED,
+  type DayMark,
+} from '@/lib/activity/day-spans';
 import type { BotCrestTone } from '@/lib/bot-avatar';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { haptics } from '@/lib/haptics';
@@ -31,7 +41,7 @@ const NOW_AT = DAY_WINDOW.backMs / SPAN;
 const TICK_WIDTH = 44;
 const SAME_SPOT_PX = 12;
 
-type Lane = { key: string; name: string; botId?: string; marks: DayMark[] };
+type Lane = { key: string; name: string; botId?: string; mark?: string; marks: DayMark[] };
 
 type Props = {
   now: number;
@@ -65,6 +75,7 @@ function lanesOf({ marks, bots, defaultBotId, backends }: Pick<Props, 'marks' | 
     const backend = backendOrder.indexOf(key);
     return order.length + 1 + (backend >= 0 ? backend : backendOrder.length);
   };
+  const book = backendBook(backends);
   return [...grouped.keys()]
     .sort((a, b) => rank(a) - rank(b))
     .map((key) => {
@@ -73,22 +84,35 @@ function lanesOf({ marks, bots, defaultBotId, backends }: Pick<Props, 'marks' | 
       const backendId = key.slice('backend:'.length);
       const name = botId
         ? (bots.find((bot) => bot.id === botId)?.displayName ?? botId)
-        : (backends.find((backend) => backend.id === backendId)?.label ??
-          (backendId === 'unknown' ? 'Not recorded' : backendId));
-      return { key, name, botId, marks: own };
+        : (book.name(backendId) ?? NOT_RECORDED);
+      return { key, name, botId, mark: botId ? undefined : book.mark(backendId), marks: own };
     });
+}
+
+/**
+ * How far in from the left something this wide may start and still not pass
+ * Now: finished work is never drawn into the time that has not happened.
+ */
+function beforeNow(left: number, drawn: number, width: number): number {
+  return width > 0 ? Math.min(left, NOW_AT * width - drawn) : left;
 }
 
 /** A mark's left and right edge on a track this wide. */
 function edges(mark: DayMark, now: number, width: number): [number, number] {
   const place = markPlace(mark, now);
   const left = (place.left / 100) * width;
-  if (mark.shape === 'bar') return [left, Math.max(left + 7, left + (place.width / 100) * width)];
+  if (mark.shape === 'bar') {
+    const drawn = Math.max(7, (place.width / 100) * width);
+    const from = mark.live ? left : beforeNow(left, drawn, width);
+    return [from, from + drawn];
+  }
   if (mark.shape === 'outline') {
     const at = Math.min(Math.max(left - 8, 0), Math.max(width - 16, 0));
     return [at, at + 16];
   }
-  return [left, left];
+  // A dot is placed by its centre, 7 across.
+  const centre = beforeNow(left, 3.5, width);
+  return [centre, centre];
 }
 
 function LivePulse({ moves, style }: { moves: boolean; style: ViewStyle[] }) {
@@ -142,20 +166,28 @@ function LaneRow({
     // A dot only ever grows round: a tall one would look like work.
     const height = mark.shape === 'dot' ? (grown ? 13 : 7) : grown ? 21 : 13;
     const box: ViewStyle = { position: 'absolute', top: (LANE - height) / 2, height, opacity: dimmed && !grown ? 0.45 : 1 };
+    const at = (place.left / 100) * width;
     if (mark.shape === 'dot') {
+      const centre = beforeNow(at, height / 2, width);
       return (
         <View
           key={key}
-          style={[box, styles.dot, grown && styles.dotPicked, { left: `${place.left}%`, backgroundColor: hexAlpha(tone.from, 0.9) }]}
+          style={[
+            box,
+            styles.dot,
+            grown && styles.dotPicked,
+            { left: centre < at ? centre : `${place.left}%`, backgroundColor: hexAlpha(tone.from, 0.9) },
+          ]}
         />
       );
     }
     if (mark.shape === 'outline') {
-      const at = width > 0 ? edges(mark, now, width)[0] : `${place.left}%`;
-      return <View key={key} style={[box, styles.routine, { left: at as number, borderColor: hexAlpha(tone.from, 0.7) }]} />;
+      const left = width > 0 ? edges(mark, now, width)[0] : `${place.left}%`;
+      return <View key={key} style={[box, styles.routine, { left: left as number, borderColor: hexAlpha(tone.from, 0.7) }]} />;
     }
+    const start = mark.live ? at : beforeNow(at, Math.max(7, (place.width / 100) * width), width);
     return (
-      <View key={key} style={[box, styles.bar, { left: `${place.left}%`, width: `${place.width}%` }]}>
+      <View key={key} style={[box, styles.bar, { left: start < at ? start : `${place.left}%`, width: `${place.width}%` }]}>
         {mark.live ? <LivePulse moves={moves} style={barStyle(tone, true)} /> : <View style={barStyle(tone, false)} />}
       </View>
     );
@@ -176,7 +208,7 @@ function LaneRow({
       onAccessibilityAction={(event) => onStep(event.nativeEvent.actionName === 'decrement' ? -1 : 1)}>
       {/* Nothing inside takes the touch, so its place is measured on the lane. */}
       <View pointerEvents="none" style={styles.lane}>
-        <Face botId={lane.botId} size={FACE} />
+        <Face botId={lane.botId} mark={lane.mark} size={FACE} />
         <View style={styles.track}>
           <View style={styles.rail} />
           {groups.map((group) => {
@@ -283,6 +315,12 @@ export function DayTimeline(props: Props) {
   };
 
   const caption = picked && pickedLane ? markCaption(picked, pickedLane.name, now) : undefined;
+  const title =
+    picked?.untitled && pickedLane
+      ? untitledName(pickedLane.name === NOT_RECORDED ? undefined : pickedLane.name)
+      : picked?.title;
+  // Marks already here are drawn; only an empty panel waits for the feed.
+  const reading = loading && lanes.length === 0;
 
   return (
     <View style={styles.panel}>
@@ -299,7 +337,7 @@ export function DayTimeline(props: Props) {
           style={styles.measure}
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         />
-        {loading ? (
+        {reading ? (
           <View style={styles.skeletons}>
             <Skeleton height={LANE} />
             <Skeleton height={LANE} />
@@ -338,7 +376,7 @@ export function DayTimeline(props: Props) {
         )}
       </View>
 
-      {lanes.length && !loading ? (
+      {lanes.length ? (
         <View style={styles.ticks}>
           {width > 0 ? (
             <Text variant="micro" color="secondary" style={[styles.tick, { left: TRACK_LEFT + NOW_AT * width - TICK_WIDTH / 2 }]}>
@@ -368,12 +406,12 @@ export function DayTimeline(props: Props) {
         </View>
       ) : null}
 
-      {lanes.length && !loading ? (
+      {lanes.length ? (
         <View style={styles.caption}>
           {picked && caption ? (
             <>
-              <View accessible accessibilityLabel={`${caption}: ${picked.title}`} style={styles.captionText}>
-                <Text variant="callout" numberOfLines={1}>{picked.title}</Text>
+              <View accessible accessibilityLabel={`${caption}: ${title}`} style={styles.captionText}>
+                <Text variant="callout" numberOfLines={1}>{title}</Text>
                 <Text variant="caption" color="secondary">{caption}</Text>
               </View>
               {canOpen(picked) ? (

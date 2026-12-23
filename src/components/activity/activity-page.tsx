@@ -13,6 +13,7 @@ import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import type { useActivityDay } from '@/hooks/use-activity-day';
 import { useNow } from '@/hooks/use-now';
+import { backendBook, UNTITLED_SESSION, untitledName } from '@/lib/activity/backends';
 import { foldDay, withFeedBots, type DayMark } from '@/lib/activity/day-spans';
 import { runIsInFlight } from '@/lib/activity/run-partition';
 import { activitySummary } from '@/lib/activity/summary';
@@ -66,6 +67,10 @@ export function ActivityPage({
 
   const nameOf = (botId?: string) =>
     botId ? (bots.find((bot) => bot.id === botId)?.displayName ?? botId) : undefined;
+  const backends = [...(feed?.backends ?? []), ...(routines?.backends ?? [])].filter(
+    (backend, index, all) => all.findIndex((other) => other.id === backend.id) === index,
+  );
+  const book = backendBook(backends);
   const liveTurns = connected ? turns.filter((turn) => turn.status === 'running') : NO_TURNS;
   // Offline, nothing is known to be still going.
   const working = connected
@@ -95,22 +100,32 @@ export function ActivityPage({
   const gone = awayLine(gatewayName, status);
   // "Reaching Studio…" already ends itself.
   const why = gone.endsWith('…') ? gone : `${gone}.`;
+  const busy = working.filter((run) => run.status === 'running').length + liveTurns.length;
+  // Quiet is only known once the turns and the feed have both answered.
+  const unread = !day.turnsRead || (!day.activity.loaded && !day.activity.failed);
   const summary = noGateway
     ? 'No gateway yet.'
     : connected
-      ? activitySummary(waiting, working.filter((run) => run.status === 'running').length + liveTurns.length)
+      ? !waiting && !busy && unread
+        ? 'Reading the day…'
+        : activitySummary(waiting, busy)
       : nothingRead
         ? why
         : `${why} Showing what this phone last saw.`;
 
-  const titleOf = (turn: TurnMeta) =>
-    feed?.items.find(
-      (item) =>
-        item.kind === 'session' &&
-        !!turn.sessionId &&
-        item.sessionId === turn.sessionId &&
-        (!turn.backendId || turn.backendId === item.backendId),
-    )?.title ?? 'Chat';
+  const titleOf = (turn: TurnMeta) => {
+    const title =
+      feed?.items.find(
+        (item) =>
+          item.kind === 'session' &&
+          !!turn.sessionId &&
+          item.sessionId === turn.sessionId &&
+          (!turn.backendId || turn.backendId === item.backendId),
+      )?.title ?? 'Chat';
+    return title === UNTITLED_SESSION
+      ? untitledName(nameOf(turn.botId ?? undefined) ?? book.name(turn.backendId))
+      : title;
+  };
   const sessionOf = (mark: DayMark): SessionTarget | undefined =>
     (mark.kind === 'turn' || mark.kind === 'session') && mark.sessionId && mark.backendId
       ? { sessionId: mark.sessionId, backendId: mark.backendId, ...(mark.botId ? { botId: mark.botId } : {}) }
@@ -165,9 +180,7 @@ export function ActivityPage({
           todayMarks={fold.todayMarks}
           bots={bots}
           defaultBotId={resolveDefaultBot(defaultId, bots)?.id}
-          backends={[...(feed?.backends ?? []), ...(routines?.backends ?? [])].filter(
-            (backend, index, all) => all.findIndex((other) => other.id === backend.id) === index,
-          )}
+          backends={backends}
           focused={focused}
           loading={connected && !day.activity.loaded && !day.activity.failed}
           journal={day.turns === null ? 'none' : day.turnsFailed ? 'failed' : 'kept'}
@@ -183,12 +196,13 @@ export function ActivityPage({
         focused={focused}
         nameOf={nameOf}
         titleOf={titleOf}
+        markOf={book.mark}
         onOpenRun={onOpenRun}
         onOpenSession={onOpenSession}
         onStop={stopActivityRun}
       />
 
-      <UpNext state={day.routines} connected={connected} now={now} onAll={onAllRoutines} />
+      <UpNext state={day.routines} connected={connected} now={now} book={book} onAll={onAllRoutines} />
 
       <FinishedList
         runs={runs}
@@ -197,6 +211,7 @@ export function ActivityPage({
         now={now}
         connected={connected}
         nameOf={nameOf}
+        book={book}
         onOpenRun={onOpenRun}
         onOpenSession={onOpenSession}
       />

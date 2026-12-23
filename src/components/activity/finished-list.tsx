@@ -10,7 +10,8 @@ import { useGateway } from '@/context/gateway-provider';
 import { ago } from '@/lib/activity/bot-state';
 import { runIsInFlight } from '@/lib/activity/run-partition';
 import { canTryAgain, RETRY_REFUSED_COPY, RUN_QUEUED_COPY } from '@/lib/activity/summary';
-import { coverageNotice, type ActivityItem, type ActivityState } from '@/lib/gateway/activity-feed';
+import { gapLine, UNTITLED_SESSION, untitledName, type BackendBook } from '@/lib/activity/backends';
+import { type ActivityItem, type ActivityState } from '@/lib/gateway/activity-feed';
 import type { ActivityRun } from '@/lib/gateway/runs';
 import type { TurnMeta } from '@/lib/gateway/turns';
 import { haptics } from '@/lib/haptics';
@@ -29,6 +30,7 @@ type Row = {
   botId?: string;
   backendId?: string;
   at: number;
+  untitled?: boolean;
   end?: 'failed' | 'stopped' | 'unknown';
   metrics?: ActivityItem['metrics'];
   run?: ActivityRun;
@@ -77,6 +79,7 @@ function earlierRows(runs: ActivityRun[], items: ActivityItem[], turns: TurnMeta
     rows.push({
       key: `${item.backendId}:${item.kind}:${item.id}`,
       title: item.title,
+      untitled: !isRun && item.title === UNTITLED_SESSION,
       botId: item.botId,
       backendId: item.backendId,
       at: Number.isFinite(finished) ? finished : stamp(item.startedAt),
@@ -109,6 +112,7 @@ export function FinishedList({
   now,
   connected,
   nameOf,
+  book,
   onOpenRun,
   onOpenSession,
 }: {
@@ -118,6 +122,7 @@ export function FinishedList({
   now: number;
   connected: boolean;
   nameOf: (botId?: string) => string | undefined;
+  book: BackendBook;
   onOpenRun: (runId: string) => void;
   onOpenSession: (target: SessionTarget) => void;
 }) {
@@ -163,10 +168,8 @@ export function FinishedList({
     }
   };
 
-  const notices = backends.flatMap((backend) => {
-    const notice = coverageNotice(backend);
-    return notice ? [{ key: backend.id, text: `${backend.label}: ${notice}` }] : [];
-  });
+  const gaps = gapLine(backends);
+  const notices = gaps ? [{ key: 'gaps', text: gaps }] : [];
   if (feed?.truncated?.window) notices.push({ key: 'window', text: 'Showing the last 7 days.' });
   if (feed?.truncated?.items) notices.push({ key: 'items', text: 'Showing the newest 500 entries.' });
   if (activity.failed && activity.loaded) {
@@ -183,7 +186,7 @@ export function FinishedList({
       {all.length ? <BlockHeading>Earlier</BlockHeading> : null}
       {filterable ? (
         <BackendFilterRow
-          filters={backends}
+          filters={backends.map(({ id, label }) => ({ id, label: book.name(id) ?? label }))}
           selected={selected}
           onSelect={setFilter}
           accessibilityLabel="Filter activity by backend"
@@ -192,15 +195,16 @@ export function FinishedList({
       ) : null}
       {rows.slice(0, count).map((row) => {
         const { run, session } = row;
-        const who =
-          nameOf(row.botId) ?? backends.find((backend) => backend.id === row.backendId)?.label;
+        const who = nameOf(row.botId) ?? book.name(row.backendId);
+        // An untitled chat is called after who ran it, so that is not said twice.
+        const title = row.untitled ? untitledName(who) : row.title;
         const turnsCount = row.metrics?.turns;
         const cost = row.metrics?.costUsd;
         const when = Number.isFinite(row.at) ? ago(now - row.at) : '';
         // How it ended leads; otherwise who, then when.
         const ending = row.end ? `${END_WORD[row.end]} ${when}`.trim() : undefined;
         const detail = [
-          who,
+          row.untitled ? undefined : who,
           ending ? undefined : when,
           typeof turnsCount === 'number' ? `${turnsCount} ${turnsCount === 1 ? 'turn' : 'turns'}` : undefined,
           typeof cost === 'number' ? `$${cost.toFixed(2)}` : undefined,
@@ -225,11 +229,11 @@ export function FinishedList({
                 }
                 accessible
                 accessibilityRole={open ? 'button' : undefined}
-                accessibilityLabel={[row.title, said].filter(Boolean).join('. ')}
+                accessibilityLabel={[title, said].filter(Boolean).join('. ')}
                 style={styles.row}>
-                <Face botId={row.botId} size={42} />
+                <Face botId={row.botId} mark={book.mark(row.backendId)} size={42} />
                 <View style={styles.text}>
-                  <Text variant="callout" numberOfLines={1}>{row.title}</Text>
+                  <Text variant="callout" numberOfLines={1}>{title}</Text>
                   {said ? (
                     <Text variant="caption" color="secondary" numberOfLines={1}>
                       {ending ? (

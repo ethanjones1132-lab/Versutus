@@ -21,6 +21,7 @@ import {
   type RoutineFeedState,
   type RoutineScope,
 } from '@/lib/gateway/activity-feed';
+import { backendBook } from '@/lib/activity/backends';
 import type { CronJob } from '@/lib/gateway/cron';
 import { cronJobViewFromRoutine, routineJobSummary } from '@/lib/gateway/routines';
 
@@ -174,8 +175,11 @@ export function RoutinesSection({ reloadSignal = 0 }: { reloadSignal?: number })
     }
   }, [backendFilter, feed]);
 
+  // The same names the day's page uses.
+  const book = backendBook(feed?.backends ?? []);
+  const named = (feed?.backends ?? []).map((backend) => ({ ...backend, label: book.name(backend.id) ?? backend.label }));
   const visibleBackends = feed
-    ? (backendFilter ? feed.backends.filter((backend) => backend.id === backendFilter) : feed.backends)
+    ? (backendFilter ? named.filter((backend) => backend.id === backendFilter) : named)
     : [];
   const visibleRoutines = feed
     ? (backendFilter ? feed.routines.filter((routine) => routine.backendId === backendFilter) : feed.routines)
@@ -231,7 +235,7 @@ export function RoutinesSection({ reloadSignal = 0 }: { reloadSignal?: number })
           {newOpen ? (
           <NewRoutineSheet
             visible={newOpen}
-            targets={routineTargets(feed.backends, feed.routines, bots)}
+            targets={routineTargets(named, feed.routines, bots)}
             bots={bots}
             initialBackendId={backendFilter}
             onClose={() => setNewOpen(false)}
@@ -246,7 +250,7 @@ export function RoutinesSection({ reloadSignal = 0 }: { reloadSignal?: number })
           ) : null}
           {feed.backends.length > 1 ? (
             <BackendFilterRow
-              filters={feed.backends}
+              filters={named}
               selected={backendFilter}
               onSelect={setBackendFilter}
               accessibilityLabel="Filter routines by backend"
@@ -270,7 +274,7 @@ export function RoutinesSection({ reloadSignal = 0 }: { reloadSignal?: number })
                   }}
                   trailing={
                     <Text variant="micro" color="secondary">
-                      {backendLabel(feed.backends, routine.backendId)}
+                      {backendLabel(named, routine.backendId)}
                     </Text>
                   }
                   style={styles.row}

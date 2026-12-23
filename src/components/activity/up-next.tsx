@@ -8,6 +8,7 @@ import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useTokens } from '@/hooks/use-tokens';
 import type { RoutineState } from '@/hooks/use-activity-day';
+import type { BackendBook } from '@/lib/activity/backends';
 import { clockTime } from '@/lib/activity/day-spans';
 import type { RoutineEntry, RoutineFeed } from '@/lib/gateway/activity-feed';
 import { haptics } from '@/lib/haptics';
@@ -49,11 +50,13 @@ export function UpNext({
   state,
   connected,
   now,
+  book,
   onAll,
 }: {
   state: RoutineState;
   connected: boolean;
   now: number;
+  book: BackendBook;
   onAll: () => void;
 }) {
   const { botJobs } = useGateway();
@@ -101,9 +104,9 @@ export function UpNext({
           <View key={id}>
             <View testID="routine-row" style={styles.row}>
               <View style={[styles.main, paused && styles.dim]}>
-                <Face botId={routine.botId} size={42} />
+                <Face botId={routine.botId} mark={book.mark(routine.backendId)} size={42} />
                 <View style={styles.text}>
-                  <Text variant="callout" numberOfLines={1}>{routine.name}</Text>
+                  <Text variant="callout" numberOfLines={2}>{routine.name}</Text>
                   <Text variant="caption" color="secondary" numberOfLines={1}>{caption(routine, paused, now)}</Text>
                 </View>
               </View>

@@ -280,7 +280,7 @@ describe('the page keeps its empty and stale copy honest', () => {
     read().mockResolvedValue(activity([], { backends: [{ id: 'hermes', label: 'Hermes', status: 'failed' }] }));
     await draw();
     expect(texts()).not.toContain('Nothing in the last 8 hours.');
-    expect(texts()).toContain("Hermes: This backend's activity could not be read");
+    expect(texts()).toContain('Hermes work could not be read.');
   });
 
   test('a failed re-read keeps the rows, says so, and dates them when offline', async () => {

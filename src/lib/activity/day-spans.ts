@@ -5,10 +5,14 @@
  * Work with no recorded Bot sits in its backend's lane. It is never guessed
  * onto a Bot.
  */
+import { UNTITLED_SESSION } from '@/lib/activity/backends';
 import { runIsInFlight } from '@/lib/activity/run-partition';
 import type { ActivityItem, RoutineEntry } from '@/lib/gateway/activity-feed';
 import type { ActivityRun } from '@/lib/gateway/runs';
 import type { TurnMeta } from '@/lib/gateway/turns';
+
+/** The lane of work whose backend nothing names. */
+export const NOT_RECORDED = 'Not recorded';
 
 export const DAY_WINDOW = { backMs: 8 * 3_600_000, aheadMs: 2 * 3_600_000 };
 
@@ -31,6 +35,8 @@ export type DayMark = {
   ended?: 'failed' | 'cancelled' | 'interrupted';
   /** Was still going when the phone last saw it; `to` is that moment. */
   lastSeen?: true;
+  /** A chat with no title of its own: whoever shows it names it. */
+  untitled?: true;
 };
 
 /** A conversation last active this soon after one of its bars is that same work. */
@@ -39,7 +45,7 @@ const LIVE_ITEM_STATES = ['starting', 'running', 'active', 'in_progress', 'waiti
 
 type Owner = { botId?: string | null; backendId?: string | null };
 type Work = Owner &
-  Pick<DayMark, 'id' | 'kind' | 'title' | 'runId' | 'ended' | 'lastSeen'> & {
+  Pick<DayMark, 'id' | 'kind' | 'title' | 'runId' | 'ended' | 'lastSeen' | 'untitled'> & {
     sessionId?: string;
     start: number;
     end?: number;
@@ -117,10 +123,12 @@ export function foldDay(input: {
   const sessions = items.filter((item) => item.kind === 'session');
   for (const turn of withFeedBots(input.turns ?? [], items)) {
     const running = turn.status === 'running';
+    const title = oneLine(sessions.find((item) => sameSession(turn, item))?.title ?? '') || 'Chat';
     addWork({
       id: `turn:${turn.turnId}`,
       kind: 'turn',
-      title: oneLine(sessions.find((item) => sameSession(turn, item))?.title ?? '') || 'Chat',
+      title,
+      ...(title === UNTITLED_SESSION ? { untitled: true as const } : {}),
       sessionId: turn.sessionId,
       botId: turn.botId,
       backendId: turn.backendId,
@@ -189,6 +197,7 @@ export function foldDay(input: {
       id: `session:${item.id}`,
       kind: 'session',
       title: oneLine(item.title) || 'Chat',
+      ...(item.title === UNTITLED_SESSION ? { untitled: true as const } : {}),
       ...owned(item),
       ...(item.sessionId ? { sessionId: item.sessionId } : {}),
       shape: 'dot',
@@ -270,17 +279,26 @@ export function drawnBars(marks: DayMark[], trackWidth: number): DrawnBar[] {
   return drawn;
 }
 
-/** The time of day, with one plain space on every runtime. */
+/** The time of day, spaced the same on every runtime. */
 export function clockTime(at: number): string {
+  // No-break spaces, so AM or PM never falls to the next line.
   return new Date(at)
     .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-    .replace(/[\u00a0\u202f]/g, ' ');
+    .replace(/\s/g, '\u00a0');
 }
 
 const ENDED_WORD = { failed: 'failed', cancelled: 'stopped', interrupted: 'interrupted' } as const;
 
 /** What a mark is known to be. A dot is only "last active", never work. */
 export function markCaption(mark: DayMark, name: string, now: number): string {
+  const caption = captionOf(mark, name, now);
+  // An untitled chat is already called by this name, so it is not said again.
+  if (!mark.untitled || name === NOT_RECORDED) return caption;
+  const rest = caption.slice(name.length + 2);
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
+function captionOf(mark: DayMark, name: string, now: number): string {
   if (mark.shape === 'dot') return `${name}, last active ${clockTime(mark.from)}`;
   if (mark.shape === 'outline') return `${name}, due ${clockTime(mark.from)}`;
   if (mark.live) return `${name}, since ${clockTime(mark.from)}`;

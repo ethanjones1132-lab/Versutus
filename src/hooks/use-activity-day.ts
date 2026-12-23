@@ -103,6 +103,8 @@ export function useActivityDay(active: boolean): {
   routines: RoutineState;
   turns: TurnMeta[] | null;
   turnsFailed: boolean;
+  /** The turns have been answered or refused. */
+  turnsRead: boolean;
   /** While not connected: when the turns, app runs and feed were last known. */
   away?: { turns?: number; runs?: number; items?: number };
   refresh(): Promise<void>;
@@ -199,6 +201,7 @@ export function useActivityDay(active: boolean): {
     routines,
     turns: journal.turns,
     turnsFailed: journal.failed,
+    turnsRead: journal.loaded || journal.failed,
     away,
     refresh,
     readActivity,
