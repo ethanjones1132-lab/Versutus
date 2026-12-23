@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { BackHandler, Switch } from 'react-native';
+import { BackHandler, Switch, ScrollView, StyleSheet } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import ActivityScreen from '@/app/(tabs)/activity';
@@ -489,6 +489,11 @@ describe('up next', () => {
     await flush();
     expect(switchFor('Routine soon').props.value).toBe(true);
     expect(texts()).toContain('This gateway does not pause jobs.');
+    const sentence = root().find(
+      (node) => String(node.type) === 'Text' && node.props.children === 'This gateway does not pause jobs.',
+    );
+    // Under the name: past the 42 face and the gap beside it.
+    expect(StyleSheet.flatten(sentence.props.style)).toMatchObject({ paddingLeft: 54 });
   });
 
   test('none set up, not reported, and not readable', async () => {
@@ -538,6 +543,37 @@ describe('up next', () => {
   });
 });
 
+describe('the way back from All routines', () => {
+  test('returns to where the page was left, and the header does not jump', async () => {
+    mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([routine('soon')]));
+    await draw();
+    const scroll = () => root().findByType(ScrollView);
+    const scrollTo = jest.fn();
+    scroll().instance.scrollTo = scrollTo;
+    await act(async () => scroll().props.onScroll({ nativeEvent: { contentOffset: { y: 420 } } }));
+    await press(/^All routines/);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
+    const back = labelled('Back to Activity');
+    expect(StyleSheet.flatten(back.props.style)).toMatchObject({ width: 32, height: 32 });
+    expect(back.props.hitSlop).toBe(6);
+    await press('Back to Activity');
+    await act(async () => scroll().props.onContentSizeChange(360, 1500));
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 420, animated: false });
+  });
+});
+
+describe('the Gate’s class', () => {
+  test('an unknown one is not printed', async () => {
+    mockGateway.pendingApprovals = [
+      { approvalId: 'a', cls: 'unknown', botId: 'writer', summary: 'One?', operation: 'shell' },
+      { approvalId: 'b', cls: 'unknown', botId: 'writer', summary: 'Two?' },
+    ];
+    await draw();
+    expect(texts()).toContain('shell');
+    expect(texts().join('|')).not.toContain('unknown');
+  });
+});
+
 describe('earlier', () => {
   const failed = (patch: Partial<ActivityRun> = {}) =>
     run({ status: 'failed', finishedAt: now - 12 * MIN, ...patch });
@@ -549,7 +585,10 @@ describe('earlier', () => {
     );
     await draw();
     expect(texts()).toContain('Failed 12 min ago');
-    expect(texts()).toContain('Writer, 14 turns, $0.02');
+    expect(texts()).toContain(', Writer');
+    expect(texts()).toContain('Writer, 2 h ago, 14 turns, $0.02');
+    expect(labelled('Draft the reply. Failed 12 min ago, Writer')).toBeDefined();
+    expect(labelled('Thread s1. Writer, 2 h ago, 14 turns, $0.02')).toBeDefined();
   });
 
   test('five rows, then twenty more, then a backend filter', async () => {

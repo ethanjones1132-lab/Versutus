@@ -189,3 +189,15 @@ export function buildAnswer(question: AgentQuestion, draft: QuestionDraft): Ques
   }
   return answer;
 }
+
+/**
+ * What a card around a question asks in its own head: the title, else the only
+ * prompt's text, else that there are several.
+ */
+export function questionHeading(question: AgentQuestion): string {
+  const title = question.title.trim();
+  if (title) return title;
+  const [only, ...more] = question.prompts;
+  if (more.length) return 'A few questions';
+  return only?.text || only?.header || 'A question';
+}

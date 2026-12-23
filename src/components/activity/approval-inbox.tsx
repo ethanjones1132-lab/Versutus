@@ -16,6 +16,7 @@ import {
   type ApprovalRow,
 } from '@/lib/gateway/approvals';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
+import { questionHeading, type AgentQuestion, type QuestionAnswer } from '@/lib/gateway/questions';
 import { LIT_INK } from '@/lib/stage/composer-light';
 
 /** Who is asking and what for, at the top of a waiting card. */
@@ -40,6 +41,28 @@ function AskHead({ botId, name, summary, detail }: { botId?: string; name?: stri
   );
 }
 
+function QuestionAsk({
+  question,
+  name,
+  onAnswer,
+  onDecline,
+}: {
+  question: AgentQuestion;
+  name?: string;
+  onAnswer: (answer: QuestionAnswer) => Promise<void>;
+  onDecline: () => Promise<void>;
+}) {
+  const tone = useLaneTone(question.botId);
+  return (
+    <LitShell botId={question.botId} waiting>
+      <AskHead botId={question.botId} name={name} summary={questionHeading(question)} />
+      <View style={styles.question}>
+        <QuestionCard question={question} onAnswer={onAnswer} onDecline={onDecline} bare={{ tone }} />
+      </View>
+    </LitShell>
+  );
+}
+
 function ApprovalAsk({
   row,
   name,
@@ -58,7 +81,12 @@ function ApprovalAsk({
         botId={row.botId}
         name={name}
         summary={approvalInboxCopy(row)}
-        detail={`${approvalClassLabel(row.cls)}${row.operation ? ` · ${row.operation}` : ''}`}
+        // A class the Gate could not name says nothing, so only the operation shows.
+        detail={
+          row.cls === 'unknown'
+            ? row.operation
+            : `${approvalClassLabel(row.cls)}${row.operation ? ` · ${row.operation}` : ''}`
+        }
       />
       <View style={styles.actions}>
         <Button
@@ -217,16 +245,13 @@ export function ApprovalInbox({
 
       {/* Questions are waiting on the operator right now, so they sit above every approval. */}
       {pendingQuestions.map((question) => (
-        <LitShell key={question.questionId} botId={question.botId} waiting>
-          <AskHead botId={question.botId} name={nameOf(question.botId)} summary={question.title} />
-          <View style={styles.question}>
-            <QuestionCard
-              question={question}
-              onAnswer={(answer) => answerQuestion(question.questionId, answer)}
-              onDecline={() => declineQuestion(question.questionId)}
-            />
-          </View>
-        </LitShell>
+        <QuestionAsk
+          key={question.questionId}
+          question={question}
+          name={nameOf(question.botId)}
+          onAnswer={(answer) => answerQuestion(question.questionId, answer)}
+          onDecline={() => declineQuestion(question.questionId)}
+        />
       ))}
 
       {pendingApprovalsState === 'loading' ? (

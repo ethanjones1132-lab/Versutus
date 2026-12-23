@@ -219,6 +219,13 @@ export function foldDay(input: {
   return [...marks.values()].sort((a, b) => a.from - b.from || a.id.localeCompare(b.id));
 }
 
+/** A count of minutes in words, in hours from an hour up. */
+export function durationWords(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${minutes / 60} h`;
+}
+
 /** Minutes of bars in a lane since local midnight, overlaps counted once. */
 export function minutesToday(marks: DayMark[], lane: string, now: number): number {
   const midnight = new Date(now).setHours(0, 0, 0, 0);

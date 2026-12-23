@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DayTimeline } from '@/components/activity/day-timeline';
@@ -164,7 +165,7 @@ describe('DayTimeline', () => {
     draw({ marks, todayMarks: marks });
     expect(lanes().map((node) => node.props.accessibilityLabel)).toEqual(['Writer, 1 mark', 'Coder, 1 mark', 'Hermes, 1 mark']);
     expect(texts()).toContain('1 Bot was quiet');
-    expect(texts()).toContain('90 min today, from this phone');
+    expect(texts()).toContain('1 h 30 min today, from this phone');
     expect(texts()).toContain('Last 8 hours');
     expect(texts()).toContain('Tap a lane to see what it was.');
   });
@@ -188,6 +189,8 @@ describe('DayTimeline', () => {
     expect(caption('Writer, 9:00 AM to 9:10 AM: Chat')).toBe(true);
     await tap('Writer', x(at(9, 5)));
     expect(caption('Writer, 9:10 AM to 9:20 AM: Chat')).toBe(true);
+    await tap('Writer', x(at(9, 5)));
+    expect(texts()).toContain('Tap a lane to see what it was.');
     await tap('Writer', x(at(9, 5)));
     expect(caption('Writer, 9:00 AM to 9:10 AM: Chat')).toBe(true);
   });
@@ -225,5 +228,64 @@ describe('DayTimeline', () => {
     expect(texts()).toContain('This Gate does not record when Bots worked, so chats show as dots.');
     act(() => renderer.update(createElement(DayTimeline, props({ journal: 'failed' }))));
     expect(texts()).toContain('Chat times could not be read, so chats show as dots.');
+  });
+
+  const flat = (node: ReactTestInstance) => StyleSheet.flatten(node.props.style) as Record<string, any>;
+  const picked = () => lane('Writer').props.accessibilityValue?.text as string | undefined;
+
+  test('Now is named on its line, and an hour that would touch it is left out', () => {
+    const marks = marksOf([turn('one', 'writer', at(9), at(9, 30))]);
+    draw({ marks, todayMarks: marks });
+    layout(280);
+    const label = renderer.root.find((node) => String(node.type) === 'Text' && node.props.children === 'Now');
+    // Centred on the line at 80% of the track, which starts after the face.
+    expect(flat(label)).toMatchObject({ left: 42 + 0.8 * 280 - 22, width: 44 });
+    const hours = texts().filter((text) => /[AP]M$/.test(text));
+    // 2 PM sits 28 px left of the line here: its box would touch Now's.
+    expect(hours).toEqual(['8 AM', '10 AM', '12 PM']);
+  });
+
+  test('a picked dot grows to a circle, and tapping it again unpicks it', async () => {
+    const marks: DayMark[] = [{ ...bar('d', at(9), at(9)), shape: 'dot' }];
+    draw({ marks, todayMarks: marks });
+    layout(600);
+    await tap('Writer', x(at(9)));
+    expect(picked()).toBe('Writer, last active 9:00 AM');
+    const circle = renderer.root.find(
+      (node) => String(node.type) === 'View' && !!node.props.style && flat(node).width === 13 && flat(node).height === 13,
+    );
+    expect(flat(circle)).toMatchObject({ borderRadius: 6.5 });
+    await tap('Writer', x(at(9)));
+    expect(picked()).toBeUndefined();
+    expect(texts()).toContain('Tap a lane to see what it was.');
+  });
+
+  test('a lone bar unpicks too, and a merged one walks to nothing and starts again', async () => {
+    const lone = marksOf([turn('one', 'writer', at(9), at(9, 30))]);
+    draw({ marks: lone, todayMarks: lone });
+    layout(600);
+    await tap('Writer', x(at(9, 5)));
+    await tap('Writer', x(at(9, 20)));
+    expect(picked()).toBeUndefined();
+    act(() => renderer.unmount());
+
+    const marks = marksOf([turn('one', 'writer', at(9), at(9, 10)), turn('two', 'writer', at(9, 10), at(9, 20))]);
+    draw({ marks, todayMarks: marks });
+    layout(600);
+    const said: (string | undefined)[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      await tap('Writer', x(at(9, 5)));
+      said.push(picked());
+    }
+    expect(said).toEqual(['Writer, 9:00 AM to 9:10 AM', 'Writer, 9:10 AM to 9:20 AM', undefined, 'Writer, 9:00 AM to 9:10 AM']);
+  });
+
+  test('the caption area holds its height and the quiet faces barely overlap', () => {
+    const marks = marksOf([turn('one', 'writer', at(9), at(9, 30))]);
+    draw({ marks, todayMarks: marks });
+    const styled = (test: (style: Record<string, any>) => boolean) =>
+      renderer.root.findAll((node) => String(node.type) === 'View' && !!node.props.style && test(flat(node) ?? {}));
+    expect(styled((style) => style.minHeight === 60)).toHaveLength(1);
+    expect(styled((style) => style.marginLeft === -4)).toHaveLength(1);
   });
 });

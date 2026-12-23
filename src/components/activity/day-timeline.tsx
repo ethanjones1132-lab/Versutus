@@ -14,7 +14,7 @@ import { glow } from '@/components/bots/bot-card';
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { PressableScale, Skeleton, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
-import { DAY_WINDOW, drawnBars, markCaption, markPlace, minutesToday, type DayMark } from '@/lib/activity/day-spans';
+import { DAY_WINDOW, drawnBars, durationWords, markCaption, markPlace, minutesToday, type DayMark } from '@/lib/activity/day-spans';
 import type { BotCrestTone } from '@/lib/bot-avatar';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { haptics } from '@/lib/haptics';
@@ -139,10 +139,16 @@ function LaneRow({
 
   const draw = (mark: DayMark, from: number, to: number, grown: boolean, key: string) => {
     const place = markPlace({ ...mark, from, to }, now);
-    const height = grown ? 21 : mark.shape === 'dot' ? 7 : 13;
+    // A dot only ever grows round: a tall one would look like work.
+    const height = mark.shape === 'dot' ? (grown ? 13 : 7) : grown ? 21 : 13;
     const box: ViewStyle = { position: 'absolute', top: (LANE - height) / 2, height, opacity: dimmed && !grown ? 0.45 : 1 };
     if (mark.shape === 'dot') {
-      return <View key={key} style={[box, styles.dot, { left: `${place.left}%`, backgroundColor: hexAlpha(tone.from, 0.9) }]} />;
+      return (
+        <View
+          key={key}
+          style={[box, styles.dot, grown && styles.dotPicked, { left: `${place.left}%`, backgroundColor: hexAlpha(tone.from, 0.9) }]}
+        />
+      );
     }
     if (mark.shape === 'outline') {
       const at = width > 0 ? edges(mark, now, width)[0] : `${place.left}%`;
@@ -221,7 +227,8 @@ function ticks(now: number, width: number): { at: number; left: number; label: s
     const share = (at - start) / SPAN;
     const left = share * width - TICK_WIDTH / 2;
     if (new Date(at).getHours() % 2 !== 0 || left < 0 || left > width - TICK_WIDTH) continue;
-    if (Math.abs(share - NOW_AT) < 0.04) continue;
+    // Its box would touch the one that says Now.
+    if (Math.abs(share - NOW_AT) * width <= TICK_WIDTH) continue;
     out.push({ at, left, label: new Date(at).toLocaleTimeString([], { hour: 'numeric' }) });
   }
   return out;
@@ -245,22 +252,26 @@ export function DayTimeline(props: Props) {
     0,
   );
 
-  const pick = (mark: DayMark) => {
+  const pick = (mark: DayMark | undefined) => {
     void haptics.selection();
-    setPickedId(mark.id);
+    setPickedId(mark?.id ?? null);
   };
   const tap = (lane: Lane, x: number) => {
     const distance = (mark: DayMark) => {
       const [left, right] = edges(mark, now, width);
       return x < left ? left - x : x > right ? x - right : 0;
     };
-    let next = lane.marks.reduce((best, mark) => (distance(mark) < distance(best) ? mark : best));
-    const group = drawnBars(lane.marks, width).find((drawn) => drawn.marks.includes(next));
+    let next: DayMark | undefined = lane.marks.reduce((best, mark) => (distance(mark) < distance(best) ? mark : best));
+    const nearest = next;
+    const group = drawnBars(lane.marks, width).find((drawn) => drawn.marks.includes(nearest));
     const last = lastTap.current;
     const held = group?.marks.findIndex((mark) => mark.id === pickedId) ?? -1;
-    // The same spot again walks through what is drawn as one bar.
-    if (group && held >= 0 && last?.lane === lane.key && Math.abs(last.x - x) <= SAME_SPOT_PX) {
-      next = group.marks[(held + 1) % group.marks.length];
+    if (!group || group.marks.length === 1) {
+      // A mark standing alone: tapping it while picked lets it go.
+      if (nearest.id === pickedId) next = undefined;
+    } else if (held >= 0 && last?.lane === lane.key && Math.abs(last.x - x) <= SAME_SPOT_PX) {
+      // The same spot again walks through what is drawn as one bar, then off its end.
+      next = group.marks[held + 1];
     }
     lastTap.current = { lane: lane.key, x };
     pick(next);
@@ -278,7 +289,7 @@ export function DayTimeline(props: Props) {
       <View style={styles.head}>
         <Text variant="caption" color="secondary">Last 8 hours</Text>
         {minutes > 0 ? (
-          <Text variant="caption" color="tertiary">{`${minutes} min today, from this phone`}</Text>
+          <Text variant="caption" color="tertiary">{`${durationWords(minutes)} today, from this phone`}</Text>
         ) : null}
       </View>
 
@@ -329,6 +340,11 @@ export function DayTimeline(props: Props) {
 
       {lanes.length && !loading ? (
         <View style={styles.ticks}>
+          {width > 0 ? (
+            <Text variant="micro" color="secondary" style={[styles.tick, { left: TRACK_LEFT + NOW_AT * width - TICK_WIDTH / 2 }]}>
+              Now
+            </Text>
+          ) : null}
           {ticks(now, width).map((tick) => (
             <Text key={tick.at} variant="micro" color="tertiary" style={[styles.tick, { left: TRACK_LEFT + tick.left }]}>
               {tick.label}
@@ -452,6 +468,7 @@ const styles = StyleSheet.create({
   bar: { minWidth: 7 },
   fill: { flex: 1, borderRadius: 7 },
   dot: { width: 7, marginLeft: -3.5, borderRadius: 3.5 },
+  dotPicked: { width: 13, marginLeft: -6.5, borderRadius: 6.5 },
   routine: { width: 16, borderRadius: 7, borderWidth: 1.5 },
   nowArea: { position: 'absolute', left: TRACK_LEFT, right: 0, top: 0, bottom: 0 },
   nowLine: { position: 'absolute', left: `${NOW_AT * 100}%`, top: 0, bottom: 0, width: 1 },
@@ -459,9 +476,9 @@ const styles = StyleSheet.create({
   tick: { position: 'absolute', top: 4, width: TICK_WIDTH, textAlign: 'center' },
   quiet: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   faces: { flexDirection: 'row' },
-  overlap: { marginLeft: -8 },
+  overlap: { marginLeft: -4 },
   caption: {
-    minHeight: 48,
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,

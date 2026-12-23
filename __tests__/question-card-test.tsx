@@ -3,7 +3,8 @@ import { Dimensions, ScrollView, StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { QuestionCard, QuestionDock } from '@/components/chat/question-card';
-import type { AgentQuestion, QuestionAnswer } from '@/lib/gateway/questions';
+import { questionHeading, type AgentQuestion, type QuestionAnswer } from '@/lib/gateway/questions';
+import { hexAlpha } from '@/lib/stage/composer-light';
 
 jest.mock('react-native-reanimated', () => ({
   Easing: {
@@ -300,3 +301,53 @@ describe('QuestionDock', () => {
     expect(maxHeight).toBeLessThan(Dimensions.get('window').height);
   });
 });
+
+describe('QuestionCard bare, inside a card that already asks', () => {
+  const tone = { from: '#8b7cff', to: '#4a3fb0' };
+  const bare = async (question: AgentQuestion) => {
+    await act(async () => {
+      renderer = create(
+        createElement(QuestionCard, { question, onAnswer: jest.fn(), onDecline: jest.fn(), bare: { tone } }),
+      );
+    });
+    return renderer!;
+  };
+  const style = (node: { props: unknown }) =>
+    StyleSheet.flatten((node.props as { style: Parameters<typeof StyleSheet.flatten>[0] }).style) as Record<string, unknown>;
+
+  test('no card and no title; Submit comes first, in the Bot colour', async () => {
+    const tree = await bare(SINGLE_QUESTION);
+    expect(tree.root.findAll((node) => node.type === ('Card' as ElementType))).toHaveLength(0);
+    expect(textsIn(tree)).not.toContain('Questions');
+    expect(textsIn(tree)).toContain('Which colour do you want?');
+    const buttons = tree.root.findAll((node) => node.type === BUTTON).map((node) => node.props);
+    expect(buttons.map((props) => props.label)).toEqual(['Submit', 'Decline']);
+    expect(buttons[0].colors).toEqual({ fill: tone.from, ink: expect.any(String) });
+  });
+
+  test('the only prompt of an untitled question is not said twice', async () => {
+    const tree = await bare({ ...SINGLE_QUESTION, title: '' });
+    expect(textsIn(tree)).not.toContain('Which colour do you want?');
+    expect(questionHeading({ ...SINGLE_QUESTION, title: '' })).toBe('Which colour do you want?');
+    expect(questionHeading({ ...SINGLE_QUESTION, title: ' ', prompts: [...SINGLE_QUESTION.prompts, ...TEXT_QUESTION.prompts] })).toBe(
+      'A few questions',
+    );
+  });
+
+  test('choosing an option lights it without changing its size', async () => {
+    const tree = await bare(CUSTOM_SINGLE_QUESTION);
+    const before = style(optionRow(tree, 'Blue'));
+    await act(async () => {
+      optionRow(tree, 'Blue').props.onPress();
+    });
+    const after = style(optionRow(tree, 'Blue'));
+    expect(before).toMatchObject({ minHeight: 48, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.06)', borderColor: 'transparent' });
+    expect(after).toMatchObject({ borderColor: tone.from, backgroundColor: hexAlpha(tone.from, 0.22), borderWidth: 1.5 });
+    expect(before.borderWidth).toBe(1.5);
+    expect(style(tree.root.find((node) => node.type === TEXT_FIELD))).toMatchObject({
+      backgroundColor: 'rgba(255,255,255,0.06)',
+      borderRadius: 16,
+    });
+  });
+});
+

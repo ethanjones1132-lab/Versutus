@@ -1,4 +1,4 @@
-import { DAY_WINDOW, foldDay, markCaption, markPlace, minutesToday, withFeedBots, type DayMark } from '@/lib/activity/day-spans';
+import { DAY_WINDOW, durationWords, foldDay, markCaption, markPlace, minutesToday, withFeedBots, type DayMark } from '@/lib/activity/day-spans';
 import type { ActivityItem, RoutineEntry } from '@/lib/gateway/activity-feed';
 import type { ActivityRun } from '@/lib/gateway/runs';
 import type { TurnMeta } from '@/lib/gateway/turns';
@@ -182,6 +182,10 @@ describe('while the phone is not connected', () => {
   test('finished work is untouched', () => {
     expect(fold({ turns: [turn()], away })[0]).toEqual(fold({ turns: [turn()] })[0]);
   });
+});
+
+test('durations are said in hours from an hour up', () => {
+  expect([0, 42, 59, 60, 240, 244].map(durationWords)).toEqual(['0 min', '42 min', '59 min', '1 h', '4 h', '4 h 4 min']);
 });
 
 describe('runs', () => {

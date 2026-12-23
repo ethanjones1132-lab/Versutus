@@ -1,7 +1,7 @@
 import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
 import { TabBar } from '@/components/nav/tab-bar';
 import { useIsFocused, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Platform, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -64,11 +64,24 @@ export default function ActivityScreen() {
     setRefreshing(false);
   };
 
+  // Where the page was left for All routines, to go back to.
+  const scroll = useRef<ScrollView>(null);
+  const offset = useRef(0);
+  const leftAt = useRef(0);
+  const restoreTo = useRef<number | null>(null);
+  const openRoutines = () => {
+    leftAt.current = offset.current;
+    restoreTo.current = null;
+    scroll.current?.scrollTo({ y: 0, animated: false });
+    setAllRoutines(true);
+  };
+
   const { refreshRoutines } = day;
   const leaveRoutines = useCallback(() => {
+    if (allRoutines) restoreTo.current = leftAt.current;
     setAllRoutines(false);
     void refreshRoutines();
-  }, [refreshRoutines]);
+  }, [allRoutines, refreshRoutines]);
   // Android's Back leaves All routines before it leaves the tab.
   useEffect(() => {
     if (!allRoutines || !focused) return undefined;
@@ -91,6 +104,7 @@ export default function ActivityScreen() {
               onPress={leaveRoutines}
               accessibilityRole="button"
               accessibilityLabel="Back to Activity"
+              hitSlop={6}
               style={styles.back}>
               <Icon name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} size={22} />
             </PressableScale>
@@ -101,12 +115,24 @@ export default function ActivityScreen() {
         scrolled={scrolled}
       />
       <ScrollView
+        ref={scroll}
         style={styles.list}
         contentContainerStyle={[
           styles.listContent,
           { paddingBottom: tabContentPaddingBottom({ platform: Platform.OS, insetBottom: insets.bottom }) },
         ]}
-        onScroll={onScroll}
+        onScroll={(event) => {
+          offset.current = event.nativeEvent.contentOffset.y;
+          onScroll(event);
+        }}
+        // The page is laid out again in stages, so this is retried as it grows.
+        onContentSizeChange={() => {
+          if (restoreTo.current === null || allRoutines) return;
+          scroll.current?.scrollTo({ y: restoreTo.current, animated: false });
+        }}
+        onScrollBeginDrag={() => {
+          restoreTo.current = null;
+        }}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         refreshControl={
@@ -145,7 +171,7 @@ export default function ActivityScreen() {
                   selectSession(sessionId, { backendId, botId });
                   router.push('/chat');
                 }}
-                onAllRoutines={() => setAllRoutines(true)}
+                onAllRoutines={openRoutines}
                 onAddGateway={() => router.push('/gateway/add')}
               />
             </BotFigureAnimationProvider>
@@ -167,9 +193,10 @@ const styles = StyleSheet.create({
     gap: Spacing.four,
     flexGrow: 1,
   },
+  // The drawer button's box, so the title does not move; hitSlop makes it 44.
   back: {
-    width: 44,
-    height: 44,
+    width: 32,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },

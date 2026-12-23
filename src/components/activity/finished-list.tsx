@@ -196,15 +196,18 @@ export function FinishedList({
           nameOf(row.botId) ?? backends.find((backend) => backend.id === row.backendId)?.label;
         const turnsCount = row.metrics?.turns;
         const cost = row.metrics?.costUsd;
+        const when = Number.isFinite(row.at) ? ago(now - row.at) : '';
+        // How it ended leads; otherwise who, then when.
+        const ending = row.end ? `${END_WORD[row.end]} ${when}`.trim() : undefined;
         const detail = [
           who,
+          ending ? undefined : when,
           typeof turnsCount === 'number' ? `${turnsCount} ${turnsCount === 1 ? 'turn' : 'turns'}` : undefined,
           typeof cost === 'number' ? `$${cost.toFixed(2)}` : undefined,
         ]
           .filter(Boolean)
           .join(', ');
-        const when = Number.isFinite(row.at) ? ago(now - row.at) : '';
-        const time = row.end ? `${END_WORD[row.end]} ${when}` : when;
+        const said = [ending, detail].filter(Boolean).join(', ');
         const open = run ? () => onOpenRun(run.id) : session ? () => onOpenSession(session) : undefined;
         const retry = run && canTryAgain(run) && (run.botId || !selectedBotId) ? run : undefined;
         return (
@@ -222,16 +225,22 @@ export function FinishedList({
                 }
                 accessible
                 accessibilityRole={open ? 'button' : undefined}
-                accessibilityLabel={[row.title, detail, time].filter(Boolean).join('. ')}
+                accessibilityLabel={[row.title, said].filter(Boolean).join('. ')}
                 style={styles.row}>
                 <Face botId={row.botId} size={42} />
                 <View style={styles.text}>
                   <Text variant="callout" numberOfLines={1}>{row.title}</Text>
-                  {detail ? (
-                    <Text variant="caption" color="secondary" numberOfLines={1}>{detail}</Text>
+                  {said ? (
+                    <Text variant="caption" color="secondary" numberOfLines={1}>
+                      {ending ? (
+                        <Text variant="caption" color={row.end === 'failed' ? 'statusDisconnected' : 'secondary'}>
+                          {ending}
+                        </Text>
+                      ) : null}
+                      {ending && detail ? `, ${detail}` : detail}
+                    </Text>
                   ) : null}
                 </View>
-                <Text variant="caption" color={row.end === 'failed' ? 'statusDisconnected' : 'tertiary'}>{time}</Text>
               </Pressable>
             </View>
             {retry ? (

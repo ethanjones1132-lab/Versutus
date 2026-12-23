@@ -4,15 +4,19 @@ import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { Button, Card, PressableScale, Text, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
+import type { BotCrestTone } from '@/lib/bot-avatar';
 import {
   buildAnswer,
+  questionHeading,
   type AgentQuestion,
   type QuestionAnswer,
   type QuestionDraft,
   type QuestionPrompt,
 } from '@/lib/gateway/questions';
+import { hexAlpha, LIT_INK } from '@/lib/stage/composer-light';
 
 const MIN_TOUCH_TARGET = 44;
+const BARE_GROUND = 'rgba(255,255,255,0.06)';
 /** The share of the screen a docked card may take before it scrolls. */
 const DOCK_HEIGHT_SHARE = 0.45;
 
@@ -53,10 +57,13 @@ export function QuestionCard({
   question,
   onAnswer,
   onDecline,
+  bare,
 }: {
   question: AgentQuestion;
   onAnswer: (answer: QuestionAnswer) => void | Promise<void>;
   onDecline: () => void | Promise<void>;
+  /** Inside a card that already asks: no surface or title of its own, lit in the Bot's tone. */
+  bare?: { tone: BotCrestTone };
 }) {
   const tokens = useTokens();
   const [draft, setDraft] = useState<QuestionDraft>(() => emptyDraft(question));
@@ -67,6 +74,7 @@ export function QuestionCard({
   const decliningRef = useRef(false);
 
   const answer = buildAnswer(question, draft);
+  const mark = bare ? bare.tone.from : tokens.accent;
 
   const chooseOption = (prompt: QuestionPrompt, label: string) => {
     setDraft((previous) => {
@@ -124,11 +132,29 @@ export function QuestionCard({
     }
   };
 
-  return (
-    <Card variant="hero" padding={Spacing.three} style={styles.card}>
-      <Text variant="headline" style={styles.title}>
-        {question.title}
-      </Text>
+  const heading = bare ? questionHeading(question) : undefined;
+  const submitButton = (
+    <Button
+      label="Submit"
+      {...(bare ? { colors: { fill: bare.tone.from, ink: LIT_INK } } : null)}
+      onPress={submit}
+      disabled={!answer || sending}
+      busy={sending}
+      style={[styles.action, bare && styles.bareAction]}
+    />
+  );
+  const declineButton = (
+    <Button
+      label="Decline"
+      variant="secondary"
+      onPress={decline}
+      busy={declining}
+      style={[styles.action, bare && styles.bareAction, bare && styles.bareDecline]}
+    />
+  );
+
+  const body = (
+    <>
       {question.prompts.map((prompt) => {
         const entry = draft[prompt.key] ?? { selected: [], typed: '' };
         const customLabel = prompt.header
@@ -141,7 +167,7 @@ export function QuestionCard({
                 {prompt.header}
               </Text>
             ) : null}
-            {prompt.text ? (
+            {prompt.text && prompt.text !== heading ? (
               <Text variant="body" style={styles.promptText}>
                 {prompt.text}
               </Text>
@@ -160,34 +186,45 @@ export function QuestionCard({
                       accessibilityLabel={option.label}
                       style={[
                         styles.option,
-                        {
-                          backgroundColor: selected ? tokens.accentMuted : tokens.backgroundInset,
-                          borderColor: selected ? tokens.accent : tokens.border,
-                        },
+                        bare
+                          ? [
+                              styles.bareOption,
+                              {
+                                backgroundColor: selected ? hexAlpha(bare.tone.from, 0.22) : BARE_GROUND,
+                                borderColor: selected ? bare.tone.from : 'transparent',
+                              },
+                            ]
+                          : {
+                              backgroundColor: selected ? tokens.accentMuted : tokens.backgroundInset,
+                              borderColor: selected ? tokens.accent : tokens.border,
+                            },
                       ]}>
                       <View
                         style={[
                           multiple ? styles.checkbox : styles.radio,
                           {
-                            borderColor: selected ? tokens.accent : tokens.borderStrong,
-                            backgroundColor: selected
-                              ? multiple
+                            borderColor: selected ? mark : tokens.borderStrong,
+                            backgroundColor: bare
+                              ? 'transparent'
+                              : selected && multiple
                                 ? tokens.accent
-                                : tokens.backgroundInset
-                              : tokens.backgroundInset,
+                                : tokens.backgroundInset,
                           },
                         ]}>
                         {selected && multiple ? (
-                          <Text variant="micro" color="inverse" style={styles.checkMark}>
+                          <Text
+                            variant="micro"
+                            color="inverse"
+                            style={[styles.checkMark, bare && { color: bare.tone.from }]}>
                             ✓
                           </Text>
                         ) : null}
                         {selected && !multiple ? (
-                          <View style={[styles.radioDot, { backgroundColor: tokens.accent }]} />
+                          <View style={[styles.radioDot, { backgroundColor: mark }]} />
                         ) : null}
                       </View>
                       <View style={styles.optionText}>
-                        <Text variant="body" color={selected ? 'accent' : 'primary'}>
+                        <Text variant="body" color={selected && !bare ? 'accent' : 'primary'}>
                           {option.label}
                         </Text>
                         {option.description && option.description !== option.label ? (
@@ -209,6 +246,7 @@ export function QuestionCard({
                 multiline={prompt.mode === 'text'}
                 editable={!sending}
                 accessibilityLabel={customLabel}
+                style={bare ? styles.bareField : undefined}
               />
             ) : null}
           </View>
@@ -220,21 +258,20 @@ export function QuestionCard({
         </Text>
       ) : null}
       <View style={styles.actions}>
-        <Button
-          label="Decline"
-          variant="secondary"
-          onPress={decline}
-          busy={declining}
-          style={styles.action}
-        />
-        <Button
-          label="Submit"
-          onPress={submit}
-          disabled={!answer || sending}
-          busy={sending}
-          style={styles.action}
-        />
+        {bare ? submitButton : declineButton}
+        {bare ? declineButton : submitButton}
       </View>
+    </>
+  );
+
+  return bare ? (
+    <View style={styles.card}>{body}</View>
+  ) : (
+    <Card variant="hero" padding={Spacing.three} style={styles.card}>
+      <Text variant="headline" style={styles.title}>
+        {question.title}
+      </Text>
+      {body}
     </Card>
   );
 }
@@ -307,4 +344,16 @@ const styles = StyleSheet.create({
   action: {
     flex: 1,
   },
+  // The same width picked or not, so nothing shifts.
+  bareOption: {
+    minHeight: 48,
+    borderRadius: 16,
+    borderWidth: 1.5,
+  },
+  bareField: {
+    backgroundColor: BARE_GROUND,
+    borderRadius: 16,
+  },
+  bareAction: { height: 46, minHeight: 46, paddingVertical: 0, borderRadius: 16 },
+  bareDecline: { backgroundColor: 'rgba(255,255,255,0.08)', borderColor: 'transparent' },
 });

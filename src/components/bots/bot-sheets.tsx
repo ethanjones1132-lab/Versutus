@@ -12,7 +12,7 @@ import { GroupRoomActionSheet } from '@/components/chat/group-room-action-sheet'
 import { NewAgentSheet } from '@/components/chat/new-agent-sheet';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
-import { foldDay, minutesToday } from '@/lib/activity/day-spans';
+import { durationWords, foldDay, minutesToday } from '@/lib/activity/day-spans';
 import { fleetRoutineRead } from '@/lib/fleet/routine-read';
 import { resolveDefaultBot } from '@/lib/gateway/bot-home';
 import { saveDefaultBot, togglePin, useBotHome } from '@/lib/gateway/bot-home-store';
@@ -133,7 +133,7 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
       routines: [],
     });
     const minutes = minutesToday(marks, `bot:${opened.bot.id}`, opened.at);
-    if (minutes > 0) today = `${minutes} min from this phone`;
+    if (minutes > 0) today = `${durationWords(minutes)} from this phone`;
   }
   // The soul is read only when a Bot is actually opened - it is off the roster
   // payload on purpose (a soul can be long, the roster is re-read constantly).

@@ -118,7 +118,7 @@ export function UpNext({
               />
             </View>
             {own?.error ? (
-              <Text variant="caption" color="statusDisconnected" style={styles.note}>{own.error}</Text>
+              <Text variant="caption" color="statusDisconnected" style={styles.refused}>{own.error}</Text>
             ) : null}
           </View>
         );
@@ -146,5 +146,7 @@ const styles = StyleSheet.create({
   dim: { opacity: 0.6 },
   text: { flex: 1, minWidth: 0 },
   note: { paddingHorizontal: Spacing.one },
+  // Under the name: past the 42 face and the gap beside it.
+  refused: { paddingLeft: 42 + Spacing.three - 4 },
   all: { minHeight: 48, paddingHorizontal: Spacing.one },
 });
