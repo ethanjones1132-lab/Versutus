@@ -51,8 +51,8 @@ export function Button({
           borderColor: variantStyles.borderColor,
           opacity: isDisabled ? 0.5 : 1,
         },
-        variant === 'primary' && styles.primary,
-        colors && { backgroundColor: colors.fill, borderColor: colors.fill, boxShadow: 'none' },
+        variant === 'primary' && !colors && styles.primary,
+        colors && { backgroundColor: colors.fill, borderColor: colors.fill },
         style,
       ]}>
       <Text
