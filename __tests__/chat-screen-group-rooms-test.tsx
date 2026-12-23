@@ -32,6 +32,7 @@ import {
 // chat-screen pulls in the whole visual tree. None of it is what these tests
 // are about, so the native seams are mocked and every stand-in is built INSIDE
 // its factory (chat-screen is imported at the top of this file).
+jest.mock('@/components/bots/default-bot-card', () => ({ DefaultBotCard: 'DefaultBotCard' }));
 jest.mock('@/components/opening/opening-view', () => ({ OpeningView: () => null }));
 jest.mock('@/components/opening/stone-travel', () => ({ StoneTravel: () => null }));
 jest.mock('react-native-reanimated', () => {
@@ -217,6 +218,9 @@ function gatewayEnv(patch: Record<string, unknown> = {}): Record<string, unknown
     activeGateway: GATEWAY_A,
     settings: {},
     status: 'connected',
+    activityRunsForActiveGateway: [],
+    pendingQuestions: [],
+    pendingApprovals: [],
     statusDetail: undefined,
     connectionPhase: 'idle',
     probeMessage: undefined,
@@ -239,6 +243,7 @@ function gatewayEnv(patch: Record<string, unknown> = {}): Record<string, unknown
     stopStreaming: jest.fn(),
     selectModel: jest.fn(),
     clearModelLock: jest.fn(),
+    routineRead: { jobs: [], status: 'unreported' },
     modelCatalog: [],
     modelCatalogError: undefined,
     modelCatalogLoaded: false,
@@ -357,7 +362,7 @@ type SheetProps = { visible: boolean; error?: string; onSubmit: (draft: unknown)
 
 /**
  * The props chat-screen handed one of its own components. Looked up by the
- * component function's name because `ChatRoster` is a `memo` wrapper and the
+ * component function's name because `BotsPage` is a `memo` wrapper and the
  * test tree exposes the implementation underneath it.
  */
 function surface<T>(name: string): T | undefined {
@@ -370,8 +375,15 @@ function surface<T>(name: string): T | undefined {
 }
 
 function roster(): RosterProps {
-  const found = surface<RosterProps>('ChatRosterImpl');
+  const found = surface<RosterProps>('BotsPageImpl');
   if (!found) throw new Error('the roster surface is not on screen');
+  return found;
+}
+
+/** What "+" on the Bots page offers. */
+function addMenu(): { onNewGroup?: () => void } {
+  const found = surface<{ onNewGroup?: () => void }>('AddSheet');
+  if (!found) throw new Error('the add menu is not on screen');
   return found;
 }
 
@@ -478,7 +490,7 @@ describe('a room the Gate just created (GATE-2)', () => {
     mockEnv.listGroups.mockRejectedValue(new Error('the PC did not answer'));
 
     await act(async () => {
-      roster().onNewGroup!();
+      addMenu().onNewGroup!();
     });
     await settle();
     await act(async () => {
@@ -505,7 +517,7 @@ describe('a room the Gate just created (GATE-2)', () => {
     mockEnv.listGroups.mockResolvedValue([created]);
 
     await act(async () => {
-      roster().onNewGroup!();
+      addMenu().onNewGroup!();
     });
     await settle();
     await act(async () => {

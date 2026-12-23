@@ -78,6 +78,7 @@ jest.mock('expo-haptics', () => ({
   NotificationFeedbackType: { Success: 'success', Warning: 'warning' },
 }));
 
+jest.mock('@/components/bots/bot-detail-top', () => ({ BotDetailTop: () => null }));
 jest.mock('@/components/chat/bot-approval-policy', () => ({ BotApprovalPolicyRow: () => null }));
 
 const gatewayRequest = jest.fn();

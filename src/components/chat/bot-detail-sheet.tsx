@@ -2,6 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { BotDetailTop } from '@/components/bots/bot-detail-top';
 import { BotApprovalPolicyRow } from '@/components/chat/bot-approval-policy';
 import { BotMemoryPane } from '@/components/chat/bot-memory-pane';
 import { BaseSheet, Button, Divider, Icon, ListRow, PressableScale, Skeleton, Text } from '@/components/ui';
@@ -61,6 +62,16 @@ export type BotDetailSheetProps = {
   onDismissExportNotice?: () => void;
   /** Opens the Look studio for this Bot — its form, face and colour, kept on this device. */
   onChangeLook?: () => void;
+  /** Chat opens on this Bot. */
+  isDefault?: boolean;
+  onMakeDefault?: () => void;
+  /** It has a place in the drawer. */
+  pinned?: boolean;
+  onTogglePin?: () => void;
+  /** Its next routine in words; absent while this Gate's routines are unread. */
+  next?: string;
+  /** Why the last default or pin did not hold. */
+  choiceNotice?: string;
 };
 
 /** A soul longer than this can push the sheet's actions off a short phone. */
@@ -97,6 +108,12 @@ export function BotDetailSheet({
   exportNotice,
   onDismissExportNotice,
   onChangeLook,
+  isDefault = false,
+  onMakeDefault,
+  pinned,
+  onTogglePin,
+  next,
+  choiceNotice,
 }: BotDetailSheetProps) {
   const [held, setHeld] = useState(bot);
   // The soul's disclosure is per sheet-open: opening resets it to the default
@@ -159,15 +176,18 @@ export function BotDetailSheet({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}>
-        {detail.description ? (
-          <Text variant="body" color="secondary" style={styles.description}>
-            {detail.description}
-          </Text>
-        ) : (
-          <Text variant="caption" color="tertiary" style={styles.description}>
-            No description yet.
-          </Text>
-        )}
+        <BotDetailTop
+          bot={shown}
+          about={detail.description || 'No description yet.'}
+          next={next}
+          isDefault={isDefault}
+          pinned={pinned}
+          onMessage={detail.messagable ? onMessage : undefined}
+          onMakeDefault={detail.messagable && !isDefault ? onMakeDefault : undefined}
+          onTogglePin={onTogglePin}
+          onChangeLook={onChangeLook}
+          notice={choiceNotice}
+        />
 
         <View style={styles.facts}>
           <View style={styles.fact}>
@@ -282,24 +302,6 @@ export function BotDetailSheet({
           <Text variant="mono">{detail.id}</Text>
         </View>
 
-        {onMessage && detail.messagable ? (
-          <ListRow
-            title={`Message ${detail.name}`}
-            subtitle="Open this agent's chat"
-            icon={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }}
-            chevron={false}
-            onPress={onMessage}
-          />
-        ) : null}
-        {onChangeLook ? (
-          <ListRow
-            title="Change look"
-            subtitle="Form, face and colour"
-            icon={{ ios: 'paintpalette', android: 'palette', web: 'palette' }}
-            chevron={false}
-            onPress={onChangeLook}
-          />
-        ) : null}
         <ListRow
           title="Copy profile id"
           subtitle="For host-side hermes -p commands"
@@ -346,10 +348,6 @@ export function BotDetailSheet({
 const styles = StyleSheet.create({
   scroll: {
     gap: Spacing.two,
-    paddingBottom: Spacing.two,
-  },
-  description: {
-    paddingHorizontal: Spacing.one,
     paddingBottom: Spacing.two,
   },
   facts: {

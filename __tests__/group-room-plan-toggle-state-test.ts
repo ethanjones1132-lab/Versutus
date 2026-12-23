@@ -22,7 +22,7 @@ function readGroupRoomViewSource(): string {
 // sighted signal). PressableScale spreads PressableProps (which includes
 // accessibilityState) onto its inner Pressable, so adding the prop is a
 // one-line call-site change that mirrors the established
-// chat-roster.tsx:320 / run-card.tsx:135 / gateway-capabilities.tsx:48 /
+// bots-page.tsx / run-card.tsx:135 / gateway-capabilities.tsx:48 /
 // environment-card.tsx:53 / thread-config-sheet.tsx:500 pattern.
 describe('Group-room plan-toggle screen-reader state', () => {
   test('the room-plan toggle PressableScale declares accessibilityState.expanded bound to planExpanded', () => {

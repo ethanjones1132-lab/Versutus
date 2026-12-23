@@ -15,13 +15,13 @@
 // The screen is rendered for real: the roster rows, the sheets and the room
 // view are the components chat-screen itself draws, and the provider seam is
 // the only thing standing in. Props are read off the rendered components
-// (`findByType(ChatRoster).props`) rather than guessed at from the tree, and
+// (`findByType(BotsPage).props`) rather than guessed at from the tree, and
 // the callbacks under test are invoked the way a tap invokes them.
 
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ChatRoster } from '@/components/chat/chat-roster';
+import { BotsPage } from '@/components/bots/bots-page';
 import { GroupRoomView } from '@/components/chat/group-room-view';
 import { NewAgentSheet } from '@/components/chat/new-agent-sheet';
 import BotsScreen from '@/app/(tabs)/bots';
@@ -33,6 +33,7 @@ import type { BotGroupRoom } from '@/lib/gateway/groups';
 // chat-screen pulls in the whole visual tree. None of it is what these tests
 // are about, so the native seams are mocked and every stand-in is built INSIDE
 // its factory (chat-screen is imported at the top of this file).
+jest.mock('@/components/bots/default-bot-card', () => ({ DefaultBotCard: 'DefaultBotCard' }));
 jest.mock('@/components/opening/opening-view', () => ({ OpeningView: () => null }));
 jest.mock('@/components/opening/stone-travel', () => ({ StoneTravel: () => null }));
 jest.mock('react-native-reanimated', () => {
@@ -218,6 +219,9 @@ function gatewayEnv(patch: Record<string, unknown> = {}): Record<string, unknown
     activeGateway: GATEWAY_A,
     settings: {},
     status: 'connected',
+    activityRunsForActiveGateway: [],
+    pendingQuestions: [],
+    pendingApprovals: [],
     statusDetail: undefined,
     connectionPhase: 'idle',
     probeMessage: undefined,
@@ -240,6 +244,7 @@ function gatewayEnv(patch: Record<string, unknown> = {}): Record<string, unknown
     stopStreaming: jest.fn(),
     selectModel: jest.fn(),
     clearModelLock: jest.fn(),
+    routineRead: { jobs: [], status: 'unreported' },
     modelCatalog: [],
     modelCatalogError: undefined,
     modelCatalogLoaded: false,
@@ -353,7 +358,6 @@ type RosterProps = {
   error?: string;
   onRefresh?: () => Promise<void>;
   onNewAgent?: () => void;
-  onNewGroup?: () => void;
   onSelectBot?: (bot: PublicBot) => void;
   onSelectGroup?: (room: BotGroupRoom) => void;
 };
@@ -364,7 +368,7 @@ type RoomProps = { group: BotGroupRoom; onSend: (text: string, mentionedIds: str
 
 /**
  * The props chat-screen handed one of its own components. Looked up by the
- * component function's name because `ChatRoster` is a `memo` wrapper and the
+ * component function's name because `BotsPage` is a `memo` wrapper and the
  * test tree exposes the implementation underneath it.
  */
 function surface<T>(name: string): T | undefined {
@@ -375,7 +379,7 @@ function surface<T>(name: string): T | undefined {
 }
 
 function roster(): RosterProps {
-  const found = surface<RosterProps>('ChatRosterImpl');
+  const found = surface<RosterProps>('BotsPageImpl');
   if (!found) throw new Error('the roster surface is not on screen');
   return found;
 }

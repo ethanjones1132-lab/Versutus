@@ -206,6 +206,7 @@ function gatewayEnv(patch: Record<string, unknown> = {}): Record<string, unknown
   return {
     activeGateway: GATEWAY_A,
     settings: {},
+    routineRead: { jobs: [], status: 'unreported' },
     status: 'connected',
     statusDetail: undefined,
     connectionPhase: 'idle',

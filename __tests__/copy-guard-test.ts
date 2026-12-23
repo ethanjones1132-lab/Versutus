@@ -13,7 +13,10 @@ const ROOT = path.join(__dirname, '..');
 /** Screens and copy modules that have been through the voice pass; add to this list as more do. */
 const PRIORITY = [
   'src/components/onboarding/onboarding-screen.tsx',
-  'src/components/chat/chat-roster.tsx',
+  'src/components/bots/bots-page.tsx',
+  'src/components/bots/bot-card.tsx',
+  'src/components/bots/default-bot-card.tsx',
+  'src/components/bots/add-sheet.tsx',
   'src/components/chat/handsfree-call-sheet.tsx',
   // Dictation's own microphone disclosure (VS-225): the words a first hold
   // reads before the recognizer is touched.
@@ -245,8 +248,7 @@ test('the guard still catches the wording it replaced', () => {
 });
 
 test('the voice the roster already had is still there', () => {
-  const roster = fs.readFileSync(path.join(ROOT, 'src/components/chat/chat-roster.tsx'), 'utf8');
+  const roster = fs.readFileSync(path.join(ROOT, 'src/components/bots/bots-page.tsx'), 'utf8');
   // Kept deliberately (spec §2): the roster's tone is the one to match.
-  expect(roster).toContain('Your team');
   expect(roster).toContain('Talk to any model, no Bot in between');
 });

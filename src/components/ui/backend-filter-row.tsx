@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { Chip } from '@/components/ui';
 import { Spacing, Typography } from '@/constants/tokens';
@@ -31,14 +31,20 @@ export function BackendFilterRow({
   selected,
   onSelect,
   accessibilityLabel,
+  oneLineInset,
 }: {
   filters: readonly BackendFilter[];
   selected: string | null | undefined;
   onSelect: (backendId: string | undefined) => void;
   accessibilityLabel: string;
+  /**
+   * Keeps the chips on one line that scrolls sideways out to the screen's
+   * edges, starting this far in. Without it they wrap.
+   */
+  oneLineInset?: number;
 }) {
-  return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={accessibilityLabel} style={styles.row}>
+  const chips = (
+    <>
       <Chip label="All" selected={selected == null} onPress={() => onSelect(undefined)} />
       {filters.map((filter) => (
         <Chip
@@ -48,10 +54,30 @@ export function BackendFilterRow({
           onPress={() => onSelect(filter.id)}
         />
       ))}
-    </View>
+    </>
+  );
+  if (oneLineInset === undefined) {
+    return (
+      <View accessibilityRole="radiogroup" accessibilityLabel={accessibilityLabel} style={[styles.row, styles.wrapping]}>
+        {chips}
+      </View>
+    );
+  }
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      accessibilityRole="radiogroup"
+      accessibilityLabel={accessibilityLabel}
+      style={{ marginHorizontal: -oneLineInset }}
+      contentContainerStyle={[styles.row, { paddingHorizontal: oneLineInset }]}>
+      {chips}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, paddingHorizontal: Spacing.one, marginBottom: Spacing.two },
+  row: { flexDirection: 'row', gap: Spacing.two, marginBottom: Spacing.two },
+  wrapping: { flexWrap: 'wrap', paddingHorizontal: Spacing.one },
 });

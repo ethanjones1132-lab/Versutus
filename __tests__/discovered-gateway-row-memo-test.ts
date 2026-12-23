@@ -17,8 +17,8 @@ describe('discovered gateway row memo', () => {
     // or `isScanning` would otherwise re-run Reanimated's `useSharedValue` +
     // `useAnimatedStyle` for each row in `discovery.gateways.map(...)`.
     // memo stops that, matching the pattern already shipped on
-    // `ChatHeader` (chat-header.tsx:35,176), `ChatRoster`
-    // (chat-roster.tsx:320), `SkillsPane` (skills-pane.tsx:81),
+    // `ChatHeader` (chat-header.tsx:35,176), `BotsPage`
+    // (bots-page.tsx), `SkillsPane` (skills-pane.tsx:81),
     // `ToolsPane` (tools-pane.tsx:76), and `RoutinesPane`
     // (routines-pane.tsx:81).
     const src = readSource('src', 'components', 'discovered-gateway-row.tsx');

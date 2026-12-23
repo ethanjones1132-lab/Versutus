@@ -1,3 +1,4 @@
+jest.mock('@/components/bots/default-bot-card', () => ({ DefaultBotCard: 'DefaultBotCard' }));
 jest.mock('react-native-reanimated', () => {
   const { View, Text, ScrollView, Pressable } = require('react-native');
   const createAnimatedComponent = (component: unknown) => component;
@@ -85,7 +86,7 @@ import { createElement } from 'react';
 import { RefreshControl } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ChatRoster } from '@/components/chat/chat-roster';
+import { BotsPage } from '@/components/bots/bots-page';
 
 describe('ROS-1 roster pull-to-refresh', () => {
   test('a rejecting onRefresh does not leak an unhandled rejection', async () => {
@@ -100,7 +101,7 @@ describe('ROS-1 roster pull-to-refresh', () => {
     try {
       await act(async () => {
         renderer = create(
-          createElement(ChatRoster, {
+          createElement(BotsPage, {
             rows: [],
             connected: true,
             onSelectConfigurable: () => undefined,

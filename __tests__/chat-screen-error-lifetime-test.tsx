@@ -264,6 +264,7 @@ function reset(patch: Record<string, unknown> = {}): void {
     // A gateway whose send model DECLARES image input: the attach control is
     // offered on the strength of this catalogue entry, so the photo cases below
     // are the ones an operator with a vision model is in.
+    routineRead: { jobs: [], status: 'unreported' },
     modelCatalog: [{ id: 'vision-1', capabilities: ['image'] }] as unknown[],
     modelCatalogError: undefined,
     modelCatalogLoaded: false,

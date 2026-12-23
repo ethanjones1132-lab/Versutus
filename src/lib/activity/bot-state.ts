@@ -62,6 +62,35 @@ export function botStates(input: {
   return new Map(input.bots.map((bot) => [bot.id, stateOf(bot)]));
 }
 
+const MINUTE = 60_000;
+
+/** A Bot's state in the few words its card has room for. */
+export function botStateLine(state: BotState, now: number): string {
+  switch (state.kind) {
+    case 'waiting':
+      return 'Waiting on you';
+    case 'working':
+      return state.label.replace(/\s+/g, ' ').trim() || 'Working';
+    case 'finished':
+      return `Finished ${ago(now - state.at)}`;
+    case 'setup':
+      return 'Not set up yet';
+    default:
+      return 'Ready';
+  }
+}
+
+/** The PC's clock can run ahead of the phone's, so nothing is ever in the future. */
+function ago(elapsed: number): string {
+  const minutes = Math.floor(elapsed / MINUTE);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
 type Waiting = { id: string; botId?: string; text: string; at?: number };
 export type WaitingItem =
   | (Waiting & { kind: 'question'; question: AgentQuestion })

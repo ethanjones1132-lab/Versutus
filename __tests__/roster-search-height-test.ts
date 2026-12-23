@@ -7,11 +7,11 @@ const nodeFs = jest.requireActual('fs') as {
 
 function readRosterSearchBody(): string {
   const src = nodeFs.readFileSync(
-    [__dirname, '..', 'src', 'components', 'chat', 'chat-roster.tsx'].join(SEP),
+    [__dirname, '..', 'src', 'components', 'bots', 'bots-page.tsx'].join(SEP),
     'utf8',
   );
   const m = src.match(/search:\s*\{([^}]+)\}/);
-  if (!m) throw new Error('search style not found in chat-roster.tsx');
+  if (!m) throw new Error('search style not found in bots-page.tsx');
   return m[1];
 }
 

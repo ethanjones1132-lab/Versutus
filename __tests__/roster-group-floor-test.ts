@@ -13,8 +13,12 @@ function readSource(...segments: string[]): string {
     .replace(/\r\n/g, '\n');
 }
 
-function readChatRosterSource(): string {
-  return readSource('src', 'components', 'chat', 'chat-roster.tsx');
+function readBotsPageSource(): string {
+  return readSource('src', 'components', 'bots', 'bots-page.tsx');
+}
+
+function readAddSheetSource(): string {
+  return readSource('src', 'components', 'bots', 'add-sheet.tsx');
 }
 
 function readCreateGroupSheetSource(): string {
@@ -30,7 +34,7 @@ describe('roster New Group Room under the two-bot floor', () => {
     // Under the floor the row vanished, so the honest floor copy inside the
     // sheet could never be seen. The row now shows whenever the gateway can
     // host rooms; the sheet itself names the floor and refuses Create.
-    const src = readChatRosterSource();
+    const src = readAddSheetSource();
     expect(src).toMatch(/\{onNewGroup \? \(/);
     expect(src).not.toMatch(/onNewGroup && routableBots/);
     expect(src).not.toMatch(/onNewGroup &&[^\n]*MIN_GROUP_MEMBERS/);
@@ -39,19 +43,19 @@ describe('roster New Group Room under the two-bot floor', () => {
   test('the row is still hidden entirely when onNewGroup is absent', () => {
     // Gateways that cannot host rooms keep the honest capability note instead
     // of a row that would refuse after the sheet was filled.
-    const src = readChatRosterSource();
+    const src = readAddSheetSource();
     const rowBlock = src.match(/\{onNewGroup \? \([\s\S]*?\) : null\}/)?.[0];
     expect(rowBlock).toBeDefined();
     expect(rowBlock).toMatch(/title="New group"/);
   });
 
   test('the row copy is byte-identical', () => {
-    const src = readChatRosterSource();
+    const src = readAddSheetSource();
     const rowBlock = src.match(/\{onNewGroup \? \([\s\S]*?\) : null\}/)?.[0];
     expect(rowBlock).toBeDefined();
     expect(rowBlock).toMatch(/subtitle="2–6 Bots take turns replying."/);
     expect(rowBlock).toMatch(/icon=\{\{ ios: 'person\.3', android: 'groups', web: 'groups' \}\}/);
-    expect(rowBlock).toMatch(/onPress=\{onNewGroup\}/);
+    expect(rowBlock).toMatch(/onPress=\{pick\(onNewGroup\)\}/);
   });
 
   test('the sheet still names the floor when under it', () => {
@@ -93,7 +97,7 @@ describe('roster New Group Room under the two-bot floor', () => {
   test('the no-rooms capability note is untouched', () => {
     // A gateway that cannot host rooms at all still explains itself where the
     // row would have sat.
-    const src = readChatRosterSource();
+    const src = readBotsPageSource();
     expect(src).toMatch(/rosterCapabilityNotes\(\{/);
     expect(src).toMatch(/hasGroupRooms: canHostGroups/);
     const bots = readSource('src', 'lib', 'gateway', 'bots.ts');

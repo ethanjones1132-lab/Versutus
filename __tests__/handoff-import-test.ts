@@ -145,7 +145,7 @@ describe('the import copy never promises what the packet excludes', () => {
 // the plan at all.
 describe('the import screen and its entry', () => {
   const importScreen = () => readSource('src', 'app', 'gateway', 'import.tsx');
-  const roster = () => readSource('src', 'components', 'chat', 'chat-roster.tsx');
+  const roster = () => readSource('src', 'components', 'bots', 'add-sheet.tsx');
   const rootLayout = () => readSource('src', 'app', '_layout.tsx');
 
   test('the screen reads the clipboard and a pasted field, then plans before it creates', () => {
@@ -170,7 +170,7 @@ describe('the import screen and its entry', () => {
     expect(src).toMatch(/setText\(picked\.content\)/);
   });
 
-  test('the roster footer offers the Import row and the screen routes to it', () => {
+  test('the Bots page offers Import under + and the screen routes to it', () => {
     expect(roster()).toContain('onImportAgent');
     expect(roster()).toContain('Import a Bot');
     expect(nodeFs.readFileSync([__dirname, '..', 'src', 'app', '(tabs)', 'bots.tsx'].join(SEP), 'utf8')).toContain("'/gateway/import'");

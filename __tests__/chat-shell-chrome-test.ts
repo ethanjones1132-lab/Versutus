@@ -38,7 +38,7 @@ function hex(value: string): [number, number, number] {
 const CHROME_FILES: [string[], string][] = [
   [['src', 'components', 'chat', 'chat-composer.tsx'], 'composer'],
   [['src', 'components', 'chat', 'chat-screen.tsx'], 'chat screen chrome'],
-  [['src', 'components', 'chat', 'chat-roster.tsx'], 'roster'],
+  [['src', 'components', 'bots', 'bots-page.tsx'], 'roster'],
   [['src', 'components', 'chat', 'chat-header.tsx'], 'chat header'],
   [['src', 'components', 'chat', 'message-bubble.tsx'], 'message bubble'],
   [['src', 'components', 'chat', 'tool-call-card.tsx'], 'tool call card'],
@@ -72,7 +72,7 @@ describe('Chat shell chrome resolves flat stage + brand violet', () => {
   it('pull-to-refresh across roster + thread wears the brand violet', () => {
     for (const parts of [
       ['src', 'components', 'chat', 'chat-screen.tsx'],
-      ['src', 'components', 'chat', 'chat-roster.tsx'],
+      ['src', 'components', 'bots', 'bots-page.tsx'],
     ]) {
       const src = readSource(...parts);
       expect(src).toContain('tintColor={tokens.accent}');

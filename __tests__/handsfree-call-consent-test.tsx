@@ -251,6 +251,7 @@ function reset(patch: Record<string, unknown> = {}): void {
     stopStreaming: jest.fn(),
     selectModel: jest.fn(),
     clearModelLock: jest.fn(),
+    routineRead: { jobs: [], status: 'unreported' },
     modelCatalog: [] as unknown[],
     modelCatalogError: undefined,
     modelCatalogLoaded: false,

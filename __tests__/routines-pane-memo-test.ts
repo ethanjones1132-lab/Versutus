@@ -20,7 +20,7 @@ describe('routines pane memo', () => {
     // re-render this subtree (its `useState` hooks, the draft form, and
     // the `<ListRow>` rows mapped from `jobs`). Memo stops it. The pane now
     // matches the pattern already shipped on `ChatHeader`
-    // (chat-header.tsx:35,176), `ChatRoster` (chat-roster.tsx:320),
+    // (chat-header.tsx:35,176), `BotsPage` (bots-page.tsx),
     // `SkillsPane` (skills-pane.tsx:14,81) and `ToolsPane`
     // (tools-pane.tsx:14,81).
     const src = readSource('src', 'components', 'chat', 'routines-pane.tsx');

@@ -64,3 +64,6 @@ export function orbGlyphContrast(tone: BotCrestTone): number {
   const mid = orbMidLuminance(tone);
   return orbGlyphIsDark(tone) ? contrastRatio(luminance(hexToLinear('#0A0A0B')), mid) : contrastRatio(1, mid);
 }
+
+/** Near-black that reads on every Bot's lit colour, where a whole button wears it. */
+export const LIT_INK = '#121118';

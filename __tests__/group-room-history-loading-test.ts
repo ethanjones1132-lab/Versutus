@@ -7,7 +7,7 @@ const nodeFs = jest.requireActual('fs') as {
 
 function readRoomSource(): string {
   // Normalize line endings so the block regexes below do not depend on the
-  // file's on-disk endings (chat-roster.tsx needed the same treatment).
+  // file's on-disk endings (bots-page.tsx needed the same treatment).
   return nodeFs
     .readFileSync(
       [__dirname, '..', 'src', 'components', 'chat', 'group-room-view.tsx'].join(SEP),

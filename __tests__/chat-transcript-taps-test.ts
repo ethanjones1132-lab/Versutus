@@ -27,7 +27,7 @@ describe('chat transcript FlatList tap handling', () => {
   test('matches sibling surfaces that already handle taps (roster, composer, onboarding)', () => {
     // These were already correct; transcript should now join them.
     const roster = nodeFs.readFileSync(
-      [__dirname, '..', 'src', 'components', 'chat', 'chat-roster.tsx'].join(SEP),
+      [__dirname, '..', 'src', 'components', 'bots', 'bots-page.tsx'].join(SEP),
       'utf8',
     );
     const composer = nodeFs.readFileSync(

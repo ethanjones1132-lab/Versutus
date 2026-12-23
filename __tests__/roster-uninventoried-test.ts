@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ChatRoster, type ChatRosterProps } from '@/components/chat/chat-roster';
+import { BotsPage, type BotsPageProps } from '@/components/bots/bots-page';
 import { EmptyState } from '@/components/ui';
 import {
   botInventoryAvailable,
@@ -10,6 +10,11 @@ import {
   rosterEmptyView,
 } from '@/lib/gateway/bots';
 
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('@/components/bots/default-bot-card', () => ({ DefaultBotCard: 'DefaultBotCard' }));
+jest.mock('@/components/bots/bot-card', () => ({ BotCard: 'BotCard', NewBotCard: 'NewBotCard' }));
 jest.mock('@/constants/tokens', () => ({
   Radius: { sm: 4, md: 8, lg: 12, pill: 999 },
   Spacing: { one: 4, two: 8, three: 12, four: 16, five: 20 },
@@ -51,17 +56,17 @@ jest.mock('@/components/ui', () => ({
 }));
 jest.mock('@/lib/haptics', () => ({ haptics: { impact: jest.fn() } }));
 
-const NAVIGATION_ROW: ChatRosterProps['rows'][number] = { kind: 'configurable' };
-const ONE_BOT: ChatRosterProps['rows'] = [
+const NAVIGATION_ROW: BotsPageProps['rows'][number] = { kind: 'configurable' };
+const ONE_BOT: BotsPageProps['rows'] = [
   NAVIGATION_ROW,
   { kind: 'bot', bot: { id: 'scout', displayName: 'Scout', routable: true } },
 ];
 
-async function mount(props: Partial<ChatRosterProps>) {
+async function mount(props: Partial<BotsPageProps>) {
   let renderer!: ReactTestRenderer;
   await act(async () => {
     renderer = create(
-      createElement(ChatRoster, {
+      createElement(BotsPage, {
         rows: [NAVIGATION_ROW],
         connected: true,
         loading: false,
@@ -273,7 +278,7 @@ describe('the verdict is wired from the client install to the footer', () => {
   });
 
   test('the roster feeds that verdict into its empty-state decision', () => {
-    const src = readSource('src', 'components', 'chat', 'chat-roster.tsx');
+    const src = readSource('src', 'components', 'bots', 'bots-page.tsx');
     const call = src.match(/rosterEmptyView\(\{[\s\S]*?\}\);/)?.[0];
     expect(call).toBeDefined();
     expect(call).toMatch(/inventoryAvailable,/);

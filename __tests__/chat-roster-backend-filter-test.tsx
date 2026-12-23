@@ -1,3 +1,7 @@
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('@/components/bots/default-bot-card', () => ({ DefaultBotCard: 'DefaultBotCard' }));
 jest.mock('react-native-reanimated', () => {
   const { View, Text, ScrollView, Pressable } = require('react-native');
   const createAnimatedComponent = (component: unknown) => component;
@@ -42,8 +46,8 @@ jest.mock('react-native-reanimated', () => {
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ChatRoster } from '@/components/chat/chat-roster';
-import type { ChatRosterProps } from '@/components/chat/chat-roster';
+import { BotsPage } from '@/components/bots/bots-page';
+import type { BotsPageProps } from '@/components/bots/bots-page';
 import type { PublicBot } from '@/lib/gateway/bots';
 
 jest.mock('@/hooks/use-tokens', () => ({
@@ -62,7 +66,7 @@ const hermes: PublicBot = { id: 'hermes-bot', displayName: 'Hermes Scout', routa
 const openCode: PublicBot = { id: 'opencode-bot', displayName: 'OpenCode Builder', routable: true, runtime: 'opencode', backendId: 'opencode' };
 const room = { id: 'room-1', name: 'War room', memberIds: ['hermes-bot', 'opencode-bot'] };
 
-function baseProps(patch: Partial<ChatRosterProps> = {}): ChatRosterProps {
+function baseProps(patch: Partial<BotsPageProps> = {}): BotsPageProps {
   return {
     rows: [{ kind: 'configurable' }, { kind: 'bot', bot: hermes }, { kind: 'bot', bot: openCode }],
     connected: true,
@@ -74,9 +78,9 @@ function baseProps(patch: Partial<ChatRosterProps> = {}): ChatRosterProps {
   };
 }
 
-async function mount(props: ChatRosterProps) {
+async function mount(props: BotsPageProps) {
   let renderer!: ReactTestRenderer;
-  await act(async () => { renderer = create(createElement(ChatRoster, props)); });
+  await act(async () => { renderer = create(createElement(BotsPage, props)); });
   return renderer;
 }
 
@@ -87,7 +91,7 @@ function textValues(renderer: ReactTestRenderer): string[] {
   });
 }
 
-describe('ChatRoster backend filter', () => {
+describe('BotsPage backend filter', () => {
   test('hides the filter for a single runtime', async () => {
     const renderer = await mount(baseProps({ rows: [{ kind: 'configurable' }, { kind: 'bot', bot: hermes }] }));
     expect(renderer.root.findAllByType('Chip' as never)).toHaveLength(0);
@@ -124,7 +128,7 @@ describe('ChatRoster backend filter', () => {
     let chips = renderer.root.findAllByType('Chip' as never);
     await act(async () => { chips[2].props.onPress(); });
     await act(async () => {
-      renderer.update(createElement(ChatRoster, baseProps({ rows: [{ kind: 'configurable' }, { kind: 'bot', bot: hermes }] })));
+      renderer.update(createElement(BotsPage, baseProps({ rows: [{ kind: 'configurable' }, { kind: 'bot', bot: hermes }] })));
     });
     chips = renderer.root.findAllByType('Chip' as never);
     expect(chips).toHaveLength(0);
@@ -139,7 +143,7 @@ describe('ChatRoster backend filter', () => {
     chips = renderer.root.findAllByType('Chip' as never);
     expect(chips.map((chip) => chip.props.selected)).toEqual([false, false, true]);
     await act(async () => {
-      renderer.update(createElement(ChatRoster, baseProps({ gatewayName: 'Atlas' })));
+      renderer.update(createElement(BotsPage, baseProps({ gatewayName: 'Atlas' })));
     });
     chips = renderer.root.findAllByType('Chip' as never);
     expect(chips.map((chip) => chip.props.selected)).toEqual([true, false, false]);

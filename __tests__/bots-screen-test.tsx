@@ -4,19 +4,25 @@ import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import BotsScreen from '@/app/(tabs)/bots';
-import type { ChatRosterProps } from '@/components/chat/chat-roster';
+import type { BotsPageProps } from '@/components/bots/bots-page';
 
 const mockNavigate = jest.fn();
 jest.mock('@/components/nav/tab-bar', () => ({ TabBar: () => null }));
 jest.mock('expo-router', () => ({
   useRouter: () => ({ navigate: mockNavigate, push: jest.fn() }),
+  useIsFocused: () => true,
   useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
 }));
 jest.mock('react-native-reanimated', () => ({}));
 jest.mock('@/components/ui', () => ({ AppHeader: 'AppHeader', Screen: 'Screen' }));
 jest.mock('@/constants/tokens', () => ({ Spacing: { four: 24 } }));
 jest.mock('@/components/nav/drawer-menu-button', () => ({ DrawerMenuButton: 'DrawerMenuButton' }));
-jest.mock('@/components/chat/chat-roster', () => ({ ChatRoster: 'ChatRoster' }));
+jest.mock('@/components/bots/bots-page', () => ({ BotsPage: 'BotsPage' }));
+jest.mock('@/components/bots/add-sheet', () => ({ AddSheet: () => null }));
+jest.mock('@/hooks/use-call-bot', () => ({ useCallBot: () => undefined }));
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 const mockSheets = { detail: jest.fn(), newBot: jest.fn() };
 jest.mock('@/components/bots/bot-sheets', () => ({
   BotSheets: ({ ref }: { ref: { current: unknown } }) => {
@@ -25,6 +31,7 @@ jest.mock('@/components/bots/bot-sheets', () => ({
   },
 }));
 const mockRoster = {
+  bots: [],
   rows: [],
   loading: false,
   groups: { rooms: [], loaded: true, failed: false },
@@ -37,6 +44,9 @@ const mockGateway = {
   settings: {},
   status: 'connected',
   hasBotManagement: true,
+  activityRunsForActiveGateway: [],
+  pendingQuestions: [],
+  pendingApprovals: [],
   hasGroupRooms: true,
   clearBot: jest.fn(),
   requestSurface: jest.fn(),
@@ -47,7 +57,7 @@ jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }
 
 const bot = { id: 'writer', displayName: 'Writer', routable: true };
 let renderer: ReactTestRenderer;
-const list = () => renderer.root.findByType('ChatRoster' as never).props as ChatRosterProps;
+const list = () => renderer.root.findByType('BotsPage' as never).props as BotsPageProps;
 
 beforeEach(async () => {
   jest.clearAllMocks();

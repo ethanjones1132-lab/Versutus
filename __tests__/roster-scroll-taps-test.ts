@@ -4,7 +4,7 @@ const nodeFs = jest.requireActual('fs') as {
   readFileSync(path: string, encoding: string): string;
 };
 
-const file = [__dirname, '..', 'src', 'components', 'chat', 'chat-roster.tsx'].join(SEP);
+const file = [__dirname, '..', 'src', 'components', 'bots', 'bots-page.tsx'].join(SEP);
 const src = nodeFs.readFileSync(file, 'utf8');
 
 describe('roster ScrollView tap handling', () => {

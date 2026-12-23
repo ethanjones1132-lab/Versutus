@@ -8,6 +8,10 @@
  * If the reservation is removed (or made conditional on the chips existing),
  * the "pending" render below has no strip and these tests fail.
  */
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('@/components/bots/default-bot-card', () => ({ DefaultBotCard: 'DefaultBotCard' }));
 jest.mock('react-native-reanimated', () => {
   const { View, Text, ScrollView, Pressable } = require('react-native');
   const createAnimatedComponent = (component: unknown) => component;
@@ -50,11 +54,11 @@ jest.mock('react-native-reanimated', () => {
 });
 
 import { createElement } from 'react';
-import { StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ChatRoster } from '@/components/chat/chat-roster';
-import type { ChatRosterProps } from '@/components/chat/chat-roster';
+import { BotsPage } from '@/components/bots/bots-page';
+import type { BotsPageProps } from '@/components/bots/bots-page';
 import { BACKEND_FILTER_SLOT_HEIGHT } from '@/components/ui/backend-filter-row';
 import type { PublicBot } from '@/lib/gateway/bots';
 
@@ -74,15 +78,15 @@ const hermes: PublicBot = { id: 'hermes-bot', displayName: 'Hermes Scout', routa
 const openCode: PublicBot = { id: 'opencode-bot', displayName: 'OpenCode Builder', routable: true, runtime: 'opencode', backendId: 'opencode' };
 
 /** One runtime on first paint: no chip row has resolved, so none is drawn. */
-const PENDING_ROWS: ChatRosterProps['rows'] = [{ kind: 'configurable' }, { kind: 'bot', bot: hermes }];
+const PENDING_ROWS: BotsPageProps['rows'] = [{ kind: 'configurable' }, { kind: 'bot', bot: hermes }];
 /** The second runtime arrives: the chip row is now drawn. */
-const RESOLVED_ROWS: ChatRosterProps['rows'] = [
+const RESOLVED_ROWS: BotsPageProps['rows'] = [
   { kind: 'configurable' },
   { kind: 'bot', bot: hermes },
   { kind: 'bot', bot: openCode },
 ];
 
-function baseProps(patch: Partial<ChatRosterProps> = {}): ChatRosterProps {
+function baseProps(patch: Partial<BotsPageProps> = {}): BotsPageProps {
   return {
     rows: PENDING_ROWS,
     connected: true,
@@ -93,9 +97,9 @@ function baseProps(patch: Partial<ChatRosterProps> = {}): ChatRosterProps {
   };
 }
 
-async function mount(props: ChatRosterProps) {
+async function mount(props: BotsPageProps) {
   let renderer!: ReactTestRenderer;
-  await act(async () => { renderer = create(createElement(ChatRoster, props)); });
+  await act(async () => { renderer = create(createElement(BotsPage, props)); });
   return renderer;
 }
 
@@ -117,7 +121,7 @@ function textValues(renderer: ReactTestRenderer): string[] {
   });
 }
 
-describe('ChatRoster backend chip reservation (VS-135)', () => {
+describe('BotsPage backend chip reservation (VS-135)', () => {
   test('the chip strip is reserved while no backend chip has resolved', async () => {
     const renderer = await mount(baseProps());
     // Nothing to press yet — but the space it will need is already held.
@@ -127,13 +131,22 @@ describe('ChatRoster backend chip reservation (VS-135)', () => {
     await act(async () => renderer.unmount());
   });
 
+  test('more chips than fit run off the side, never onto a second line', async () => {
+    const renderer = await mount(baseProps({ rows: RESOLVED_ROWS }));
+    const line = filterSlot(renderer).findByType(ScrollView);
+    expect(line.props.horizontal).toBe(true);
+    expect(line.findAllByType('Chip' as never)).toHaveLength(3);
+    expect(StyleSheet.flatten(line.props.contentContainerStyle).flexWrap).not.toBe('wrap');
+    await act(async () => renderer.unmount());
+  });
+
   test('a chip that resolves later fills the same box: no row moves', async () => {
     const renderer = await mount(baseProps());
     const pendingHeight = slotStyle(renderer).minHeight;
     const pendingRows = textValues(renderer);
 
     await act(async () => {
-      renderer.update(createElement(ChatRoster, baseProps({ rows: RESOLVED_ROWS })));
+      renderer.update(createElement(BotsPage, baseProps({ rows: RESOLVED_ROWS })));
     });
 
     // The chips arrived, inside the strip that was waiting for them…

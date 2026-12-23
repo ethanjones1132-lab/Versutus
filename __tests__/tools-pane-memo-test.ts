@@ -18,8 +18,8 @@ describe('tools pane memo', () => {
     // Every chat-screen tick that does not change `toolsets`, `loaded`,
     // `failed`, or `onRetry` would otherwise re-render this subtree; memo
     // stops it. The pane now matches the pattern already shipped on
-    // `ChatHeader` (chat-header.tsx:35,176), `ChatRoster`
-    // (chat-roster.tsx:320), and `SkillsPane` (skills-pane.tsx:81).
+    // `ChatHeader` (chat-header.tsx:35,176), `BotsPage`
+    // (bots-page.tsx), and `SkillsPane` (skills-pane.tsx:81).
     const src = readSource('src', 'components', 'chat', 'tools-pane.tsx');
     expect(src).toMatch(/import \{ memo, useState \} from 'react';/);
     expect(src).toMatch(/function ToolsPaneImpl\(/);

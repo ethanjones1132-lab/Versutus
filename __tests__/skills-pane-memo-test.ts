@@ -18,8 +18,8 @@ describe('skills pane memo', () => {
     // Every chat-screen tick that does not change `skills`, `loaded`,
     // `failed`, `onInvoke`, or `onRetry` would otherwise re-render this
     // subtree; memo stops it. The pane now matches the pattern already
-    // shipped on `ChatHeader` (chat-header.tsx:35,176) and `ChatRoster`
-    // (chat-roster.tsx:320).
+    // shipped on `ChatHeader` (chat-header.tsx:35,176) and `BotsPage`
+    // (bots-page.tsx).
     const src = readSource('src', 'components', 'chat', 'skills-pane.tsx');
     expect(src).toMatch(/import \{ memo, useState \} from 'react';/);
     expect(src).toMatch(/function SkillsPaneImpl\(/);

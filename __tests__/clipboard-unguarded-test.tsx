@@ -1,3 +1,4 @@
+jest.mock('@/components/bots/bot-detail-top', () => ({ BotDetailTop: () => null }));
 jest.mock('react-native-reanimated', () => {
   const { View, Text, ScrollView, Pressable } = require('react-native');
   const createAnimatedComponent = (component: unknown) => component;

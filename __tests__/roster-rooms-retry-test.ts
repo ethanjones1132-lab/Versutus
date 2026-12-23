@@ -5,12 +5,12 @@ const nodeFs = jest.requireActual('fs') as {
   readFileSync(path: string, encoding: string): string;
 };
 
-function readChatRosterSource(): string {
-  // chat-roster.tsx is CRLF on disk; normalize so the block regexes below do
+function readBotsPageSource(): string {
+  // bots-page.tsx is CRLF on disk; normalize so the block regexes below do
   // not depend on the file's line endings.
   return nodeFs
     .readFileSync(
-      [__dirname, '..', 'src', 'components', 'chat', 'chat-roster.tsx'].join(SEP),
+      [__dirname, '..', 'src', 'components', 'bots', 'bots-page.tsx'].join(SEP),
       'utf8',
     )
     .replace(/\r\n/g, '\n');
@@ -21,7 +21,7 @@ describe('roster rooms retry', () => {
     // A rooms-only failure (agents fine, rooms failed) left the operator with
     // a bare caption and pull-to-refresh as the only recourse. The header now
     // carries the same re-read gesture as a visible Retry button.
-    const src = readChatRosterSource();
+    const src = readBotsPageSource();
     const groupsBlock = src.match(/\{groupsError \? \([\s\S]*?\) : null\}/)?.[0];
     expect(groupsBlock).toBeDefined();
     expect(groupsBlock).toMatch(/{groupsError}/);
@@ -36,12 +36,12 @@ describe('roster rooms retry', () => {
     // connected), so gating on it is exactly "wired to onRefresh when
     // present" with no extra conditional — and no Retry renders without a
     // caption to retry.
-    const src = readChatRosterSource();
+    const src = readBotsPageSource();
     expect(src).toMatch(/\{groupsError && handleRefresh \? \(/);
   });
 
   test('the groupsError caption copy is unchanged', () => {
-    const src = readChatRosterSource();
+    const src = readBotsPageSource();
     const groupsBlock = src.match(/\{groupsError \? \([\s\S]*?\) : null\}/)?.[0];
     expect(groupsBlock).toBeDefined();
     expect(groupsBlock).toMatch(/variant="caption"/);
@@ -50,7 +50,7 @@ describe('roster rooms retry', () => {
   });
 
   test('the agents load-failed Retry is byte-identical', () => {
-    const src = readChatRosterSource();
+    const src = readBotsPageSource();
     const failed = src.match(/emptyView\.kind === 'load-failed'[\s\S]*?\) : null/)?.[0];
     expect(failed).toBeDefined();
     expect(failed).toMatch(/title="Couldn't load your Bots"/);
@@ -59,14 +59,14 @@ describe('roster rooms retry', () => {
   });
 
   test('a rooms blip still never triggers the agents empty state', () => {
-    const src = readChatRosterSource();
+    const src = readBotsPageSource();
     const emptyViewCall = src.match(/rosterEmptyView\(\{[\s\S]*?\}\);/)?.[0];
     expect(emptyViewCall).toBeDefined();
     expect(emptyViewCall).not.toMatch(/groupsError/);
   });
 
   test('pull-to-refresh still offers the same gesture on the list itself', () => {
-    const src = readChatRosterSource();
+    const src = readBotsPageSource();
     expect(src).toMatch(/refreshControl=\{/);
     expect(src).toMatch(/onRefresh=\{handleRefresh\}/);
   });

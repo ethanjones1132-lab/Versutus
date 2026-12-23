@@ -281,6 +281,7 @@ function reset(patch: Record<string, unknown> = {}): void {
     selectModel: jest.fn(),
     clearModelLock: jest.fn(),
     // The attach control is offered on the strength of this catalogue entry.
+    routineRead: { jobs: [], status: 'unreported' },
     modelCatalog: [{ id: 'vision-1', capabilities: ['image'] }] as unknown[],
     modelCatalogError: undefined,
     modelCatalogLoaded: false,

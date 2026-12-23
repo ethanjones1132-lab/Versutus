@@ -293,7 +293,7 @@ describe('a refused export handoff is never a silent no-op', () => {
       'routines: known?.routines ?? [],',
     );
     expect(screen).toContain(
-      'onExport={detailBot && handoffShareReady ? handleExportBot : undefined}',
+      'onExport={described && handoffShareReady ? handleExportBot : undefined}',
     );
     // Another Bot's skills or routines never leak into this one's packet.
     const chat = readSource(['src', 'components', 'chat', 'chat-screen.tsx']);

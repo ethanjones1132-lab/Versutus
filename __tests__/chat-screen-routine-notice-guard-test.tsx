@@ -230,6 +230,7 @@ function gatewayEnv(patch: Record<string, unknown> = {}): Record<string, unknown
     stopStreaming: jest.fn(),
     selectModel: jest.fn(),
     clearModelLock: jest.fn(),
+    routineRead: { jobs: [], status: 'unreported' },
     modelCatalog: [],
     modelCatalogError: undefined,
     modelCatalogLoaded: false,

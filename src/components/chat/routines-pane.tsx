@@ -68,7 +68,7 @@ function LockedDraftFields({
  *  `onTogglePause`, `onRetry`, or `onChanged` stops re-rendering this subtree
  *  (its `useState` hooks and the `<ListRow>` rows it maps from `jobs`). Matches
  *  the pattern already shipped on `ChatHeader` (chat-header.tsx:35,176),
- *  `ChatRoster` (chat-roster.tsx:320), `SkillsPane` (skills-pane.tsx:14,81)
+ *  `SkillsPane` (skills-pane.tsx:14,81)
  *  and `ToolsPane` (tools-pane.tsx:14,81). Holding this requires the parent
  *  to pass referentially-stable callbacks — see the `handleRoutine*`
  *  `useCallback`s in chat-screen.tsx.

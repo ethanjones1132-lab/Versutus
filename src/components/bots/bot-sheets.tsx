@@ -12,6 +12,9 @@ import { GroupRoomActionSheet } from '@/components/chat/group-room-action-sheet'
 import { NewAgentSheet } from '@/components/chat/new-agent-sheet';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
+import { fleetRoutineRead } from '@/lib/fleet/routine-read';
+import { resolveDefaultBot } from '@/lib/gateway/bot-home';
+import { saveDefaultBot, togglePin, useBotHome } from '@/lib/gateway/bot-home-store';
 import { botRuntimes, runtimeForBot } from '@/lib/gateway/bot-runtimes';
 import {
   applyBotSoulRead,
@@ -27,6 +30,7 @@ import { handoffShareAvailable, shareBotHandoff } from '@/lib/gateway/handoff-sh
 import { catalogueRows } from '@/lib/gateway/model-rows';
 import { scopeModelsToBackend } from '@/lib/gateway/model-selection';
 import { shareRefusalCopy } from '@/lib/gateway/transcript-export';
+import { nextRoutineLine } from '@/lib/routines/next-for-bot';
 
 type Handoff = Parameters<typeof shareBotHandoff>[0];
 
@@ -59,6 +63,7 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
     updateBot,
     hasBotManagement,
     botGroups,
+    routineRead,
   } = useGateway();
   const { bots, inventoryLoaded, refresh, refreshGroups, applyRoom } = useBotRoster();
   const [newAgentVisible, setNewAgentVisible] = useState(false);
@@ -68,6 +73,36 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
   const [editingBot, setEditingBot] = useState<PublicBot | null>(null);
   // Long-press target on the roster: which Bot's detail sheet is open.
   const [detailBot, setDetailBot] = useState<PublicBot | null>(null);
+  // The Bot last opened and when, so its sheet keeps its shape while it closes.
+  const [opened, setOpened] = useState<{ bot: PublicBot; at: number } | null>(null);
+  const described = detailBot ?? opened?.bot;
+  const gatewayId = activeGateway?.id;
+  const home = useBotHome(gatewayId);
+  const defaultId = resolveDefaultBot(home.defaultId, bots)?.id;
+  // Why the last default or pin did not hold, for the Bot it was asked about.
+  const [choice, setChoice] = useState<{ botId: string; notice: string } | null>(null);
+  const makeDefault = async (botId: string) => {
+    if (!gatewayId) return;
+    const kept = await saveDefaultBot(gatewayId, botId);
+    setChoice(kept ? null : { botId, notice: "This phone couldn't save your default Bot." });
+  };
+  const pinOrUnpin = async (botId: string) => {
+    if (!gatewayId) return;
+    const outcome = await togglePin(gatewayId, botId, bots.map((bot) => bot.id));
+    setChoice(
+      outcome === 'full'
+        ? { botId, notice: 'You can pin four Bots. Unpin one first.' }
+        : outcome === 'failed'
+          ? { botId, notice: "This phone couldn't save your pins." }
+          : null,
+    );
+  };
+  // Another Gate's routines, or ones never read, say nothing about this Bot.
+  const routines = fleetRoutineRead(routineRead, gatewayId);
+  const next =
+    opened && routines.status !== 'unreported'
+      ? nextRoutineLine(routines.jobs, opened.bot.id, opened.at)
+      : undefined;
   // The soul is read only when a Bot is actually opened - it is off the roster
   // payload on purpose (a soul can be long, the roster is re-read constantly).
   const [soulState, setSoulState] = useState<BotSoulState & { botId: string | null }>({
@@ -191,7 +226,11 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
         setNewGroupError(undefined);
         setNewGroupVisible(true);
       },
-      detail: setDetailBot,
+      detail(bot) {
+        setChoice(null);
+        setOpened({ bot, at: Date.now() });
+        setDetailBot(bot);
+      },
       groupDetail: setDetailGroup,
       look: setLookBot,
     }),
@@ -297,40 +336,46 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
         }}
         onRetry={handleSoulRetry}
         onMessage={
-          detailBot
+          described
             ? () => {
                 // Same path as tapping the roster row itself; the detail sheet
                 // closes first so the chat owns the stage, and an open that
                 // lands neither way falls back to the roster exactly like a row
                 // tap does.
-                const id = detailBot.id;
+                const id = described.id;
                 setDetailBot(null);
                 onOpenBot(id);
               }
             : undefined
         }
         onEdit={
-          detailBot && hasBotManagement
+          described && hasBotManagement
             ? () => {
                 // Same prefill path as the overflow menu's Edit agent — one form,
                 // two doors. The detail sheet closes so the form owns the stage.
                 setNewAgentError(undefined);
-                setEditingBot(detailBot);
+                setEditingBot(described);
                 setNewAgentVisible(true);
                 setDetailBot(null);
               }
             : undefined
         }
-        onExport={detailBot && handoffShareReady ? handleExportBot : undefined}
+        onExport={described && handoffShareReady ? handleExportBot : undefined}
         onChangeLook={
-          detailBot
+          described
             ? () => {
                 // The detail sheet closes so the studio owns the stage.
-                setLookBot({ id: detailBot.id, name: detailBot.displayName });
+                setLookBot({ id: described.id, name: described.displayName });
                 setDetailBot(null);
               }
             : undefined
         }
+        isDefault={described?.id === defaultId}
+        onMakeDefault={described && gatewayId ? () => void makeDefault(described.id) : undefined}
+        pinned={described ? home.pins.includes(described.id) : false}
+        onTogglePin={described && gatewayId ? () => void pinOrUnpin(described.id) : undefined}
+        next={next}
+        choiceNotice={choice && choice.botId === described?.id ? choice.notice : undefined}
         exportNotice={handoffShareNotice}
         onDismissExportNotice={() => setHandoffShareNotice(undefined)}
       />

@@ -1,9 +1,14 @@
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ChatRoster, type ChatRosterProps } from '@/components/chat/chat-roster';
+import { BotsPage, type BotsPageProps } from '@/components/bots/bots-page';
 import { EmptyState } from '@/components/ui';
 
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('@/components/bots/default-bot-card', () => ({ DefaultBotCard: 'DefaultBotCard' }));
+jest.mock('@/components/bots/bot-card', () => ({ BotCard: 'BotCard', NewBotCard: 'NewBotCard' }));
 jest.mock('@/constants/tokens', () => ({
   Radius: { sm: 4, md: 8, lg: 12, pill: 999 },
   Spacing: { one: 4, two: 8, three: 12, four: 16, five: 20 },
@@ -46,13 +51,13 @@ jest.mock('@/components/ui', () => ({
 }));
 jest.mock('@/lib/haptics', () => ({ haptics: { impact: jest.fn() } }));
 
-const NAVIGATION_ROW: ChatRosterProps['rows'][number] = { kind: 'configurable' };
+const NAVIGATION_ROW: BotsPageProps['rows'][number] = { kind: 'configurable' };
 
-async function mount(props: Partial<ChatRosterProps>) {
+async function mount(props: Partial<BotsPageProps>) {
   let renderer!: ReactTestRenderer;
   await act(async () => {
     renderer = create(
-      createElement(ChatRoster, {
+      createElement(BotsPage, {
         rows: [NAVIGATION_ROW],
         connected: false,
         onSelectConfigurable: jest.fn(),
@@ -118,7 +123,7 @@ function readSource(...parts: string[]): string {
 describe('the waiting verdict is wired to the connection, not to luck', () => {
   test('the Bots screen hands the roster the same status gate the read itself uses', () => {
     const src = readSource('src', 'app', '(tabs)', 'bots.tsx');
-    const roster = src.match(/<ChatRoster[\s\S]*?\n      \/>/)?.[0];
+    const roster = src.match(/<BotsPage[\s\S]*?\n +\/>/)?.[0];
     expect(roster).toBeDefined();
     expect(src).toContain("const connected = status === 'connected';");
     expect(roster).toMatch(/connected=\{connected\}/);
@@ -128,7 +133,7 @@ describe('the waiting verdict is wired to the connection, not to luck', () => {
   });
 
   test('the roster feeds that verdict into the empty-state decision', () => {
-    const src = readSource('src', 'components', 'chat', 'chat-roster.tsx');
+    const src = readSource('src', 'components', 'bots', 'bots-page.tsx');
     const call = src.match(/rosterEmptyView\(\{[\s\S]*?\}\);/)?.[0];
     expect(call).toBeDefined();
     expect(call).toMatch(/connected,/);

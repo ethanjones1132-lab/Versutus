@@ -14,7 +14,7 @@ function readSource(rel: string[]): string {
 const readChatScreen = () => readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
 const readChatHeader = () => readSource(['src', 'components', 'chat', 'chat-header.tsx']);
 const readOverflow = () => readSource(['src', 'components', 'chat', 'chat-overflow-sheet.tsx']);
-const readChatRoster = () => readSource(['src', 'components', 'chat', 'chat-roster.tsx']);
+const readBotsPage = () => readSource(['src', 'components', 'bots', 'bots-page.tsx']);
 const readEmpty = () => readSource(['src', 'components', 'chat', 'chat-empty-state.tsx']);
 const readEmptyIos = () => readSource(['src', 'components', 'chat', 'chat-empty-state.ios.tsx']);
 const readActivity = () => readSource(['src', 'app', '(tabs)', 'activity.tsx']);
@@ -39,9 +39,9 @@ describe('Every high-value action is ≤3 taps from the Chat root', () => {
   });
 
   test('Bot Chat opens from a row on the Bots tab — two taps', () => {
-    const roster = readChatRoster();
+    const roster = readBotsPage();
     expect(roster).toContain('onPress={onSelectConfigurable}');
-    expect(roster).toContain('onPress={rosterBotTap(row.bot, {');
+    expect(roster).toContain('onOpen={onSelectBot}');
     const bots = readSource(['src', 'app', '(tabs)', 'bots.tsx']);
     expect(bots).toContain('onSelectBot={(bot) => openBotChat(bot.id)}');
     expect(bots).toContain('onSelectConfigurable={openDirect}');
