@@ -189,3 +189,46 @@ describe('activity feed parsing and folds', () => {
     expect(readFailureKind(new Error('unexpected'))).toBe('failed');
   });
 });
+
+describe('a half-read feed keeps what it knew', () => {
+  const at = (hour: number) => new Date(Date.UTC(2026, 10, 10, hour)).toISOString();
+  const cover = (id: string, status: ActivityCoverage['status']): ActivityCoverage => ({ id, label: id, status });
+  const item = (id: string, backendId: string, patch = {}) => ({
+    id, backendId, kind: 'session' as const, startedAt: at(9), status: 'active', title: id, metrics: {}, ...patch,
+  });
+  const routine = (id: string, backendId: string, patch = {}) => ({ id, backendId, name: id, paused: false, ...patch });
+  const activity = (backends: ActivityCoverage[], items: ReturnType<typeof item>[], since = at(0), generatedAt = at(10)) =>
+    ({ since, generatedAt, backends, items });
+  const routines = (backends: ActivityCoverage[], list: ReturnType<typeof routine>[]) =>
+    ({ generatedAt: at(10), backends, routines: list });
+  const read = <F,>(feed: F) => ({ ok: true as const, feed });
+  const whole = [cover('a', 'complete'), cover('b', 'complete'), cover('c', 'complete')];
+
+  it('keeps routines of a backend not read whole, and only those', () => {
+    const before = applyRoutineFeedRead(EMPTY_ROUTINE_FEED_STATE, read(routines(whole, [
+      routine('1', 'a', { scopeBotId: 'x' }), routine('1', 'a', { scopeBotId: 'y' }), routine('2', 'b'), routine('3', 'c'),
+    ])));
+    const after = applyRoutineFeedRead(before, read(routines(
+      [cover('a', 'partial'), cover('b', 'complete')],
+      [routine('1', 'a', { scopeBotId: 'x', name: 'renamed' })],
+    )));
+    expect(after.feed!.routines.map((row) => [row.backendId, row.scopeBotId, row.name])).toEqual([
+      ['a', 'x', 'renamed'],
+      ['a', 'y', '1'],
+    ]);
+  });
+
+  it('keeps items, marked with when they were last read, and drops those older than since', () => {
+    const before = applyActivityRead(EMPTY_ACTIVITY_STATE, read(activity(whole, [
+      item('old', 'a', { startedAt: at(1) }),
+      item('long', 'a', { startedAt: at(1), lastActiveAt: at(9) }),
+      item('gone', 'b'),
+    ])));
+    const gap = [cover('a', 'failed'), cover('b', 'complete')];
+    const once = applyActivityRead(before, read(activity(gap, [], at(8), at(11))));
+    const twice = applyActivityRead(once, read(activity(gap, [], at(8), at(12))));
+    expect(twice.feed!.items.map((row) => [row.id, row.seenAt])).toEqual([['long', Date.parse(at(10))]]);
+    const back = applyActivityRead(twice, read(activity(whole, [item('long', 'a')], at(8), at(13))));
+    expect(back.feed!.items).toEqual([item('long', 'a')]);
+  });
+});

@@ -77,12 +77,18 @@ export const UNTITLED_SESSION = 'Session';
 export const untitledName = (who: string | undefined) => (who ? `${who} chat` : 'Untitled chat');
 
 /** One sentence for everything that could not be read, or nothing. */
-export function gapLine(backends: readonly ActivityCoverage[]): string | undefined {
+export function gapLine(
+  backends: readonly ActivityCoverage[],
+  noun: 'work' | 'routines' = 'work',
+): string | undefined {
   const names = backendNames(backends);
-  const gaps = backends.filter((backend) => backend.status !== 'complete');
+  // A backend with no routines at all is not missing any.
+  const gaps = backends.filter(
+    (backend) => backend.status !== 'complete' && !(noun === 'routines' && backend.status === 'unavailable'),
+  );
   if (!gaps.length) return undefined;
   const said = gaps.map((backend) => names.get(backend.id)!);
   const last = said.pop()!;
   const list = said.length ? `${said.join(', ')} and ${last}` : last;
-  return `${gaps.some((backend) => backend.status === 'partial') ? `Some ${list}` : list} work could not be read.`;
+  return `${gaps.some((backend) => backend.status === 'partial') ? `Some ${list}` : list} ${noun} could not be read.`;
 }

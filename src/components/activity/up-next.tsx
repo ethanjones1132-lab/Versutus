@@ -9,18 +9,15 @@ import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useTokens } from '@/hooks/use-tokens';
 import type { RoutineState } from '@/hooks/use-activity-day';
-import type { BackendBook } from '@/lib/activity/backends';
+import { gapLine, type BackendBook } from '@/lib/activity/backends';
 import { clockTime } from '@/lib/activity/day-spans';
-import type { RoutineEntry, RoutineFeed } from '@/lib/gateway/activity-feed';
+import { routineIdentity, type RoutineEntry, type RoutineFeed } from '@/lib/gateway/activity-feed';
 import { haptics } from '@/lib/haptics';
 
 const SHOWN = 4;
 
 /** What a flipped switch shows until the next read. */
 type Flip = { feed?: RoutineFeed; paused: boolean; busy: boolean; error?: string };
-
-const identity = (routine: RoutineEntry) =>
-  JSON.stringify([routine.backendId, routine.scopeBotId ?? null, routine.id]);
 
 function nextAt(routine: RoutineEntry): number {
   return routine.nextRunAt ? Date.parse(routine.nextRunAt) : NaN;
@@ -71,7 +68,7 @@ export function UpNext({
   if (!feed && !failed) return null;
 
   const flip = async (routine: RoutineEntry, was: boolean, paused: boolean) => {
-    const id = identity(routine);
+    const id = routineIdentity(routine);
     if (busy.current.has(id)) return;
     busy.current.add(id);
     const set = (next: Omit<Flip, 'feed'>) => setFlips((all) => ({ ...all, [id]: { feed, ...next } }));
@@ -87,7 +84,9 @@ export function UpNext({
   };
 
   const total = feed?.routines.length ?? 0;
-  const allLabel = feed && total === 0 ? 'Set up a routine' : 'All routines';
+  // With none to show and some unread, nothing says there are none.
+  const gap = feed && total === 0 ? gapLine(feed.backends, 'routines') : undefined;
+  const allLabel = feed && total === 0 && !gap ? 'Set up a routine' : 'All routines';
 
   return (
     <View style={styles.block}>
@@ -95,8 +94,9 @@ export function UpNext({
       {failed ? (
         <Text variant="caption" color="tertiary" style={styles.note}>Routines could not be read.</Text>
       ) : null}
+      {gap ? <Text variant="caption" color="tertiary" style={styles.note}>{gap}</Text> : null}
       {upNext(feed?.routines ?? []).map((routine) => {
-        const id = identity(routine);
+        const id = routineIdentity(routine);
         const held = flips[id];
         const own = held && (held.busy || held.feed === feed) ? held : undefined;
         const paused = own ? own.paused : routine.paused;

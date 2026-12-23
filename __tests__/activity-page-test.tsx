@@ -95,7 +95,7 @@ const activity = (items: ActivityItem[] = [], patch: Partial<ActivityFeed> = {})
   items,
   ...patch,
 });
-const routines = (list: RoutineEntry[] = [], backends = coverage): RoutineFeed => ({
+const routines = (list: RoutineEntry[] = [], backends: RoutineFeed['backends'] = coverage): RoutineFeed => ({
   generatedAt: iso(now),
   backends,
   routines: list,
@@ -788,4 +788,39 @@ test('dragging the page holds the stage light still, and keeps its own handlers'
   await act(async () => scroll().props.onScrollEndDrag());
   await flush(120);
   expect(getStageSignals().moving).toBe(false);
+});
+
+describe('a half-read day', () => {
+  const half = [{ id: 'h', label: 'Hermes', status: 'partial' as const }];
+  const mine = [
+    { id: 'writer', displayName: 'Writer', routable: true, backendId: 'h' },
+    { id: 'coder', displayName: 'Coder', routable: true, backendId: 'other' },
+  ];
+  let kept: typeof mockBots;
+  beforeEach(() => {
+    kept = mockBots.splice(0, mockBots.length, ...mine);
+  });
+  afterEach(() => {
+    mockBots.splice(0, mockBots.length, ...kept);
+  });
+  const said = (text: string) => texts().filter((line) => line === text).length;
+
+  test('offers no set-up, says the gap once in place of All quiet, and counts no unread Bot as quiet', async () => {
+    mockGateway.activityFeed.readActivity.mockResolvedValue(activity([], { backends: half }));
+    mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([], half));
+    await draw();
+    expect(texts()).not.toContain('Set up a routine');
+    expect(texts()).toContain('All routines');
+    expect(said('Some Hermes routines could not be read.')).toBe(1);
+    expect(said('Some Hermes work could not be read.')).toBe(1);
+    expect(texts()).not.toContain('All quiet');
+    expect(texts()).toContain('1 Bot was quiet');
+  });
+
+  test('says nothing of quiet Bots when every one of them went unread', async () => {
+    mockBots[1] = { ...mine[1], backendId: 'h' } as (typeof mockBots)[number];
+    mockGateway.activityFeed.readActivity.mockResolvedValue(activity([], { backends: half }));
+    await draw();
+    expect(texts().join(' ')).not.toContain('quiet');
+  });
 });

@@ -317,3 +317,8 @@ test('a chat nothing was ever said in draws no dot', () => {
   }).map((mark) => mark.id);
   expect(ids.sort()).toEqual(['session:counted', 'session:named', 'session:used']);
 });
+
+test('a run kept from before a half-read is drawn only as far as it was last seen', () => {
+  const [mark] = fold({ items: [runItem({ status: 'running', finishedAt: undefined, seenAt: now - 10 * MIN })] });
+  expect(mark).toMatchObject({ live: false, lastSeen: true, to: now - 10 * MIN });
+});

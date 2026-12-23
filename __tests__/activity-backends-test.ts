@@ -47,3 +47,10 @@ test('gaps are one sentence, without the word backend', () => {
 test('a time never splits from its AM or PM', () => {
   expect(clockTime(new Date(2026, 11, 23, 11, 13).getTime())).toBe('11:13\u00a0AM');
 });
+
+it('says which routines could not be read, and counts no backend that has none', () => {
+  const line = (...list: ReturnType<typeof backend>[]) => gapLine(list, 'routines');
+  expect(line(backend('hermes-local', 'Hermes', 'partial'))).toBe('Some Hermes routines could not be read.');
+  expect(line(backend('hermes-local', 'Hermes', 'failed'))).toBe('Hermes routines could not be read.');
+  expect(line(backend('codex', 'Codex', 'unavailable'))).toBeUndefined();
+});

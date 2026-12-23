@@ -116,6 +116,7 @@ export function FinishedList({
   book,
   onOpenRun,
   onOpenSession,
+  gapsSaid,
 }: {
   runs: ActivityRun[];
   activity: ActivityState;
@@ -126,6 +127,8 @@ export function FinishedList({
   book: BackendBook;
   onOpenRun: (runId: string) => void;
   onOpenSession: (target: SessionTarget) => void;
+  /** The page already says what could not be read. */
+  gapsSaid?: boolean;
 }) {
   const { selectedBotId, openBot, sendChatInput } = useGateway();
   const [count, setCount] = useState(FIRST);
@@ -169,7 +172,7 @@ export function FinishedList({
     }
   };
 
-  const gaps = gapLine(backends);
+  const gaps = gapsSaid ? undefined : gapLine(backends);
   const notices = gaps ? [{ key: 'gaps', text: gaps }] : [];
   if (feed?.truncated?.window) notices.push({ key: 'window', text: 'Showing the last 7 days.' });
   if (feed?.truncated?.items) notices.push({ key: 'items', text: 'Showing the newest 500 entries.' });

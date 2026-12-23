@@ -34,6 +34,8 @@ export type ActivityItem = {
   status: string;
   title: string;
   metrics: ActivityMetrics;
+  /** Kept from an earlier read because its backend could not be read whole: when that was. */
+  seenAt?: number;
 };
 
 export type ActivityFeed = {
@@ -272,6 +274,33 @@ export function readFailureKind(error: unknown): 'unsupported' | 'unauthorized' 
   return 'failed';
 }
 
+/** One routine across homes: each numbers its own jobs. */
+export const routineIdentity = (routine: RoutineEntry) =>
+  JSON.stringify([routine.backendId, routine.scopeBotId ?? null, routine.id]);
+
+/**
+ * A backend not read whole says nothing about what it left out, so those rows
+ * stay as they were. A fresh row beats a held one; a backend no longer listed
+ * keeps nothing (roster-gaps.ts does the same for Bots).
+ */
+function keepUnread<T extends { backendId: string }>(
+  fresh: T[],
+  held: readonly T[],
+  backends: readonly ActivityCoverage[],
+  identity: (row: T) => string,
+): T[] {
+  const unread = new Set(backends.filter((backend) => backend.status !== 'complete').map((backend) => backend.id));
+  const have = new Set(fresh.map(identity));
+  const kept = held.filter((row) => unread.has(row.backendId) && !have.has(identity(row)));
+  return kept.length ? [...fresh, ...kept] : fresh;
+}
+
+const itemIdentity = (item: ActivityItem) => JSON.stringify([item.backendId, item.kind, item.id]);
+
+/** The last moment an item is known to have been anything. */
+const latestOf = (item: ActivityItem) =>
+  Math.max(...[item.startedAt, item.lastActiveAt, item.finishedAt].map((value) => Date.parse(value ?? '') || 0));
+
 export type ActivityState = {
   feed?: ActivityFeed;
   loaded: boolean;
@@ -289,8 +318,13 @@ export function applyActivityRead(
 ): ActivityState {
   if (read.ok) {
     const generatedAt = Date.parse(read.feed.generatedAt);
+    const since = Date.parse(read.feed.since);
+    const held = (previous.feed?.items ?? [])
+      .filter((item) => !(latestOf(item) < since))
+      .map((item) => ({ ...item, seenAt: item.seenAt ?? previous.updatedAt }));
+    const items = keepUnread(read.feed.items, held, read.feed.backends, itemIdentity);
     return {
-      feed: read.feed,
+      feed: items === read.feed.items ? read.feed : { ...read.feed, items },
       loaded: true,
       failed: false,
       updatedAt: Number.isFinite(generatedAt) ? generatedAt : (now ?? Date.now()),
@@ -325,8 +359,14 @@ export function applyRoutineFeedRead(
 ): RoutineFeedState {
   if (read.ok) {
     const generatedAt = Date.parse(read.feed.generatedAt);
+    const routines = keepUnread(
+      read.feed.routines,
+      previous.feed?.routines ?? [],
+      read.feed.backends,
+      routineIdentity,
+    );
     return {
-      feed: read.feed,
+      feed: routines === read.feed.routines ? read.feed : { ...read.feed, routines },
       loaded: true,
       failed: false,
       updatedAt: Number.isFinite(generatedAt) ? generatedAt : (now ?? Date.now()),

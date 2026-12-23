@@ -95,8 +95,8 @@ export function foldDay(input: {
   away?: { turns?: number; runs?: number; items?: number };
 }): DayMark[] {
   const { now, items, away } = input;
-  const seenAs = (live: boolean, end: number | undefined, seen: number | undefined) =>
-    away && live ? { live: false, end: seen, lastSeen: true as const } : { live, end };
+  const seenAs = (live: boolean, end: number | undefined, seen: number | undefined, held?: number) =>
+    (away || held !== undefined) && live ? { live: false, end: held ?? seen, lastSeen: true as const } : { live, end };
   const first = input.since ?? now - DAY_WINDOW.backMs;
   const last = now + DAY_WINDOW.aheadMs;
   const marks = new Map<string, DayMark>();
@@ -179,10 +179,12 @@ export function foldDay(input: {
       botId: item.botId,
       backendId: item.backendId,
       start: stamp(item.startedAt),
+      // One kept from an earlier read is only known as far as that read.
       ...seenAs(
         !item.finishedAt && LIVE_ITEM_STATES.includes(item.status.toLowerCase()),
         item.finishedAt ? stamp(item.finishedAt) : undefined,
         away?.items,
+        item.seenAt,
       ),
     });
   }

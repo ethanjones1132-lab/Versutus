@@ -13,12 +13,13 @@ import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import type { useActivityDay } from '@/hooks/use-activity-day';
 import { useNow } from '@/hooks/use-now';
-import { backendBook, UNTITLED_SESSION, untitledName } from '@/lib/activity/backends';
+import { backendBook, backendName, gapLine, UNTITLED_SESSION, untitledName } from '@/lib/activity/backends';
 import { foldDay, withFeedBots, type DayMark } from '@/lib/activity/day-spans';
 import { runIsInFlight } from '@/lib/activity/run-partition';
 import { activitySummary } from '@/lib/activity/summary';
 import { resolveDefaultBot } from '@/lib/gateway/bot-home';
 import { useBotHome } from '@/lib/gateway/bot-home-store';
+import { botRuntimeFamily } from '@/lib/gateway/bots';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import type { TurnMeta } from '@/lib/gateway/turns';
 import { awayLine } from '@/lib/home/greeting';
@@ -103,12 +104,25 @@ export function ActivityPage({
   const busy = working.filter((run) => run.status === 'running').length + liveTurns.length;
   // Quiet is only known once the turns and the feed have both answered.
   const unread = !day.turnsRead || (!day.activity.loaded && !day.activity.failed);
+  // A day with a part unread cannot be called quiet.
+  const gap = feed ? gapLine(feed.backends) : undefined;
+  const counted = activitySummary(waiting, busy);
+  const gapInSummary = !noGateway && connected && !unread && !waiting && !busy && !!gap;
+  const unreadBackends = (feed?.backends ?? []).filter((backend) => backend.status !== 'complete');
+  const wentUnread = (bot: (typeof bots)[number]) =>
+    bot.backendId
+      ? unreadBackends.some((backend) => backend.id === bot.backendId)
+      : // A Gate with one runtime names no backend on its Bots: they are Hermes.
+        botRuntimeFamily(bot.runtime) === 'hermes' &&
+        unreadBackends.some((backend) => backendName(backend.label, backend.id) === 'Hermes');
   const summary = noGateway
     ? 'No gateway yet.'
     : connected
       ? !waiting && !busy && unread
         ? 'Reading the day…'
-        : activitySummary(waiting, busy)
+        : gapInSummary
+          ? gap
+          : counted
       : nothingRead
         ? why
         : `${why} Showing what this phone last saw.`;
@@ -179,6 +193,7 @@ export function ActivityPage({
           marks={fold.marks}
           todayMarks={fold.todayMarks}
           bots={bots}
+          wentUnread={wentUnread}
           defaultBotId={resolveDefaultBot(defaultId, bots)?.id}
           backends={backends}
           focused={focused}
@@ -214,6 +229,7 @@ export function ActivityPage({
         book={book}
         onOpenRun={onOpenRun}
         onOpenSession={onOpenSession}
+        gapsSaid={gapInSummary}
       />
     </View>
   );

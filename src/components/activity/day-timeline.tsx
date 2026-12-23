@@ -49,6 +49,7 @@ type Props = {
   marks: DayMark[];
   todayMarks: DayMark[];
   bots: PublicBot[];
+  wentUnread?: (bot: PublicBot) => boolean;
   defaultBotId?: string;
   backends: { id: string; label: string }[];
   focused: boolean;
@@ -278,7 +279,8 @@ export function DayTimeline(props: Props) {
   );
   const picked = marks.find((mark) => mark.id === pickedId);
   const pickedLane = picked && lanes.find((lane) => lane.key === picked.lane);
-  const quiet = bots.filter((bot) => !lanes.some((lane) => lane.botId === bot.id));
+  // A Bot whose backend went unread was not seen to be quiet.
+  const quiet = bots.filter((bot) => !lanes.some((lane) => lane.botId === bot.id) && !props.wentUnread?.(bot));
   const minutes = [...new Set(todayMarks.map((mark) => mark.lane))].reduce(
     (total, lane) => total + minutesToday(todayMarks, lane, now),
     0,
