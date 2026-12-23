@@ -813,6 +813,9 @@ function grantHasScope(scopes, scope) {
  */
 const DEVICE_ACT_SCOPES = [
   { method: 'GET', path: /^\/v1\/terminal\/stream$/, scope: 'terminal:use', action: 'open a shell' },
+  // A shell that waits is still a shell: finding and ending one ask the same.
+  { method: 'GET', path: /^\/v1\/terminal\/sessions$/, scope: 'terminal:use', action: 'open a shell' },
+  { method: 'POST', path: /^\/v1\/terminal\/close$/, scope: 'terminal:use', action: 'open a shell' },
   // Files in the agents' folders: a phone that may open a shell can already
   // read and write them, so the same grant covers it (workspace-files.mjs).
   { method: 'GET', path: /^\/v1\/files\/(?:roots|list|read)$/, scope: 'terminal:use', action: 'open a shell' },
@@ -2209,6 +2212,19 @@ export async function createGate(config = {}) {
   let livePtySessions = injectedPtySessions ?? null;
   /** The session for an id, whichever kind it is. */
   const anyTerminalSession = (sid) => terminalSessions.get(sid) ?? livePtySessions?.get(sid) ?? null;
+  /** A real terminal the caller owns; another caller's reads as missing. */
+  const ownPtyShell = (sid, callerId) => {
+    const session = livePtySessions?.get(sid) ?? null;
+    return session && (session.owner === null || session.owner === callerId) ? session : null;
+  };
+  // Which response each real terminal is being sent to, by sid. A shell can be
+  // taken over, so a closing stream has to know whether the shell is still its.
+  const ptyStreams = new Map();
+  const endPtyStream = (sid) => {
+    const stream = ptyStreams.get(sid);
+    ptyStreams.delete(sid);
+    stream?.end();
+  };
   // Open SSE responses, tracked so shutdown can end them. `server.close()`
   // waits for in-flight connections, and a terminal stream never finishes on
   // its own — without this a Gate with the Shell tab open cannot shut down.
@@ -2651,7 +2667,13 @@ export async function createGate(config = {}) {
       listDevices: () => deviceTokens.list(),
       revokeDevice: async (deviceId) => {
         const revoked = await deviceTokens.revoke(deviceId);
-        if (revoked) await pushTokens.remove(deviceId);
+        if (revoked) {
+          // A waiting shell would otherwise run on for a phone that is no
+          // longer allowed one, and an attached one would keep being sent to.
+          for (const { sid } of livePtySessions?.list(deviceId) ?? []) endPtyStream(sid);
+          livePtySessions?.closeFor(deviceId);
+          await pushTokens.remove(deviceId);
+        }
         return revoked;
       },
       // The scopes whose Gate-held lists contain an id, and where a confirmed
@@ -3132,6 +3154,8 @@ export async function createGate(config = {}) {
         (pathname === '/v1/terminal/stream' && method === 'GET') ||
         (pathname === '/v1/terminal/input' && method === 'POST') ||
         (pathname === '/v1/terminal/resize' && method === 'POST') ||
+        (pathname === '/v1/terminal/sessions' && method === 'GET') ||
+        (pathname === '/v1/terminal/close' && method === 'POST') ||
         (/^\/v1\/files\/(?:roots|list|read)$/.test(pathname) && method === 'GET') ||
         (pathname === '/v1/files/write' && method === 'PUT') ||
         (pathname === '/v1/terminal/history' && method === 'GET') ||
@@ -4147,8 +4171,9 @@ export async function createGate(config = {}) {
         return;
       }
 
-      // Shell. The stream is the session: SSE out, POST in. Line mode has no
-      // size; a real terminal (mode=pty) takes /resize and /history.
+      // Shell: SSE out, POST in. Line mode has no size; a real terminal
+      // (mode=pty) takes /resize and /history, and with wait=1 outlives its
+      // stream: &sid= joins it again, /sessions lists and /close ends it.
       if (pathname === '/v1/terminal/stream' && method === 'GET') {
         // A shell runs a process on the host, so the scope check above has
         // already refused a grant paired without `terminal:use`.
@@ -4167,21 +4192,46 @@ export async function createGate(config = {}) {
         const wantsPty = url.searchParams.get('mode') === 'pty';
         const pty = wantsPty ? await ptySessions() : null;
         if (pty) livePtySessions = pty;
+        // The phone may have gone while the terminal packages loaded. Its
+        // close has already fired, so nothing would ever let the shell go.
+        if (res.destroyed) return;
+        // Only a phone that asks gets waiting: closing the stream is how an
+        // older app ends its shell.
+        const waiting = wantsPty && url.searchParams.get('wait') === '1';
+        const joinSid = waiting ? url.searchParams.get('sid') : null;
+        const screen = {
+          onFrame: (frame) => send('screen', JSON.stringify(frame)),
+          onExit: (code) => { send('exit', JSON.stringify({ code })); res.end(); },
+        };
+        const cols = url.searchParams.get('cols');
+        const rows = url.searchParams.get('rows');
         try {
-          session = pty
-            ? pty.open({
-              owner: callerId,
-              cols: url.searchParams.get('cols'),
-              rows: url.searchParams.get('rows'),
-              onFrame: (frame) => send('screen', JSON.stringify(frame)),
-              onExit: (code) => { send('exit', JSON.stringify({ code })); res.end(); },
-            })
-            : terminalSessions.open({
-              owner: callerId,
-              onChunk: (text) => send(null, Buffer.from(text, 'utf8').toString('base64')),
-              onExit: (code) => { send('exit', JSON.stringify({ code })); res.end(); },
-              onError: (message) => { send('error', JSON.stringify({ error: message })); res.end(); },
-            });
+          if (joinSid) {
+            session = ownPtyShell(joinSid, callerId);
+            if (!session) {
+              send('session', JSON.stringify({ error: `unknown terminal session "${joinSid}"`, code: 'unknown_session' }));
+              res.end();
+              return;
+            }
+            if (cols || rows) session.resize(cols ?? session.cols, rows ?? session.rows);
+            // The newest stream wins. The older one is only told and ended,
+            // never waited on: it may be half open and never drain.
+            const older = ptyStreams.get(session.sid);
+            if (older) {
+              older.write('event: detached\ndata: {}\n\n');
+              endPtyStream(session.sid);
+            }
+            session.attach(screen);
+          } else {
+            session = pty
+              ? pty.open({ owner: callerId, cols, rows, ...screen })
+              : terminalSessions.open({
+                owner: callerId,
+                onChunk: (text) => send(null, Buffer.from(text, 'utf8').toString('base64')),
+                onExit: screen.onExit,
+                onError: (message) => { send('error', JSON.stringify({ error: message })); res.end(); },
+              });
+          }
         } catch (error) {
           // The client reads an `error` field on the session event as a failed
           // open, so a refusal arrives as a message rather than a dead stream.
@@ -4195,16 +4245,24 @@ export async function createGate(config = {}) {
           // event it always got.
           : { sid: session.sid, ...(wantsPty ? { mode: 'line', reason: 'pty_unavailable' } : {}) }));
         terminalStreams.add(res);
+        if (pty) ptyStreams.set(session.sid, res);
         // TCP keepalive is what finds a half-open socket that never FINs
         // (locked phone, dropped Tailscale) — Node's HTTP server has no idle
         // timeout of its own, and our SSE keepalive writes are too small to
         // fill the buffer on their own.
         req.socket?.setKeepAlive?.(true, keepaliveIntervalMs ?? KEEPALIVE_MS);
-        // The stream owns the session's lifetime: a phone that drops off wifi
-        // must not leave a shell running on the host forever.
+        // A phone that drops off wifi must not leave a shell running on the
+        // host forever: it ends with its stream, or, for a phone that asked,
+        // waits a limited time to be joined again.
         res.on('close', () => {
           terminalStreams.delete(res);
-          session.close();
+          if (pty) {
+            // A shell that another stream has since taken is not this one's.
+            if (ptyStreams.get(session.sid) !== res) return;
+            ptyStreams.delete(session.sid);
+          }
+          if (waiting && pty) session.detach();
+          else session.close();
         });
         return;
       }
@@ -4212,10 +4270,10 @@ export async function createGate(config = {}) {
       if ((pathname === '/v1/terminal/resize' && method === 'POST') || (pathname === '/v1/terminal/history' && method === 'GET')) {
         const body = method === 'POST' ? ((await readJsonBody(req, { maxBytes: AUTH_MAX_BODY_BYTES })) ?? {}) : {};
         const sid = method === 'POST' ? body.sid : url.searchParams.get('sid');
-        const session = livePtySessions?.get(sid) ?? null;
         // Line-mode shells have no size or scrollback, and a session the
         // caller does not own reads as missing, as for input.
-        if (!session || (session.owner !== null && session.owner !== callerId)) {
+        const session = ownPtyShell(sid, callerId);
+        if (!session) {
           res.writeHead(404, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: `unknown terminal session "${sid ?? ''}"`, code: 'unknown_session' } }));
           return;
@@ -4233,6 +4291,27 @@ export async function createGate(config = {}) {
           res.writeHead(404, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: `unknown terminal session "${sid ?? ''}"`, code: 'unknown_session' } }));
         }
+        return;
+      }
+
+      if (pathname === '/v1/terminal/sessions' && method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ sessions: livePtySessions?.list(callerId) ?? [] }));
+        return;
+      }
+
+      if (pathname === '/v1/terminal/close' && method === 'POST') {
+        const body = (await readJsonBody(req, { maxBytes: AUTH_MAX_BODY_BYTES })) ?? {};
+        const session = ownPtyShell(body.sid, callerId);
+        if (!session) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: `unknown terminal session "${body.sid ?? ''}"`, code: 'unknown_session' } }));
+          return;
+        }
+        endPtyStream(session.sid);
+        session.close();
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
         return;
       }
 

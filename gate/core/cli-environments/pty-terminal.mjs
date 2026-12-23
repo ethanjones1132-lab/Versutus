@@ -24,6 +24,8 @@ export const MAX_ROWS = 200;
 /** Rows kept above the screen for the phone to scroll back through. */
 export const SCROLLBACK = 2000;
 const FRAME_MS = 33;
+/** How long a shell nobody is attached to is kept for the phone to come back. */
+const WAIT_MS = 30 * 60 * 1000;
 
 export function clampSize(cols, rows) {
   const c = Number.isFinite(Number(cols)) ? Math.round(Number(cols)) : 80;
@@ -124,6 +126,7 @@ export function createPtySessions({
   frameMs = FRAME_MS,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
+  waitMs = WAIT_MS,
 } = {}) {
   if (!runtime) throw new Error('the terminal packages are not installed');
   const sessions = new Map();
@@ -132,8 +135,9 @@ export function createPtySessions({
     get size() { return sessions.size; },
 
     /**
-     * Open a terminal. Like line mode, its lifetime is the caller's stream:
-     * when the phone's stream closes, the shell and everything under it end.
+     * Open a terminal. Unlike line mode it can outlive its stream: a shell
+     * that is detached keeps running, and its screen, for `waitMs`. The caller
+     * decides whether a closed stream detaches it or closes it.
      */
     open({ cols, rows, owner = null, onFrame, onExit }) {
       if (sessions.size >= maxSessions) throw new Error(`too many terminal sessions open (limit ${maxSessions})`);
@@ -157,13 +161,18 @@ export function createPtySessions({
       let sent = [];
       let sentCursor = '';
       let timer = null;
+      let waitTimer = null;
+      // Who the frames go to; null while nobody is attached.
+      let listener = { onFrame, onExit };
+      const startedAt = Date.now();
       let closed = false;
       let title = '';
       const scratch = undefined;
 
       const frame = (full) => {
         timer = null;
-        if (closed) return;
+        // Detached, the emulator still takes the output; attach sends it all.
+        if (closed || !listener) return;
         const buffer = term.buffer.active;
         const lines = [];
         const next = [];
@@ -178,7 +187,7 @@ export function createPtySessions({
         if (!full && lines.length === 0 && cursorKey === sentCursor) return;
         sent = next;
         sentCursor = cursorKey;
-        onFrame?.({
+        listener.onFrame?.({
           ...(full ? { full: true } : {}),
           cols: term.cols,
           rows: term.rows,
@@ -197,15 +206,21 @@ export function createPtySessions({
 
       term.onTitleChange?.((value) => { title = String(value).slice(0, 200); });
       child.onData((data) => term.write(data, schedule));
+      /** Forget the shell. The process itself is the caller's business. */
+      const release = () => {
+        closed = true;
+        sessions.delete(sid);
+        clearTimer(timer);
+        clearTimer(waitTimer);
+        term.dispose();
+      };
       child.onExit(({ exitCode }) => {
         if (closed) return;
         // Draw what the program printed last before saying it ended.
         frame(false);
-        closed = true;
-        sessions.delete(sid);
-        clearTimer(timer);
-        term.dispose();
-        onExit?.(exitCode ?? 0);
+        const last = listener;
+        release();
+        last?.onExit?.(exitCode ?? 0);
       });
 
       const session = {
@@ -214,6 +229,24 @@ export function createPtySessions({
         mode: 'pty',
         get cols() { return term.cols; },
         get rows() { return term.rows; },
+        get title() { return title; },
+        get attached() { return listener !== null; },
+        startedAt,
+        /** Take the shell over. The first frame it gets is the whole screen. */
+        attach(next) {
+          if (closed) throw new Error('terminal session has exited');
+          clearTimer(waitTimer);
+          listener = next;
+          setTimer(() => frame(true), 0);
+        },
+        detach() {
+          if (closed) return;
+          listener = null;
+          clearTimer(waitTimer);
+          waitTimer = setTimer(() => session.close(), waitMs);
+          // A shell waiting for its phone must not be what keeps the Gate up.
+          waitTimer?.unref?.();
+        },
         write(data) {
           if (closed) throw new Error('terminal session has exited');
           child.write(String(data));
@@ -240,11 +273,8 @@ export function createPtySessions({
         },
         close() {
           if (closed) return;
-          closed = true;
-          sessions.delete(sid);
-          clearTimer(timer);
           try { child.kill(); } catch { /* already gone */ }
-          term.dispose();
+          release();
         },
       };
       sessions.set(sid, session);
@@ -255,6 +285,19 @@ export function createPtySessions({
 
     get(sid) {
       return sessions.get(sid) ?? null;
+    },
+
+    /** One caller's shells, as the phone lists them. */
+    list(owner) {
+      return [...sessions.values()]
+        .filter((session) => session.owner === owner)
+        .map(({ sid, title, cols, rows, startedAt, attached }) => ({ sid, title, cols, rows, startedAt, attached }));
+    },
+
+    closeFor(owner) {
+      for (const session of [...sessions.values()]) {
+        if (session.owner === owner) session.close();
+      }
     },
 
     closeAll() {

@@ -139,6 +139,8 @@ export function buildManifest({
       // so it needs no environment attached and no platform gate — the
       // implementation is child_process on every OS.
       terminal: '/v1/terminal/stream',
+      // Shells that wait for their phone, listed so it can go back to one.
+      terminalSessions: '/v1/terminal/sessions',
       ...(hasBackend
         ? { sessions: '/v1/sessions', sessionMessages: '/v1/sessions/{id}/messages', backends: '/v1/backends' }
         : {}),

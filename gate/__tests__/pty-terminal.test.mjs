@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { clampSize, createPtySessions, loadPtyRuntime, serializeLine } from '../core/cli-environments/pty-terminal.mjs';
+import { fakePtyRuntime, manualWaitTimers } from './fixtures/fake-pty-runtime.mjs';
 
 const runtime = await loadPtyRuntime();
 const real = { skip: runtime ? false : 'the optional terminal packages are not installed' };
@@ -129,4 +130,84 @@ test('closing the stream ends the shell, and the session limit holds', { ...real
   const second = sessions.open({ cols: 40, rows: 8 });
   sessions.closeAll();
   assert.equal(sessions.get(second.sid), null);
+});
+
+const MINUTE = 60_000;
+const tick = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+function fakeSessions(options = {}) {
+  const fake = fakePtyRuntime();
+  const timers = manualWaitTimers();
+  const sessions = createPtySessions({
+    runtime: fake, shell: bash, setTimer: timers.setTimer, clearTimer: timers.clearTimer, ...options,
+  });
+  return { sessions, timers, children: fake.children };
+}
+
+test('a shell nobody comes back to ends after 30 minutes', () => {
+  const { sessions, timers, children } = fakeSessions();
+  const left = sessions.open({ owner: 'phone' });
+  left.detach();
+  assert.equal(left.attached, false);
+  assert.ok([...timers.pending].every((timer) => timer.unrefed), 'a waiting shell must not hold the process open');
+  timers.advance(30 * MINUTE - 1000);
+  assert.equal(children[0].killed, false, 'still there at 29:59');
+  timers.advance(1000);
+  assert.equal(children[0].killed, true, 'gone at 30:00');
+  assert.deepEqual(sessions.list('phone'), []);
+
+  const back = sessions.open({ owner: 'phone' });
+  back.detach();
+  timers.advance(30 * MINUTE - 1000);
+  back.attach({});
+  assert.equal(back.attached, true);
+  assert.equal(timers.pending.size, 0, 'attaching cancels the timer');
+  timers.advance(MINUTE);
+  assert.equal(children[1].killed, false);
+  sessions.closeAll();
+});
+
+test('a detached shell sends nothing, and sends the whole screen on the way back', async () => {
+  const { sessions, timers, children } = fakeSessions();
+  const before = [];
+  const session = sessions.open({ cols: 40, rows: 8, owner: 'phone', onFrame: (frame) => before.push(frame) });
+  children[0].print('one');
+  await tick();
+  session.detach();
+  const sentWhileAttached = before.length;
+  children[0].print('\ntwo');
+  await tick();
+  assert.equal(before.length, sentWhileAttached);
+
+  const after = [];
+  session.attach({ onFrame: (frame) => after.push(frame) });
+  await tick();
+  assert.equal(after[0].full, true);
+  assert.deepEqual(after[0].lines.slice(0, 2).map((line) => line.runs[0].t), ['one', 'two']);
+
+  // Nothing changed since, and a second return still gets the picture.
+  session.detach();
+  const again = [];
+  session.attach({ onFrame: (frame) => again.push(frame) });
+  await tick();
+  assert.equal(again[0].full, true);
+  assert.equal(timers.pending.size, 0);
+  sessions.closeAll();
+});
+
+test('the list is the owner\'s own shells, and a shell that exits unwatched leaves it', () => {
+  const { sessions, timers, children } = fakeSessions();
+  const mine = sessions.open({ cols: 40, rows: 8, owner: 'phone', onFrame: () => {} });
+  sessions.open({ owner: 'tablet' });
+  assert.deepEqual(sessions.list('phone'), [
+    { sid: mine.sid, title: '', cols: 40, rows: 8, startedAt: mine.startedAt, attached: true },
+  ]);
+  assert.ok(Math.abs(Date.now() - mine.startedAt) < 5000);
+  mine.detach();
+  children[0].exit(0);
+  assert.deepEqual(sessions.list('phone'), []);
+  assert.equal(timers.pending.size, 0, 'an exited shell leaves no timer behind');
+  sessions.closeFor('tablet');
+  assert.equal(children[1].killed, true);
+  assert.equal(sessions.size, 0);
 });
