@@ -49,6 +49,8 @@ export function useOpeningBot(input: {
     },
     [gatewayId],
   );
+  // The last answer shuts the tray: the next question waits to be tapped.
+  if (mine.tray && waiting.length === 0) setChoice({ ...choice, tray: false });
   const said = mine.said;
   useEffect(() => {
     if (!said) return undefined;

@@ -13,7 +13,7 @@ jest.mock('@/components/avatar/look-studio-sheet', () => ({ LookStudioSheet: () 
 jest.mock('@/components/chat/bot-detail-sheet', () => ({ BotDetailSheet: 'BotDetailSheet' }));
 jest.mock('@/components/chat/create-group-sheet', () => ({ CreateGroupSheet: () => null }));
 jest.mock('@/components/chat/group-room-action-sheet', () => ({ GroupRoomActionSheet: () => null }));
-jest.mock('@/components/chat/new-agent-sheet', () => ({ NewAgentSheet: () => null }));
+jest.mock('@/components/chat/new-agent-sheet', () => ({ NewAgentSheet: 'NewAgentSheet' }));
 jest.mock('@/lib/gateway/handoff-share', () => ({ handoffShareAvailable: async () => false, shareBotHandoff: jest.fn() }));
 jest.mock('@/lib/gateway/transcript-export', () => ({ shareRefusalCopy: () => '' }));
 
@@ -146,4 +146,18 @@ describe('time spent today', () => {
     await act(async () => renderer.update(tree()));
     expect(sheet().today).toBeUndefined();
   });
+});
+
+test('a sheet opened for one Gate closes when the Gate in use changes', async () => {
+  await on('gate-5');
+  await open(mockTeam[1]);
+  await act(async () => sheets.current!.newBot());
+  const form = () => renderer.root.findByType('NewAgentSheet' as never).props as { visible: boolean };
+  expect(form().visible).toBe(true);
+  mockGateway = { ...mockGateway, activeGateway: { id: 'gate-6' } };
+  await act(async () => renderer.update(tree()));
+  expect(form().visible).toBe(false);
+  expect(sheet().bot).toBeNull();
+  expect(sheet().onMakeDefault).toBeUndefined();
+  expect(sheet().onTogglePin).toBeUndefined();
 });

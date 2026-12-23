@@ -211,6 +211,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { FlatList } from 'react-native';
 
 import { BotSheets } from '@/components/bots/bot-sheets';
+import { SwitchBotSheet } from '@/components/opening/switch-bot-sheet';
 import { ChatScreen } from '@/components/chat/chat-screen';
 import { BotRosterProvider } from '@/context/bot-roster-provider';
 import { MarkdownImageProvider } from '@/components/chat/markdown/markdown-image';
@@ -780,5 +781,72 @@ describe('one send from the opening', () => {
     await act(async () => (find(HEADER).props as { onRosterPress: () => void }).onRosterPress());
     await settle();
     expect(composer().draft).toBe(kept);
+  });
+});
+
+describe('on the opening, what belongs to a Bot stays with it', () => {
+  const bots = ['writer', 'coder'].map((id) => ({ id, displayName: id, routable: true, model: { default: 'vision-1' } }));
+  const pick = async (botId: string) => {
+    await act(async () => (find(SwitchBotSheet as unknown as ElementType).props as { onPick: (id: string) => void }).onPick(botId));
+    await settle();
+  };
+  const rerender = async () => {
+    await act(async () => {
+      renderer.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
+    });
+    await settle();
+  };
+  async function mountWithBots(patch: Record<string, unknown> = {}) {
+    reset({ listBots: jest.fn(async () => bots), ...patch });
+    await mount();
+    await settle();
+  }
+
+  test('photos come back with their Bot and show under no other Bot or Gate', async () => {
+    await mountWithBots();
+    await pick('writer');
+    pickerReturns([photo(16, 1)]);
+    await attach();
+    expect(staged()).toHaveLength(1);
+    await pick('coder');
+    expect(staged()).toHaveLength(0);
+    await pick('writer');
+    expect(staged()).toHaveLength(1);
+    mockGateway.activeGateway = { ...GATEWAY, id: 'gw-2' };
+    await rerender();
+    expect(staged()).toHaveLength(0);
+  });
+
+  test('a send takes only the photos of the Bot in front', async () => {
+    const send = jest.fn(async (_text: string, _options?: unknown) => 'sent');
+    await mountWithBots({ sendChatInput: send });
+    await pick('writer');
+    pickerReturns([photo(16, 1)]);
+    await attach();
+    await pick('coder');
+    await act(async () => (find(COMPOSER).props as { onChangeText: (text: string) => void }).onChangeText('hi'));
+    await act(async () => {
+      void (find(COMPOSER).props as { onSend: () => void }).onSend();
+    });
+    await settle();
+    expect(send.mock.calls[0]?.[1]).toMatchObject({ attachments: [] });
+    await act(async () => (find(HEADER).props as { onRosterPress: () => void }).onRosterPress());
+    await settle();
+    await pick('writer');
+    expect(staged()).toHaveLength(1);
+  });
+
+  test('the line beside the composer goes when the Bot in front or the Gate changes', async () => {
+    await mountWithBots();
+    await pick('writer');
+    pickerReturns([photo(MAX_CHAT_ATTACHMENT_CHARS, 1)]);
+    await attach();
+    expect(shown().join(' ')).toContain('too large');
+    await pick('coder');
+    expect(shown().join(' ')).not.toContain('too large');
+    await attach();
+    mockGateway.activeGateway = { ...GATEWAY, id: 'gw-2' };
+    await rerender();
+    expect(shown().join(' ')).not.toContain('too large');
   });
 });

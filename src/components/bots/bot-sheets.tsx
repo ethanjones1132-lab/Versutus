@@ -198,6 +198,19 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
   // The Look studio: which Bot's form, face and colour are being chosen.
   const [lookBot, setLookBot] = useState<{ id: string; name?: string } | null>(null);
 
+  // A sheet belongs to the Gate it was opened for: once another is in use it
+  // closes, so nothing it holds is written there.
+  const [sheetsGate, setSheetsGate] = useState(gatewayId);
+  if (sheetsGate !== gatewayId) {
+    setSheetsGate(gatewayId);
+    setNewAgentVisible(false);
+    setEditingBot(null);
+    setDetailBot(null);
+    setDetailGroup(null);
+    setNewGroupVisible(false);
+    setLookBot(null);
+  }
+  const sameGate = opened?.gatewayId === gatewayId;
   const modelRows = useMemo(
     () =>
       scopeModelsToBackend(
@@ -403,9 +416,9 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
             : undefined
         }
         isDefault={described?.id === defaultId}
-        onMakeDefault={described && gatewayId ? () => void makeDefault(described.id) : undefined}
+        onMakeDefault={described && gatewayId && sameGate ? () => void makeDefault(described.id) : undefined}
         pinned={described ? home.pins.includes(described.id) : false}
-        onTogglePin={described && gatewayId ? () => void pinOrUnpin(described.id) : undefined}
+        onTogglePin={described && gatewayId && sameGate ? () => void pinOrUnpin(described.id) : undefined}
         next={next}
         today={today}
         choiceNotice={choice && choice.botId === described?.id ? choice.notice : undefined}

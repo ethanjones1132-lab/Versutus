@@ -273,6 +273,8 @@ async function rememberHandsfreeConsent(
   }
 }
 
+const NO_ATTACHMENTS: ChatAttachment[] = [];
+
 /** Said beside the composer when a send with attachments never left the phone. */
 const ATTACHMENTS_NOT_SENT_COPY =
   'Those attachments did not send. They are back on the composer — send again when the gateway is connected.';
@@ -567,7 +569,8 @@ export function ChatScreen() {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   // P1: images staged for the next send. Cleared on send, and the attach
   // control only appears when the selected model declares image input.
-  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  // Staged photos, under the thread or the Bot they were attached for.
+  const [staged, setStaged] = useState<Record<string, ChatAttachment[]>>({});
   // A denied photo-library permission is a line beside the composer, not a
   // silent return — the paperclip must say why nothing opened.
   const [attachNotice, setAttachNotice] = useState<string | undefined>();
@@ -698,6 +701,13 @@ export function ChatScreen() {
     [activeGateway?.id, draftThread, onOpening, openingBotId],
   );
   const nobodyYet = onOpening && opening.pending && !openingBotId;
+  // The line beside the composer was about who and where you were.
+  const noticeAt = `${activeGateway?.id}|${surface.kind}|${surface.kind === 'bot' ? surface.botId : ''}|${onOpening ? openingBotId : ''}`;
+  const [noticedAt, setNoticedAt] = useState(noticeAt);
+  if (noticedAt !== noticeAt) {
+    setNoticedAt(noticeAt);
+    setAttachNotice(undefined);
+  }
   const early = onOpening && earlyWords?.gatewayId === activeGateway?.id ? earlyWords?.text : undefined;
   const stored = writingThread && !nobodyYet ? readComposerDraft(drafts, writingThread) : '';
   const draft = early ? spokenDraftText(stored, early) : stored;
@@ -768,7 +778,28 @@ export function ChatScreen() {
   //
   // Deferred a tick like every other producer in this repo: writing state
   // straight from an effect body trips react-hooks/set-state-in-effect.
-  const attachmentsThread = writingThread ? composerDraftKey(writingThread) : undefined;
+  const writingKeyNow = writingThread ? composerDraftKey(writingThread) : undefined;
+  // Like the words, photos attached before anyone is known go to whoever steps into the light.
+  const earlyPhotos = activeGateway?.id ? `${activeGateway.id}:early:opening` : undefined;
+  const attachmentsThread = nobodyYet ? earlyPhotos : writingKeyNow;
+  const inherited = onOpening && !nobodyYet && earlyPhotos ? staged[earlyPhotos] : undefined;
+  const own = attachmentsThread ? staged[attachmentsThread] : undefined;
+  const attachments = useMemo(
+    () => (inherited ? [...inherited, ...(own ?? NO_ATTACHMENTS)] : (own ?? NO_ATTACHMENTS)),
+    [inherited, own],
+  );
+  const setAttachmentsFor = useCallback(
+    (key: string | undefined, update: (current: ChatAttachment[]) => ChatAttachment[], early?: string) => {
+      if (!key) return;
+      setStaged((all) => {
+        const carried = early ? all[early] : undefined;
+        const next = { ...all, [key]: update([...(carried ?? []), ...(all[key] ?? [])]) };
+        if (early && carried) delete next[early];
+        return next;
+      });
+    },
+    [],
+  );
   // The thread the staged photos belong to, readable from an async continuation.
   // Every attachment path waits on the OS (a permission prompt, the picker, a
   // file read), and the surface can change while it waits — a Bot Chat from a
@@ -785,9 +816,23 @@ export function ChatScreen() {
       attachmentsOwnerRef.current = undefined;
     };
   }, [attachmentsThread]);
+  // What the handlers write to: the thread on screen when they answer.
+  const setAttachments = useCallback(
+    (update: ChatAttachment[] | ((current: ChatAttachment[]) => ChatAttachment[])) =>
+      setAttachmentsFor(
+        attachmentsOwnerRef.current,
+        typeof update === 'function' ? update : () => update,
+        onOpening && !nobodyYet ? earlyPhotos : undefined,
+      ),
+    [earlyPhotos, nobodyYet, onOpening, setAttachmentsFor],
+  );
+  // Leaving a conversation drops its photos. The opening keeps each Bot's.
   useEffect(() => {
     const timer = setTimeout(() => {
-      setAttachments((current) => (current.length === 0 ? current : []));
+      setStaged((all) => {
+        const kept = Object.entries(all).filter(([key]) => key === attachmentsThread || key.endsWith(':opening'));
+        return kept.length === Object.keys(all).length ? all : Object.fromEntries(kept);
+      });
     }, 0);
     return () => clearTimeout(timer);
   }, [attachmentsThread]);
@@ -1689,7 +1734,13 @@ export function ChatScreen() {
       opened = true;
       signalSent();
       forgetOpeningDraft(gatewayId, botId, text);
-      setAttachments([]);
+      // The photos leave this Bot's opening, whoever is in front by now.
+      setStaged((all) => {
+        const next = { ...all };
+        delete next[composerDraftKey(openingDraftThread(gatewayId, botId))];
+        delete next[`${gatewayId}:early:opening`];
+        return next;
+      });
       opening.goHome();
       enterThread(botId, name);
     };
