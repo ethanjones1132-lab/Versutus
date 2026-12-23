@@ -34,6 +34,7 @@ export const QUESTION_NOTICE_DATA_KIND = 'question';
  * when it opens.
  */
 export type TapRoute =
+  | { kind: 'button'; runId: string; gatewayKey?: string }
   | { kind: 'routine'; jobId: string; botId: string }
   | { kind: 'run'; runId: string }
   | { kind: 'approval'; runId: string }
@@ -52,6 +53,11 @@ export type TapRoute =
 export function routeForTap(data: unknown): TapRoute | null {
   if (!data || typeof data !== 'object') return null;
   const payload = data as Record<string, unknown>;
+  if (payload.kind === 'button') {
+    const runId = nonEmptyString(payload.runId);
+    const gatewayKey = nonEmptyString(payload.gatewayKey);
+    return runId ? { kind: 'button', runId, ...(gatewayKey ? { gatewayKey } : {}) } : null;
+  }
 
   if (
     payload.kind === ROUTINE_NOTICE_DATA_KIND ||

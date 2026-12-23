@@ -209,7 +209,8 @@ function messageFor(classified, event, row) {
     };
   }
   if (classified.data.kind === 'button') {
-    const verdict = state === 'done' ? 'finished' : state === 'stopped' ? 'stopped' : 'failed';
+    const verdict = state === 'done' ? 'finished' : state === 'stopped' ? 'stopped'
+      : state === 'failed' ? 'failed' : '· outcome unknown';
     return {
       to: row.expoPushToken,
       title: event.name + ' ' + verdict,

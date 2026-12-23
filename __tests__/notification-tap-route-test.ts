@@ -27,6 +27,10 @@ function readSource(...parts: string[]): string {
     .replace(/\r\n/g, '\n');
 }
 
+test('button tap carries only the run and Gate identity',()=>{
+  expect(routeForTap({kind:'button',runId:'r1',gatewayKey:'pc'})).toEqual({kind:'button',runId:'r1',gatewayKey:'pc'});
+  expect(routeForTap({kind:'button',runId:''})).toBeNull();
+});
 const layout = () => readSource('src', 'app', '_layout.tsx');
 
 function between(src: string, startMarker: string, endMarker: string): string {

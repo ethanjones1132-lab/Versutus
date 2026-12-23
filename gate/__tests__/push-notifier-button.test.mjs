@@ -14,9 +14,11 @@ test('button notices go only to the pressing phone and never include the command
   await push.notify({ ...event, deviceId: 'one' });
   await push.notify({ ...event, deviceId: 'two' });
   await push.notify({ ...event, deviceId: 'two', state: 'failed', runId: 'b' });
-  assert.deepEqual(sent.map(m => m.to), ['one', 'two', 'two']);
+  await push.notify({ ...event, deviceId: 'one', state: 'unknown', runId: 'c' });
+  assert.deepEqual(sent.map(m => m.to), ['one', 'two', 'two', 'one']);
   assert.equal(sent[0].title, 'Run tests finished');
   assert.equal(sent[2].title, 'Run tests failed');
+  assert.equal(sent[3].title, 'Run tests · outcome unknown');
   assert.ok(!sent[0].body);
   assert.deepEqual(sent[0].data, { kind: 'button', runId: 'a' });
   assert.doesNotMatch(JSON.stringify(sent), /secret/);
