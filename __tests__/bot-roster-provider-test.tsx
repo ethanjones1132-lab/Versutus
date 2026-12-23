@@ -6,6 +6,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { BotRosterProvider, ROSTER_REVALIDATE_MS, useBotRoster, type BotRoster } from '@/context/bot-roster-provider';
 import { crestFleetSnapshot, registerCrestFleet } from '@/lib/bot-avatar';
 import type { PublicBot } from '@/lib/gateway/bots';
+import { markPartialRoster } from '@/lib/gateway/roster-gaps';
 
 const mockCache = new Map<string, unknown>();
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -170,4 +171,25 @@ test('a room just made is known before the rooms are read again', async () => {
     await roster().refreshGroups();
   });
   expect(roster().groups.rooms.map((room) => room.id)).toEqual(['r1']);
+});
+
+test('a Gate counts as read in full only after a whole answer of its own', async () => {
+  mockCache.set('roster:g1:bots', { value: [a], savedAt: Date.now() });
+  const slow = deferred<PublicBot[]>();
+  listBots.mockReturnValueOnce(slow.promise);
+  await mount();
+  expect(ids()).toEqual(['a']);
+  expect(roster().fullRead).toBe(false);
+  const half = [a];
+  markPartialRoster(half);
+  slow.resolve(half);
+  await settle();
+  expect(roster().fullRead).toBe(false);
+  await act(async () => {
+    await roster().refresh();
+  });
+  expect(roster().fullRead).toBe(true);
+  listBots.mockReturnValueOnce(new Promise(() => undefined));
+  await patch({ activeGateway: { id: 'g2' } });
+  expect(roster().fullRead).toBe(false);
 });

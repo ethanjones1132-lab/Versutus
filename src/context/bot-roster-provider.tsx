@@ -20,6 +20,7 @@ import {
   type BotGroupRoom,
   type GroupsState,
 } from '@/lib/gateway/groups';
+import { rosterIsPartial } from '@/lib/gateway/roster-gaps';
 import { rosterRowsAfterRead, rosterRowsForGateway, rosterRowsFromCache } from '@/lib/gateway/roster-rows';
 
 /**
@@ -41,6 +42,8 @@ export type BotRoster = {
   /** Nothing has answered yet for this Gate, not even this device's own copy. */
   loading: boolean;
   error?: string;
+  /** This Gate has answered once with every backend's Bots. A cached copy does not count. */
+  fullRead: boolean;
   inventoryLoaded: boolean;
   groups: GroupsState;
   /** Read both lists now. Answers whether the Bots were read. */
@@ -76,6 +79,7 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
   const [rosterLoading, setRosterLoading] = useState(true);
   const [rosterError, setRosterError] = useState<string | undefined>();
   const [readTick, setReadTick] = useState(0);
+  const [fullReadFor, setFullReadFor] = useState<string>();
   // The room list is per-gateway inventory exactly like the rows: a gateway
   // left behind in a room surface would keep drawing the previous gateway's
   // room name and member ids, and `botGroups.send` posts that room id to the
@@ -194,6 +198,7 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
         answered = true;
         rosterAnsweredRef.current = gatewayId;
         setRosterRows(buildRoster(bots));
+        if (!rosterIsPartial(bots)) setFullReadFor(gatewayId);
         setRosterError(undefined);
         setRosterLoading(false);
         void writeCached('roster', gatewayId, 'bots', bots).catch(() => undefined);
@@ -307,6 +312,7 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
     const previousGatewayId = rosterRowsGatewayRef.current;
     setRosterRows((previous) => rosterRowsAfterRead(previous, previousGatewayId, gatewayId, read));
     if (read.ok) {
+      if (!rosterIsPartial(read.bots)) setFullReadFor(gatewayId);
       setRosterError(undefined);
       if (gatewayId) {
         // An explicit refresh is a real read: it counts against the mount
@@ -341,6 +347,8 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
     botCount: rosterBots.length,
   });
 
+  const fullRead = !!rowsGatewayId && fullReadFor === rowsGatewayId && rowsGatewayId === activeGateway?.id;
+
   const value = useMemo<BotRoster>(
     () => ({
       gatewayId: rowsGatewayId,
@@ -348,6 +356,7 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
       bots: rosterBots,
       loading: rosterLoading,
       error: rosterError,
+      fullRead,
       inventoryLoaded,
       groups: groupsState,
       refresh,
@@ -361,6 +370,7 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
       rosterBots,
       rosterLoading,
       rosterError,
+      fullRead,
       inventoryLoaded,
       groupsState,
       refresh,

@@ -2,11 +2,16 @@ import { createElement } from 'react';
 import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
-import { DayTimeline } from '@/components/activity/day-timeline';
+import { DayTimeline, hourTicks } from '@/components/activity/day-timeline';
 import { drawnBars, foldDay, markCaption, type DayMark } from '@/lib/activity/day-spans';
 import type { PublicBot } from '@/lib/gateway/bots';
 import type { TurnMeta } from '@/lib/gateway/turns';
 
+let mockFontScale = 1;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: 360, height: 780, scale: 3, fontScale: mockFontScale }),
+}));
 const mockTiming = jest.fn((value: unknown) => value);
 jest.mock('react-native-reanimated', () => {
   const chain = (): unknown => {
@@ -346,5 +351,37 @@ describe('DayTimeline', () => {
     draw({ marks, todayMarks: marks });
     layout(600);
     expect(typeof drawnAt((style) => style.minWidth === 7).left).toBe('string');
+  });
+});
+
+describe('at large text', () => {
+  const flat = (node: ReactTestInstance) => StyleSheet.flatten(node.props.style) ?? {};
+  const said = (width: number, scale: number) => hourTicks(now, width, scale).map((tick) => plain(tick.label));
+  afterEach(() => {
+    mockFontScale = 1;
+  });
+
+  test('an hour is whole or not there, and every other one goes when they would touch', () => {
+    expect(said(280, 1)).toEqual(['8 AM', '10 AM', '12 PM']);
+    // The box grows with the text, as far as this text is allowed to.
+    expect(said(280, 2)).toEqual(['12 PM']);
+    expect(said(600, 2)).toEqual(['8 AM', '10 AM', '12 PM', '2 PM', '4 PM']);
+    for (const tick of hourTicks(now, 280, 2)) expect(tick.left).toBeGreaterThanOrEqual(0);
+  });
+
+  test('Now keeps a box its size', () => {
+    mockFontScale = 2;
+    draw({ marks: marksOf([turn('one', 'writer', at(9), at(9, 30))]) });
+    layout(280);
+    const label = renderer.root.find((node) => String(node.type) === 'Text' && node.props.children === 'Now');
+    const box = 44 * 1.3;
+    expect(flat(label)).toMatchObject({ width: box, left: 42 + 0.8 * 280 - box / 2 });
+  });
+
+  test('the heading’s second part drops to its own line and wraps inside the card', () => {
+    draw({ todayMarks: marksOf([turn('one', 'writer', at(9), at(9, 30))]) });
+    const second = renderer.root.find((node) => String(node.type) === 'Text' && String(node.props.children).endsWith('from this phone'));
+    expect(flat(second)).toMatchObject({ flexShrink: 1, maxWidth: '100%' });
+    expect(flat(second.parent!)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' });
   });
 });

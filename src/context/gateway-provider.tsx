@@ -121,7 +121,7 @@ import {
   type ChatSurface,
   type PublicBot,
 } from '@/lib/gateway/bots';
-import { keepUnanswered, withoutLastSeen } from '@/lib/gateway/roster-gaps';
+import { keepUnanswered, markPartialRoster, withoutLastSeen } from '@/lib/gateway/roster-gaps';
 import {
   decideCallSend,
   isHandsfreeCallSource,
@@ -8302,6 +8302,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         (await readCached<PublicBot[]>('roster', gatewayId, 'bots').catch(() => null))?.value ??
         [];
       bots = keepUnanswered(bots, known, read.gaps);
+      markPartialRoster(bots);
     }
     if (gatewayId) lastBotsRef.current.set(gatewayId, withoutLastSeen(bots));
     // Every surface that draws a crest reads the fleet from here, so the

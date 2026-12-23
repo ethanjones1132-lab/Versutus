@@ -18,6 +18,12 @@ export function rosterGaps(response: unknown): string[] {
   return [...gaps];
 }
 
+// Which lists a backend is missing from. The gap is not on any row when that
+// backend's Bots were never seen, so it travels with the list itself.
+const partial = new WeakSet<readonly PublicBot[]>();
+export const markPartialRoster = (bots: readonly PublicBot[]) => void partial.add(bots);
+export const rosterIsPartial = (bots: readonly PublicBot[]) => partial.has(bots);
+
 /** The fresh list, with the Bots of unanswered backends kept as they were last seen. */
 export function keepUnanswered(
   fresh: PublicBot[],

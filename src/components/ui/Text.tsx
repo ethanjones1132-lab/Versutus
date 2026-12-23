@@ -42,7 +42,7 @@ const variantStyle = {
  * variants are capped because past ~1.4x they stop fitting their containers and
  * wrap mid-word or overlap neighbouring controls.
  */
-const variantFontScaleCap: Partial<Record<TextVariant, number>> = {
+export const variantFontScaleCap: Partial<Record<TextVariant, number>> = {
   caption: 1.4,
   eyebrow: 1.3,
   micro: 1.3,

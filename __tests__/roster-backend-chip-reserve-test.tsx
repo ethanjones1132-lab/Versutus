@@ -54,7 +54,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 import { createElement } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { FlatList, ScrollView, StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BotsPage } from '@/components/bots/bots-page';
@@ -164,6 +164,40 @@ describe('BotsPage backend chip reservation (VS-135)', () => {
 
     // The row the operator was reaching for is still drawn, still in place.
     expect(textValues(renderer)).toEqual(expect.arrayContaining(pendingRows));
+    await act(async () => renderer.unmount());
+  });
+});
+
+describe('BotsPage strip after a full read', () => {
+  const slots = (renderer: ReactTestRenderer) => renderer.root.findAllByProps({ testID: SLOT }).length;
+  const list = (renderer: ReactTestRenderer) => renderer.root.findByType(FlatList);
+  const scrolledTo = (renderer: ReactTestRenderer, y: number) =>
+    act(async () => list(renderer).props.onScroll({ nativeEvent: { contentOffset: { y } } }));
+  const update = (renderer: ReactTestRenderer, patch: Partial<BotsPageProps>) =>
+    act(async () => renderer.update(createElement(BotsPage, baseProps(patch))));
+
+  test('goes once one runtime is all there is, and is held again for another Gate', async () => {
+    const renderer = await mount(baseProps({ rosterRead: true }));
+    expect(slots(renderer)).toBe(0);
+    await update(renderer, { rosterRead: false, gatewayName: 'Office' });
+    expect(slots(renderer)).toBeGreaterThan(0);
+    await update(renderer, { rosterRead: true, rows: RESOLVED_ROWS });
+    expect(slots(renderer)).toBeGreaterThan(0);
+    await act(async () => renderer.unmount());
+  });
+
+  test('waits while the list is touched, dragged or scrolled down', async () => {
+    const renderer = await mount(baseProps());
+    await act(async () => list(renderer).props.onTouchStart());
+    await update(renderer, { rosterRead: true });
+    await act(async () => list(renderer).props.onScrollBeginDrag());
+    await act(async () => list(renderer).props.onTouchCancel());
+    expect(slots(renderer)).toBeGreaterThan(0);
+    await scrolledTo(renderer, 120);
+    await act(async () => list(renderer).props.onScrollEndDrag());
+    expect(slots(renderer)).toBeGreaterThan(0);
+    await scrolledTo(renderer, 0);
+    expect(slots(renderer)).toBe(0);
     await act(async () => renderer.unmount());
   });
 });

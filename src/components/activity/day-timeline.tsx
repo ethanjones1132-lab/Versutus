@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -13,6 +13,7 @@ import { Face, useLaneTone } from '@/components/activity/lit-shell';
 import { glow } from '@/components/bots/bot-card';
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { PressableScale, Skeleton, Text } from '@/components/ui';
+import { variantFontScaleCap } from '@/components/ui/Text';
 import { Spacing } from '@/constants/tokens';
 import { backendBook, untitledName } from '@/lib/activity/backends';
 import {
@@ -251,26 +252,37 @@ function FirstLight({ width, ready, children }: { width: number; ready: boolean;
   );
 }
 
-function ticks(now: number, width: number): { at: number; left: number; label: string }[] {
+/** A label's box grows with its text, as far as that text is let grow. */
+const tickBox = (fontScale: number) => TICK_WIDTH * Math.min(Math.max(fontScale, 1), variantFontScaleCap.micro!);
+
+/** The hours named under the lanes. Each is shown whole or not at all. */
+export function hourTicks(now: number, width: number, fontScale = 1): { at: number; left: number; label: string }[] {
+  const box = tickBox(fontScale);
   const start = now - DAY_WINDOW.backMs;
   const hour = new Date(start);
   hour.setMinutes(0, 0, 0);
   const out: { at: number; left: number; label: string }[] = [];
   for (let at = hour.getTime(); at <= start + SPAN; at += HOUR) {
     const share = (at - start) / SPAN;
-    const left = share * width - TICK_WIDTH / 2;
-    if (new Date(at).getHours() % 2 !== 0 || left < 0 || left > width - TICK_WIDTH) continue;
+    const left = share * width - box / 2;
+    if (new Date(at).getHours() % 2 !== 0 || left < 0 || left > width - box) continue;
     // Its box would touch the one that says Now.
-    if (Math.abs(share - NOW_AT) * width <= TICK_WIDTH) continue;
+    if (Math.abs(share - NOW_AT) * width <= box) continue;
     out.push({ at, left, label: new Date(at).toLocaleTimeString([], { hour: 'numeric' }) });
   }
-  return out;
+  // They are two hours apart. Where that is too close, every other one is left out.
+  const apart = ((2 * HOUR) / SPAN) * width;
+  let every = 1;
+  while (apart > 0 && apart * every <= box) every *= 2;
+  return out.filter((_, index) => (out.length - 1 - index) % every === 0);
 }
 
 export function DayTimeline(props: Props) {
   const { now, marks, todayMarks, bots, focused, loading, journal, emptyProven, canOpen, onOpen } = props;
   const reduced = useReducedMotion();
   const [width, setWidth] = useState(0);
+  const { fontScale } = useWindowDimensions();
+  const box = tickBox(fontScale);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const lastTap = useRef<{ lane: string; x: number } | null>(null);
   const lanes = useMemo(
@@ -329,7 +341,7 @@ export function DayTimeline(props: Props) {
       <View style={styles.head}>
         <Text variant="caption" color="secondary">Last 8 hours</Text>
         {minutes > 0 ? (
-          <Text variant="caption" color="tertiary">{`${durationWords(minutes)} today, from this phone`}</Text>
+          <Text variant="caption" color="tertiary" style={styles.headPart}>{`${durationWords(minutes)} today, from this phone`}</Text>
         ) : null}
       </View>
 
@@ -381,12 +393,12 @@ export function DayTimeline(props: Props) {
       {lanes.length ? (
         <View style={styles.ticks}>
           {width > 0 ? (
-            <Text variant="micro" color="secondary" style={[styles.tick, { left: TRACK_LEFT + NOW_AT * width - TICK_WIDTH / 2 }]}>
+            <Text variant="micro" color="secondary" style={[styles.tick, { left: TRACK_LEFT + NOW_AT * width - box / 2, width: box }]}>
               Now
             </Text>
           ) : null}
-          {ticks(now, width).map((tick) => (
-            <Text key={tick.at} variant="micro" color="tertiary" style={[styles.tick, { left: TRACK_LEFT + tick.left }]}>
+          {hourTicks(now, width, fontScale).map((tick) => (
+            <Text key={tick.at} variant="micro" color="tertiary" style={[styles.tick, { left: TRACK_LEFT + tick.left, width: box }]}>
               {tick.label}
             </Text>
           ))}
@@ -497,7 +509,9 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     gap: Spacing.two,
   },
-  head: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.two },
+  // The second part takes its own line when both do not fit, and wraps there.
+  head: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: Spacing.two },
+  headPart: { flexShrink: 1, maxWidth: '100%' },
   measure: { position: 'absolute', left: TRACK_LEFT, right: 0, top: 0, height: 1 },
   skeletons: { gap: Spacing.two },
   empty: { paddingVertical: Spacing.three },
@@ -513,7 +527,7 @@ const styles = StyleSheet.create({
   nowArea: { position: 'absolute', left: TRACK_LEFT, right: 0, top: 0, bottom: 0 },
   nowLine: { position: 'absolute', left: `${NOW_AT * 100}%`, top: 0, bottom: 0, width: 1 },
   ticks: { height: 22 },
-  tick: { position: 'absolute', top: 4, width: TICK_WIDTH, textAlign: 'center' },
+  tick: { position: 'absolute', top: 4, textAlign: 'center' },
   quiet: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   faces: { flexDirection: 'row' },
   overlap: { marginLeft: -4 },

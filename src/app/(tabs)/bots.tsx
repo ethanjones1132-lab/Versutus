@@ -42,7 +42,7 @@ export default function BotsScreen() {
     pendingQuestions,
     pendingApprovals,
   } = useGateway();
-  const { bots, rows, loading, error, groups, refresh, revalidate } = useBotRoster();
+  const { bots, rows, loading, error, fullRead, groups, refresh, revalidate } = useBotRoster();
   const { defaultId } = useBotHome(activeGateway?.id);
   const sheets = useRef<BotSheetsHandle>(null);
   const [adding, setAdding] = useState(false);
@@ -101,6 +101,7 @@ export default function BotsScreen() {
           active={focused}
           loading={loading && connected}
           error={error}
+          rosterRead={fullRead}
           connected={connected}
           groups={groups.rooms}
           groupsError={groupsListCopy(groups)}

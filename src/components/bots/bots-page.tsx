@@ -54,6 +54,8 @@ export type BotsPageProps = {
   active?: boolean;
   loading?: boolean;
   error?: string;
+  /** This Gate's Bots have been read in full once, so no late chip is coming. */
+  rosterRead?: boolean;
   /**
    * Whether the gateway is connected — the roster read is gated on a live
    * connection, so `false` means the read has not run. The footer must then
@@ -151,6 +153,7 @@ function BotsPageImpl({
   active = true,
   loading = false,
   error,
+  rosterRead = false,
   connected,
   groups = [],
   groupsError: roomsFailed,
@@ -187,7 +190,12 @@ function BotsPageImpl({
   const stageHold = useStageHold(active);
   const list = useRef<FlatList<PageItem>>(null);
   const scrollTo = useCallback((offset: number) => list.current?.scrollToOffset({ offset, animated: false }), []);
-  const clamp = useScrollClamp({ scrollTo });
+  // What would make cards jump if the header lost height now.
+  const [touched, setTouched] = useState(false);
+  const [dragged, setDragged] = useState(false);
+  const [away, setAway] = useState(false);
+  const moved = useCallback((offset: number) => setAway(offset > 0), []);
+  const clamp = useScrollClamp({ scrollTo, onMoved: moved });
   // A client with no roster call answers `[]`, which must read as "cannot say"
   // and never as "no Bots" (see rosterEmptyView).
   const inventoryAvailable = useSyncExternalStore(
@@ -204,6 +212,11 @@ function BotsPageImpl({
       ? backendSelection.runtime
       : null;
   const selectRuntime = (runtime: string | null) => setBackendSelection({ gateway: gatewayName, runtime });
+  // The chips' place is given up once none can arrive late, at a moment when
+  // nothing is under a finger. It stays given up until another Gate is read.
+  const [stripGone, setStripGone] = useState(false);
+  const goes = rosterRead && backendFilters.length < 2 && (stripGone || !(touched || dragged || away));
+  if (goes !== stripGone) setStripGone(goes);
 
   // The spinner holds for a beat even on fast reads so the gesture always
   // feels acknowledged — same floor as the thread surface's refresh.
@@ -419,8 +432,20 @@ function BotsPageImpl({
       ref={list}
       onScroll={(event) => {
         clamp.onScroll(event);
+        moved(event.nativeEvent.contentOffset.y);
         stageHold.onScroll();
       }}
+      onScrollBeginDrag={() => {
+        setDragged(true);
+        stageHold.onScrollBeginDrag();
+      }}
+      onScrollEndDrag={() => {
+        setDragged(false);
+        stageHold.onScrollEndDrag();
+      }}
+      onTouchStart={() => setTouched(true)}
+      onTouchEnd={() => setTouched(false)}
+      onTouchCancel={() => setTouched(false)}
       scrollEventThrottle={16}
       onLayout={clamp.onLayout}
       onContentSizeChange={clamp.onContentSizeChange}
@@ -471,7 +496,7 @@ function BotsPageImpl({
               onChangeText={setQuery}
               placeholder="Search Bots and groups"
               returnKeyType="search"
-              style={[styles.search, { backgroundColor: tokens.stageGlass, borderTopColor: tokens.specular }]}
+              style={[styles.search, stripGone && styles.searchAlone, { backgroundColor: tokens.stageGlass, borderTopColor: tokens.specular }]}
             />
           ) : null}
           {staleLine ? (
@@ -490,17 +515,19 @@ function BotsPageImpl({
           {/* The chips are drawn once two runtimes are known, but their place is
               held from the first paint, so none that arrives late pushes a card
               out from under a finger (VS-135). */}
-          <View style={styles.backendFilterSlot} testID="roster-backend-filter-slot">
-            {backendFilters.length > 1 ? (
-              <BackendFilterRow
-                filters={backendFilters}
-                selected={activeRuntime}
-                onSelect={(runtime) => selectRuntime(runtime ?? null)}
-                accessibilityLabel="Filter Bots by backend"
-                oneLineInset={PAGE_INSET}
-              />
-            ) : null}
-          </View>
+          {stripGone ? null : (
+            <View style={styles.backendFilterSlot} testID="roster-backend-filter-slot">
+              {backendFilters.length > 1 ? (
+                <BackendFilterRow
+                  filters={backendFilters}
+                  selected={activeRuntime}
+                  onSelect={(runtime) => selectRuntime(runtime ?? null)}
+                  accessibilityLabel="Filter Bots by backend"
+                  oneLineInset={PAGE_INSET}
+                />
+              ) : null}
+            </View>
+          )}
         </View>
       }
       ListFooterComponent={
@@ -583,6 +610,8 @@ const styles = StyleSheet.create({
     borderWidth: 0,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  // With no chips under it, the gap to the first card is the one between cards.
+  searchAlone: { marginBottom: 10 },
   // minHeight, not height: chips at the largest text sizes may still grow.
   backendFilterSlot: { minHeight: BACKEND_FILTER_SLOT_HEIGHT },
   cards: { flexDirection: 'row', gap: 10 },
