@@ -46,7 +46,7 @@ describe('ScreenHeader rests on quiet inset chrome', () => {
 
   it('the trailing glyph wears brand violet at rest, not the focus tint', () => {
     expect(src).toContain('color={tokens.accent}');
-    expect(src).toContain('tintColor={tokens.accent}');
+    expect(src).toContain('color={tokens.accent}');
     expect(src).not.toContain('tokens.accentWarm');
     expect(src).not.toMatch(/tokens\.glass\b|tokens\.glassBorder/);
   });

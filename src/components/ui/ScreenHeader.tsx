@@ -1,4 +1,3 @@
-import { SymbolView } from 'expo-symbols';
 import type React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
@@ -6,6 +5,7 @@ import { Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
 
 import { GlassSurface } from './GlassSurface';
+import { Icon } from './Icon';
 import { PressableScale } from './PressableScale';
 import { Text } from './Text';
 import type { ScreenHeaderProps } from './types';
@@ -49,18 +49,7 @@ export function ScreenHeader({
               {Platform.OS === 'web' ? (
                 <WebSymbol name={trailingIcon.web} size={22} color={tokens.accent} />
               ) : (
-                <SymbolView
-                  name={
-                    {
-                      ios: trailingIcon.ios,
-                      android: trailingIcon.android,
-                      web: trailingIcon.web,
-                    } as React.ComponentProps<typeof SymbolView>['name']
-                  }
-                  size={22}
-                  tintColor={tokens.accent}
-                  weight="medium"
-                />
+                <Icon name={trailingIcon} size={22} color={tokens.accent} weight="medium" />
               )}
             </GlassSurface>
           </PressableScale>
