@@ -873,3 +873,9 @@ test('describeRoomError classifies the membership-write refusals (create/add/PAT
     'Environment unreachable',
   );
 });
+
+test('describeRoomError says a transport failure in words', () => {
+  expect(describeRoomError(new Error('fetch failed: java.net.ConnectException: Failed to connect to /127.0.0.1:8799'))).toBe(
+    'Your PC did not answer.',
+  );
+});

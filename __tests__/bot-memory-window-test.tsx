@@ -251,4 +251,33 @@ describe('BOT-1 / V-1 / V-2 bot memory pane', () => {
     expect(body).toMatch(/Could not re-read memory/);
     renderer.unmount();
   });
+
+  test('a refused write never prints the transport’s own words', async () => {
+    gatewayRequest.mockImplementation(async (method: string) => {
+      if (method === 'bots.memory') return { files: [{ name: 'MEMORY.md', text: 'original memory' }] };
+      throw new Error('fetch failed: java.net.ConnectException: Failed to connect to /127.0.0.1:8799');
+    });
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(createElement(BotMemoryPane, { botId: 'forge' }));
+    });
+    await act(async () => {
+      await byLabel(renderer.root, 'Memory')[0].props.onPress?.();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const button = (label: string) => renderer.root.findAllByType(BUTTON).find((node) => node.props.label === label);
+    await act(async () => button('Edit')?.props.onPress());
+    await act(async () => renderer.root.findAll((node) => node.props.value === 'original memory')[0].props.onChangeText('new'));
+    await act(async () => button('Save')?.props.onPress());
+    await act(async () => {
+      await button('Confirm save')?.props.onPress();
+    });
+
+    const body = collectText(renderer.root);
+    expect(body).toContain('Your PC did not answer.');
+    expect(body).not.toContain('java.net');
+    renderer.unmount();
+  });
 });

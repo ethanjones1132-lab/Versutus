@@ -104,6 +104,7 @@ export default function BotsScreen() {
           connected={connected}
           groups={groups.rooms}
           groupsError={groupsListCopy(groups)}
+          groupsHeld={groups.loaded}
           gatewayName={settings.pcName ?? activeGateway?.name}
           status={status}
           onGatePress={() => router.push('/gateway/setup')}

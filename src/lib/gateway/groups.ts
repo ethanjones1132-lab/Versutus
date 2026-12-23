@@ -1,3 +1,4 @@
+import { humanizeGatewayError } from './error-humanizer';
 import { formatRunFailure } from './run-failures';
 
 export const MAX_GROUP_MEMBERS = 6;
@@ -643,7 +644,8 @@ export type GroupRoomSurface = {
  */
 export function describeRoomError(cause: unknown): string {
   const message = cause instanceof Error ? cause.message : String(cause);
-  return formatRunFailure(message) ?? message;
+  // A refusal stays as the Gate wrote it; the transport's words do not.
+  return formatRunFailure(message) ?? humanizeGatewayError(cause).cause;
 }
 
 /**

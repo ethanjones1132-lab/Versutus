@@ -22,6 +22,7 @@ import {
 } from '@/lib/gateway/bots';
 import { lastSeenLine } from '@/lib/gateway/roster-gaps';
 import { filterGroupRooms, groupMemberLine, type BotGroupRoom } from '@/lib/gateway/groups';
+import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import { filterRosterBots, rosterBackendFilters } from '@/lib/gateway/roster-filter';
 import { groupRosterRows } from '@/lib/gateway/roster-sections';
 import { botReportedRoutable } from '@/lib/gateway/roster-tap';
@@ -32,6 +33,14 @@ import { TAB_ROSTER_BASE_PADDING, tabContentPaddingBottom } from '@/lib/motion/t
 
 import { BotCard, NewBotCard } from './bot-card';
 import { DefaultBotCard } from './default-bot-card';
+
+/** What the page says when a re-read failed and the last list is still up. */
+function staleListLine(error: string | undefined): string {
+  const cause = error ? humanizeGatewayError(error).cause : undefined;
+  return cause === 'Your PC did not answer.'
+    ? `${cause} Showing the last list.`
+    : 'Could not refresh. Showing the last list.';
+}
 
 export type BotsPageProps = {
   rows: RosterRow[];
@@ -53,6 +62,8 @@ export type BotsPageProps = {
   groups?: BotGroupRoom[];
   /** Why the rooms are old or unread. A rooms blip must not look like the Bots failed. */
   groupsError?: string;
+  /** Rooms were read once, so a failed re-read still has a list to show. */
+  groupsHeld?: boolean;
   gatewayName?: string;
   status?: ConnectionStatus;
   /** Opens the Gate's own screen from the line that says it is not connected. */
@@ -140,7 +151,8 @@ function BotsPageImpl({
   error,
   connected,
   groups = [],
-  groupsError,
+  groupsError: roomsFailed,
+  groupsHeld = false,
   gatewayName,
   status,
   onGatePress,
@@ -344,6 +356,11 @@ function BotsPageImpl({
     connected,
     inventoryAvailable,
   });
+  // One line for a re-read that failed with a list still on screen; with none
+  // held, the empty state below says why.
+  const stale = (error && totalBotCount > 0) || (roomsFailed && groupsHeld);
+  const groupsError =
+    emptyView.kind !== 'load-failed' ? (stale ? staleListLine(error) : roomsFailed) : undefined;
   // What this Gate cannot do is missing from "+", so it is said here.
   const capabilityNotes = rosterCapabilityNotes({
     hasBotManagement: canManageAgents,
@@ -442,11 +459,6 @@ function BotsPageImpl({
               style={[styles.search, { backgroundColor: tokens.stageGlass, borderTopColor: tokens.specular }]}
             />
           ) : null}
-          {error ? (
-            <Text variant="caption" color="secondary" style={styles.error}>
-              {error}
-            </Text>
-          ) : null}
           {staleLine ? (
             <Text variant="caption" color="secondary" style={styles.error}>
               {staleLine}
@@ -482,7 +494,7 @@ function BotsPageImpl({
             <EmptyState
               icon={{ ios: 'exclamationmark.triangle', android: 'warning', web: 'warning' }}
               title="Couldn't load your Bots"
-              description="Check the connection, then try again."
+              description={humanizeGatewayError(emptyView.reason).cause}
               actionLabel="Retry"
               onAction={handleRefresh}
             />

@@ -363,3 +363,31 @@ test('cards say what the Gate journal shows each Bot doing, read on focus and on
   expect(readTurns).toHaveBeenCalledTimes(2);
   expect(texts()).not.toContain('Replying to you');
 });
+
+const RAW = 'fetch failed: java.net.ConnectException: Failed to connect to /127.0.0.1:8799';
+const said = () => texts().filter((text) => /could not|did not answer|fetch failed|showing the last/i.test(text));
+
+test.each([
+  [RAW, 'Your PC did not answer. Showing the last list.'],
+  ['hermes: no answer', 'Could not refresh. Showing the last list.'],
+])('a failed re-read is one line: %s', async (error, line) => {
+  Object.assign(mockRoster, { error, groups: { rooms: [], loaded: true, failed: true } });
+  await draw();
+  expect(said()).toEqual([line]);
+  expect(root().findAllByType('Button' as never).map((node) => node.props.label)).toContain('Retry');
+});
+
+test('rooms alone failing to re-read says the same', async () => {
+  Object.assign(mockRoster, { error: undefined, groups: { rooms: [], loaded: true, failed: true } });
+  await draw();
+  expect(said()).toEqual(['Could not refresh. Showing the last list.']);
+});
+
+test('with no list held, the cause in words', async () => {
+  team([]);
+  Object.assign(mockRoster, { error: RAW, groups: { rooms: [], loaded: false, failed: true } });
+  await draw();
+  const failed = root().findByType('EmptyState' as never);
+  expect(failed.props.description).toBe('Your PC did not answer.');
+  expect(said()).toEqual([]);
+});

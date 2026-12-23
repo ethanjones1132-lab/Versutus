@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { Button, DisclosureRow, Skeleton, Text, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
+import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import {
   botMemoryCopy,
   botMemoryFromUnknown,
@@ -81,7 +82,7 @@ export function BotMemoryPane({ botId }: { botId: string }) {
       setConfirming(false);
       setReloadKey((n) => n + 1);
     } catch (error) {
-      setEditError(error instanceof Error ? error.message : String(error));
+      setEditError(humanizeGatewayError(error).cause);
     } finally {
       setSaving(false);
     }
