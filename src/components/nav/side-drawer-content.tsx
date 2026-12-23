@@ -702,8 +702,11 @@ const styles = StyleSheet.create({
   scrollView: {
     flex: 1,
   },
+  // The navigator's own scroll view pads start and end; these replace that, so
+  // the rows line up with Settings below them.
   scroll: {
-    paddingHorizontal: Spacing.two,
+    paddingStart: Spacing.two,
+    paddingEnd: Spacing.two,
     paddingTop: 0,
     gap: Spacing.four,
   },
