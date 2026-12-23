@@ -79,41 +79,6 @@ export function councilSummaryCopy(columns: CouncilColumn[]): string {
   return `${answered} of ${total} answered.`;
 }
 
-// ─── The view's send (slice 2) ────────────────────────────────────────────
-// The app has no per-Bot "ask and await one answer" call, so the council
-// reuses the one surface that does return text per Bot: the Gate's group
-// round. It is one transient room per comparison, created and deleted around
-// the send; `runCouncil` stays the ordering and failure-isolation layer over
-// the replies that round returned.
-
-export const COUNCIL_ROOM_PREFIX = 'Council · ';
-const COUNCIL_ROOM_NAME_MAX = 50;
-const COUNCIL_ROOM_TOKEN_CHARS = 4;
-
-/**
- * A short label for the transient room a comparison runs in: the prefix plus a
- * random token.
- *
- * The room used to be named after the operator's prompt. Room creation and
- * deletion are paired inside one async function, so a round the OS kills
- * mid-flight (the documented Android background behaviour) left its room behind
- * with the operator's own words in its name, and nothing swept it. The prefix
- * keeps a council room recognisable in a Gate-side room list; the token keeps
- * two rounds apart without carrying anything the operator typed.
- */
-export function councilRoomName(): string {
-  const token = Math.floor(Math.random() * 0x10000)
-    .toString(16)
-    .padStart(COUNCIL_ROOM_TOKEN_CHARS, '0');
-  const name = `${COUNCIL_ROOM_PREFIX}${token}`;
-  return name.slice(0, COUNCIL_ROOM_NAME_MAX);
-}
-
-/** Why the council is off on a gateway with no rooms — a capability, not an error. */
-export function councilDisabledCopy(): string {
-  return 'This gateway does not offer group rooms, so a council cannot compare Bots here.';
-}
-
 /**
  * What a prompt shared by several Bots may not be: a command. A `/` line
  * would go to every Bot as plain text — the council refuses it before any

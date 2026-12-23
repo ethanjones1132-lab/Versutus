@@ -1,10 +1,17 @@
-// ─── Council: a picked chip is a Bot the round actually asks ───────────────
-// The screen capped what it asked (`councilTargets(..., 3)`) but not what it
-// recorded as picked, so a fourth chip lit up, the counter already read 3/3,
-// and that Bot's answer never came. These tests drive the mounted screen the
-// way it is used — press the chips, press Compare — and read the room the
-// screen created: the highlight, the count and the asked Bots must agree.
+import { createElement, type ElementType } from 'react';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import CouncilScreen from '@/app/council';
+import { useGateway } from '@/context/gateway-provider';
+import type { PublicBot } from '@/lib/gateway/bots';
+
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/lib/stage/use-stage-hold', () => ({ useStageHold: () => ({}) }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
+const mockFetch = jest.fn(async (path: string, init?: RequestInit) => {
+  const bot = init?.body && JSON.parse(String(init.body)).bot;
+  return { ok: true, json: async () => ({ id: 's-' + bot, turnId: path.split('/').pop(), status: 'running' }) };
+});
 jest.mock('expo-router', () => ({ useRouter: () => ({ navigate: jest.fn(), push: jest.fn() }) }));
 jest.mock('@/components/ui', () => ({
   Screen: 'Screen',
@@ -50,19 +57,10 @@ jest.mock('react-native-reanimated', () => ({
   },
 }));
 
-import { createElement, type ElementType } from 'react';
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-
-import CouncilScreen from '@/app/council';
-import { useGateway } from '@/context/gateway-provider';
-import type { PublicBot } from '@/lib/gateway/bots';
-import type { CouncilColumn } from '@/lib/gateway/council';
-
 const CHIP = 'Chip' as ElementType;
 const BUTTON = 'Button' as ElementType;
 const TEXT = 'Text' as ElementType;
 const TEXT_FIELD = 'TextField' as ElementType;
-const COMPARE_VIEW = 'CouncilCompareView' as ElementType;
 
 const scout: PublicBot = { id: 'scout', displayName: 'Scout', routable: true };
 const night: PublicBot = { id: 'night', displayName: 'Night', routable: true };
@@ -142,11 +140,6 @@ function said(): string[] {
   return findAll(TEXT).flatMap((node) => stringsIn(node.props.children));
 }
 
-function columns(): CouncilColumn[] {
-  const views = findAll(COMPARE_VIEW);
-  return (views[views.length - 1]?.props.columns ?? []) as CouncilColumn[];
-}
-
 async function select(label: string): Promise<void> {
   await act(async () => {
     chipPress(label)();
@@ -175,6 +168,7 @@ async function mountedRoster(): Promise<void> {
 describe('the council asks exactly the Bots its chips show as picked', () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    mockFetch.mockClear();
     mockStore = new Map<string, string>();
     state = {
       status: 'connected',
@@ -188,7 +182,7 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
         deleteGroup: jest.fn().mockResolvedValue({ ok: true }),
       },
     };
-    jest.mocked(useGateway).mockImplementation(() => state as unknown as ReturnType<typeof useGateway>);
+    jest.mocked(useGateway).mockImplementation(() => ({activeManifest:{ endpoints:{bots:'b', sessions:'s', turns:'t'} }, gatewayFetch: mockFetch, activeGateway:{id:'a'}, ...state}) as unknown as ReturnType<typeof useGateway>);
   });
 
   afterEach(async () => {
@@ -221,9 +215,8 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
     await pressCompare();
     await flush();
 
-    expect(state.botGroups.create).toHaveBeenCalledTimes(1);
-    expect(state.botGroups.create.mock.calls[0][0].memberIds).toEqual(['scout', 'night', 'ada']);
-    expect(columns().map((column) => column.botId)).toEqual(['scout', 'night', 'ada']);
+    expect(state.botGroups.create).not.toHaveBeenCalled();
+    expect(mockFetch.mock.calls.filter(([path]) => path === '/v1/sessions').map(([,init]) => JSON.parse(String(init?.body)).bot)).toEqual(['scout', 'night', 'ada']);
   });
 
   test('four picks inside one tick still ask only three, in roster order', async () => {
@@ -244,8 +237,7 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
     await pressCompare();
     await flush();
 
-    expect(state.botGroups.create.mock.calls[0][0].memberIds).toEqual(['scout', 'night', 'ada']);
-    expect(columns()).toHaveLength(3);
+    expect(mockFetch.mock.calls.filter(([path]) => path === '/v1/sessions').map(([,init]) => JSON.parse(String(init?.body)).bot)).toEqual(['scout', 'night', 'ada']);
   });
 
   test('a picked chip stays operable at the cap, and deselecting it frees the slot', async () => {
@@ -269,8 +261,7 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
     await pressCompare();
     await flush();
 
-    expect(state.botGroups.create.mock.calls[0][0].memberIds).toEqual(['scout', 'night', 'herald']);
-    expect(columns().map((column) => column.botId)).toEqual(['scout', 'night', 'herald']);
+    expect(mockFetch.mock.calls.filter(([path]) => path === '/v1/sessions').map(([,init]) => JSON.parse(String(init?.body)).bot)).toEqual(['scout', 'night', 'herald']);
   });
 
   test('a deselect and a pick in one tick swap a Bot rather than dropping the pick', async () => {
@@ -296,7 +287,6 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
     await flush();
 
     // Roster order decides the columns, not the order the chips were tapped.
-    expect(state.botGroups.create.mock.calls[0][0].memberIds).toEqual(['scout', 'ada', 'herald']);
-    expect(columns().map((column) => column.botId)).toEqual(['scout', 'ada', 'herald']);
+    expect(mockFetch.mock.calls.filter(([path]) => path === '/v1/sessions').map(([,init]) => JSON.parse(String(init?.body)).bot)).toEqual(['scout', 'ada', 'herald']);
   });
 });

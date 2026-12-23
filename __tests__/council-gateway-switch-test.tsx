@@ -1,12 +1,17 @@
-// ─── Council: a gateway switch is a new owner for the roster ───────────────
-// The roster read was keyed to the connection status and a stable `listBots`,
-// so a connected switch to another gateway neither re-read nor dropped what was
-// there: the previous gateway's Bots stayed on the chips, its Bots stayed
-// picked, and a round could be created with members the new gateway may never
-// have heard of. Each case drives the switch through the mounted screen the way
-// it is used — pick chips on A, switch, look at B — and reads the chips the
-// operator would see.
+import { createElement, type ElementType } from 'react';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import CouncilScreen from '@/app/council';
+import { useGateway } from '@/context/gateway-provider';
+import type { PublicBot } from '@/lib/gateway/bots';
+
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/lib/stage/use-stage-hold', () => ({ useStageHold: () => ({}) }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
+const mockFetch = jest.fn(async (path: string, init?: RequestInit) => {
+  const bot = init?.body && JSON.parse(String(init.body)).bot;
+  return { ok: true, json: async () => ({ id: 's-' + bot, turnId: path.split('/').pop(), status: 'running' }) };
+});
 jest.mock('expo-router', () => ({ useRouter: () => ({ navigate: jest.fn(), push: jest.fn() }) }));
 jest.mock('@/components/ui', () => ({
   Screen: 'Screen',
@@ -50,13 +55,6 @@ jest.mock('react-native-reanimated', () => ({
     elastic: () => (value: number) => value,
   },
 }));
-
-import { createElement, type ElementType } from 'react';
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-
-import CouncilScreen from '@/app/council';
-import { useGateway } from '@/context/gateway-provider';
-import type { PublicBot } from '@/lib/gateway/bots';
 
 const BUTTON = 'Button' as ElementType;
 const CHIP = 'Chip' as ElementType;
@@ -189,6 +187,7 @@ async function onGatewayA(): Promise<void> {
 describe('a gateway switch starts the council from the new gateway', () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    mockFetch.mockClear();
     mockStore = new Map<string, string>();
     state = {
       activeGateway: { id: 'gateway-a' },
@@ -203,7 +202,7 @@ describe('a gateway switch starts the council from the new gateway', () => {
         deleteGroup: jest.fn().mockResolvedValue({ ok: true }),
       },
     };
-    jest.mocked(useGateway).mockImplementation(() => state as unknown as ReturnType<typeof useGateway>);
+    jest.mocked(useGateway).mockImplementation(() => ({activeManifest:{ endpoints:{bots:'b', sessions:'s', turns:'t'} }, gatewayFetch: mockFetch, ...state}) as unknown as ReturnType<typeof useGateway>);
   });
 
   afterEach(async () => {

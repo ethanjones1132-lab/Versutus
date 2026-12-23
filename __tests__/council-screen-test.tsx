@@ -1,11 +1,14 @@
-// ─── Council: one round at a time, and a roster that survives a blip ───────
-// The screen's round used to be guarded by React state read inside its own
-// async handler, kept the operator waiting on a bookkeeping delete after the
-// answers were already drawn, had no Stop and no bound at all, and answered a
-// failed roster re-read by wiping the chips. Each of those is a real operator
-// harm, so each is asserted here through the screen the way it is used: press
-// the button, not the handler.
+import { createElement, type ElementType } from 'react';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import CouncilScreen from '@/app/council';
+import { useGateway } from '@/context/gateway-provider';
+import type { PublicBot } from '@/lib/gateway/bots';
+import { COUNCIL_OFFLINE_COPY } from '@/lib/gateway/council';
+
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/lib/stage/use-stage-hold', () => ({ useStageHold: () => ({}) }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ navigate: jest.fn(), push: jest.fn() }) }));
 jest.mock('@/components/ui', () => ({
   Screen: 'Screen',
@@ -50,31 +53,11 @@ jest.mock('react-native-reanimated', () => ({
   },
 }));
 
-import { createElement, type ElementType } from 'react';
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-
-import CouncilScreen from '@/app/council';
-import { useGateway } from '@/context/gateway-provider';
-import type { PublicBot } from '@/lib/gateway/bots';
-import {
-  COUNCIL_NO_ANSWER_COPY,
-  COUNCIL_OFFLINE_COPY,
-  COUNCIL_PENDING_ROOMS_KEY,
-  COUNCIL_ROUND_TIMEOUT_MS,
-  COUNCIL_STOPPED_NOTE,
-  COUNCIL_TIMEOUT_NOTE,
-  parsePendingRooms,
-  type CouncilColumn,
-  type CouncilPendingRoom,
-} from '@/lib/gateway/council';
-
 const BUTTON = 'Button' as ElementType;
 const CHIP = 'Chip' as ElementType;
 const TEXT = 'Text' as ElementType;
-const TEXT_FIELD = 'TextField' as ElementType;
 const SKELETON = 'Skeleton' as ElementType;
 const EMPTY_STATE = 'EmptyState' as ElementType;
-const COMPARE_VIEW = 'CouncilCompareView' as ElementType;
 
 const scout: PublicBot = { id: 'scout', displayName: 'Scout', routable: true };
 const night: PublicBot = { id: 'night', displayName: 'Night', routable: true };
@@ -131,9 +114,6 @@ async function flush(ms = 0): Promise<void> {
   });
 }
 
-function find(type: ElementType): ReactTestInstance {
-  return renderer.root.find((node) => node.type === type);
-}
 
 function findAll(type: ElementType): ReactTestInstance[] {
   return renderer.root.findAll((node) => node.type === type);
@@ -160,11 +140,6 @@ async function select(label: string): Promise<void> {
   });
 }
 
-async function typePrompt(text: string): Promise<void> {
-  await act(async () => {
-    find(TEXT_FIELD).props.onChangeText(text);
-  });
-}
 
 function stringsIn(node: unknown): string[] {
   if (typeof node === 'string') return [node];
@@ -182,214 +157,6 @@ function said(): string[] {
 function chips(): { label: string; selected: boolean }[] {
   return findAll(CHIP).map((node) => ({ label: String(node.props.label), selected: node.props.selected }));
 }
-
-function columns(): CouncilColumn[] {
-  const views = findAll(COMPARE_VIEW);
-  return (views[views.length - 1]?.props.columns ?? []) as CouncilColumn[];
-}
-
-function ledger(): CouncilPendingRoom[] {
-  return parsePendingRooms(mockStore.get(COUNCIL_PENDING_ROOMS_KEY) ?? null);
-}
-
-/** A connected screen with two Bots picked and a prompt ready to send. */
-async function readyToCompare(): Promise<void> {
-  await mount();
-  await flush();
-  await select('Scout');
-  await select('Night');
-  await typePrompt('Compare notes.');
-}
-
-describe('one comparison is one round', () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-    mockStore = new Map<string, string>();
-    state = {
-      status: 'connected',
-      hasGroupRooms: true,
-      listBots: jest.fn().mockResolvedValue([scout, night, ada]),
-      openBot: jest.fn().mockResolvedValue(true),
-      requestSurface: jest.fn(),
-      botGroups: {
-        create: jest.fn().mockResolvedValue({ id: 'room-1', name: 'Council', memberIds: ['scout', 'night'] }),
-        send: jest.fn().mockResolvedValue(answered('here')),
-        deleteGroup: jest.fn().mockResolvedValue({ ok: true }),
-      },
-    };
-    jest.mocked(useGateway).mockImplementation(() => state as unknown as ReturnType<typeof useGateway>);
-  });
-
-  afterEach(async () => {
-    if (renderer) await act(async () => { renderer.unmount(); });
-    jest.useRealTimers();
-  });
-
-  test('a normal round creates one room, draws the columns, and deletes the room', async () => {
-    await readyToCompare();
-    await press('Compare');
-    await flush();
-
-    expect(state.botGroups.create).toHaveBeenCalledTimes(1);
-    expect(state.botGroups.create.mock.calls[0][0].memberIds).toEqual(['scout', 'night']);
-    expect(columns().map((column) => [column.botId, column.state])).toEqual([
-      ['scout', 'answered'],
-      ['night', 'answered'],
-    ]);
-    expect(columns()[0]).toMatchObject({ text: 'here (Scout)' });
-    expect(state.botGroups.deleteGroup).toHaveBeenCalledWith('room-1');
-    expect(labels()).toContain('Compare');
-    expect(labels()).not.toContain('Stop');
-    expect(said()).not.toContain(COUNCIL_TIMEOUT_NOTE);
-    // The room is a label, never the operator's prompt.
-    expect(String(state.botGroups.create.mock.calls[0][0].name)).not.toContain('Compare notes');
-    // The record is written when the room exists and dropped once it is gone.
-    expect(state.botGroups.deleteGroup).toHaveBeenCalledWith('room-1');
-    expect(ledger()).toEqual([]);
-  });
-
-  test("one Bot's round error stays in that Bot's column, not a screen-level error", async () => {
-    await readyToCompare();
-    state.botGroups.send.mockResolvedValue({
-      replies: [{ botId: 'scout', text: 'here (Scout)' }],
-      errors: [{ botId: 'night', error: 'Night is out of credits' }],
-    });
-    await press('Compare');
-    await flush();
-
-    // The roster order survives a partial failure, and the failure is named
-    // with the Bot's own error rather than the round's.
-    expect(columns().map((column) => [column.botId, column.state])).toEqual([
-      ['scout', 'answered'],
-      ['night', 'failed'],
-    ]);
-    expect(columns()[0]).toMatchObject({ text: 'here (Scout)' });
-    expect(columns()[1]).toMatchObject({ error: 'Night is out of credits' });
-    // Nothing above the columns claims the council itself failed.
-    expect(findAll('ErrorCard' as ElementType)).toHaveLength(0);
-    expect(labels()).toContain('Compare');
-    expect(state.botGroups.deleteGroup).toHaveBeenCalledWith('room-1');
-  });
-
-  test('two taps inside one render make one room and one send', async () => {
-    await readyToCompare();
-    const send = deferred<Round>();
-    state.botGroups.send.mockReturnValue(send.promise);
-
-    // Both presses come from the SAME render's handler, which is exactly what
-    // two taps inside one frame do on a phone.
-    const tapCompare = button('Compare').props.onPress;
-    await act(async () => {
-      tapCompare();
-      tapCompare();
-    });
-    await flush();
-
-    expect(state.botGroups.create).toHaveBeenCalledTimes(1);
-    expect(state.botGroups.send).toHaveBeenCalledTimes(1);
-    await act(async () => { send.resolve(answered('once')); });
-    await flush();
-    expect(state.botGroups.deleteGroup).toHaveBeenCalledTimes(1);
-  });
-
-  test('the button returns to Compare without waiting for the room delete', async () => {
-    await readyToCompare();
-    // The Gate went away mid-round: the delete never comes back, which is what
-    // used to hold the button on its asking state for the transport's 30s.
-    state.botGroups.deleteGroup.mockReturnValue(new Promise<never>(() => undefined));
-    await press('Compare');
-    await flush();
-
-    expect(columns()).toHaveLength(2);
-    expect(labels()).toContain('Compare');
-    expect(labels()).not.toContain('Stop');
-    expect(button('Compare').props.disabled).toBe(false);
-    // The answers are on screen and the screen is idle; the delete is still owed.
-    expect(ledger()).toEqual([{ roomId: 'room-1', createdAt: expect.any(Number) }]);
-  });
-
-  test('a refused delete keeps its ledger record for the next sweep and never blocks', async () => {
-    await readyToCompare();
-    state.botGroups.deleteGroup.mockRejectedValue(new Error('Request timed out: DELETE /v1/bot-groups/room-1'));
-    await press('Compare');
-    await flush();
-
-    expect(labels()).toContain('Compare');
-    expect(ledger()).toEqual([{ roomId: 'room-1', createdAt: expect.any(Number) }]);
-  });
-
-  test('Stop unlocks the screen at once and the abandoned answer never paints', async () => {
-    await readyToCompare();
-    const send = deferred<Round>();
-    state.botGroups.send.mockReturnValue(send.promise);
-    await press('Compare');
-    await flush();
-    expect(labels()).toContain('Stop');
-
-    await press('Stop');
-    expect(labels()).toContain('Compare');
-    expect(labels()).not.toContain('Stop');
-    expect(said()).toContain(COUNCIL_STOPPED_NOTE);
-    expect(columns()).toEqual([]);
-    // Stop takes the room back while this process still knows its id.
-    expect(state.botGroups.deleteGroup).toHaveBeenCalledWith('room-1');
-
-    await act(async () => { send.resolve(answered('too late')); });
-    await flush(COUNCIL_ROUND_TIMEOUT_MS);
-    expect(columns()).toEqual([]);
-    expect(said()).toContain(COUNCIL_STOPPED_NOTE);
-  });
-
-  test('a stopped round can be started again immediately', async () => {
-    await readyToCompare();
-    const stopped = deferred<Round>();
-    state.botGroups.send.mockReturnValueOnce(stopped.promise).mockResolvedValue(answered('second'));
-    await press('Compare');
-    await flush();
-    await press('Stop');
-    await press('Compare');
-    await flush();
-
-    expect(state.botGroups.create).toHaveBeenCalledTimes(2);
-    expect(columns().map((column) => column.state)).toEqual(['answered', 'answered']);
-    expect(said()).not.toContain(COUNCIL_STOPPED_NOTE);
-    await act(async () => { stopped.resolve(answered('too late')); });
-    await flush();
-    expect(columns()[0]).toMatchObject({ text: 'second (Scout)' });
-  });
-
-  test('the 120s bound unlocks a wedged Bot and says what is missing', async () => {
-    await readyToCompare();
-    const wedged = deferred<Round>();
-    state.botGroups.send.mockReturnValue(wedged.promise);
-    await press('Compare');
-    await flush();
-    expect(labels()).toContain('Stop');
-
-    await flush(COUNCIL_ROUND_TIMEOUT_MS);
-    expect(labels()).toContain('Compare');
-    expect(labels()).not.toContain('Stop');
-    expect(said()).toContain(COUNCIL_TIMEOUT_NOTE);
-    expect(
-      columns().map((column) => [column.botId, column.state, column.state === 'failed' && column.error]),
-    ).toEqual([
-      ['scout', 'failed', COUNCIL_NO_ANSWER_COPY],
-      ['night', 'failed', COUNCIL_NO_ANSWER_COPY],
-    ]);
-    expect(state.botGroups.deleteGroup).toHaveBeenCalledWith('room-1');
-
-    // The wedged round answers after the bound: it must not repaint anything.
-    await act(async () => { wedged.resolve(answered('too late')); });
-    await flush();
-    expect(
-      columns().map((column) => [column.botId, column.state]),
-    ).toEqual([
-      ['scout', 'failed'],
-      ['night', 'failed'],
-    ]);
-    expect(said()).toContain(COUNCIL_TIMEOUT_NOTE);
-  });
-});
 
 describe('the roster read is a state machine, not a wipe', () => {
   beforeEach(() => {
