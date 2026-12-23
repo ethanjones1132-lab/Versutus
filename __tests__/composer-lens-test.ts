@@ -88,7 +88,7 @@ describe('the Lens contracts', () => {
   test('the room tone flows from the thread\'s Bot crest to the composer', () => {
     const screen = readChat('chat-screen.tsx');
     expect(screen).toContain('const composerTone = lightBotId ? threadCrest.tone : BRAND_TONE;');
-    expect(screen).toContain("const lightBotId = surface.kind === 'bot' ? surface.botId : onOpening ? openingBotId : undefined;");
+    expect(screen).toContain("const lightBotId = surface.kind === 'bot' ? surface.botId : onOpening ? openingBot?.id : undefined;");
     expect(screen).toContain('tone={composerTone}');
   });
 

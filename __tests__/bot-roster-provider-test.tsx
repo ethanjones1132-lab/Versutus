@@ -4,9 +4,13 @@ import { createElement, type ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BotRosterProvider, ROSTER_REVALIDATE_MS, useBotRoster, type BotRoster } from '@/context/bot-roster-provider';
+import { crestFleetSnapshot, registerCrestFleet } from '@/lib/bot-avatar';
 import type { PublicBot } from '@/lib/gateway/bots';
 
 const mockCache = new Map<string, unknown>();
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 jest.mock('@/lib/cache/swr-store', () => ({
   readCached: jest.fn(async (ns: string, gateway: string, key: string) => mockCache.get(`${ns}:${gateway}:${key}`) ?? null),
   writeCached: jest.fn(async (ns: string, gateway: string, key: string, value: unknown) => {
@@ -146,6 +150,16 @@ test('nothing is asked of a Gate that is not connected, but its remembered Bots 
   await settle();
   expect(listBots).not.toHaveBeenCalled();
   expect(ids()).toEqual(['b']);
+});
+
+test('remembered Bots wear their own shapes at once, before the Gate answers', async () => {
+  // Shapes are dealt across the whole team, so a Bot drawn alone wears another.
+  registerCrestFleet([]);
+  mockCache.set('roster:g1:bots', { value: [a, b], savedAt: Date.now() });
+  listBots.mockReturnValue(new Promise(() => undefined));
+  await mount();
+  expect(ids()).toEqual(['a', 'b']);
+  expect([...crestFleetSnapshot().keys()]).toEqual(['a', 'b']);
 });
 
 test('a room just made is known before the rooms are read again', async () => {

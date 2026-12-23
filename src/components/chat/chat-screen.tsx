@@ -1752,8 +1752,10 @@ export function ChatScreen() {
         about: openingBot.description?.trim() || (openingModelId ? `Bot · ${openingModelId}` : 'Bot'),
       };
     }
-    return opening.pending ? { botId: openingBotId } : { name: 'Direct chat' };
-  }, [opening.pending, openingBot, openingBotId, openingModelId]);
+    // Nobody steps in before the Bots are known: a shape is dealt across the
+    // whole team, so a Bot drawn from its id alone would change shape.
+    return opening.pending ? {} : { name: 'Direct chat' };
+  }, [opening.pending, openingBot, openingModelId]);
   const rosterFailed = Boolean(rosterError) && rosterBots.length === 0;
   const openingLine = rosterFailed
     ? rosterError!
@@ -2699,7 +2701,7 @@ export function ChatScreen() {
   }, [surface, activeGroup, openingBotId, openingBot?.displayName]);
   // The composer is glass in this room's light: it kindles in the Bot's crest
   // colours in the Bot's own thread, and in the house violet elsewhere.
-  const lightBotId = surface.kind === 'bot' ? surface.botId : onOpening ? openingBotId : undefined;
+  const lightBotId = surface.kind === 'bot' ? surface.botId : onOpening ? openingBot?.id : undefined;
   const threadCrest = useBotCrest(lightBotId ?? '');
   const composerTone = lightBotId ? threadCrest.tone : BRAND_TONE;
   const spendCopy =

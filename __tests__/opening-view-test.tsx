@@ -438,6 +438,19 @@ describe('who is in frame', () => {
     expect(view.says('Studio · all 3 Bots ready')).toBe(true);
   });
 
+  test('no stone is drawn until the Bots are known, so it never changes shape', async () => {
+    await saveDefaultBot('gw-a', 'writer');
+    let answer!: (bots: PublicBot[]) => void;
+    mockEnv.listBots.mockReturnValue(new Promise<PublicBot[]>((resolve) => (answer = resolve)));
+    await mount();
+    await advance(900);
+    expect(view.bots()).toHaveLength(0);
+    await act(async () => answer([WRITER, CODER]));
+    await settle();
+    expect(view.bots()).toHaveLength(1);
+    expect(view.composer()!.props.placeholder).toBe('Message Writer');
+  });
+
   test('picking another Bot offers to make it the default, and Chat brings the default back', async () => {
     await open();
     expect(view.composer()!.props.placeholder).toBe('Message Writer');

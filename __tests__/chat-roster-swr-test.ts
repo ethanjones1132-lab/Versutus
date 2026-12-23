@@ -228,12 +228,12 @@ describe('the roster provider reads it that way', () => {
   test('the mount path paints the cached roster before it reads', () => {
     expect(provider).toContain("import { readCached, writeCached } from '@/lib/cache/swr-store';");
     const paint = provider.match(
-      /void readCached<PublicBot\[\]>\('roster', gatewayId, 'bots'\)[\s\S]*?\n  \}, \[activeGateway\?\.id\]\);/,
+      /void Promise\.all\(\[readCached<PublicBot\[\]>\('roster', gatewayId, 'bots'\), ensureBotLooksLoaded\(\)\]\)[\s\S]*?\n  \}, \[activeGateway\?\.id\]\);/,
     )?.[0];
     expect(paint).toBeDefined();
     // The effect it lives in is gated on a gateway.
     const effect = provider.match(
-      /const gatewayId = activeGateway\?\.id;\s*\n    if \(!gatewayId\) return;[\s\S]*?void readCached<PublicBot\[\]>\('roster', gatewayId, 'bots'\)[\s\S]*?\n  \}, \[activeGateway\?\.id\]\);/,
+      /const gatewayId = activeGateway\?\.id;\s*\n    if \(!gatewayId\) return;[\s\S]*?void Promise\.all\(\[readCached<PublicBot\[\]>\('roster', gatewayId, 'bots'\), ensureBotLooksLoaded\(\)\]\)[\s\S]*?\n  \}, \[activeGateway\?\.id\]\);/,
     )?.[0];
     expect(effect).toBeDefined();
     expect(effect).toContain('if (!gatewayId) return;');

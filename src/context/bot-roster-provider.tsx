@@ -8,6 +8,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useGateway } from '@/context/gateway-provider';
+import { ensureBotLooksLoaded } from '@/lib/avatar/look-store';
+import { registerCrestFleet } from '@/lib/bot-avatar';
 import { readCached, writeCached } from '@/lib/cache/swr-store';
 import { buildRoster, type PublicBot, type RosterRow } from '@/lib/gateway/bots';
 import {
@@ -142,8 +144,9 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
     const gatewayId = activeGateway?.id;
     if (!gatewayId) return;
     let cancelled = false;
-    void readCached<PublicBot[]>('roster', gatewayId, 'bots')
-      .then((cached) => {
+    // The looks chosen on this phone come first, so no Bot is drawn in another's.
+    void Promise.all([readCached<PublicBot[]>('roster', gatewayId, 'bots'), ensureBotLooksLoaded()])
+      .then(([cached]) => {
         // `cancelled` is what keeps this copy to ONE gateway: the effect depends
         // on `activeGateway?.id`, so React tears the read down in the same commit
         // that moves the screen to the new gateway, and a copy read for a gateway
@@ -151,6 +154,8 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
         if (cancelled || !cached) return;
         const previousGatewayId = rosterRowsGatewayRef.current;
         const liveAnswered = rosterAnsweredRef.current === gatewayId;
+        // Shapes and colours are dealt across the team, so deal them before it is drawn.
+        if (!liveAnswered) registerCrestFleet(cached.value.map((bot) => bot.id));
         setRosterRows((previous) =>
           rosterRowsFromCache(previous, previousGatewayId, gatewayId, cached.value, liveAnswered),
         );
