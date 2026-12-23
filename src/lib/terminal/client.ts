@@ -44,7 +44,20 @@ export type TerminalSession = {
   mode: 'pty' | 'line';
   /** Why a real terminal was asked for and line mode came back. */
   fallbackReason?: string;
+  /** Drop the stream. A shell opened with `wait` keeps running on the PC. */
   close: () => void;
+  /** End the shell: on the PC too, when it was opened with `wait`. */
+  end: () => Promise<void>;
+};
+
+/** A shell waiting on the PC, as the Gate lists it. */
+export type TerminalSessionInfo = {
+  sid: string;
+  title: string;
+  cols: number;
+  rows: number;
+  startedAt: number;
+  attached: boolean;
 };
 
 type TerminalHandlers = {
@@ -54,6 +67,8 @@ type TerminalHandlers = {
   onError: (message: string) => void;
   onExit: (code: number) => void;
   onClose: () => void;
+  /** Another stream took the shell; this one is over, with nothing wrong. */
+  onDetached?: () => void;
 };
 
 function parseSseChunk(buffer: string): { events: TerminalSseFrame[]; rest: string } {
@@ -82,6 +97,7 @@ function handleSseEvent(
   evt: TerminalSseFrame,
   handlers: TerminalHandlers,
   setSid: (info: SessionInfo) => void,
+  refuse: (error: Error) => void,
 ) {
   const action = parseTerminalSseEvent(evt);
   switch (action.kind) {
@@ -94,7 +110,12 @@ function handleSseEvent(
       handlers.onScreen?.(action.frame);
       return;
     case 'error':
+      // Before there is a session id, an error is the open being refused.
+      if (evt.event === 'session') refuse(Object.assign(new Error(action.message), { code: action.code }));
       handlers.onError(action.message);
+      return;
+    case 'detached':
+      handlers.onDetached?.();
       return;
     case 'exit':
       handlers.onExit(action.code);
@@ -118,16 +139,19 @@ export async function openTerminalSession(
   gatewayWsUrl: string,
   handlers: TerminalHandlers,
   token?: string,
-  options: { pty?: { cols: number; rows: number } } = {},
+  // `wait` asks for a shell that outlives its stream; `sid` joins one again.
+  options: { pty?: { cols: number; rows: number }; wait?: boolean; sid?: string } = {},
 ): Promise<TerminalSession> {
   const httpBase = httpBaseOf(gatewayWsUrl);
   const query = options.pty
     ? `?mode=pty&cols=${Math.round(options.pty.cols)}&rows=${Math.round(options.pty.rows)}`
+      + (options.wait ? `&wait=1${options.sid ? `&sid=${encodeURIComponent(options.sid)}` : ''}` : '')
     : '';
   const streamUrl = `${httpBase}/v1/terminal/stream${query}`;
   let sid = '';
   let mode: 'pty' | 'line' = 'line';
   let fallbackReason: string | undefined;
+  let refusal: Error | undefined;
   const setSid = (info: SessionInfo) => {
     sid = info.sid;
     mode = info.mode;
@@ -161,6 +185,10 @@ export async function openTerminalSession(
       handlers.onExit(code);
     },
     onClose: handlers.onClose,
+    onDetached: () => {
+      reported = true;
+      handlers.onDetached?.();
+    },
   };
 
   const pump = async () => {
@@ -174,7 +202,9 @@ export async function openTerminalSession(
         buffer += decoder.decode(value, { stream: true });
         const parsed = parseSseChunk(buffer);
         buffer = parsed.rest;
-        for (const evt of parsed.events) handleSseEvent(evt, pumpHandlers, setSid);
+        for (const evt of parsed.events) {
+          handleSseEvent(evt, pumpHandlers, setSid, (error) => { refusal = error; });
+        }
       }
     } catch (error) {
       if (!closed && !controller.signal.aborted) {
@@ -185,28 +215,52 @@ export async function openTerminalSession(
 
   void pump();
 
-  for (let i = 0; i < 50 && !sid; i++) {
+  for (let i = 0; i < 50 && !sid && !refusal; i++) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   if (!sid) {
     controller.abort();
-    throw new Error('Terminal session id not received');
+    throw refusal ?? new Error('Terminal session id not received');
   }
+
+  const close = () => {
+    closed = true;
+    controller.abort();
+    reader.cancel().catch(() => undefined);
+    // The session is gone: payloads still queued behind an in-flight send can
+    // no longer be delivered usefully. Retire them instead of replaying
+    // stale input through a stream that no longer exists.
+    if (sid) retireTerminalInput(gatewayWsUrl, sid, 'the terminal session was closed');
+  };
 
   return {
     sid,
     mode,
     ...(fallbackReason ? { fallbackReason } : {}),
-    close: () => {
-      closed = true;
-      controller.abort();
-      reader.cancel().catch(() => undefined);
-      // The session is gone: payloads still queued behind an in-flight send can
-      // no longer be delivered usefully. Retire them instead of replaying
-      // stale input through a stream that no longer exists.
-      if (sid) retireTerminalInput(gatewayWsUrl, sid, 'the terminal session was closed');
+    close,
+    end: async () => {
+      if (options.wait && mode === 'pty') await closeTerminalSession(gatewayWsUrl, sid, token);
+      close();
     },
   };
+}
+
+/** The shells waiting on the PC for this phone. */
+export async function listTerminalSessions(gatewayWsUrl: string, token?: string): Promise<TerminalSessionInfo[]> {
+  const response = await fetch(`${httpBaseOf(gatewayWsUrl)}/v1/terminal/sessions`, { headers: authHeaders(token) });
+  if (!response.ok) throw new Error(`Terminal sessions failed (${response.status})`);
+  const body = (await response.json()) as { sessions?: unknown };
+  return Array.isArray(body.sessions) ? (body.sessions as TerminalSessionInfo[]) : [];
+}
+
+/** End a waiting shell on the PC. One the Gate no longer has is already ended. */
+export async function closeTerminalSession(gatewayWsUrl: string, sid: string, token?: string): Promise<void> {
+  const response = await fetch(`${httpBaseOf(gatewayWsUrl)}/v1/terminal/close`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({ sid }),
+  });
+  if (!response.ok && response.status !== 404) throw new Error(`Terminal close failed (${response.status})`);
 }
 
 /**

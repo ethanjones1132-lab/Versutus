@@ -27,6 +27,7 @@ import {
 } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
+import { useShell } from '@/context/shell-provider';
 import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
 import { useTokens } from '@/hooks/use-tokens';
 import {
@@ -40,16 +41,8 @@ import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
 import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
 import { TabBar } from '@/components/nav/tab-bar';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
-import { appendTerminalChunk, type TerminalLine } from '@/lib/terminal/output';
 import { ansiPlainText } from '@/lib/terminal/ansi';
-import {
-  fetchTerminalHistory,
-  openTerminalSession,
-  resizeTerminal,
-  sendTerminalInput,
-  type TerminalSession,
-} from '@/lib/terminal/client';
-import { applyFrame, emptyScreen, rowText, type ScreenModel } from '@/lib/terminal/screen';
+import { rowText } from '@/lib/terminal/screen';
 import { describeShellUnavailable, resolveShellSupport } from '@/lib/terminal/shell-support';
 import { terminalKeyboardBehavior } from '@/lib/terminal/keyboard-behavior';
 import { terminalRpcContentPaddingBottom } from '@/lib/terminal/rpc-insets';
@@ -81,21 +74,12 @@ export function TerminalScreen() {
   // gateway without one is honored as a choice: the honest no-shell notice
   // renders below instead of the old silent substitution of RPC.
   const [mode, setMode] = useState<TerminalMode>('rpc');
-  const [terminalLines, setTerminalLines] = useState<TerminalLine[]>([]);
   const [commandOutput, setCommandOutput] = useState('');
   const [input, setInput] = useState('');
   const [inputHistory, setInputHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [terminalError, setTerminalError] = useState<string | null>(null);
   const [lastFailedCommand, setLastFailedCommand] = useState<GatewayCommand | null>(null);
-  const [terminalConnected, setTerminalConnected] = useState(false);
-  // A real terminal (`pty`) when the PC can run one; line mode otherwise.
-  const [shellKind, setShellKind] = useState<'pty' | 'line' | null>(null);
-  const [screen, setScreen] = useState<ScreenModel>(() => emptyScreen());
-  // Keystrokes typed while one send is on the wire go out together in the next,
-  // so fast typing never fills the input queue and order is kept.
-  const keyBufferRef = useRef('');
-  const keySendingRef = useRef(false);
   const [runningCommandId, setRunningCommandId] = useState<string | null>(null);
   const [commandLog, setCommandLog] = useState('');
   const [logSheetVisible, setLogSheetVisible] = useState(false);
@@ -104,99 +88,48 @@ export function TerminalScreen() {
   const ambient = useAmbientParallaxScroll();
   const { scrolled, onScroll } = useHeaderScrolled(ambient.onScroll);
   const insets = useSafeAreaInsets();
-  const sessionRef = useRef<TerminalSession | null>(null);
-  // Token of an open still awaiting openTerminalSession. While one is pending a
-  // second start is a no-op, and an open superseded by a gateway change (or
-  // unmount) closes the session it opened instead of adopting it.
-  const pendingStartRef = useRef<object | null>(null);
-
-  const appendOutput = useCallback((chunk: string) => {
-    setTerminalLines((previous) => appendTerminalChunk(previous, chunk));
-  }, []);
+  // The shell lives above the screens; this page only draws it.
+  const shell = useShell();
+  const { open: openShell, send: sendKeys, resize: resizeShell, history: loadShellHistory, screen, lines: terminalLines } = shell;
+  const shellKind = shell.mode;
+  const terminalConnected = shell.phase === 'live';
+  // The note that a shell ended takes the error's place, so there is a way on.
+  const errorText = mode === 'shell' ? shell.error ?? shell.endedNote ?? null : terminalError;
 
   const startTerminal = useCallback(async () => {
-    if (!activeGateway || status !== 'connected' || !shellReady) return;
-    if (pendingStartRef.current) return;
-    const token = {};
-    pendingStartRef.current = token;
-    sessionRef.current?.close();
-    sessionRef.current = null;
-    setTerminalLines([]);
-    setTerminalError(null);
-    setTerminalConnected(false);
-    setShellKind(null);
+    if (status !== 'connected' || !shellReady) return;
     // A first guess at the size; the view sends the size it really has once
     // it is laid out.
-    const initialSize = initialTerminalSize();
-    setScreen(emptyScreen(initialSize.cols, initialSize.rows));
-
-    try {
-      const session = await openTerminalSession(
-        activeGateway.url,
-        {
-          onOutput: appendOutput,
-          onScreen: (frame) => setScreen((previous) => applyFrame(previous, frame)),
-          onError: (message) => {
-            setTerminalError(message);
-            setTerminalConnected(false);
-          },
-          onExit: (code) => {
-            appendOutput(`\n[exit ${code}]\n`);
-            sessionRef.current = null;
-            setTerminalConnected(false);
-          },
-          onClose: () => {
-            setTerminalError('Terminal stream closed');
-            sessionRef.current = null;
-            setTerminalConnected(false);
-          },
-        },
-        activeGateway.token,
-        { pty: initialSize },
-      );
-      if (pendingStartRef.current !== token) {
-        // Superseded while the open was pending: this start no longer owns the
-        // session it opened, so close it rather than adopt it.
-        session.close();
-        return;
-      }
-      sessionRef.current = session;
-      setShellKind(session.mode);
-      setTerminalConnected(true);
-      await haptics.success();
-    } catch (error) {
-      if (pendingStartRef.current !== token) return;
-      const message = error instanceof Error ? error.message : String(error);
-      setTerminalError(message);
-      await haptics.error();
-    } finally {
-      if (pendingStartRef.current === token) pendingStartRef.current = null;
-    }
-  }, [activeGateway, appendOutput, shellReady, status]);
+    await openShell(initialTerminalSize());
+  }, [openShell, shellReady, status]);
 
   const gatewayId = activeGateway?.id ?? null;
+  // The Gate whose Shell tab the person is looking at.
+  const shownRef = useRef<string | null>(null);
 
-  // Keep the shell session alive while switching between Shell/RPC/Agent. Only
-  // gateway changes or unmount close the live session — a status blip
-  // (reconnecting -> connected) must not kill a healthy stream.
+  // Choosing Shell opens the shell, or takes back one that is waiting. After
+  // that a status change only replaces one that failed or ended: the store
+  // brings back a dropped one, and one another stream took stays taken.
   useEffect(() => {
-    return () => {
-      // Invalidate any open still awaiting its session: it must not adopt a
-      // session belonging to a gateway that is already gone.
-      pendingStartRef.current = null;
-      sessionRef.current?.close();
-      sessionRef.current = null;
-      setTerminalConnected(false);
-    };
-  }, [gatewayId]);
-
-  useEffect(() => {
-    if (gatewayId && status === 'connected' && shellReady && mode === 'shell' && !sessionRef.current) {
-      // Deliberately establish the session from the effect when the gateway is
-      // ready; callbacks settle the connected state asynchronously.
-      void startTerminal();
-    }
+    if (mode !== 'shell') shownRef.current = null;
+    if (!gatewayId || status !== 'connected' || !shellReady || mode !== 'shell') return;
+    const arriving = shownRef.current !== gatewayId;
+    shownRef.current = gatewayId;
+    const { phase, endedNote } = shell;
+    if (!endedNote && (arriving || phase === 'failed' || phase === 'none')) void startTerminal();
+    // The shell's phase is read, not watched: a change of phase must not reopen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gatewayId, mode, shellReady, startTerminal, status]);
+
+  // The feel of an open landing or failing, for one started from this page.
+  const phaseRef = useRef(shell.phase);
+  useEffect(() => {
+    const before = phaseRef.current;
+    phaseRef.current = shell.phase;
+    if (before !== 'opening') return;
+    if (shell.phase === 'live') void haptics.success();
+    else if (shell.phase === 'failed') void haptics.error();
+  }, [shell.phase]);
 
   // Same copy contract as the RPC/Agent CommandLogSheet: the visible lines go
   // to the clipboard as plain text (ANSI stripped), with a copied flash.
@@ -210,82 +143,20 @@ export function TerminalScreen() {
     outputCopiedResetRef.current = setTimeout(() => setOutputCopied(false), 2000);
   }, [screen, shellKind, terminalLines]);
 
-  const flushKeys = useCallback(async () => {
-    const gateway = activeGateway;
-    if (keySendingRef.current || !keyBufferRef.current || !gateway) return;
-    keySendingRef.current = true;
-    try {
-      while (keyBufferRef.current) {
-        const session = sessionRef.current;
-        if (!session) {
-          keyBufferRef.current = '';
-          break;
-        }
-        const data = keyBufferRef.current;
-        keyBufferRef.current = '';
-        try {
-          await sendTerminalInput(gateway.url, session.sid, data, gateway.token);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          setTerminalError(message);
-          if (message.includes('404')) {
-            sessionRef.current = null;
-            setTerminalConnected(false);
-          }
-          keyBufferRef.current = '';
-        }
-      }
-    } finally {
-      keySendingRef.current = false;
-    }
-  }, [activeGateway]);
-
-  const sendKeys = useCallback((data: string) => {
-    keyBufferRef.current += data;
-    void flushKeys();
-  }, [flushKeys]);
-
-  const resizeShell = useCallback((cols: number, rows: number) => {
-    const session = sessionRef.current;
-    const gateway = activeGateway;
-    if (!session || session.mode !== 'pty' || !gateway) return;
-    resizeTerminal(gateway.url, session.sid, cols, rows, gateway.token).catch(() => undefined);
-  }, [activeGateway]);
-
-  const loadShellHistory = useCallback(async () => {
-    const session = sessionRef.current;
-    const gateway = activeGateway;
-    if (!session || !gateway) return [];
-    return fetchTerminalHistory(gateway.url, session.sid, gateway.token);
-  }, [activeGateway]);
-
   const sendToTerminal = useCallback(async () => {
-    const session = sessionRef.current;
-    const gateway = activeGateway;
     const value = input.trimEnd();
-    if (!session || !gateway || !value) return;
+    if (!terminalConnected || !value) return;
     const payload = value.endsWith('\n') ? value : `${value}\n`;
     setInput('');
     setHistoryIndex(-1);
     setInputHistory((previous) => [value, ...previous.filter((item) => item !== value)].slice(0, HISTORY_LIMIT));
     await haptics.light();
-    try {
-      await sendTerminalInput(gateway.url, session.sid, payload, gateway.token);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      // Restore the text the failed send cleared, but only while the field is
-      // still empty: anything typed during the round-trip belongs to the
-      // operator and must not be overwritten.
-      setInput((current) => (current.length === 0 ? value : current));
-      setTerminalError(message);
-      // A 404 means the gateway no longer knows this session — the stream is
-      // gone. Any other failure (network blip, 500) leaves the session alive.
-      if (message.includes('404')) {
-        sessionRef.current = null;
-        setTerminalConnected(false);
-      }
-    }
-  }, [activeGateway, input]);
+    if (await sendKeys(payload)) return;
+    // Restore the text the failed send cleared, but only while the field is
+    // still empty: anything typed during the round-trip belongs to the
+    // operator and must not be overwritten.
+    setInput((current) => (current.length === 0 ? value : current));
+  }, [input, sendKeys, terminalConnected]);
 
   const handleInputKeyPress = useCallback(
     (event: { nativeEvent: { key: string } }) => {
@@ -391,11 +262,11 @@ export function TerminalScreen() {
           retry, RPC/Agent re-runs the command that failed — the old
           shell-only gate left the default modes with caption text and no
           guidance. */}
-      {terminalError ? (
+      {errorText ? (
         <View style={styles.bannerWrap}>
           {mode === 'shell' ? (
             <ErrorCard
-              cause={terminalError}
+              cause={errorText}
               affected="Terminal"
               next="Reconnect, then try again."
               retryLabel="Reconnect"
@@ -403,7 +274,7 @@ export function TerminalScreen() {
             />
           ) : (
             <ErrorCard
-              cause={terminalError}
+              cause={errorText}
               affected="Command"
               next="Check the connection, then try again."
               retryLabel="Retry command"
@@ -445,7 +316,7 @@ export function TerminalScreen() {
               <Text variant="caption" color={terminalConnected ? 'statusConnected' : 'secondary'}>
                 {terminalConnected
                   ? 'Connected'
-                  : terminalError
+                  : shell.error
                     ? "Couldn't start"
                     : 'Starting…'}
               </Text>

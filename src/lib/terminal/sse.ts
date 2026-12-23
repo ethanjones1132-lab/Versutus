@@ -14,7 +14,9 @@ export type TerminalSseAction =
   | { kind: 'skip' }
   | { kind: 'sid'; sid: string; mode: 'pty' | 'line'; cols?: number; rows?: number; reason?: string }
   | { kind: 'screen'; frame: ScreenFrame }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; message: string; code?: string }
+  // Another of this person's streams took a waiting shell.
+  | { kind: 'detached' }
   | { kind: 'exit'; code: number }
   | { kind: 'output'; chunk: string };
 
@@ -49,7 +51,9 @@ export function parseTerminalSseEvent(evt: TerminalSseFrame): TerminalSseAction 
     const payload = parseFrameObject(evt.data);
     if (!payload) return { kind: 'skip' };
     const error = payload.error;
-    if (typeof error === 'string' && error) return { kind: 'error', message: error };
+    if (typeof error === 'string' && error) {
+      return { kind: 'error', message: error, ...(typeof payload.code === 'string' ? { code: payload.code } : {}) };
+    }
     const sid = payload.sid;
     if (typeof sid !== 'string' || !sid) return { kind: 'skip' };
     // An older Gate names no mode: it only has line mode.
@@ -64,6 +68,7 @@ export function parseTerminalSseEvent(evt: TerminalSseFrame): TerminalSseAction 
     }
     return { kind: 'sid', sid, mode: 'line', ...(typeof payload.reason === 'string' ? { reason: payload.reason } : {}) };
   }
+  if (evt.event === 'detached') return { kind: 'detached' };
   if (evt.event === 'screen') {
     const payload = parseFrameObject(evt.data);
     if (!payload || !Array.isArray(payload.lines)) return { kind: 'skip' };

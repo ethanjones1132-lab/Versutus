@@ -9,7 +9,7 @@ import { Stack, ThemeProvider, useRouter, type ErrorBoundaryProps } from 'expo-r
 import { StatusBar } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
 import { useEffect, useRef } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AppBootstrap } from '@/components/app-bootstrap';
@@ -28,6 +28,7 @@ import {
 } from '@/context/gateway-provider';
 import { DemoGatewayProvider } from '@/context/demo-gateway-provider';
 import { HandsfreeVoiceProvider } from '@/context/handsfree-voice-provider';
+import { ShellProvider } from '@/context/shell-provider';
 import { isShowcaseMode } from '@/lib/demo/showcase-mode';
 import { installGlobalFailureHandlers, recordFailure } from '@/lib/diagnostics/failure-log';
 import type { ChatSurface } from '@/lib/gateway/bots';
@@ -667,142 +668,145 @@ export default function RootLayout() {
     // wait, not after it. The native splash still hides on font resolution
     // and AppBootstrap still gates the Stack on isBootstrapped.
     <GatewayProvider>
-      <HandsfreeVoiceProvider>
-        <FontProvider>
-          <ThemeProvider value={VersutusDarkTheme}>
-             {/* Expo Router owns the document head during static rendering;
-                 the +html fallback title is overwritten by this empty head
-                 unless the route supplies one. */}
-             <Head>
-               <title>Versutus</title>
-               <meta
-                 name="description"
-                 content="Versutus is a precise mobile console for a self-hosted AI agent gateway: chat, Bots, live runs, approvals, and voice."
-               />
-               <meta name="theme-color" content="#0A0A0B" />
-             </Head>
-             <StatusBar style="light" />
-              <NavigationBar style="light" />
-             <NotificationRouter />
-             <GatewayDeepLinkRouter />
-             <SharedTextRouter />
-             <StageSignalBridge />
-            <AppBootstrap>
-              <View style={styles.root}>
-                <AnimatedSplashOverlay />
-                <AppLockGate>
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                    contentStyle: { backgroundColor: VersutusDarkTheme.colors.background },
-                  }}>
-                  <Stack.Screen name="(tabs)" />
-                  <Stack.Screen
-                    name="fleet"
-                    options={{
-                      // Fleet draws its own serif title and back control, like
-                      // Runs and Spend; a native header above it duplicated the
-                      // page name and left a hard seam over the ambient stage.
+      {/* Above the screens, so leaving a page does not end the shell. */}
+      <ShellProvider>
+        <HandsfreeVoiceProvider>
+          <FontProvider>
+            <ThemeProvider value={VersutusDarkTheme}>
+               {/* Expo Router owns the document head during static rendering;
+                   the +html fallback title is overwritten by this empty head
+                   unless the route supplies one. */}
+               <Head>
+                 <title>Versutus</title>
+                 <meta
+                   name="description"
+                   content="Versutus is a precise mobile console for a self-hosted AI agent gateway: chat, Bots, live runs, approvals, and voice."
+                 />
+                 <meta name="theme-color" content="#0A0A0B" />
+               </Head>
+               <StatusBar style="light" />
+                <NavigationBar style="light" />
+               <NotificationRouter />
+               <GatewayDeepLinkRouter />
+               <SharedTextRouter />
+               <StageSignalBridge />
+              <AppBootstrap>
+                <View style={styles.root}>
+                  <AnimatedSplashOverlay />
+                  <AppLockGate>
+                  <Stack
+                    screenOptions={{
                       headerShown: false,
-                      title: 'Fleet',
-                    }}
-                  />
-                  <Stack.Screen
-                    name="council"
-                    options={{
-                      // Same rule as Fleet: one title, drawn by the page.
-                      headerShown: false,
-                      title: 'Council',
-                    }}
-                  />
-                  <Stack.Screen
-                    name="runs"
-                    options={{
-                      // Runs draws its own serif title, like Activity.
-                      headerShown: false,
-                      title: 'Runs',
-                    }}
-                  />
-                  <Stack.Screen name="onboarding" options={{ headerShown: false }} />
-                  <Stack.Screen
-                    name="gateway/add"
-                    options={{
-                      presentation: 'modal',
-                      headerShown: true,
-                      title: 'Add Gateway',
-                      headerStyle: { backgroundColor: VersutusDarkTheme.colors.card },
-                      headerTintColor: VersutusDarkTheme.colors.text,
-                    }}
-                  />
-                  <Stack.Screen
-                    name="gateway/relay"
-                    options={{
-                      presentation: 'modal',
-                      headerShown: true,
-                      title: 'Pair through the relay',
-                      headerStyle: { backgroundColor: VersutusDarkTheme.colors.card },
-                      headerTintColor: VersutusDarkTheme.colors.text,
-                    }}
-                  />
-                  <Stack.Screen
-                    name="gateway/settings"
-                    options={{
-                      presentation: 'modal',
-                      // The page draws its own serif title in the lamp's light.
-                      headerShown: false,
-                      title: 'Settings',
-                    }}
-                  />
-                  <Stack.Screen
-                    name="gateway/spend"
-                    options={{
-                      presentation: 'modal',
-                      // The page draws its own serif title in the lamp's light.
-                      headerShown: false,
-                      title: 'Spend',
-                    }}
-                  />
-                  <Stack.Screen
-                    name="gateway/setup"
-                    options={{
-                      presentation: 'modal',
-                      // One title area: the page draws its own header, so the
-                      // native modal header no longer repeats "Gate setup".
-                      headerShown: false,
-                    }}
-                  />
-                  <Stack.Screen
-                    name="gateway/capabilities"
-                    options={{
-                      presentation: 'modal',
-                      // Same rule: the page's compact header owns the title.
-                      headerShown: false,
-                    }}
-                  />
-                  <Stack.Screen
-                    name="gateway/import"
-                    options={{
-                      presentation: 'modal',
-                      headerShown: true,
-                      title: 'Import Bot',
-                      headerStyle: { backgroundColor: VersutusDarkTheme.colors.card },
-                      headerTintColor: VersutusDarkTheme.colors.text,
-                    }}
-                  />
-                  {__DEV__ ? <Stack.Screen name="dev" options={{ headerShown: false }} /> : null}
-                </Stack>
-                {/* Inside the gate so the lock's phase reaches it: the TLS
-                    change prompt waits for the unlock instead of presenting
-                    its Trust control over the cover. */}
-                <TlsFingerprintGuard />
-              </AppLockGate>
-              <HandsfreeCallBanner />
-              <ConnectedToast />
-            </View>
-          </AppBootstrap>
-          </ThemeProvider>
-        </FontProvider>
-      </HandsfreeVoiceProvider>
+                      contentStyle: { backgroundColor: VersutusDarkTheme.colors.background },
+                    }}>
+                    <Stack.Screen name="(tabs)" />
+                    <Stack.Screen
+                      name="fleet"
+                      options={{
+                        // Fleet draws its own serif title and back control, like
+                        // Runs and Spend; a native header above it duplicated the
+                        // page name and left a hard seam over the ambient stage.
+                        headerShown: false,
+                        title: 'Fleet',
+                      }}
+                    />
+                    <Stack.Screen
+                      name="council"
+                      options={{
+                        // Same rule as Fleet: one title, drawn by the page.
+                        headerShown: false,
+                        title: 'Council',
+                      }}
+                    />
+                    <Stack.Screen
+                      name="runs"
+                      options={{
+                        // Runs draws its own serif title, like Activity.
+                        headerShown: false,
+                        title: 'Runs',
+                      }}
+                    />
+                    <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+                    <Stack.Screen
+                      name="gateway/add"
+                      options={{
+                        presentation: 'modal',
+                        headerShown: true,
+                        title: 'Add Gateway',
+                        headerStyle: { backgroundColor: VersutusDarkTheme.colors.card },
+                        headerTintColor: VersutusDarkTheme.colors.text,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="gateway/relay"
+                      options={{
+                        presentation: 'modal',
+                        headerShown: true,
+                        title: 'Pair through the relay',
+                        headerStyle: { backgroundColor: VersutusDarkTheme.colors.card },
+                        headerTintColor: VersutusDarkTheme.colors.text,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="gateway/settings"
+                      options={{
+                        presentation: 'modal',
+                        // The page draws its own serif title in the lamp's light.
+                        headerShown: false,
+                        title: 'Settings',
+                      }}
+                    />
+                    <Stack.Screen
+                      name="gateway/spend"
+                      options={{
+                        presentation: 'modal',
+                        // The page draws its own serif title in the lamp's light.
+                        headerShown: false,
+                        title: 'Spend',
+                      }}
+                    />
+                    <Stack.Screen
+                      name="gateway/setup"
+                      options={{
+                        presentation: 'modal',
+                        // One title area: the page draws its own header, so the
+                        // native modal header no longer repeats "Gate setup".
+                        headerShown: false,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="gateway/capabilities"
+                      options={{
+                        presentation: 'modal',
+                        // Same rule: the page's compact header owns the title.
+                        headerShown: false,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="gateway/import"
+                      options={{
+                        presentation: 'modal',
+                        headerShown: true,
+                        title: 'Import Bot',
+                        headerStyle: { backgroundColor: VersutusDarkTheme.colors.card },
+                        headerTintColor: VersutusDarkTheme.colors.text,
+                      }}
+                    />
+                    {__DEV__ ? <Stack.Screen name="dev" options={{ headerShown: false }} /> : null}
+                  </Stack>
+                  {/* Inside the gate so the lock's phase reaches it: the TLS
+                      change prompt waits for the unlock instead of presenting
+                      its Trust control over the cover. */}
+                  <TlsFingerprintGuard />
+                </AppLockGate>
+                <HandsfreeCallBanner />
+                <ConnectedToast />
+              </View>
+            </AppBootstrap>
+            </ThemeProvider>
+          </FontProvider>
+        </HandsfreeVoiceProvider>
+      </ShellProvider>
     </GatewayProvider>
   );
 }
