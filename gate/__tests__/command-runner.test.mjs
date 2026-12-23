@@ -55,6 +55,30 @@ test('the hour deadline terminates the job without reporting success', async (t)
   assert.ok(children[0].killed);
 });
 
+test('a successful foreground program that spawned a child is still a success', async (t) => {
+  const { start, children, runner } = await fixture(t, {}, {
+    platform: 'win32',
+    treeFactory: () => ({ track: () => ({
+      hadDescendants: true, onExit() {}, forget() {}, async terminate() {},
+    }) }),
+  });
+  await start('normal');
+  children[0].emit('exit', 0);
+  children[0].emit('close', 0);
+  assert.equal((await runner.read('one', 'normal')).run.status, 'done');
+});
+
+test('an unverified Stop reports an unknown outcome', async (t) => {
+  const { start, runner } = await fixture(t, {}, {
+    platform: 'win32',
+    treeFactory: () => ({ track: () => ({
+      onExit() {}, forget() {}, async terminate() { return false; },
+    }) }),
+  });
+  await start('uncertain');
+  assert.equal((await runner.stop('one', 'uncertain')).status, 'unknown');
+});
+
 test('split UTF-8, byte cursors, capped output and a plain last line', async (t) => {
   const { runner, start, children } = await fixture(t);
   await start('a');
@@ -199,6 +223,7 @@ test('exit before close keeps the tree alive for Stop and never reports success 
 
   await runner.start('one', { runId: 'natural', name: 'Wait', command: 'secret', cwd: tmpdir() });
   children[1].emit('exit', 0);
+  await wait(150); // The child keeps the pipes open after its parent has exited.
   children[1].emit('close', 0);
   await wait(20);
   assert.equal((await runner.read('one', 'natural')).run.status, 'unknown', 'a pipe-holding descendant is not proof of success');

@@ -44,16 +44,29 @@ test('nothing outside the agent folder can be reached, by path or by link', asyn
   for (const path of ['../secret/key.txt', 'src/../../secret/key.txt', '/etc/passwd', 'C:/Windows/win.ini', 'a\0b']) {
     await assert.rejects(() => files.read('cc', 0, path), { code: 'outside_workspace' }, path);
   }
-  await symlink(secret, join(root, 'escape'));
-  await symlink(join(secret, 'key.txt'), join(root, 'escape-file'));
+  // Junctions exercise real directory traversal on Windows without requiring
+  // developer mode or an elevated symlink privilege.
+  const directoryLink = process.platform === 'win32' ? 'junction' : 'dir';
+  await symlink(secret, join(root, 'escape'), directoryLink);
   await assert.rejects(() => files.list('cc', 0, 'escape'), { code: 'outside_workspace' });
-  await assert.rejects(() => files.read('cc', 0, 'escape-file'), { code: 'outside_workspace' });
+  await assert.rejects(() => files.read('cc', 0, 'escape/key.txt'), { code: 'outside_workspace' });
   await assert.rejects(() => files.write('cc', 0, 'escape/new.txt', { text: 'x', ifMatch: null }), { code: 'outside_workspace' });
   const listing = await files.list('cc', 0, '');
   assert.equal(listing.entries.find((entry) => entry.name === 'escape').type, 'link_outside');
   // A link that stays inside is followed.
-  await symlink(join(root, 'src'), join(root, 'src-link'));
+  await symlink(join(root, 'src'), join(root, 'src-link'), directoryLink);
   assert.equal((await files.list('cc', 0, '')).entries.find((entry) => entry.name === 'src-link').type, 'folder');
+});
+
+test('a file symlink to a secret outside the workspace cannot be read', async (t) => {
+  const { files, root, secret } = await fixture(t);
+  try {
+    await symlink(join(secret, 'key.txt'), join(root, 'escape-file'), 'file');
+  } catch (error) {
+    if (process.platform === 'win32' && error.code === 'EPERM') return t.skip('File symlinks require Windows developer mode or elevation');
+    throw error;
+  }
+  await assert.rejects(() => files.read('cc', 0, 'escape-file'), { code: 'outside_workspace' });
 });
 
 test('reads text with a version tag, and lists binaries and large files without opening them', async (t) => {

@@ -136,6 +136,8 @@ test('advertises design-spec transport, endpoints, and capabilities', () => {
     // The shell is the Gate's own process, so it needs no backend attached.
     terminal: '/v1/terminal/stream',
     terminalSessions: '/v1/terminal/sessions',
+    commandRuns: '/v1/commands/runs',
+    folders: '/v1/folders',
   });
   // One entry per endpoint above. Claiming only chat+models made the Gate
   // render as featureless in the app despite serving all of these.

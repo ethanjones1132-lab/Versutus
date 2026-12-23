@@ -35,6 +35,7 @@ const CAPABILITY_BACKING = {
   environments: 'environments',
   capabilityRegistry: 'capabilitiesRpc',
   sessions: 'sessions',
+  freshSessions: 'sessions',
   tools: 'toolsets',
   runs: 'runs',
   approvals: 'runApproval',

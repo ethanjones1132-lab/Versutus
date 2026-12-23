@@ -140,17 +140,18 @@ export function createCommandRunner({
     // never be mistaken for the command having succeeded.
     entry.stopping = true;
     try {
-      await entry.terminate();
+      if (await entry.terminate() === false) return finish(row, 'unknown', 'stop_unconfirmed');
     } catch {
       console.warn('The Gate could not terminate a command tree.');
+      return finish(row, 'unknown', 'stop_unconfirmed');
     }
     return timeout ? finish(row, 'failed', 'too_long') : finish(row, 'stopped');
   }
 
-  function observe(row, child) {
+  function observe(row, child, spawnedAt) {
     const job = createWindowsJob();
     job.add(child);
-    const tree = treeFactory().track(child.pid);
+    const tree = treeFactory().track(child.pid, spawnedAt);
     const entry = {
       timer: null,
       stopping: false,
@@ -160,8 +161,9 @@ export function createCommandRunner({
         if (platform !== 'win32' && child.pid && spawnImpl === spawn) {
           try { process.kill(-child.pid, 'SIGKILL'); return; } catch { /* fall back to the child */ }
         }
-        await tree.terminate();
-        await job.terminate();
+        const verified = await tree.terminate();
+        if (verified !== true) await job.terminate();
+        return verified;
       },
     };
     const output = outputs.get(row);
@@ -184,14 +186,14 @@ export function createCommandRunner({
       settle(() => finish(row, 'failed', 'not_started'));
     });
     child.once('close', code => {
-      tree.forget();
+      const closedAt = now();
       settle(() => {
         if (entry.stopping) return;
         // On Windows `close` reports the PowerShell exit code, even when a
         // descendant that inherited the pipes is what kept the stream open.
         // That is not proof that the work succeeded.
         if (platform === 'win32' && entry.exitedAt !== null && code === 0
-            && (tree.hadDescendants || now() - entry.exitedAt > 100)) {
+            && closedAt - entry.exitedAt > 100) {
           return finish(row, 'unknown');
         }
         return finish(row, code === 0 ? 'done' : 'failed', 'exit', code);
@@ -243,10 +245,11 @@ export function createCommandRunner({
     if (closed || revoked.has(owner)) return finish(row, 'stopped');
     try {
       const shell = shellCommand(command);
+      const spawnedAt = Date.now();
       const child = spawnImpl(shell.command, shell.args, {
         cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: platform !== 'win32',
       });
-      observe(row, child);
+      observe(row, child, spawnedAt);
     } catch {
       return finish(row, 'failed', 'not_started');
     }

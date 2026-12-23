@@ -5,7 +5,7 @@ const execFile = promisify(execFileCallback);
 
 const SNAPSHOT_SCRIPT = `$ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
-@(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CreationDate | ConvertTo-Json -Compress)`;
+@(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate | Select-Object ProcessId, ParentProcessId, CreationDate | ConvertTo-Json -Compress)`;
 
 /** Every live Windows process with its parent and creation time. */
 export async function snapshotProcesses(exec = execFile) {
@@ -39,9 +39,9 @@ export function createWindowsProcessTree({
   platform = process.platform,
   snapshot = snapshotProcesses,
   killTree = killProcessTree,
-  pollMs = 750,
+  pollMs = 5000,
 } = {}) {
-  function track(rootPid) {
+  function track(rootPid, spawnedAt = 0) {
     if (platform !== 'win32' || !Number.isInteger(rootPid) || rootPid <= 0) {
       return {
         hadDescendants: false,
@@ -55,7 +55,7 @@ export function createWindowsProcessTree({
     const known = new Map(); // pid -> creation time token
     let rootStarted;
     let stopped = false;
-    let rootExited = false;
+    let exitedAt;
     let polling = false;
     let pendingRefresh = false;
     let timer = null;
@@ -71,19 +71,19 @@ export function createWindowsProcessTree({
     }
 
     function absorb(rows) {
-      if (rootStarted === undefined) rootStarted = rows.find((row) => row.pid === rootPid)?.started;
       const byPid = new Map(rows.map((row) => [row.pid, row]));
+      if (rootStarted === undefined && exitedAt === undefined) rootStarted = byPid.get(rootPid)?.started;
       const alive = new Set();
       for (const [pid, started] of [...known]) {
         const row = byPid.get(pid);
-        if (!row || (started && row.started && row.started !== started)) {
+        if (!row || row.started !== started || (pid === rootPid && exitedAt !== undefined)) {
           // Gone, or the pid now belongs to a different process.
           known.delete(pid);
         } else {
           alive.add(pid);
         }
       }
-      if (rootStarted && !known.has(rootPid) && byPid.get(rootPid)?.started === rootStarted) {
+      if (exitedAt === undefined && rootStarted && !known.has(rootPid) && byPid.get(rootPid)?.started === rootStarted) {
         known.set(rootPid, rootStarted);
         alive.add(rootPid);
       }
@@ -99,7 +99,13 @@ export function createWindowsProcessTree({
       while (queue.length) {
         const parent = queue.shift();
         for (const row of rows) {
-          if (row.ppid !== parent || seen.has(row.pid)) continue;
+          if (row.ppid !== parent || seen.has(row.pid) || !row.started) continue;
+          // Win32_Process keeps the original parent PID, even after reuse.
+          // A child cannot predate that parent or have been born after its exit.
+          const timestamp = token => Number(/Date\((\d+)/.exec(token)?.[1]);
+          const born = timestamp(row.started);
+          const parentBorn = timestamp(known.get(parent));
+          if (born < spawnedAt || born < parentBorn || (parent === rootPid && born > exitedAt)) continue;
           seen.add(row.pid);
           known.set(row.pid, row.started);
           alive.add(row.pid);
@@ -118,7 +124,8 @@ export function createWindowsProcessTree({
       }
       polling = true;
       try {
-        absorb(await snapshot());
+        const rows = await snapshot();
+        if (!stopped) absorb(rows);
       } catch {
         // A failed snapshot leaves the previously discovered pids in place.
       } finally {
@@ -145,7 +152,7 @@ export function createWindowsProcessTree({
       refresh,
       forget,
       async onExit() {
-        rootExited = true;
+        exitedAt = Date.now();
         // One immediate snapshot while descendants still name the root as
         // their parent, before Windows reparents them.
         await refresh();
@@ -154,30 +161,19 @@ export function createWindowsProcessTree({
         stopped = true;
         if (timer) clearTimeout(timer);
         timer = null;
-        let byPid;
         try {
-          byPid = absorb(await snapshot());
-        } catch {
-          // Without a fresh snapshot no pid is safe to taskkill.
-          return;
-        }
-        const targets = [...known].filter(([pid, started]) => {
-          const row = byPid.get(pid);
-          if (!row) return false;
-          if (pid === rootPid && rootExited) return Boolean(rootStarted && row.started === rootStarted);
-          return !started || !row.started || row.started === started;
-        }).map(([pid]) => pid);
-        for (const pid of targets) {
-          try { await killTree(pid); } catch { /* already gone */ }
-        }
-        try {
-          const after = await snapshot();
-          absorb(after);
-          const remaining = [...known].filter(([pid]) => after.some((row) => row.pid === pid));
-          for (const pid of remaining) {
-            try { await killTree(pid); } catch { /* already gone */ }
+          // After taskkill /T succeeds, every PID in the old snapshot may
+          // already be free. Only target surviving branches on the next pass.
+          for (let pass = 0; pass < 3; pass++) {
+            const byPid = absorb(await snapshot());
+            if (!known.size) return true;
+            if (pass === 2) return false;
+            const roots = [...known.keys()].filter(pid => !known.has(byPid.get(pid)?.ppid));
+            await Promise.allSettled(roots.map(pid => killTree(pid)));
           }
-        } catch { /* nothing more we can verify */ }
+        } catch {
+          return false;
+        }
       },
     };
   }

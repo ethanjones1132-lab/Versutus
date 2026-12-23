@@ -22,6 +22,7 @@ function machine(initial) {
     },
     async killTree(pid) {
       killed.push(pid);
+      const before = new Map(processes);
       processes.delete(pid);
       for (const [id, row] of [...processes]) {
         let parent = row.ppid;
@@ -32,7 +33,7 @@ function machine(initial) {
             break;
           }
           seen.add(parent);
-          parent = processes.get(parent)?.ppid;
+          parent = before.get(parent)?.ppid;
         }
       }
     },
@@ -58,7 +59,7 @@ test('tracks descendants before the root exits and kills them even after reparen
   await tree.terminate();
   assert.ok(os.killed.includes(200), 'the pipe-holding child is killed by its own pid');
   assert.ok(!os.killed.includes(100), 'the recycled root pid is never taskkilled');
-  assert.equal(os.snapshot.length, 0);
+  assert.deepEqual(await os.snapshot(), [{ pid: 100, ppid: 4, started: 'unrelated-2' }]);
 });
 
 test('keeps watching for late descendants and never touches unrelated processes', async () => {
@@ -76,8 +77,8 @@ test('keeps watching for late descendants and never touches unrelated processes'
   await tree.refresh();
 
   await tree.terminate();
-  assert.deepEqual(os.killed.sort((a, b) => a - b), [100, 200, 300]);
-  assert.ok((await os.snapshot()).some((row) => row.pid === 999), 'an unrelated process stays alive');
+  assert.deepEqual(os.killed, [100], 'do not target already terminated child PIDs again');
+  assert.deepEqual((await os.snapshot()).map(row => row.pid), [999]);
 });
 
 test('off Windows the external tree tracker stays inert', async () => {
@@ -94,4 +95,26 @@ test('off Windows the external tree tracker stays inert', async () => {
   tree.forget();
   assert.equal(snapshots, 0);
   assert.equal(kills, 0);
+});
+
+test('an exit before the first snapshot cannot claim a recycled root', async () => {
+  const os = machine([]);
+  const tree = createWindowsProcessTree({
+    platform: 'win32', snapshot: os.snapshot, killTree: os.killTree,
+  }).track(100);
+  await tree.onExit();
+  os.spawn(100, 1, 'another-root');
+  os.spawn(101, 100, 'unrelated');
+  await tree.terminate();
+  assert.deepEqual(os.killed, []);
+});
+
+test('a failed process lookup or a survivor prevents a confirmed Stop', async () => {
+  const os = machine([{ pid: 100, ppid: 4, started: 'root' }]);
+  for (const snapshot of [os.snapshot, async () => { throw Error('CIM unavailable'); }]) {
+    const tree = createWindowsProcessTree({
+      platform: 'win32', snapshot, killTree: async () => {},
+    }).track(100);
+    assert.equal(await tree.terminate(), false);
+  }
 });
