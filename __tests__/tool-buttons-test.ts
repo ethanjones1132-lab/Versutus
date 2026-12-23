@@ -65,8 +65,12 @@ test('serialized per Gate, preserves new kinds, refuses unreadable data', async 
   expect((await readToolButtons('a')).buttons.map((b) => b.id)).toEqual(['a', 'b']);
   expect(await storage.getItem(key)).toContain('future');
   expect((await readToolButtons('b')).buttons).toHaveLength(0);
+  await storage.setItem('versutus:workflows:a', '[]');
+  await storage.setItem('versutus:workflow-migration:a', 'a:one');
   await clearToolButtonsForGateway('a');
   expect(await storage.getItem(key)).toBeNull();
+  expect(await storage.getItem('versutus:workflows:a')).toBeNull();
+  expect(await storage.getItem('versutus:workflow-migration:a')).toBeNull();
   await storage.setItem('versutus:tool-buttons:c', '{bad');
   expect(await updateToolButtons('c', () => [button])).toBe(false);
   expect(await storage.getItem('versutus:tool-buttons:c')).toBe('{bad');

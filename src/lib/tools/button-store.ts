@@ -112,6 +112,8 @@ export const updateToolButtons = (id: string, change: (buttons: ToolButton[]) =>
 export const clearToolButtonsForGateway = (id: string) =>
   serial(async () => {
     await storage.removeItem(key(id));
+    await storage.removeItem('versutus:workflows:' + id);
+    await storage.removeItem('versutus:workflow-migration:' + id);
     publish(id, empty);
     for (const scope of saved.keys()) if (scope.startsWith(deviceScopePrefix(id))) publish(scope, empty);
     await clearDeviceScopes(id, [

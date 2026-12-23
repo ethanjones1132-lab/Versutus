@@ -1,4 +1,5 @@
 import { createWorkflowOwner } from '@/lib/tools/workflow-owner';
+import { openDefinitions } from '@/lib/tools/workflow-run-store';
 import { saveWorkflows, workflowStorage, workflowsStorageKey } from '@/lib/gateway/workflows';
 import { needsInput } from '@/lib/tools/pending-input';
 
@@ -49,6 +50,19 @@ test('an old workflow follows its first credential; the next credential cannot s
   const original = open('home:one');
   await original.load();
   expect(original.snapshot().runs[0]).toMatchObject({ runId: 'tap', input: 'notes' });
+});
+
+test('an interrupted migration cannot give the old workflow to a second credential', async () => {
+  await saveWorkflows('interrupted', [workflow]);
+  const remove = jest.spyOn(workflowStorage, 'removeItem').mockRejectedValueOnce(Error('interrupted'));
+  try {
+    await expect(openDefinitions('interrupted:one', 'interrupted')).rejects.toThrow();
+    expect(await openDefinitions('interrupted:two', 'interrupted')).toEqual([]);
+    expect(await openDefinitions('interrupted:one', 'interrupted')).toEqual([workflow]);
+    expect(await workflowStorage.getItem(workflowsStorageKey('interrupted'))).toBeNull();
+  } finally {
+    remove.mockRestore();
+  }
 });
 
 test('the chat caller receives both answers, and Tools records one completed run', async () => {

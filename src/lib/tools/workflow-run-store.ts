@@ -51,14 +51,24 @@ export async function openDefinitions(scope: string, gatewayId: string): Promise
   const result = migration.then(async () => {
     const current = await readWorkflowsForWrite(scope);
     if (!current.ok) throw new Error(current.error);
-    if ((await workflowStorage.getItem(workflowsStorageKey(scope))) !== null) return current.workflows;
+    const claim = 'versutus:workflow-migration:' + gatewayId;
+    const owner = await workflowStorage.getItem(claim);
+    if (owner !== null && owner !== scope) return current.workflows;
+    const copied = (await workflowStorage.getItem(workflowsStorageKey(scope))) !== null;
+    if (copied && owner === null) return current.workflows;
     const legacy = await readWorkflowsForWrite(gatewayId);
     if (!legacy.ok) throw new Error(legacy.error);
-    if (legacy.workflows.length) {
+    if (!copied && legacy.workflows.length) {
+      // Reserve the legacy copy before writing its destination. A crash between
+      // the copy and deletion must never let another credential import it.
+      if (owner === null) await workflowStorage.setItem(claim, scope);
       await saveWorkflows(scope, legacy.workflows);
-      await workflowStorage.removeItem(workflowsStorageKey(gatewayId));
     }
-    return legacy.workflows;
+    if (owner === scope || legacy.workflows.length) {
+      await workflowStorage.removeItem(workflowsStorageKey(gatewayId));
+      await workflowStorage.removeItem(claim);
+    }
+    return copied ? current.workflows : legacy.workflows;
   });
   migration = result.then(
     () => {},
