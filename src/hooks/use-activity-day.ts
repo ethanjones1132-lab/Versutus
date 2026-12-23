@@ -2,7 +2,7 @@
  * The reads behind the Activity page. Each belongs to the Gate that answered
  * it, and one read failing never blanks the others.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { useGateway } from '@/context/gateway-provider';
@@ -103,6 +103,8 @@ export function useActivityDay(active: boolean): {
   routines: RoutineState;
   turns: TurnMeta[] | null;
   turnsFailed: boolean;
+  /** While not connected: when the turns, app runs and feed were last known. */
+  away?: { turns?: number; runs?: number; items?: number };
   refresh(): Promise<void>;
   readActivity(): Promise<void>;
   refreshRoutines(): Promise<void>;
@@ -130,6 +132,20 @@ export function useActivityDay(active: boolean): {
   });
   const journal = useGatewayTurns(active);
   const refreshTurns = journal.refresh;
+
+  // When the connection was last up, noted as it drops.
+  const [lastUp, setLastUp] = useState<{ gatewayId?: string; at: number }>();
+  useEffect(() => {
+    if (!ready) return undefined;
+    return () => setLastUp({ gatewayId, at: Date.now() });
+  }, [ready, gatewayId]);
+  const droppedAt = lastUp && lastUp.gatewayId === gatewayId ? lastUp.at : undefined;
+  const turnsAt = journal.readAt;
+  const itemsAt = activity.updatedAt ?? undefined;
+  const away = useMemo(
+    () => (ready ? undefined : { turns: turnsAt, runs: droppedAt ?? itemsAt ?? turnsAt, items: itemsAt }),
+    [ready, droppedAt, turnsAt, itemsAt],
+  );
 
   useEffect(() => {
     if (active) void Promise.resolve().then(readActivity);
@@ -183,6 +199,7 @@ export function useActivityDay(active: boolean): {
     routines,
     turns: journal.turns,
     turnsFailed: journal.failed,
+    away,
     refresh,
     readActivity,
     refreshRoutines,

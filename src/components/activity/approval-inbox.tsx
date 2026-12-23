@@ -15,6 +15,7 @@ import {
   refusalMessage,
   type ApprovalRow,
 } from '@/lib/gateway/approvals';
+import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import { LIT_INK } from '@/lib/stage/composer-light';
 
 /** Who is asking and what for, at the top of a waiting card. */
@@ -104,7 +105,10 @@ export function ApprovalInbox({
     pendingQuestions = [],
     answerQuestion = async () => undefined,
     declineQuestion = async () => undefined,
+    status,
   } = useGateway();
+  // Offline, the page's summary already says why the list could not be read.
+  const away = status !== undefined && status !== 'connected';
   const roster = useBotRosterIfAny();
   const nameOf = (botId?: string) =>
     botId ? (roster?.bots.find((bot) => bot.id === botId)?.displayName ?? botId) : undefined;
@@ -183,7 +187,7 @@ export function ApprovalInbox({
   const shown =
     rows.length > 0 ||
     pendingQuestions.length > 0 ||
-    pendingApprovalsState === 'failed' ||
+    (pendingApprovalsState === 'failed' && !away) ||
     !!decideError ||
     !!batchFailure ||
     !!children;
@@ -232,9 +236,13 @@ export function ApprovalInbox({
         </View>
       ) : null}
 
-      {pendingApprovalsState === 'failed' ? (
+      {pendingApprovalsState === 'failed' && !away ? (
         <ErrorCard
-          cause={pendingApprovalsError ?? 'Pending approvals could not be read.'}
+          cause={
+            pendingApprovalsError
+              ? humanizeGatewayError(pendingApprovalsError).cause
+              : 'Pending approvals could not be read.'
+          }
           affected="The Approvals list"
           next="Retry the read."
           onRetry={() => void refreshPendingApprovals()}

@@ -260,11 +260,98 @@ describe('the summary and what waits', () => {
     mockGateway.status = 'disconnected';
     mockGateway.pendingApprovalsState = 'unavailable';
     await draw();
-    expect(texts()).toContain('Connect to a gateway to see activity.');
+    expect(texts()).toContain('Alpha is offline.');
 
     mockGateway.activityRunsForActiveGateway = [run()];
     await redraw();
-    expect(texts()).toContain('Not connected. Showing what this phone last saw.');
+    expect(texts()).toContain('Alpha is offline. Showing what this phone last saw.');
+  });
+});
+
+describe('not connected', () => {
+  beforeEach(() => {
+    mockGateway.status = 'disconnected';
+    mockGateway.pendingApprovalsState = 'unavailable';
+    mockGateway.gateways = [{ id: 'gw-a', name: 'Alpha' }];
+    mockGateway.settings = { pcName: 'Studio' };
+    mockGateway.retryAutoConnect = jest.fn(async () => undefined);
+  });
+
+  test('with nothing read: the panel, the faces and a way to reconnect', async () => {
+    await draw();
+    expect(texts()).toContain('Studio is offline.');
+    expect(texts()).toContain('Last 8 hours');
+    expect(texts()).toContain("Your Bots' day shows here once Studio answers.");
+    expect(root().findAllByType('BotAvatar' as never).map((face) => face.props.botId)).toEqual(['writer', 'coder']);
+    await press('Reconnect');
+    expect(mockGateway.retryAutoConnect).toHaveBeenCalled();
+  });
+
+  test('says when it is reaching, and Reconnect waits', async () => {
+    mockGateway.status = 'connecting';
+    await draw();
+    expect(texts()).toContain('Reaching Studio…');
+    expect(labelled('Reconnect').props.disabled).toBe(true);
+    mockGateway.status = 'pairing';
+    await redraw();
+    expect(texts()).toContain('Studio is waiting for this phone to be approved.');
+  });
+
+  test('with no gateway saved, adds one', async () => {
+    Object.assign(mockGateway, { activeGateway: null, gateways: [], settings: {} });
+    await draw();
+    expect(texts()).toContain('No gateway yet.');
+    expect(texts()).toContain("Your Bots' day shows here once a gateway is connected.");
+    await press('Add a gateway');
+    expect(mockPush).toHaveBeenCalledWith('/gateway/add');
+  });
+
+  test('what was going is drawn to when it was last seen, and nothing is working', async () => {
+    mockGateway.status = 'connected';
+    mockGateway.pendingApprovalsState = 'ready';
+    mockGateway.activityFeed.readTurns.mockResolvedValue([turn({ startedAt: now - 10 * MIN })]);
+    mockGateway.activityRunsForActiveGateway = [
+      run({ status: 'running', startedAt: now - 30 * MIN, finishedAt: undefined }),
+    ];
+    await draw();
+    await flush(2 * MIN);
+    mockGateway.status = 'disconnected';
+    await redraw();
+    await flush(5 * MIN);
+    expect(texts()).toContain('Studio is offline. Showing what this phone last saw.');
+    expect(texts()).not.toContain('Working now');
+    expect(texts()).not.toContain('Replying to you');
+    const caption = async (lane: string) => {
+      const track = root().find(
+        (node) => node.props?.accessibilityRole === 'adjustable' && node.props.accessibilityLabel === lane,
+      );
+      await act(async () => track.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+      return texts();
+    };
+    expect(await caption('Coder, 1 mark')).toContain('Coder, 2:50 PM, last seen 3:02 PM');
+    expect(await caption('Writer, 1 mark')).toContain('Writer, 2:30 PM, last seen 3:02 PM');
+  });
+
+  test('no error card: the summary already says why', async () => {
+    mockGateway.activityRunsForActiveGateway = [run()];
+    mockGateway.pendingApprovalsState = 'failed';
+    mockGateway.pendingApprovalsError = 'fetch failed';
+    await draw();
+    expect(root().findAllByType('ErrorCard' as never)).toHaveLength(0);
+    expect(texts()).not.toContain('Waiting on you');
+  });
+
+  test('connected, a transport error is not printed raw', async () => {
+    const raw = 'fetch failed: java.net.ConnectException: Failed to connect to /127.0.0.1:8799';
+    mockGateway.status = 'connected';
+    mockGateway.pendingApprovalsState = 'failed';
+    mockGateway.pendingApprovalsError = raw;
+    mockGateway.activityFeed.readActivity.mockRejectedValue(new Error(raw));
+    await draw();
+    expect(root().findAllByType('ErrorCard' as never).map((card) => card.props.cause)).toEqual([
+      'Your PC did not answer.',
+      'Your PC did not answer.',
+    ]);
   });
 });
 

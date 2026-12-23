@@ -318,14 +318,19 @@ export function humanizeGatewayError(
     };
   }
 
+  // The transport's own words say nothing to a person. An HTTP answer is not
+  // one of these: the PC did answer.
+  const noAnswer =
+    !(error instanceof GatewayHttpError)
+    && /fetch failed|failed to connect to|econnrefused|unable to resolve host|timeout/i.test(message);
   const looksNetwork =
     /(fetch|network|connection|reachable|timed out|timeout|econnrefused|ENOTFOUND|getaddrinfo|failed to fetch)/i.test(
       message,
     );
-  if (looksNetwork) {
+  if (noAnswer || looksNetwork) {
     return {
       title: 'Could not reach the gateway',
-      cause: message,
+      cause: noAnswer ? 'Your PC did not answer.' : message,
       affected: 'gateway connection',
       next: 'Check that the gateway is running and reachable, then retry.',
       action: 'reconnect',

@@ -1,6 +1,16 @@
 import { DEVICE_IDENTITY_FAILURE, DeviceIdentityError, GatewayHttpError } from '@/lib/gateway/errors';
 import { describeGatewayError, errorBannerButton, humanizeGatewayError, parseStructuredError } from '@/lib/gateway/error-humanizer';
 
+test.each([
+  'fetch failed: java.net.ConnectException: Failed to connect to /127.0.0.1:8799',
+  'Failed to connect to /100.64.0.1:8760',
+  'connect ECONNREFUSED 127.0.0.1:8760',
+  'java.net.SocketTimeoutException: timeout',
+  'TypeError: fetch failed',
+])('a transport error is said in words: %s', (raw) => {
+  expect(humanizeGatewayError(new Error(raw)).cause).toBe('Your PC did not answer.');
+});
+
 describe('humanizeGatewayError', () => {
   it('maps user abort to dismissible cancelled', () => {
     const error = new Error('The operation was aborted.');

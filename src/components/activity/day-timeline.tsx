@@ -385,7 +385,52 @@ export function DayTimeline(props: Props) {
   );
 }
 
+/** The day panel before anything was read: whose day it will be, and the way there. */
+export function DayAway({
+  bots,
+  text,
+  action,
+  disabled,
+  onPress,
+}: {
+  bots: PublicBot[];
+  text: string;
+  action: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <View style={styles.panel}>
+      <Text variant="caption" color="secondary">Last 8 hours</Text>
+      {bots.length ? (
+        <View style={styles.faces}>
+          {bots.slice(0, 5).map((bot, index) => (
+            <View key={bot.id} style={index ? styles.overlap : null}>
+              <BotAvatar botId={bot.id} size={32} />
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <Text variant="caption" color="secondary">{text}</Text>
+      <PressableScale
+        onPress={() => {
+          void haptics.selection();
+          onPress();
+        }}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={action}
+        accessibilityState={{ disabled: !!disabled }}
+        style={[styles.open, styles.awayAction, disabled && styles.dim]}>
+        <Text variant="callout">{action}</Text>
+      </PressableScale>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  awayAction: { alignSelf: 'flex-start' },
+  dim: { opacity: 0.45 },
   panel: {
     backgroundColor: '#111115',
     borderRadius: 26,

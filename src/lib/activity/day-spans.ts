@@ -29,6 +29,8 @@ export type DayMark = {
   backendId?: string;
   /** How a finished chat turn ended, when it did not end well. */
   ended?: 'failed' | 'cancelled' | 'interrupted';
+  /** Was still going when the phone last saw it; `to` is that moment. */
+  lastSeen?: true;
 };
 
 /** A conversation last active this soon after one of its bars is that same work. */
@@ -37,7 +39,7 @@ const LIVE_ITEM_STATES = ['starting', 'running', 'active', 'in_progress', 'waiti
 
 type Owner = { botId?: string | null; backendId?: string | null };
 type Work = Owner &
-  Pick<DayMark, 'id' | 'kind' | 'title' | 'runId' | 'ended'> & {
+  Pick<DayMark, 'id' | 'kind' | 'title' | 'runId' | 'ended' | 'lastSeen'> & {
     sessionId?: string;
     start: number;
     end?: number;
@@ -80,14 +82,21 @@ export function foldDay(input: {
   routines: RoutineEntry[];
   /** An earlier or later start than the timeline's, for a count since midnight. */
   since?: number;
+  /**
+   * Set while not connected: when the turns, the app's runs and the feed were
+   * each last known. Nothing is drawn as going past that.
+   */
+  away?: { turns?: number; runs?: number; items?: number };
 }): DayMark[] {
-  const { now, items } = input;
+  const { now, items, away } = input;
+  const seenAs = (live: boolean, end: number | undefined, seen: number | undefined) =>
+    away && live ? { live: false, end: seen, lastSeen: true as const } : { live, end };
   const first = input.since ?? now - DAY_WINDOW.backMs;
   const last = now + DAY_WINDOW.aheadMs;
   const marks = new Map<string, DayMark>();
 
   // The PC's clock can run ahead, so work is never drawn past now.
-  const addWork = ({ start, end, live, botId, backendId, sessionId, ended, ...rest }: Work) => {
+  const addWork = ({ start, end, live, botId, backendId, sessionId, ended, lastSeen, ...rest }: Work) => {
     if (!Number.isFinite(start)) return;
     const until = live ? now : end !== undefined && Number.isFinite(end) && end >= start ? end : undefined;
     if ((until ?? start) < first || start > last) return;
@@ -97,6 +106,7 @@ export function foldDay(input: {
       ...owned({ botId, backendId }),
       ...(sessionId ? { sessionId } : {}),
       ...(ended ? { ended } : {}),
+      ...(lastSeen && until !== undefined ? { lastSeen } : {}),
       shape: until === undefined ? 'dot' : 'bar',
       from,
       to: until === undefined ? from : Math.max(Math.min(until, now), from),
@@ -115,8 +125,11 @@ export function foldDay(input: {
       botId: turn.botId,
       backendId: turn.backendId,
       start: turn.startedAt ?? NaN,
-      end: turn.finishedAt ?? (turn.status === 'interrupted' ? turn.updatedAt : undefined),
-      live: running,
+      ...seenAs(
+        running,
+        turn.finishedAt ?? (turn.status === 'interrupted' ? turn.updatedAt : undefined),
+        away?.turns,
+      ),
       ended:
         turn.status === 'failed' || turn.status === 'cancelled' || turn.status === 'interrupted'
           ? turn.status
@@ -145,8 +158,7 @@ export function foldDay(input: {
       botId: run.botId ?? twin?.botId,
       backendId: twin?.backendId,
       start: run.startedAt,
-      end: run.finishedAt,
-      live: !unknown && runIsInFlight(run),
+      ...seenAs(!unknown && runIsInFlight(run), run.finishedAt, away?.runs),
     });
   }
   for (const [runId, item] of gateRuns) {
@@ -159,8 +171,11 @@ export function foldDay(input: {
       botId: item.botId,
       backendId: item.backendId,
       start: stamp(item.startedAt),
-      end: item.finishedAt ? stamp(item.finishedAt) : undefined,
-      live: !item.finishedAt && LIVE_ITEM_STATES.includes(item.status.toLowerCase()),
+      ...seenAs(
+        !item.finishedAt && LIVE_ITEM_STATES.includes(item.status.toLowerCase()),
+        item.finishedAt ? stamp(item.finishedAt) : undefined,
+        away?.items,
+      ),
     });
   }
 
@@ -262,6 +277,7 @@ export function markCaption(mark: DayMark, name: string, now: number): string {
   if (mark.shape === 'dot') return `${name}, last active ${clockTime(mark.from)}`;
   if (mark.shape === 'outline') return `${name}, due ${clockTime(mark.from)}`;
   if (mark.live) return `${name}, since ${clockTime(mark.from)}`;
+  if (mark.lastSeen) return `${name}, ${clockTime(mark.from)}, last seen ${clockTime(mark.to)}`;
   const span = `${name}, ${clockTime(mark.from)} to ${clockTime(Math.min(mark.to, now))}`;
   return mark.ended ? `${span}, ${ENDED_WORD[mark.ended]}` : span;
 }

@@ -168,6 +168,7 @@ test('states read as plain words', () => {
   expect(botStateLine({ kind: 'finished', at: now + 5 * 60_000 }, now)).toBe('Finished just now');
   expect(botStateLine({ kind: 'ready' }, now)).toBe('Ready');
   expect(botStateLine({ kind: 'setup' }, now)).toBe('Not set up yet');
+  expect(botStateLine({ kind: 'offline' }, now)).toBe('Offline');
 });
 
 test('the default Bot has the wide card and is not repeated below', () => {
@@ -218,6 +219,23 @@ test('offline keeps the last list and says so', async () => {
   await draw();
   expect(cardNames()).toHaveLength(3);
   expect(texts().join('\n')).toMatch(/Studio is offline/);
+});
+
+test('offline, nobody is said to be ready or working', async () => {
+  Object.assign(mockGateway, {
+    status: 'disconnected',
+    activityRunsForActiveGateway: [
+      { id: 'r1', botId: 'coder', prompt: 'Fix the login test', status: 'running', startedAt: now - 60_000 },
+      { id: 'r2', botId: 'scout', prompt: 'x', status: 'complete', startedAt: now - 9e5, finishedAt: now - 12.5 * 60_000 },
+      { id: 'r3', botId: 'scout', prompt: 'y', status: 'running', startedAt: now - 60_000 },
+    ],
+  });
+  await draw();
+  for (const label of ['Writer, Offline', 'Coder, Offline', 'Scout, Finished 12 min ago']) {
+    expect(labelled(label)).toBeDefined();
+  }
+  await press('2 not set up yet. Show them.');
+  expect(labelled('Smith, Not set up yet')).toBeDefined();
 });
 
 test('a first failed read offers Retry', async () => {

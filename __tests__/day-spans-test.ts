@@ -1,4 +1,4 @@
-import { DAY_WINDOW, foldDay, markPlace, minutesToday, withFeedBots, type DayMark } from '@/lib/activity/day-spans';
+import { DAY_WINDOW, foldDay, markCaption, markPlace, minutesToday, withFeedBots, type DayMark } from '@/lib/activity/day-spans';
 import type { ActivityItem, RoutineEntry } from '@/lib/gateway/activity-feed';
 import type { ActivityRun } from '@/lib/gateway/runs';
 import type { TurnMeta } from '@/lib/gateway/turns';
@@ -153,6 +153,34 @@ describe('a chat with no Bot on record', () => {
 
   test('never overrides a Bot the turn names', () => {
     expect(withFeedBots([turn({ botId: 'b', sessionId: 's1', backendId: 'h' })], [session()])[0].botId).toBe('b');
+  });
+});
+
+describe('while the phone is not connected', () => {
+  const chat = turn({ status: 'running', startedAt: now - 30 * MIN, finishedAt: undefined });
+  const going = run({ status: 'running', startedAt: now - 40 * MIN, finishedAt: undefined, botId: 'b' });
+  const away = { turns: now - 10 * MIN, runs: now - 20 * MIN };
+
+  test('work in flight is drawn up to when it was last read, and no further', () => {
+    const marks = fold({ turns: [chat], runs: [going], away });
+    expect(marks.find((mark) => mark.id === 'turn:t1')).toMatchObject({ shape: 'bar', live: false, to: away.turns, lastSeen: true });
+    expect(marks.find((mark) => mark.id === 'run:r1')).toMatchObject({ shape: 'bar', live: false, to: away.runs, lastSeen: true });
+    expect(minutesToday(marks, 'bot:a', now)).toBe(20);
+    expect(minutesToday(marks, 'bot:a', now + HOUR)).toBe(20);
+    expect(markCaption(marks.find((mark) => mark.id === 'turn:t1')!, 'Writer', now)).toBe('Writer, 1:30 PM, last seen 1:50 PM');
+  });
+
+  test('a run the Gate listed as going stops at the feed’s read', () => {
+    const items = [runItem({ status: 'running', finishedAt: undefined })];
+    expect(fold({ items, away: { items: now - 15 * MIN } })[0]).toMatchObject({ live: false, to: now - 15 * MIN });
+  });
+
+  test('never read at all, it is only a dot', () => {
+    expect(fold({ runs: [going], away: {} })[0]).toMatchObject({ shape: 'dot', live: false });
+  });
+
+  test('finished work is untouched', () => {
+    expect(fold({ turns: [turn()], away })[0]).toEqual(fold({ turns: [turn()] })[0]);
   });
 });
 

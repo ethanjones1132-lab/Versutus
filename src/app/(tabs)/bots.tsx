@@ -65,8 +65,9 @@ export default function BotsScreen() {
         turns,
         questions: pendingQuestions,
         approvals: pendingApprovals,
+        offline: !connected,
       }),
-    [bots, activityRunsForActiveGateway, turns, pendingQuestions, pendingApprovals],
+    [bots, activityRunsForActiveGateway, turns, pendingQuestions, pendingApprovals, connected],
   );
   const openGroup = useCallback(
     (groupId: string) => {

@@ -12,6 +12,13 @@ export function greetingFor(date: Date): string {
   return 'Working late';
 }
 
+/** Why nothing can be said about a Gate that is not connected. No full stop. */
+export function awayLine(gatewayName: string, status: ConnectionStatus): string {
+  if (status === 'connecting' || status === 'reconnecting') return `Reaching ${gatewayName}…`;
+  if (status === 'pairing') return `${gatewayName} is waiting for this phone to be approved`;
+  return `${gatewayName} is offline`;
+}
+
 /**
  * The one quiet line under the greeting: which Gate this is and whether the
  * team behind it can take work. Plain words — never a protocol state name.
@@ -29,9 +36,10 @@ export function gateLineFor(input: {
   totalBots: number;
 }): string {
   const { gatewayName, status, readyBots, totalBots } = input;
-  if (status === 'connecting' || status === 'reconnecting') return `Reaching ${gatewayName}…`;
-  if (status === 'pairing') return `${gatewayName} is waiting for this phone to be approved`;
-  if (status !== 'connected') return `${gatewayName} is offline — messages will wait`;
+  if (status !== 'connected') {
+    const line = awayLine(gatewayName, status);
+    return status === 'disconnected' ? `${line} — messages will wait` : line;
+  }
   if (totalBots === 0) return `${gatewayName} is connected`;
   if (readyBots === totalBots) {
     return totalBots === 1 ? `${gatewayName} · your Bot is ready` : `${gatewayName} · all ${totalBots} Bots ready`;

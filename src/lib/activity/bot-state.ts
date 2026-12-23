@@ -17,6 +17,7 @@ export type BotState =
   | { kind: 'working'; label: string; since: number }
   | { kind: 'finished'; at: number }
   | { kind: 'ready' }
+  | { kind: 'offline' }
   | { kind: 'setup' };
 
 /** Each Bot's one state: waiting on you, then working, then when it last finished. */
@@ -26,6 +27,8 @@ export function botStates(input: {
   turns: readonly TurnMeta[];
   questions: readonly AgentQuestion[];
   approvals: readonly ApprovalRow[];
+  /** Not connected: nothing is known to be still going, or ready. */
+  offline?: boolean;
 }): ReadonlyMap<string, BotState> {
   const waiting = new Set<string | null | undefined>([
     ...input.questions.map((question) => question.botId),
@@ -35,6 +38,7 @@ export function botStates(input: {
   const working = new Map<string, { label: string; since: number }>();
   const finished = new Map<string, number>();
   const work = (botId: string, label: string, since: number) => {
+    if (input.offline) return;
     const known = working.get(botId);
     if (!known || since > known.since) working.set(botId, { label, since });
   };
@@ -57,7 +61,8 @@ export function botStates(input: {
     if (now) return { kind: 'working', ...now };
     if (!botReportedRoutable(bot)) return { kind: 'setup' };
     const at = finished.get(bot.id);
-    return at === undefined ? { kind: 'ready' } : { kind: 'finished', at };
+    if (at !== undefined) return { kind: 'finished', at };
+    return { kind: input.offline ? 'offline' : 'ready' };
   };
   return new Map(input.bots.map((bot) => [bot.id, stateOf(bot)]));
 }
@@ -75,6 +80,8 @@ export function botStateLine(state: BotState, now: number): string {
       return `Finished ${ago(now - state.at)}`;
     case 'setup':
       return 'Not set up yet';
+    case 'offline':
+      return 'Offline';
     default:
       return 'Ready';
   }

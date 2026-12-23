@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { ApprovalDecisionCard } from '@/components/activity/approval-decision-card';
 import { ApprovalInbox } from '@/components/activity/approval-inbox';
 import { BlockHeading } from '@/components/activity/block-heading';
-import { DayTimeline } from '@/components/activity/day-timeline';
+import { DayAway, DayTimeline } from '@/components/activity/day-timeline';
 import { FinishedList, type SessionTarget } from '@/components/activity/finished-list';
 import { UpNext } from '@/components/activity/up-next';
 import { WorkingNow } from '@/components/activity/working-now';
@@ -18,7 +18,9 @@ import { runIsInFlight } from '@/lib/activity/run-partition';
 import { activitySummary } from '@/lib/activity/summary';
 import { resolveDefaultBot } from '@/lib/gateway/bot-home';
 import { useBotHome } from '@/lib/gateway/bot-home-store';
+import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import type { TurnMeta } from '@/lib/gateway/turns';
+import { awayLine } from '@/lib/home/greeting';
 
 const NO_TURNS: TurnMeta[] = [];
 
@@ -29,12 +31,14 @@ export function ActivityPage({
   onOpenRun,
   onOpenSession,
   onAllRoutines,
+  onAddGateway,
 }: {
   day: ReturnType<typeof useActivityDay>;
   focused: boolean;
   onOpenRun: (runId: string) => void;
   onOpenSession: (target: SessionTarget) => void;
   onAllRoutines: () => void;
+  onAddGateway: () => void;
 }) {
   const {
     activeGateway,
@@ -45,6 +49,9 @@ export function ActivityPage({
     pendingRunApproval,
     resolveRunApproval,
     stopActivityRun,
+    gateways,
+    settings,
+    retryAutoConnect,
   } = useGateway();
   const roster = useBotRoster();
   const gatewayId = activeGateway?.id;
@@ -55,12 +62,15 @@ export function ActivityPage({
   const feed = day.activity.feed;
   const routines = day.routines.feed;
   const turns = withFeedBots(day.turns ?? NO_TURNS, feed?.items ?? []);
-  const now = useNow(30_000, focused, day.activity.feed ?? day.turns);
+  const now = useNow(30_000, focused, day.away ?? day.activity.feed ?? day.turns);
 
   const nameOf = (botId?: string) =>
     botId ? (bots.find((bot) => bot.id === botId)?.displayName ?? botId) : undefined;
   const liveTurns = connected ? turns.filter((turn) => turn.status === 'running') : NO_TURNS;
-  const working = runs.filter((run) => runIsInFlight(run) && run.status !== 'waiting-approval');
+  // Offline, nothing is known to be still going.
+  const working = connected
+    ? runs.filter((run) => runIsInFlight(run) && run.status !== 'waiting-approval')
+    : [];
   const waiting =
     pendingApprovals.length +
     pendingQuestions.length +
@@ -73,16 +83,25 @@ export function ActivityPage({
       runs,
       items: feed?.items ?? [],
       routines: routines?.routines ?? [],
+      away: day.away,
     };
     return { marks: foldDay(input), todayMarks: foldDay({ ...input, since: new Date(now).setHours(0, 0, 0, 0) }) };
-  }, [now, day.turns, runs, feed, routines]);
+  }, [now, day.turns, runs, feed, routines, day.away]);
 
   const nothingRead = !feed && !routines && !turns.length && !runs.length;
-  const summary = connected
-    ? activitySummary(waiting, working.filter((run) => run.status === 'running').length + liveTurns.length)
-    : nothingRead
-      ? 'Connect to a gateway to see activity.'
-      : 'Not connected. Showing what this phone last saw.';
+  const noGateway = !activeGateway && gateways?.length === 0;
+  const gatewayName = settings?.pcName ?? activeGateway?.name ?? 'Your PC';
+  const reaching = status === 'connecting' || status === 'reconnecting';
+  const gone = awayLine(gatewayName, status);
+  // "Reaching Studio…" already ends itself.
+  const why = gone.endsWith('…') ? gone : `${gone}.`;
+  const summary = noGateway
+    ? 'No gateway yet.'
+    : connected
+      ? activitySummary(waiting, working.filter((run) => run.status === 'running').length + liveTurns.length)
+      : nothingRead
+        ? why
+        : `${why} Showing what this phone last saw.`;
 
   const titleOf = (turn: TurnMeta) =>
     feed?.items.find(
@@ -118,16 +137,28 @@ export function ActivityPage({
         ) : null}
       </ApprovalInbox>
 
-      {!day.activity.loaded && day.activity.failed ? (
+      {connected && !day.activity.loaded && day.activity.failed ? (
         <ErrorCard
-          cause={day.activity.error ?? 'Activity could not be read.'}
+          cause={day.activity.error ? humanizeGatewayError(day.activity.error).cause : 'Activity could not be read.'}
           affected="Today's activity"
           next="Retry the read."
           onRetry={() => void day.readActivity()}
         />
       ) : null}
 
-      {connected || !nothingRead ? (
+      {noGateway || (!connected && nothingRead) ? (
+        <DayAway
+          bots={bots}
+          text={
+            noGateway
+              ? "Your Bots' day shows here once a gateway is connected."
+              : `Your Bots' day shows here once ${gatewayName} answers.`
+          }
+          action={noGateway ? 'Add a gateway' : 'Reconnect'}
+          disabled={!noGateway && reaching}
+          onPress={noGateway ? onAddGateway : () => void retryAutoConnect()}
+        />
+      ) : (
         <DayTimeline
           now={now}
           marks={fold.marks}
@@ -144,7 +175,7 @@ export function ActivityPage({
           canOpen={(mark) => !!sessionOf(mark) || appRun(mark) || mark.kind === 'routine'}
           onOpen={openMark}
         />
-      ) : null}
+      )}
 
       <WorkingNow
         runs={working}

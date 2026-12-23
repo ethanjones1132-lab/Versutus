@@ -14,6 +14,7 @@ import { useActivityDay } from '@/hooks/use-activity-day';
 import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
 import { useTokens } from '@/hooks/use-tokens';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
+import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { tabContentPaddingBottom } from '@/lib/motion/tab-insets';
@@ -21,7 +22,7 @@ import { tabContentPaddingBottom } from '@/lib/motion/tab-insets';
 export default function ActivityScreen() {
   const router = useRouter();
   const tokens = useTokens();
-  const { requestRunFocus, selectSession, refreshPendingApprovals } = useGateway();
+  const { status, requestRunFocus, selectSession, refreshPendingApprovals } = useGateway();
   const focused = useIsFocused();
   const day = useActivityDay(focused);
 
@@ -118,9 +119,9 @@ export default function ActivityScreen() {
           />
 
         }>
-          {refreshError ? (
+          {status === 'connected' && refreshError ? (
             <ErrorCard
-              cause={refreshError}
+              cause={humanizeGatewayError(refreshError).cause}
               affected="Activity's approvals inbox"
               next="Retry the refresh."
               onRetry={() => void onRefresh()}
@@ -145,6 +146,7 @@ export default function ActivityScreen() {
                   router.push('/chat');
                 }}
                 onAllRoutines={() => setAllRoutines(true)}
+                onAddGateway={() => router.push('/gateway/add')}
               />
             </BotFigureAnimationProvider>
           )}
