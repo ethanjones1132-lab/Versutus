@@ -235,3 +235,18 @@ describe('minutes and places', () => {
     expect(markPlace(bar(now - 20 * HOUR, now + 20 * HOUR), now)).toEqual({ left: 0, width: 100 });
   });
 });
+
+describe('an outcome nobody knows', () => {
+  const unknown = (patch: Partial<ActivityRun> = {}) =>
+    run({ status: 'unresolved', finishedAt: undefined, ...patch });
+
+  test('is a dot at its start, never work up to now', () => {
+    const [mark] = fold({ runs: [unknown()] });
+    expect(mark).toMatchObject({ shape: 'dot', live: false, from: now - 30 * MIN, to: now - 30 * MIN });
+    expect(minutesToday([mark], 'bot:a', now)).toBe(0);
+  });
+
+  test('is left out when it started before the window', () => {
+    expect(fold({ runs: [unknown({ startedAt: now - 9 * HOUR })] })).toEqual([]);
+  });
+});

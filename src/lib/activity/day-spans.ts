@@ -115,6 +115,8 @@ export function foldDay(input: {
     // Shown once, the app's row winning; the Gate's still says whose it is.
     const twin = gateRuns.get(run.id);
     gateRuns.delete(run.id);
+    // Nobody knows how it ended, so it is not drawn as work still going.
+    const unknown = run.status === 'unresolved' && typeof run.finishedAt !== 'number';
     addWork({
       id: `run:${run.id}`,
       kind: 'run',
@@ -125,7 +127,7 @@ export function foldDay(input: {
       backendId: twin?.backendId,
       start: run.startedAt,
       end: run.finishedAt,
-      live: runIsInFlight(run),
+      live: !unknown && runIsInFlight(run),
     });
   }
   for (const [runId, item] of gateRuns) {

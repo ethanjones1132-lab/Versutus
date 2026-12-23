@@ -12,6 +12,7 @@ import { Spacing } from '@/constants/tokens';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useCallBot } from '@/hooks/use-call-bot';
+import { useGatewayTurns } from '@/hooks/use-gateway-turns';
 import { useOpenBotChat } from '@/hooks/use-open-bot-chat';
 import { botStates } from '@/lib/activity/bot-state';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
@@ -40,7 +41,6 @@ export default function BotsScreen() {
     activityRunsForActiveGateway,
     pendingQuestions,
     pendingApprovals,
-    activityFeed,
   } = useGateway();
   const { bots, rows, loading, error, groups, refresh, revalidate } = useBotRoster();
   const { defaultId } = useBotHome(activeGateway?.id);
@@ -54,23 +54,8 @@ export default function BotsScreen() {
 
   useFocusEffect(useCallback(() => revalidate(), [revalidate]));
 
-  // The journal's turns, kept with the gateway that answered.
-  const gatewayId = activeGateway?.id;
-  const [journal, setJournal] = useState<{ gatewayId?: string; turns: TurnMeta[] }>({ turns: [] });
-  const readTurns = useCallback(async () => {
-    try {
-      const turns = await activityFeed?.readTurns();
-      setJournal({ gatewayId, turns: turns ?? [] });
-    } catch {
-      // A read that failed keeps what was last known.
-    }
-  }, [activityFeed, gatewayId]);
-  useFocusEffect(
-    useCallback(() => {
-      if (connected) void readTurns();
-    }, [connected, readTurns]),
-  );
-  const turns = journal.gatewayId === gatewayId ? journal.turns : NO_TURNS;
+  const journal = useGatewayTurns(focused);
+  const turns = journal.turns ?? NO_TURNS;
 
   const states = useMemo(
     () =>
@@ -130,7 +115,7 @@ export default function BotsScreen() {
           onNewAgent={hasBotManagement ? () => sheets.current?.newBot() : undefined}
           canManageAgents={hasBotManagement}
           canHostGroups={canHostGroups}
-          onRefresh={connected ? () => Promise.all([refresh(), readTurns()]).then(() => undefined) : undefined}
+          onRefresh={connected ? () => Promise.all([refresh(), journal.refresh()]).then(() => undefined) : undefined}
         />
         <TabBar active="bots" />
         <AddSheet
