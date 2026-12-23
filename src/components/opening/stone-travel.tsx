@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
+  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -17,6 +18,8 @@ export type StonePlace = { centreY: number; size: number };
 /** Where the chat header draws its crest. */
 const CREST = { x: 71, y: 28, size: 30 };
 const TRAVEL_MS = 300;
+/** Long past any late start: only a trip that was cancelled waits for this. */
+const GIVE_UP_MS = 1500;
 
 /** The Bot you wrote to, going up into the header of its new conversation. */
 export function StoneTravel({
@@ -38,10 +41,16 @@ export function StoneTravel({
       const now = setTimeout(onArrived, 0);
       return () => clearTimeout(now);
     }
-    way.set(withTiming(1, { duration: TRAVEL_MS, easing: Easing.inOut(Easing.cubic) }));
-    // By the clock as well: an animation the system cancels never says it ended,
-    // and the header must not be left without its crest.
-    const done = setTimeout(onArrived, TRAVEL_MS + 40);
+    // It has arrived when it gets there: the new conversation is being drawn at
+    // the same moment, so the trip can start well after this runs.
+    way.set(
+      withTiming(1, { duration: TRAVEL_MS, easing: Easing.inOut(Easing.cubic) }, (finished) => {
+        if (finished) runOnJS(onArrived)();
+      }),
+    );
+    // A cancelled animation never finishes, and the header must not be left
+    // without its crest.
+    const done = setTimeout(onArrived, GIVE_UP_MS);
     return () => clearTimeout(done);
   }, [onArrived, reduced, way]);
 
