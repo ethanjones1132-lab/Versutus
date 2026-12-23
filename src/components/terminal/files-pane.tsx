@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { visibleEntries, noteRecentFile, forgetRecentFile } from '@/lib/files/recents';
+import type {RunFolder} from '@/lib/terminal/typed-command';
 import { CodeBlock } from '@/components/chat/markdown/code-block';
 import { Button, Chip, EmptyState, ErrorCard, ListRow, Text, TextField } from '@/components/ui';
 import { FontFamily, Spacing } from '@/constants/tokens';
@@ -22,6 +24,7 @@ import {
 
 type GatewayFetch = (path: string, init?: RequestInit) => Promise<Response>;
 
+const NO_FOLDERS:RunFolder[]=[];
 type OpenFile = { location: FileLocation; file: FileRead; draft: string | null; saving: boolean; conflict: boolean };
 
 /**
@@ -29,74 +32,108 @@ type OpenFile = { location: FileLocation; file: FileRead; draft: string | null; 
  * names the version it edited, so a file the agent changed meanwhile is never
  * overwritten; the phone offers to reload it instead.
  */
-export function FilesPane({ gatewayFetch, connected }: { gatewayFetch: GatewayFetch; connected: boolean }) {
+export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FOLDERS}:{
+  gatewayFetch:GatewayFetch;connected:boolean;scope?:string;start?:FileLocation;newFile?:boolean;mine?:RunFolder[]
+}) {
   const [environments, setEnvironments] = useState<WorkspaceEnvironment[] | null>(null);
+  const [filter,search]=useState('');
+  const generation=useRef(0);
+  const [initial]=useState(start);
+  const didOpen=useRef(false);
+  // `mine` is rebuilt on each Tools render; only its contents should re-read
+  // the roots, not every parent re-render.
+  const mineKey=JSON.stringify((mine??NO_FOLDERS).map(f=>[f.environmentId,f.root,f.label,f.path]));
+  const note=useCallback((location:FileLocation)=>{
+    if(!scope)return;
+    const env=environments?.find(item=>item.environmentId===location.environmentId);
+    const folder=parentPath(location.path)||env?.roots.find(r=>r.index===location.root)?.name||'PC';
+    void noteRecentFile(scope,{location,name:location.path.split('/').pop()!,folder,at:Date.now()});
+  },[scope,environments]);
+
   const [place, setPlace] = useState<{ environmentId: string; root: number } | null>(null);
   const [folder, setFolder] = useState('');
   const [listing, setListing] = useState<FolderListing | null>(null);
   const [open, setOpen] = useState<OpenFile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [newName, setNewName] = useState<string | null>(null);
+  const [newName, setNewName] = useState<string | null>(newFile?'':null);
 
   useEffect(() => {
     if (!connected) return;
     let current = true;
     void listWorkspaceRoots(gatewayFetch).then((found) => {
       if (!current) return;
-      setEnvironments(found);
-      const first = found[0];
+      const mineList=(JSON.parse(mineKey) as [string,number,string,string][])
+        .map(([environmentId,,label,path])=>({environmentId,label,roots:[{index:0,name:label,path}]}));
+      const all=[...mineList,...found];
+      setEnvironments(all);
+      if(initial) {setPlace(existing=>existing??{environmentId:initial.environmentId,root:initial.root});return;}
+      const first = all[0];
       if (first && first.roots[0]) setPlace((existing) => existing ?? { environmentId: first.environmentId, root: first.roots[0].index });
     }).catch((cause: unknown) => {
       if (current) setError(cause instanceof Error ? cause.message : String(cause));
     });
     return () => { current = false; };
-  }, [connected, gatewayFetch]);
+  }, [connected, gatewayFetch, mineKey, initial]);
 
   const loadFolder = useCallback(async (target: { environmentId: string; root: number }, path: string) => {
-    setLoading(true);
+    const request=++generation.current;
+    search('');setListing(null);setLoading(true);
     setError(null);
     try {
-      setListing(await listFolder(gatewayFetch, { ...target, path }));
+      const result=await listFolder(gatewayFetch,{...target,path});
+      if(request!==generation.current)return;
+      setListing(result);
       setFolder(path);
     } catch (cause) {
+      if(request!==generation.current)return;
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setLoading(false);
+      if(request===generation.current)setLoading(false);
     }
   }, [gatewayFetch]);
 
   useEffect(() => {
     // Loading a folder is what this effect is for: it sets state when the read lands.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (place) void loadFolder(place, '');
-  }, [loadFolder, place]);
+    if (place) void loadFolder(place, initial && !didOpen.current ? parentPath(initial.path) : '');
+  }, [loadFolder, place, initial]);
 
   const openFile = useCallback(async (location: FileLocation) => {
     setError(null);
     try {
       const file = await readWorkspaceFile(gatewayFetch, location);
+      note(location);
       setOpen({ location, file, draft: null, saving: false, conflict: false });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if(scope && cause instanceof FilesRequestError && cause.status===404){
+        void forgetRecentFile(scope,location);
+        setError('That file is no longer there.');
+      }else setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, [gatewayFetch]);
+  }, [gatewayFetch,note,scope]);
+  useEffect(()=>{
+    if(!initial||!place||didOpen.current)return;
+    didOpen.current=true;
+    void Promise.resolve().then(()=>openFile(initial));
+  },[initial,place,openFile]);
 
   const save = useCallback(async () => {
     if (!open || open.draft === null || open.file.kind !== 'text') return;
     setOpen({ ...open, saving: true });
     try {
       const saved = await saveWorkspaceFile(gatewayFetch, open.location, open.draft, open.file.etag);
+      note(open.location);
       setOpen({ ...open, file: { ...open.file, ...saved, text: open.draft }, draft: null, saving: false, conflict: false });
     } catch (cause) {
       const conflict = cause instanceof FilesRequestError && cause.code === 'conflict';
       setOpen({ ...open, saving: false, conflict });
       if (!conflict) setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, [gatewayFetch, open]);
+  }, [gatewayFetch, open,note]);
 
   const createFile = useCallback(async () => {
     if (!place || !newName?.trim()) return;
+    if(/[\\/]/.test(newName)||['.','..'].includes(newName.trim())){setError('Enter a file name without a path.');return;}
     const location = { ...place, path: joinPath(folder, newName.trim()) };
     try {
       await saveWorkspaceFile(gatewayFetch, location, '', null);
@@ -210,18 +247,20 @@ export function FilesPane({ gatewayFetch, connected }: { gatewayFetch: GatewayFe
             style={styles.grow}
             onSubmitEditing={() => void createFile()}
           />
-          <Button label="Create" size="sm" disabled={!newName.trim()} onPress={() => void createFile()} />
+          <Button label="Create" size="sm" disabled={loading||!listing||!newName.trim()} onPress={() => void createFile()} />
           <Button label="Cancel" variant="ghost" size="sm" onPress={() => setNewName(null)} />
         </View>
       ) : null}
       {error ? <ErrorCard title="Couldn't open that" cause={error} /> : null}
       {loading && !listing ? <Text color="tertiary">Loading…</Text> : null}
       {listing?.entries.length === 0 ? <Text color="secondary">This folder is empty.</Text> : null}
-      {listing?.entries.map((entry) => (
+      <TextField value={filter} onChangeText={search} placeholder="Filter this folder" accessibilityLabel="Filter this folder" autoCapitalize="none"/>
+      {!!listing&&!!filter&&!visibleEntries(listing.entries,filter).length&&<Text color="secondary">Nothing matches.</Text>}
+      {visibleEntries(listing?.entries??[],filter).map((entry) => (
         <ListRow
           key={entry.name}
           title={entry.name}
-          subtitle={entry.type === 'folder' ? 'Folder' : entry.type === 'link_outside' ? 'Link outside the agent’s folder' : entry.type === 'file' ? formatSize(entry.size) : 'Not a regular file'}
+          subtitle={entry.type === 'folder' ? 'Folder' : entry.type === 'link_outside' ? 'Link outside this folder' : entry.type === 'file' ? formatSize(entry.size) : 'Not a regular file'}
           onPress={place && (entry.type === 'folder' || entry.type === 'file') ? () => {
             const path = joinPath(folder, entry.name);
             if (entry.type === 'folder') void loadFolder(place, path);

@@ -17,7 +17,7 @@ function readSource(...parts: string[]): string {
     .replace(/\r\n/g, '\n');
 }
 
-const spendScreen = () => readSource('src', 'app', 'gateway', 'spend.tsx');
+const spendScreen = () => readSource('src', 'app', 'gateway', 'spend.tsx') + readSource('src','hooks','use-session-spend.ts');
 const sparkline = () => readSource('src', 'components', 'chat', 'session-analytics.tsx');
 
 // The Spend screen's total is folded from the whole catalogue read — every row

@@ -1,3 +1,4 @@
+import {useSessionSpend} from '@/hooks/use-session-spend';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
@@ -17,15 +18,10 @@ import {
   type BotBudgets,
 } from '@/lib/gateway/budgets';
 import {
-  EMPTY_SESSION_SPEND,
-  SESSION_SPEND_LIST_LIMIT,
-  applySessionSpendRead,
   sessionSpendCopy,
-  sessionSpendReadFromUnknown,
   spendTotalBoundCopy,
   totalUsage,
   weekBuckets,
-  type SessionSpendState,
 } from '@/lib/gateway/session-analytics';
 import {
   readBotSpend,
@@ -134,7 +130,6 @@ export default function GatewaySpendScreen() {
   const router = useRouter();
   const { scrolled, onScroll } = useHeaderScrolled();
   const {
-    gatewayRequest,
     status,
     listBots,
     readBotSessions,
@@ -143,11 +138,7 @@ export default function GatewaySpendScreen() {
     retryAutoConnect,
   } = useGateway();
   const gatewayId = activeGateway?.id;
-  const [spendRead, setSpendRead] = useState<GatewayRead<SessionSpendState>>({
-    gatewayId: undefined,
-    value: EMPTY_SESSION_SPEND,
-  });
-  const [readError, setReadError] = useState<string | null>(null);
+  const {state,readError,retrySpendRead}=useSessionSpend(true);
   const [botReport, setBotReport] = useState<GatewayRead<BotSpendReport> | null>(null);
   const [budgets, setBudgets] = useState<BotBudgets>({});
   const [budgetsStatus, setBudgetsStatus] = useState<'pending' | 'loaded' | 'unread'>('pending');
@@ -157,7 +148,7 @@ export default function GatewaySpendScreen() {
   // screen. A previous gateway's numbers stay in state, where they belong, and
   // never reach the page — a failed read for the new gateway lands on the empty
   // state, so it cannot resurrect them either.
-  const state = spendRead.gatewayId === gatewayId ? spendRead.value : EMPTY_SESSION_SPEND;
+
   const report = botReport && botReport.gatewayId === gatewayId ? botReport.value : null;
 
   // What the read below found in storage, kept so the writer can tell a cap
@@ -215,65 +206,6 @@ export default function GatewaySpendScreen() {
     void saveBudgets(budgets);
   }, [budgets, budgetsStatus]);
 
-  // The one catalogue read, shared by the connection effect and the
-  // ErrorCard's Retry: a refusal keeps its caught message as the cause
-  // instead of discarding it, so recovery means re-running this read — not
-  // leaving the screen.
-  const spendReadGeneration = useRef(0);
-  const loadSpend = useCallback(
-    (isCancelled: () => boolean) => {
-      const generation = ++spendReadGeneration.current;
-      // The gateway this read is for, captured now: an answer belongs to the
-      // gateway it was asked of, whatever is on screen when it lands.
-      const readFor = gatewayId;
-      const current = (previous: GatewayRead<SessionSpendState>) =>
-        previous.gatewayId === readFor ? previous.value : EMPTY_SESSION_SPEND;
-      void gatewayRequest('sessions.list', { limit: SESSION_SPEND_LIST_LIMIT })
-        .then((payload) => {
-          if (isCancelled()) return;
-          if (generation !== spendReadGeneration.current) return;
-          setReadError(null);
-          setSpendRead((previous) => ({
-            gatewayId: readFor,
-            // A failed re-read keeps the last good list, but only the list this
-            // same gateway read: another gateway's sessions are never retained
-            // as this one's.
-            value: applySessionSpendRead(current(previous), sessionSpendReadFromUnknown(payload)),
-          }));
-        })
-        .catch((caught) => {
-          if (isCancelled()) return;
-          if (generation !== spendReadGeneration.current) return;
-          setReadError(caught instanceof Error ? caught.message : String(caught));
-          setSpendRead((previous) => ({
-            gatewayId: readFor,
-            value: applySessionSpendRead(current(previous), { ok: false }),
-          }));
-        });
-    },
-    [gatewayId, gatewayRequest],
-  );
-
-  useEffect(() => {
-    if (status !== 'connected') return;
-    let cancelled = false;
-    loadSpend(() => cancelled);
-    return () => {
-      cancelled = true;
-      spendReadGeneration.current += 1;
-    };
-  }, [loadSpend, status]);
-
-  const retrySpendRead = () => {
-    // The disconnected card names the connect as the next step — retrying the
-    // read would never land — so Retry re-runs the connect cycle; the
-    // connected refusal retries the failing call itself.
-    if (status === 'connected') {
-      loadSpend(() => false);
-    } else {
-      void retryAutoConnect();
-    }
-  };
 
   // The per-Bot fan-out's ledger, held outside state because it is bookkeeping
   // about the wave rather than anything this screen paints: which controller is

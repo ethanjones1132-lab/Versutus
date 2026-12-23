@@ -27,7 +27,7 @@ function readSource(...parts: string[]): string {
 }
 
 const section = () => readSource('src', 'components', 'gateway', 'spend-per-bot-section.tsx');
-const spendScreen = () => readSource('src', 'app', 'gateway', 'spend.tsx');
+const spendScreen = () => readSource('src', 'app', 'gateway', 'spend.tsx') + readSource('src','hooks','use-session-spend.ts');
 const provider = () => readSource('src', 'context', 'gateway-provider.tsx');
 
 /** One folded row, for the header and copy rules the section renders. */
