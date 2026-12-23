@@ -35,11 +35,14 @@ export function looksDestructive(text: string) {
 }
 export function buttonIssue(button: ToolButton) {
   if (!button.name.trim() || button.name.length > NAME_MAX) return 'Choose a name up to 22 characters.';
-  if (button.kind === 'bot' && (!button.botId || !button.prompt.trim())) return 'Choose a Bot and give it a job.';
+  if (button.kind === 'bot' && (!button.botId || !button.prompt.trim()))
+    return 'Choose a Bot and give it a job.';
   if (button.kind === 'workflow' && !button.workflowId) return 'Pick a workflow.';
   if (button.kind === 'command') {
-    if (stopsTheGate(button.command)) return 'Stopping the Gate would cut off this button and your connection.';
-    if (!button.command.trim() || !button.location?.environmentId) return 'Enter a command and choose a folder.';
+    if (stopsTheGate(button.command))
+      return 'Stopping the Gate would cut off this button and your connection.';
+    if (!button.command.trim() || !button.location?.environmentId)
+      return 'Enter a command and choose a folder.';
   }
 }
 export function moveButton(list: ToolButton[], id: string, by: number) {
@@ -83,10 +86,32 @@ export function buttonLine(
       if (!r.finishedAt) break;
       if (b.kind !== 'command' && !r.seen) return { text: 'Read it', tone: 'good' };
       return {
-        text: b.showLastLine && b.kind === 'command' && r.line ? r.line : 'Done · ' + since(r.finishedAt, now),
+        text:
+          b.showLastLine && b.kind === 'command' && r.line ? r.line : 'Done · ' + since(r.finishedAt, now),
         tone: 'good',
       };
   }
   return { text: 'Not known', tone: 'soft' };
 }
 export const unsettled = (last?: ButtonResult) => !!last && !last.finishedAt && last.state !== 'failed';
+
+export function sameJob(a: ToolButton, b: ToolButton) {
+  switch (a.kind) {
+    case 'command':
+      return (
+        b.kind === 'command' &&
+        a.command === b.command &&
+        a.location.environmentId === b.location.environmentId &&
+        a.location.root === b.location.root
+      );
+    case 'bot':
+      return b.kind === 'bot' && a.botId === b.botId && a.prompt === b.prompt;
+    case 'workflow':
+      return b.kind === 'workflow' && a.workflowId === b.workflowId;
+  }
+}
+
+export function editButton(current: ToolButton, draft: ToolButton): ToolButton {
+  if (unsettled(current.last)) throw new Error('Stop this run before changing the job.');
+  return { ...draft, last: sameJob(current, draft) ? current.last : undefined };
+}

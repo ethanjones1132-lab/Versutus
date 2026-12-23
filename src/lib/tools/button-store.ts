@@ -1,8 +1,26 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { keyValueStorage as storage } from '@/lib/storage/key-value';
+import { Platform } from 'react-native';
+import { keyValueStorage } from '@/lib/storage/key-value';
+import { clearDeviceScopes, deviceScopePrefix } from './device-scope';
 import type { ToolButton } from './buttons';
 
 type Snapshot = { ready: boolean; unreadable: boolean; buttons: ToolButton[] };
+// The generic web store tolerates quota errors. Sending a command requires
+// proof that its ID was actually recorded, including in a locked-down browser.
+const storage =
+  Platform.OS === 'web'
+    ? {
+        async getItem(k: string) {
+          return globalThis.localStorage.getItem(k);
+        },
+        async setItem(k: string, value: string) {
+          globalThis.localStorage.setItem(k, value);
+        },
+        async removeItem(k: string) {
+          globalThis.localStorage.removeItem(k);
+        },
+      }
+    : keyValueStorage;
 const empty: Snapshot = { ready: false, unreadable: false, buttons: [] };
 const listeners = new Set<() => void>();
 const saved = new Map<string, Snapshot>();
@@ -41,9 +59,21 @@ async function load(id: string) {
     }
     if (
       typeof b.name !== 'string' ||
-      (b.kind === 'command' && (!b.location || typeof b.command !== 'string')) ||
-      (b.kind === 'bot' && typeof b.prompt !== 'string') ||
-      (b.last && typeof b.last.runId !== 'string')
+      typeof b.askFirst !== 'boolean' ||
+      typeof b.showLastLine !== 'boolean' ||
+      (b.kind === 'command' &&
+        (typeof b.command !== 'string' ||
+          typeof b.location?.environmentId !== 'string' ||
+          !Number.isInteger(b.location.root) ||
+          b.location.root < 0 ||
+          typeof b.location.label !== 'string')) ||
+      (b.kind === 'bot' && (typeof b.prompt !== 'string' || typeof b.botId !== 'string')) ||
+      (b.kind === 'workflow' && typeof b.workflowId !== 'string') ||
+      (b.last != null &&
+        (typeof b.last.runId !== 'string' ||
+          !Number.isFinite(b.last.startedAt) ||
+          !['running', 'paused', 'done', 'failed', 'waiting', 'unknown'].includes(b.last.state) ||
+          (b.last.line != null && typeof b.last.line !== 'string')))
     )
       throw new Error('Unreadable button');
     buttons.push(b);
@@ -83,6 +113,14 @@ export const clearToolButtonsForGateway = (id: string) =>
   serial(async () => {
     await storage.removeItem(key(id));
     publish(id, empty);
+    for (const scope of saved.keys()) if (scope.startsWith(deviceScopePrefix(id))) publish(scope, empty);
+    await clearDeviceScopes(id, [
+      'versutus:tool-buttons:',
+      'versutus:council-round:',
+      'versutus:workflow-runs:',
+      'versutus:workflows:',
+      'versutus:recent-files:',
+    ]);
   });
 export function useToolButtons(id?: string) {
   useEffect(() => {

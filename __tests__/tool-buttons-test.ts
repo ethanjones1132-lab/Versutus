@@ -5,6 +5,7 @@ jest.mock('@/lib/storage/key-value', () => {
   const memory = new Map();
   return {
     keyValueStorage: {
+      getAllKeys: async () => [...memory.keys()],
       getItem: async (k: string) => memory.get(k) ?? null,
       setItem: async (k: string, v: string) => memory.set(k, v),
       removeItem: async (k: string) => memory.delete(k),
@@ -46,6 +47,15 @@ test('unknown is never done', () => {
   expect(buttonLine({ ...button, last: { runId: 'a', startedAt: 2, state: 'unknown' } }, 3, {})?.text).toBe(
     'Not known',
   );
+});
+test('a malformed folder or confirmation setting cannot be silently rewritten', async () => {
+  for (const bad of [{ ...button, location: {} }, { ...button, askFirst: null }]) {
+    const raw = JSON.stringify([bad]);
+    await storage.setItem('versutus:tool-buttons:broken', raw);
+    expect((await readToolButtons('broken')).unreadable).toBe(true);
+    expect(await updateToolButtons('broken', () => [])).toBe(false);
+    expect(await storage.getItem('versutus:tool-buttons:broken')).toBe(raw);
+  }
 });
 test('serialized per Gate, preserves new kinds, refuses unreadable data', async () => {
   const key = 'versutus:tool-buttons:a';

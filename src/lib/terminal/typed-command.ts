@@ -24,6 +24,9 @@ export function createTypedCommand() {
   let prompt = '',
     command = '',
     invalid = false;
+  let promptRow = 0;
+  let pendingRow = 0;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
   let pending: Echo | null = null,
     confirmed: Echo | null = null;
   let until = 0;
@@ -34,6 +37,7 @@ export function createTypedCommand() {
   };
   const clear = () => {
     reset();
+    clearTimeout(expiry);
     pending = null;
     confirmed = null;
   };
@@ -48,7 +52,10 @@ export function createTypedCommand() {
       return;
     }
     const expected = (pending.prompt + pending.command).trimEnd();
-    if (next.lines.some((row) => rowText(row).trimEnd() === expected)) {
+    // An earlier command or program output elsewhere on the screen cannot
+    // vouch for the keys typed at this prompt. A scrolled-away echo is ambiguous.
+    if (rowText(next.lines[pendingRow] ?? []).trimEnd() === expected) {
+      clearTimeout(expiry);
       confirmed = pending;
       pending = null;
     }
@@ -62,9 +69,12 @@ export function createTypedCommand() {
     for (const key of data) {
       if (key === '\r' || key === '\n') {
         if (!invalid && prompt && command.trim()) {
+          clearTimeout(expiry);
+          pendingRow = promptRow;
           pending = { command, prompt };
           until = Date.now() + 1500;
           screen(next);
+          if (pending) expiry = setTimeout(() => { pending = null; }, 1500);
         }
         reset();
       } else if (key === '\x03' || (key === '\x1b' && data.length === 1)) reset();
@@ -75,6 +85,7 @@ export function createTypedCommand() {
       else if (!invalid) {
         if (!prompt) {
           const { x, y } = next.cursor;
+          promptRow = y;
           prompt = rowText(next.lines[y] ?? [])
             .padEnd(x)
             .slice(0, x);

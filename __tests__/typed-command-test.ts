@@ -33,3 +33,20 @@ test('folder boundaries are respected', () => {
   }));
   expect(folderFromPrompt('PS C:\\Projects\\Versutus\\gate> ', folders)).toEqual(folders[1]);
 });
+test('a matching line in scrollback is not proof that hidden keys echoed at the prompt', () => {
+  const t = createTypedCommand();
+  const screen = frame('> ', 'hidden');
+  screen.lines[1] = [{ t: '> ' }];
+  screen.cursor = { x: 2, y: 1, visible: true };
+  t.keys('hidden\r', screen);
+  t.screen(screen);
+  expect(t.last()).toBeNull();
+});
+test('an echo on the original prompt row still confirms a command after the cursor moves', () => {
+  const t = createTypedCommand();
+  t.keys('npm test\r', frame());
+  const next = frame(undefined, 'npm test');
+  next.cursor = { x: 0, y: 1, visible: true };
+  t.screen(next);
+  expect(t.last()?.command).toBe('npm test');
+});
