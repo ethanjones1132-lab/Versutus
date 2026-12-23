@@ -11,6 +11,8 @@ import { buttonLine, unsettled } from '@/lib/tools/buttons';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useRouter } from 'expo-router';
 
+const outputLimit = 256 * 1024;
+
 export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () => void }) {
   const gateway = useGateway(),
     tools = useTools();
@@ -19,6 +21,7 @@ export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () 
   const { bots } = useBotRoster();
   const button = tools.buttons.find((b) => b.last?.runId === runId);
   const isCommand = !button || button.kind === 'command';
+  const pending = unsettled(button?.last);
   const front = useAppForeground();
   const [result, set] = useState<{ text: string; run: CommandRun; dropped: boolean }>();
   const [error, fail] = useState('');
@@ -34,19 +37,24 @@ export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () 
       try {
         const next = await readCommand(gatewayFetch, runId, cursor);
         if (!alive) return;
-        text = (text + next.output).slice(-262144);
+        // A gap in the Gate buffer breaks continuity. Don't join unrelated lines.
+        const combined = next.dropped ? next.output : text + next.output;
+        dropped = dropped || next.dropped || combined.length > outputLimit;
+        text = combined.slice(-outputLimit);
         cursor = next.next;
-        dropped = dropped || next.dropped;
         set({ run: next.run, text, dropped });
         fail('');
         if (next.run.status !== 'running') return;
       } catch (e) {
         if (!alive) return;
         if (e instanceof CommandError && e.status === 404) {
-          fail('This output is no longer available.');
-          return;
-        }
-        fail('Couldn’t read this run.');
+          // A fast tap can open the locally saved run before its POST reaches the Gate.
+          if (!pending) {
+            fail('This output is no longer available.');
+            return;
+          }
+          fail('Waiting for the Gate to confirm this run.');
+        } else fail('Couldn’t read this run.');
       }
       if (alive) timer = setTimeout(check, 1000);
     }
@@ -55,8 +63,8 @@ export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () 
       alive = false;
       clearTimeout(timer);
     };
-  }, [gatewayFetch, runId, isCommand, front, tools.connected]);
-  const active = result ? result.run.status === 'running' : unsettled(button?.last);
+  }, [gatewayFetch, runId, isCommand, front, tools.connected, pending]);
+  const active = result ? result.run.status === 'running' : pending;
   const reason = result ? commandResult(result.run, false).line : button?.last?.line;
   async function openChat() {
     if (button?.kind !== 'bot' || !button.last?.sessionId) return;
