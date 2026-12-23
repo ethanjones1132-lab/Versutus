@@ -242,6 +242,8 @@ export type StageRoom =
   | { kind: 'direct' }
   /** One Bot's thread, lit in that Bot's crest tone. */
   | { kind: 'bot'; botId: string; name?: string }
+  /** The opening: one Bot in the middle, or the house light with none. */
+  | { kind: 'opening'; botId?: string; name?: string }
   /** A group room, one lamp per member (up to three). */
   | { kind: 'room'; memberIds: readonly string[] };
 
@@ -251,6 +253,8 @@ export function stageRoomKey(room: StageRoom | undefined): string {
   switch (room.kind) {
     case 'bot':
       return `bot:${room.botId}`;
+    case 'opening':
+      return `opening:${room.botId ?? ''}`;
     case 'room':
       return `room:${room.memberIds.slice(0, 3).join(',')}`;
     default:
@@ -282,6 +286,8 @@ export type StageLights = {
  */
 export const LAMP_SEATS = {
   key: { x: 0.3, y: -0.2, radius: 1.0 },
+  /** The opening's Bot stands in the middle, so its lamp hangs over the middle. */
+  opening: { x: 0.5, y: -0.1, radius: 0.66 },
   /** A group room seats its members across the ceiling: left, right, centre-high. */
   roomKey: { x: 0.1, y: -0.14, radius: 0.62 },
   guestA: { x: 0.92, y: -0.12, radius: 0.6 },
@@ -303,9 +309,9 @@ function lampFrom(tone: BotCrestTone, seat: { x: number; y: number; radius: numb
 }
 
 /** Guests off, but seated and coloured like the key so a fade in or out never shifts hue. */
-function soloLights(tone: BotCrestTone): StageLights {
+function soloLights(tone: BotCrestTone, seat: { x: number; y: number; radius: number } = LAMP_SEATS.key): StageLights {
   return {
-    key: lampFrom(tone, LAMP_SEATS.key, 1),
+    key: lampFrom(tone, seat, 1),
     guestA: lampFrom(tone, LAMP_SEATS.guestA, 0),
     guestB: lampFrom(tone, LAMP_SEATS.guestB, 0),
   };
@@ -313,6 +319,9 @@ function soloLights(tone: BotCrestTone): StageLights {
 
 export function stageLightsFor(room: StageRoom | undefined): StageLights {
   if (!room || room.kind === 'lobby' || room.kind === 'direct') return soloLights(BRAND_TONE);
+  if (room.kind === 'opening') {
+    return soloLights(room.botId ? botCrestFromId(room.botId, room.name).tone : BRAND_TONE, LAMP_SEATS.opening);
+  }
   if (room.kind === 'bot') return soloLights(botCrestFromId(room.botId, room.name).tone);
   const tones = room.memberIds.slice(0, 3).map((id) => botCrestFromId(id).tone);
   if (tones.length === 0) return soloLights(BRAND_TONE);

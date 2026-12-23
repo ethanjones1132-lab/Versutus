@@ -226,6 +226,16 @@ describe('rooms', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  test('the opening wears its Bot’s colour from over the centre, and the house violet with no Bot', () => {
+    const { key, guestA, guestB } = stageLightsFor({ kind: 'opening', botId: 'forge' });
+    expect(key.core).toEqual(stageLightsFor({ kind: 'bot', botId: 'forge' }).key.core);
+    expect([key.x, key.y, key.radius, key.gain]).toEqual([0.5, -0.1, 0.66, 1]);
+    expect([guestA.gain, guestB.gain]).toEqual([0, 0]);
+    expect(stageLightsFor({ kind: 'opening' }).key.core).toEqual(stageLightsFor({ kind: 'lobby' }).key.core);
+    expect(stageRoomKey({ kind: 'opening', botId: 'forge' })).not.toBe(stageRoomKey({ kind: 'bot', botId: 'forge' }));
+    expect(stageRoomKey({ kind: 'opening' })).not.toBe(stageRoomKey({ kind: 'opening', botId: 'forge' }));
+  });
+
   test('a group room hangs one lamp per member, up to three, each in its own seat', () => {
     const three = stageLightsFor({ kind: 'room', memberIds: ['aria', 'forge', 'ledger', 'muse'] });
     expect([three.key.gain, three.guestA.gain > 0, three.guestB.gain > 0]).toEqual([1, true, true]);

@@ -182,8 +182,10 @@ describe('the stage shader', () => {
       LOBBY,
       ...oneBotPerTone().map((botId) => stageLightsFor({ kind: 'bot', botId })),
       stageLightsFor({ kind: 'room', memberIds: oneBotPerTone().slice(0, 3) }),
+      stageLightsFor({ kind: 'opening' }),
+      ...oneBotPerTone().map((botId) => stageLightsFor({ kind: 'opening', botId })),
     ];
-    expect(rooms.length).toBe(BOT_CREST_TONES.length + 2);
+    expect(rooms.length).toBe(BOT_CREST_TONES.length * 2 + 3);
     for (const lights of rooms) {
       for (const timeSec of [3.1, 41.5]) {
         const { luminance: lum } = render(lights, {
@@ -200,6 +202,17 @@ describe('the stage shader', () => {
   test('the lamp lights the top of the room and leaves the reading area in the dark', () => {
     const pixels = render(LOBBY);
     expect(band(pixels, 0, 0.25).light).toBeGreaterThan(band(pixels, 0.55, 0.85).light * 8);
+  });
+
+  test('the opening hangs its lamp over the middle, where the Bot stands', () => {
+    const { luminance: lum } = render(stageLightsFor({ kind: 'opening' }));
+    const column = (x: number) => {
+      let sum = 0;
+      for (let y = 0; y < H * 0.4; y += 1) sum += lum[y * W + Math.floor(x * (W - 1))];
+      return sum;
+    };
+    expect(column(0.5)).toBeGreaterThan(column(0.05) * 1.2);
+    expect(column(0.5)).toBeGreaterThan(column(0.95) * 1.2);
   });
 
   test('a room is lit in its own colour', () => {
