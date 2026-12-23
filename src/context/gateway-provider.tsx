@@ -2355,14 +2355,18 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         open: async () => {
           const client = clientRef.current;
           const gateway = activeGatewayRef.current;
-          const create = client?.createSession;
-          if (typeof create !== 'function' || client?.canManageSessions === false || !gateway) {
+          if (!client?.createSession || client.canManageSessions === false || !gateway) {
             return undefined;
           }
+          // Left while this waited: no chat is opened under whoever is in front now.
+          if (!sameReplyScope(scope, replyScope())) return undefined;
+          // Held, so the create and any delete stay addressed to this chat's Bot.
+          const held = holdScope(client);
           try {
             let created: HermesSession | undefined;
             const { sessionId: id } = await openSessionOnce(async () => {
-              created = await create(
+              // Called on the client: its methods read `this`.
+              created = await held.createSession!(
                 undefined,
                 effectiveModel(gateway, selectedBackendIdRef.current, selectedBotIdRef.current),
               );
@@ -2372,9 +2376,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             // keep the session that landed and drop the extra thread rather
             // than leaving an orphan row in the list.
             if (sessionIdRef.current) {
-              const remove = clientRef.current?.deleteSession;
-              if (created?.id && created.id !== sessionIdRef.current && remove) {
-                void remove(created.id).catch(() => undefined);
+              if (created?.id && created.id !== sessionIdRef.current) {
+                // From the client that made it.
+                void held.deleteSession?.(created.id).catch(() => undefined);
               }
               return sessionIdRef.current;
             }

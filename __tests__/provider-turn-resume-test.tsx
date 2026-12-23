@@ -2019,3 +2019,62 @@ describe('words stay with the Bot they were written for', () => {
     expect(gatewayApi().currentSessionId).toBeUndefined();
   });
 });
+
+describe('a call can open its own chat', () => {
+  beforeEach(() => {
+    stageActive({ id: 'alpha', url: 'http://alpha.test:8642' });
+    mockState.listed = [];
+    mockState.history = [];
+  });
+
+  type Sessions = { callbacks: unknown; made: string[]; dropped: string[]; wait?: Promise<void> };
+
+  /** Session methods that read `this`, as the real client's do. */
+  function realMethods() {
+    const client = liveClient() as unknown as Sessions & Record<string, unknown>;
+    client.made = [];
+    client.dropped = [];
+    client.createSession = async function (this: Sessions) {
+      const id = `call-${this.made.length + 1}`;
+      this.made.push(id);
+      await this.wait;
+      return { ...SESSION, id };
+    };
+    client.deleteSession = async function (this: Sessions, id: string) {
+      this.dropped.push(id);
+    };
+    return client;
+  }
+
+  test('a call from an empty chat creates one session and speaks into it', async () => {
+    await mount();
+    const client = realMethods();
+    let session: string | undefined;
+    await act(async () => {
+      session = await gatewayApi().prepareCallSession();
+    });
+    expect(client.made).toEqual(['call-1']);
+    expect(session).toBe('call-1');
+    expect(gatewayApi().currentSessionId).toBe('call-1');
+  });
+
+  test('a session that lands during the create wins, and the extra one is deleted', async () => {
+    await mount();
+    const client = realMethods();
+    let release!: () => void;
+    client.wait = new Promise<void>((resolve) => (release = resolve));
+    let call!: Promise<string | undefined>;
+    await act(async () => {
+      call = gatewayApi().prepareCallSession();
+    });
+    mockState.listed = [SESSION];
+    await act(async () => {
+      await gatewayApi().reloadHistory();
+    });
+    await act(async () => release());
+    await settleStream();
+
+    expect(await call).toBe(SESSION.id);
+    expect(client.dropped).toEqual(['call-1']);
+  });
+});
