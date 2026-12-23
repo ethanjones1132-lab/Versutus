@@ -61,6 +61,7 @@ import { BotsPage } from '@/components/bots/bots-page';
 import type { BotsPageProps } from '@/components/bots/bots-page';
 import { BACKEND_FILTER_SLOT_HEIGHT } from '@/components/ui/backend-filter-row';
 import type { PublicBot } from '@/lib/gateway/bots';
+import * as rosterFilter from '@/lib/gateway/roster-filter';
 
 jest.mock('@/hooks/use-tokens', () => ({
   useTokens: () => ({ accent: '#000', accentMuted: '#000', backgroundElevated: '#000', border: '#000', stageGlass: '#000', specular: '#000' }),
@@ -186,6 +187,29 @@ describe('BotsPage strip after a full read', () => {
     await act(async () => renderer.unmount());
   });
 
+  test.each([
+    ['two backends', RESOLVED_ROWS],
+    ['the strip already gone', PENDING_ROWS],
+  ])('a touch does not redraw the page, with %s', async (_name, rows) => {
+    const renderer = await mount(baseProps({ rosterRead: true, rows }));
+    // Read once by every render of the page.
+    const renders = jest.spyOn(rosterFilter, 'rosterBackendFilters');
+    const fire = (name: string, event?: unknown) => act(async () => list(renderer).props[name](event));
+    await fire('onTouchStart');
+    await fire('onScrollBeginDrag');
+    await scrolledTo(renderer, 80);
+    await fire('onTouchCancel');
+    await fire('onScrollEndDrag');
+    await fire('onMomentumScrollBegin');
+    await scrolledTo(renderer, 0);
+    await fire('onMomentumScrollEnd');
+    await fire('onTouchStart');
+    await fire('onTouchEnd');
+    expect(renders).not.toHaveBeenCalled();
+    renders.mockRestore();
+    await act(async () => renderer.unmount());
+  });
+
   test('waits while the list is touched, dragged or scrolled down', async () => {
     const renderer = await mount(baseProps());
     await act(async () => list(renderer).props.onTouchStart());
@@ -197,6 +221,7 @@ describe('BotsPage strip after a full read', () => {
     await act(async () => list(renderer).props.onScrollEndDrag());
     expect(slots(renderer)).toBeGreaterThan(0);
     await scrolledTo(renderer, 0);
+    await act(async () => list(renderer).props.onMomentumScrollEnd());
     expect(slots(renderer)).toBe(0);
     await act(async () => renderer.unmount());
   });

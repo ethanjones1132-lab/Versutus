@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FlatList, Platform, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -190,12 +190,6 @@ function BotsPageImpl({
   const stageHold = useStageHold(active);
   const list = useRef<FlatList<PageItem>>(null);
   const scrollTo = useCallback((offset: number) => list.current?.scrollToOffset({ offset, animated: false }), []);
-  // What would make cards jump if the header lost height now.
-  const [touched, setTouched] = useState(false);
-  const [dragged, setDragged] = useState(false);
-  const [away, setAway] = useState(false);
-  const moved = useCallback((offset: number) => setAway(offset > 0), []);
-  const clamp = useScrollClamp({ scrollTo, onMoved: moved });
   // A client with no roster call answers `[]`, which must read as "cannot say"
   // and never as "no Bots" (see rosterEmptyView).
   const inventoryAvailable = useSyncExternalStore(
@@ -215,8 +209,30 @@ function BotsPageImpl({
   // The chips' place is given up once none can arrive late, at a moment when
   // nothing is under a finger. It stays given up until another Gate is read.
   const [stripGone, setStripGone] = useState(false);
-  const goes = rosterRead && backendFilters.length < 2 && (stripGone || !(touched || dragged || away));
-  if (goes !== stripGone) setStripGone(goes);
+  const eligible = rosterRead && backendFilters.length < 2;
+  if (stripGone && !eligible) setStripGone(false);
+  // Where the finger and the list are is kept in refs: a touch must not redraw the page.
+  const touched = useRef(false);
+  const dragged = useRef(false);
+  const away = useRef(false);
+  const giveUpStrip = useCallback(() => {
+    if (stripGone || !eligible) return;
+    if (touched.current || dragged.current || away.current) return;
+    setStripGone(true);
+  }, [eligible, stripGone]);
+  useEffect(() => giveUpStrip(), [giveUpStrip]);
+  const moved = useCallback(
+    (offset: number) => {
+      away.current = offset > 0;
+      giveUpStrip();
+    },
+    [giveUpStrip],
+  );
+  const clamp = useScrollClamp({ scrollTo, onMoved: moved });
+  const touchEnded = () => {
+    touched.current = false;
+    giveUpStrip();
+  };
 
   // The spinner holds for a beat even on fast reads so the gesture always
   // feels acknowledged — same floor as the thread surface's refresh.
@@ -432,20 +448,27 @@ function BotsPageImpl({
       ref={list}
       onScroll={(event) => {
         clamp.onScroll(event);
-        moved(event.nativeEvent.contentOffset.y);
+        away.current = event.nativeEvent.contentOffset.y > 0;
         stageHold.onScroll();
       }}
       onScrollBeginDrag={() => {
-        setDragged(true);
+        dragged.current = true;
         stageHold.onScrollBeginDrag();
       }}
       onScrollEndDrag={() => {
-        setDragged(false);
+        dragged.current = false;
         stageHold.onScrollEndDrag();
+        giveUpStrip();
       }}
-      onTouchStart={() => setTouched(true)}
-      onTouchEnd={() => setTouched(false)}
-      onTouchCancel={() => setTouched(false)}
+      onMomentumScrollEnd={() => {
+        stageHold.onMomentumScrollEnd();
+        giveUpStrip();
+      }}
+      onTouchStart={() => {
+        touched.current = true;
+      }}
+      onTouchEnd={touchEnded}
+      onTouchCancel={touchEnded}
       scrollEventThrottle={16}
       onLayout={clamp.onLayout}
       onContentSizeChange={clamp.onContentSizeChange}
