@@ -1,5 +1,10 @@
 import { DEVICE_IDENTITY_FAILURE, DeviceIdentityError, GatewayHttpError } from '@/lib/gateway/errors';
-import { describeGatewayError, errorBannerButton, humanizeGatewayError, parseStructuredError } from '@/lib/gateway/error-humanizer';
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
+import { refusalMessage } from '@/lib/gateway/approvals';
+import { describeGatewayError, errorBannerButton, humanizeGatewayError, parseStructuredError, plainCause } from '@/lib/gateway/error-humanizer';
 
 test.each([
   'fetch failed: java.net.ConnectException: Failed to connect to /127.0.0.1:8799',
@@ -260,7 +265,7 @@ describe('parseStructuredError', () => {
 describe('describeGatewayError', () => {
   it('joins cause and next into one sentence', () => {
     const result = describeGatewayError(new Error('Failed to fetch'));
-    expect(result).toContain('Failed to fetch');
+    expect(result).toContain('Your PC did not answer.');
     expect(result).toContain('Check that the gateway is running');
   });
 
@@ -410,4 +415,34 @@ describe('a run failure outranks the auth heuristic', () => {
     const token = humanizeGatewayError(new Error('setup token required; the old token expired'));
     expect(token.title).toBe('Setup token required');
   });
+});
+
+test.each([
+  'Network request failed',
+  'Failed to fetch',
+  'The request timed out',
+  'Aborted',
+  'socket hang up',
+  'read ECONNRESET',
+  'Software caused connection abort',
+])('%s reads as no answer', (raw) => {
+  expect(humanizeGatewayError(new Error(raw)).cause).toBe('Your PC did not answer.');
+  expect(plainCause(new Error(raw))).toBe('Your PC did not answer.');
+});
+
+test('a timed-out fetch is no answer, though it is named an abort', () => {
+  const aborted = new Error('Aborted');
+  aborted.name = 'AbortError';
+  expect(plainCause(aborted)).toBe('Your PC did not answer.');
+});
+
+test('what the Gate answered stays as it wrote it', () => {
+  expect(plainCause(new GatewayHttpError('the job timed out on the PC', 504))).toBe('the job timed out on the PC');
+  expect(plainCause(Object.assign(new Error('unauthorized: missing scope'), { name: 'GatewayRpcError' }))).toBe(
+    'unauthorized: missing scope',
+  );
+});
+
+test('a refused approval that never reached the PC says so', () => {
+  expect(refusalMessage(new TypeError('Network request failed'))).toBe('Your PC did not answer.');
 });

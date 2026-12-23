@@ -18,6 +18,7 @@ import { Palette, Radius, Spacing } from '@/constants/tokens';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
+import { useGatewayTurns } from '@/hooks/use-gateway-turns';
 import { useTokens } from '@/hooks/use-tokens';
 import { botStates, type BotState } from '@/lib/activity/bot-state';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
@@ -241,6 +242,11 @@ const STATE_WORDS: Partial<Record<BotState['kind'], { shown: string; spoken: str
   setup: { shown: 'Needs setup', spoken: ', needs setup' },
 };
 
+/** Only what a row says something about, so a change nobody sees redraws nothing. */
+function shownState(state: BotState | undefined): BotState['kind'] | undefined {
+  return state && STATE_WORDS[state.kind] ? state.kind : undefined;
+}
+
 /**
  * One Bot, as a stone in the pinned row or as a line under it. Its own memo
  * boundary, on names and words rather than the Bot itself: a change of state
@@ -340,7 +346,7 @@ function BotsSection({
       key={bot.id}
       botId={bot.id}
       name={bot.displayName}
-      state={states.get(bot.id)?.kind}
+      state={shownState(states.get(bot.id))}
       look={look}
       pinned={look === 'stone' && !hint}
       onPress={onPressBot}
@@ -493,16 +499,18 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   const owned = gatewayId !== null && roster.gatewayId === gatewayId;
   const bots = owned ? roster.bots : NO_BOTS;
   const shown = useMemo(() => drawerBots({ pins, recents, bots }), [pins, recents, bots]);
+  const journal = useGatewayTurns(drawerOpen);
   const states = useMemo(
     () =>
       botStates({
         bots,
         runs: activityRunsForActiveGateway,
-        turns: [],
+        turns: journal.turns ?? [],
         questions: pendingQuestions,
         approvals: pendingApprovals,
+        offline: status !== 'connected',
       }),
-    [bots, activityRunsForActiveGateway, pendingQuestions, pendingApprovals],
+    [bots, activityRunsForActiveGateway, journal.turns, pendingQuestions, pendingApprovals, status],
   );
   // The press speaks first; a roster that could not be read says so for as long
   // as it is true.

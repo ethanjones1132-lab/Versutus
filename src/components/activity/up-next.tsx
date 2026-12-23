@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, Switch, View } from 'react-native';
 
+import { plainCause } from '@/lib/gateway/error-humanizer';
 import { BlockHeading } from '@/components/activity/block-heading';
 import { Face } from '@/components/activity/lit-shell';
 import { Icon, PressableScale, Text } from '@/components/ui';
@@ -79,7 +80,7 @@ export function UpNext({
       await botJobs.pause(routine.id, paused, { backendId: routine.backendId, botId: routine.scopeBotId ?? null });
       set({ paused, busy: false });
     } catch (caught) {
-      set({ paused: was, busy: false, error: caught instanceof Error ? caught.message : String(caught) });
+      set({ paused: was, busy: false, error: plainCause(caught) });
     } finally {
       busy.current.delete(id);
     }

@@ -2,6 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { plainCause } from '@/lib/gateway/error-humanizer';
 import { BaseSheet, Button, ConfirmSheet, Divider, ErrorCard, ListRow, Skeleton, Text, TextField } from '@/components/ui';
 import { Palette, Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
@@ -194,7 +195,7 @@ export function CronJobSheet({ job, backendId, scope, onClose, onOpenRun, onRemo
       return detail;
     } catch (caught) {
       if (sequence !== detailReadSequence.current) return null;
-      const error = caught instanceof Error ? caught.message : String(caught);
+      const error = plainCause(caught);
       setDetailRead({ identity: detailIdentity, phase: 'failed', error });
       return null;
     }

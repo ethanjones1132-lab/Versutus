@@ -303,3 +303,17 @@ describe('an outcome nobody knows', () => {
     expect(fold({ runs: [unknown({ startedAt: now - 9 * HOUR })] })).toEqual([]);
   });
 });
+
+test('a chat nothing was ever said in draws no dot', () => {
+  const opened = now - HOUR;
+  const empty = { title: 'Session', startedAt: iso(opened), lastActiveAt: iso(opened + 400) };
+  const ids = fold({
+    items: [
+      session({ ...empty, id: 'empty' }),
+      session({ ...empty, id: 'counted', sessionId: 's2', metrics: { turns: 1 } }),
+      session({ ...empty, id: 'used', sessionId: 's3', lastActiveAt: iso(opened + 5_000) }),
+      session({ ...empty, id: 'named', sessionId: 's4', title: 'Notes' }),
+    ],
+  }).map((mark) => mark.id);
+  expect(ids.sort()).toEqual(['session:counted', 'session:named', 'session:used']);
+});

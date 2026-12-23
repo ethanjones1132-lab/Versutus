@@ -189,6 +189,7 @@ export function foldDay(input: {
 
   const bars = [...marks.values()].filter((mark) => mark.shape === 'bar');
   for (const item of sessions) {
+    if (saidNothing(item)) continue;
     const active = stamp(item.lastActiveAt);
     if (!Number.isFinite(active) || active < first || active > last) continue;
     const at = Math.min(active, now);
@@ -226,6 +227,13 @@ export function foldDay(input: {
   }
 
   return [...marks.values()].sort((a, b) => a.from - b.from || a.id.localeCompare(b.id));
+}
+
+/** A chat that was opened and never used: untitled, uncounted, and last touched when it was made. */
+export function saidNothing(item: ActivityItem): boolean {
+  if (item.kind !== 'session' || item.title !== UNTITLED_SESSION || Object.keys(item.metrics).length > 0) return false;
+  const second = (value?: string) => Math.floor(Date.parse(value ?? '') / 1000);
+  return second(item.lastActiveAt) === second(item.startedAt);
 }
 
 /** A count of minutes in words, in hours from an hour up. */

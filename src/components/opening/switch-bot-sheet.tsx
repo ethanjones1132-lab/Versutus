@@ -16,12 +16,14 @@ export type SwitchBotSheetProps = {
   states: ReadonlyMap<string, BotState>;
   currentId?: string;
   defaultId?: string;
+  /** Not connected: nothing is claimed to be ready. */
+  offline?: boolean;
   onPick: (botId: string) => void;
   onClose: () => void;
 };
 
 /** Every Bot that can answer, to choose who stands in the light. */
-export function SwitchBotSheet({ visible, bots, states, currentId, defaultId, onPick, onClose }: SwitchBotSheetProps) {
+export function SwitchBotSheet({ visible, bots, states, currentId, defaultId, offline, onPick, onClose }: SwitchBotSheetProps) {
   const { height } = useWindowDimensions();
   return (
     <BaseSheet visible={visible} title="Switch Bot" eyebrow="" onClose={onClose} closeLabel="Close">
@@ -33,6 +35,7 @@ export function SwitchBotSheet({ visible, bots, states, currentId, defaultId, on
             state={states.get(bot.id)}
             current={bot.id === currentId}
             isDefault={bot.id === defaultId}
+            offline={offline}
             onPress={() => {
               void haptics.selection();
               onPick(bot.id);
@@ -49,18 +52,22 @@ function Cell({
   state,
   current,
   isDefault,
+  offline,
   onPress,
 }: {
   bot: PublicBot;
   state?: BotState;
   current: boolean;
   isDefault: boolean;
+  offline?: boolean;
   onPress: () => void;
 }) {
   const tokens = useTokens();
   const { tone } = useBotCrest(bot.id, bot.displayName);
   const word =
-    state?.kind === 'waiting' ? 'Waiting' : state?.kind === 'working' ? 'Working' : isDefault ? 'Default' : 'Ready';
+    state?.kind === 'waiting' ? 'Waiting'
+      : offline ? 'Offline'
+        : state?.kind === 'working' ? 'Working' : isDefault ? 'Default' : 'Ready';
   const ink =
     word === 'Waiting' ? tokens.statusConnecting : word === 'Working' ? tone.from : tokens.textSecondary;
   return (

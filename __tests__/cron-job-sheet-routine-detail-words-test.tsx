@@ -150,3 +150,19 @@ test('an unknown host error still shows its own words, unchanged', async () => {
 
   expect(textContent()).toContain('The provider refused the model.');
 });
+
+test('details that never reached the PC say so plainly', async () => {
+  mockCron.list.mockRejectedValue(new TypeError('Network request failed'));
+  await act(async () => {
+    renderer = create(
+      createElement(CronJobSheet, {
+        job: { id: 'j', title: 'Sweep' } as CronJob,
+        onClose: () => undefined,
+        onOpenRun: () => undefined,
+      }),
+    );
+  });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const causes = renderer!.root.findAll((node) => typeof node.props.cause === 'string').map((node) => node.props.cause);
+  expect([textContent(), ...causes].join(' ')).toContain('Your PC did not answer.');
+});

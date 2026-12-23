@@ -1,4 +1,4 @@
-import { createElement, useEffect } from 'react';
+import { createElement, Fragment, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { useGatewayTurns } from '@/hooks/use-gateway-turns';
@@ -128,4 +128,18 @@ test('a failed re-read keeps the rows and says it failed', async () => {
   await act(() => result.refresh());
 
   expect(result).toMatchObject({ turns: [turn({ status: 'running' })], loaded: true, failed: true });
+});
+
+test('two pages in front share one read and one poll', async () => {
+  const gate = feed(async () => [turn({ status: 'running' })]);
+  mockGateway.activityFeed = gate;
+  await act(async () => {
+    renderer = create(
+      createElement(Fragment, null, createElement(Probe, { active: true }), createElement(Probe, { active: true })),
+    );
+  });
+  await wait(0);
+  expect(gate.readTurns).toHaveBeenCalledTimes(1);
+  await wait(20_000);
+  expect(gate.readTurns).toHaveBeenCalledTimes(2);
 });

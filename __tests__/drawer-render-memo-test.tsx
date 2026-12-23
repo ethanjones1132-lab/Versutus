@@ -371,7 +371,8 @@ describe('opening the drawer redraws nothing that did not change', () => {
     await redraw({ status: 'connected' });
 
     expect(mockEnv.listBots).toHaveBeenCalledTimes(2);
-    expect(mockRenders.avatarByBot.forge).toBe(before.forge);
+    // forge's row drops Working for the outage and takes it back, and no more.
+    expect(mockRenders.avatarByBot.forge).toBe(before.forge + 2);
     expect(mockRenders.avatarByBot.ledger).toBe(before.ledger);
     expect(texts(renderer!)).toContain('forge');
   });

@@ -308,3 +308,13 @@ test('the tabs hold Chat, Activity and Tools; the drawer holds the rest', async 
     expect(mockEnv.push).toHaveBeenLastCalledWith(href);
   }
 });
+
+test('a Bot that is replying reads Working, and nothing does on a Gate that is not connected', async () => {
+  const activityFeed = {
+    readTurns: jest.fn(async () => [{ turnId: 't', botId: 'closer', status: 'running', startedAt: Date.now() }]),
+  };
+  await mount({ pins: ['closer'], gateway: { activityFeed } });
+  expect(control('Chat with Closer').props.accessibilityLabel).toBe('Chat with Closer, working');
+  await redraw({ status: 'disconnected' });
+  expect(control('Chat with Closer').props.accessibilityLabel).toBe('Chat with Closer');
+});

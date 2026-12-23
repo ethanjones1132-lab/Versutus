@@ -297,7 +297,16 @@ const styles = StyleSheet.create({
   // hair short, and the last word then wraps out of sight.
   title: { alignSelf: 'stretch' },
   italic: { fontFamily: FontFamily.serifItalic },
-  line: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginTop: Spacing.two, maxWidth: '100%' },
+  // The room above makes a 20 dp line 44 to touch. It is taken back from the margin,
+  // and grows upward so it never covers the action below.
+  line: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingTop: 24,
+    marginTop: Spacing.two - 24,
+    maxWidth: '100%',
+  },
   lineText: { flexShrink: 1, textAlign: 'center' },
   about: { marginTop: Spacing.two, textAlign: 'center' },
   action: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },

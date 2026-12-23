@@ -219,3 +219,12 @@ describe('the routine feed belongs to the Gate on screen', () => {
     expect(rowTitles()).toEqual(['B digest']);
   });
 });
+
+test('a routines read that never reached the PC says so plainly', async () => {
+  jest.useFakeTimers();
+  mockGateway.activityFeed.readRoutines.mockRejectedValue(new Error('socket hang up'));
+  mount();
+  await flush();
+  const card = renderer!.root.findByType('ErrorCard' as never);
+  expect((card.props as { cause: string }).cause).toBe('Your PC did not answer.');
+});

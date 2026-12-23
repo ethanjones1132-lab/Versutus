@@ -211,6 +211,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { FlatList } from 'react-native';
 
 import { BotSheets } from '@/components/bots/bot-sheets';
+import { OpeningView } from '@/components/opening/opening-view';
 import { SwitchBotSheet } from '@/components/opening/switch-bot-sheet';
 import { ChatScreen } from '@/components/chat/chat-screen';
 import { BotRosterProvider } from '@/context/bot-roster-provider';
@@ -849,4 +850,40 @@ describe('on the opening, what belongs to a Bot stays with it', () => {
     await rerender();
     expect(shown().join(' ')).not.toContain('too large');
   });
+});
+
+test('a roster that never reached the PC says so plainly on the opening', async () => {
+  reset({
+    listBots: jest.fn(async () => {
+      throw new TypeError('Network request failed');
+    }),
+  });
+  // A Gate with nothing cached, so there is no team to fall back on.
+  mockGateway.activeGateway = { ...GATEWAY, id: 'gw-cold' };
+  await mount();
+  await settle();
+  expect((find(OpeningView as unknown as ElementType).props as { line: string }).line).toBe('Your PC did not answer.');
+});
+
+test('Switch Bot reads a replying Bot as Working, and knows when the Gate is gone', async () => {
+  reset({
+    listBots: jest.fn(async () => [{ id: 'writer', displayName: 'writer', routable: true }]),
+    activityFeed: {
+      readTurns: jest.fn(async () => [{ turnId: 't', botId: 'writer', status: 'running', startedAt: Date.now() }]),
+    },
+  });
+  mockGateway.activeGateway = { ...GATEWAY, id: 'gw-turns' };
+  await mount();
+  await settle();
+  const sheet = () =>
+    find(SwitchBotSheet as unknown as ElementType).props as { states: Map<string, { kind: string }>; offline?: boolean };
+  expect(sheet().states.get('writer')?.kind).toBe('working');
+  expect(sheet().offline).toBe(false);
+  mockGateway.status = 'disconnected';
+  await act(async () => {
+    renderer.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
+  });
+  await settle();
+  expect(sheet().states.get('writer')?.kind).not.toBe('working');
+  expect(sheet().offline).toBe(true);
 });

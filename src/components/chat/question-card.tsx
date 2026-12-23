@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { plainCause } from '@/lib/gateway/error-humanizer';
 import { Button, Card, PressableScale, Text, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
@@ -42,10 +43,6 @@ function emptyDraft(question: AgentQuestion): QuestionDraft {
     draft[prompt.key] = { selected: [], typed: '' };
   }
   return draft;
-}
-
-function errorText(caught: unknown): string {
-  return caught instanceof Error ? caught.message : String(caught);
 }
 
 /**
@@ -110,7 +107,7 @@ export function QuestionCard({
     try {
       await onAnswer(current);
     } catch (caught) {
-      setError(errorText(caught));
+      setError(plainCause(caught));
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -125,7 +122,7 @@ export function QuestionCard({
     try {
       await onDecline();
     } catch (caught) {
-      setError(errorText(caught));
+      setError(plainCause(caught));
     } finally {
       decliningRef.current = false;
       setDeclining(false);

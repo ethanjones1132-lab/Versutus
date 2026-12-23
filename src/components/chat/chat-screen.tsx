@@ -48,8 +48,9 @@ import { useBotRoster } from '@/context/bot-roster-provider';
 import { useChatSurface, useGateway } from '@/context/gateway-provider';
 import type { SessionChanges } from '@/lib/gateway/manifest-client';
 import { useHandsfreeVoice } from '@/context/handsfree-voice-provider';
-import { describeGatewayError, errorBannerButton, humanizeGatewayError } from '@/lib/gateway/error-humanizer';
+import { describeGatewayError, errorBannerButton, humanizeGatewayError, plainCause } from '@/lib/gateway/error-humanizer';
 import { catalogueRows } from '@/lib/gateway/model-rows';
+import { useGatewayTurns } from '@/hooks/use-gateway-turns';
 import { useTokens } from '@/hooks/use-tokens';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { getSlashCommandSuggestions } from '@/lib/gateway/slash-commands';
@@ -1812,16 +1813,18 @@ export function ChatScreen() {
   };
 
   // ── What the opening says ──
+  const journal = useGatewayTurns(isFocused && onOpening);
   const openingStates = useMemo(
     () =>
       botStates({
         bots: rosterBots,
         runs: activityRuns,
-        turns: [],
+        turns: journal.turns ?? [],
         questions: pendingQuestions,
         approvals: pendingApprovals,
+        offline: status !== 'connected',
       }),
-    [rosterBots, activityRuns, pendingQuestions, pendingApprovals],
+    [rosterBots, activityRuns, journal.turns, pendingQuestions, pendingApprovals, status],
   );
   const openingState = openingBotId ? openingStates.get(openingBotId) : undefined;
   const inFrame = useMemo<InFrame>(() => {
@@ -1838,7 +1841,7 @@ export function ChatScreen() {
   }, [opening.pending, openingBot, openingModelId]);
   const rosterFailed = Boolean(rosterError) && rosterBots.length === 0;
   const openingLine = rosterFailed
-    ? rosterError!
+    ? plainCause(rosterError)
     : gateLineFor({
         gatewayName: gatewayLabel,
         status,
@@ -3517,6 +3520,7 @@ export function ChatScreen() {
         states={openingStates}
         currentId={openingBotId}
         defaultId={opening.home?.id}
+        offline={status !== 'connected'}
         onPick={pickBot}
         onClose={closeSwitch}
       />

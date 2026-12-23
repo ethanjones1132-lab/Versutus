@@ -658,3 +658,17 @@ test('Android back from a conversation returns here', async () => {
     spy.mockRestore();
   }
 });
+
+test('the Gate line is 44 dp to touch and drawn where it was', async () => {
+  await saveDefaultBot('gw-a', 'writer');
+  await open();
+  const style = StyleSheet.flatten(
+    renderer!.root.findAll((node) => node.props.accessibilityLabel === 'Studio · all 3 Bots ready')[0].props.style,
+  ) as {
+    paddingTop: number;
+    marginTop: number;
+  };
+  // One line of callout is 20 dp, and the room above it is added to the touch only.
+  expect(20 + style.paddingTop).toBeGreaterThanOrEqual(44);
+  expect(style.marginTop + style.paddingTop).toBe(8);
+});

@@ -7,6 +7,7 @@ import { BackendFilterRow } from '@/components/ui/backend-filter-row';
 import { PressableScale, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
+import { saidNothing } from '@/lib/activity/day-spans';
 import { ago } from '@/lib/activity/bot-state';
 import { runIsInFlight } from '@/lib/activity/run-partition';
 import { canTryAgain, RETRY_REFUSED_COPY, RUN_QUEUED_COPY } from '@/lib/activity/summary';
@@ -71,7 +72,7 @@ function earlierRows(runs: ActivityRun[], items: ActivityItem[], turns: TurnMeta
     });
   }
   const answering = turns.filter((turn) => turn.status === 'running');
-  for (const item of [...gateRuns.values(), ...items.filter((one) => one.kind === 'session')]) {
+  for (const item of [...gateRuns.values(), ...items.filter((one) => one.kind === 'session' && !saidNothing(one))]) {
     const isRun = item.kind === 'run';
     if (isRun && !item.finishedAt && LIVE.includes(item.status.toLowerCase())) continue;
     if (!isRun && item.sessionId && answering.some((turn) => turn.sessionId === item.sessionId)) continue;

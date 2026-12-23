@@ -5,6 +5,7 @@
 // id is dropped, and an unfamiliar `type` reads as `unknown`, which the policy
 // never auto-approves.
 
+import { plainCause } from '@/lib/gateway/error-humanizer';
 import { isAutoApprovable, normalizeApprovalClass, type ApprovalClass } from '@/lib/gateway/approval-policy';
 
 export type ApprovalRow = {
@@ -130,9 +131,9 @@ export function approvalNoLongerWaiting(caught: unknown): boolean {
 
 /**
  * The line a refused decision is named with: plain language for the settled
- * case, and the Gate's own message unchanged for every other refusal.
+ * case, and the Gate's own message unchanged for every other answer it gave.
  */
 export function refusalMessage(caught: unknown): string {
   if (approvalNoLongerWaiting(caught)) return SETTLED_APPROVAL_NOTICE;
-  return caught instanceof Error ? caught.message : String(caught);
+  return plainCause(caught);
 }

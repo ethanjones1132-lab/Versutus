@@ -153,6 +153,21 @@ function describeBackendState(
   return undefined;
 }
 
+/** How the phone's network stack words a request nobody answered. */
+const NO_ANSWER =
+  /fetch failed|failed to fetch|network request failed|failed to connect to|econnrefused|econnreset|unable to resolve host|timeout|timed out|socket hang up|software caused connection abort|^aborted\.?$/i;
+
+/**
+ * The line for a surface that has room for the cause only. What the Gate
+ * answered is left as it wrote it.
+ */
+export function plainCause(error: unknown): string {
+  if (error instanceof GatewayHttpError) return error.message;
+  if (error instanceof Error && error.name === 'GatewayRpcError') return error.message;
+  // Nothing on these surfaces can be cancelled, so an abort is a fetch that gave up.
+  return humanizeGatewayError(isUserAbort(error) && error instanceof Error ? error.message : error).cause;
+}
+
 /**
  * Turn a raw gateway/transport error into a short, actionable surface.
  *
@@ -320,9 +335,7 @@ export function humanizeGatewayError(
 
   // The transport's own words say nothing to a person. An HTTP answer is not
   // one of these: the PC did answer.
-  const noAnswer =
-    !(error instanceof GatewayHttpError)
-    && /fetch failed|failed to connect to|econnrefused|unable to resolve host|timeout/i.test(message);
+  const noAnswer = !(error instanceof GatewayHttpError) && NO_ANSWER.test(message);
   const looksNetwork =
     /(fetch|network|connection|reachable|timed out|timeout|econnrefused|ENOTFOUND|getaddrinfo|failed to fetch)/i.test(
       message,

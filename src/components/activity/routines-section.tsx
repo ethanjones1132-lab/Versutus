@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 
+import { plainCause } from '@/lib/gateway/error-humanizer';
 import { CronJobSheet } from '@/components/activity/cron-job-sheet';
 import { CronRunSheet } from '@/components/activity/cron-run-sheet';
 import { NewRoutineSheet } from '@/components/routines/new-routine-sheet';
@@ -129,7 +130,7 @@ export function RoutinesSection({ reloadSignal = 0 }: { reloadSignal?: number })
             gatewayId: gateId,
             state: applyRoutineFeedRead(
               previous.gatewayId === gateId ? previous.state : EMPTY_ROUTINE_FEED_STATE,
-              { ok: false, error: caught instanceof Error ? caught.message : String(caught) },
+              { ok: false, error: plainCause(caught) },
             ),
           }));
           setFailure({ gatewayId: gateId, kind: readFailureKind(caught) });

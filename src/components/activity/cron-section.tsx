@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useFocusEffect } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { plainCause } from '@/lib/gateway/error-humanizer';
 import { CronJobSheet } from '@/components/activity/cron-job-sheet';
 import { CronRunSheet } from '@/components/activity/cron-run-sheet';
 import { Badge, Button, Card, EmptyState, ErrorCard, ListRow, Skeleton, Text, TextField } from '@/components/ui';
@@ -107,7 +108,7 @@ export function CronSection({
           setJobs(next);
           setError(null);
         } catch (caught) {
-          setError(caught instanceof Error ? caught.message : String(caught));
+          setError(plainCause(caught));
         } finally {
           setLoaded(true);
         }

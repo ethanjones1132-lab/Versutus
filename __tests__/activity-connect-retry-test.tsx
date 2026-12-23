@@ -109,7 +109,7 @@ test('a failed approvals refresh is named honestly and its Retry repeats the ref
   await pull();
 
   expect(refreshError()).toMatchObject({
-    cause: 'gateway timed out',
+    cause: 'Your PC did not answer.',
     affected: "Activity's approvals inbox",
     next: 'Retry the refresh.',
   });

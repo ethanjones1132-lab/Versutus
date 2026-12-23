@@ -351,3 +351,16 @@ describe('QuestionCard bare, inside a card that already asks', () => {
   });
 });
 
+test('an answer that never reached the PC says so plainly', async () => {
+  const tree = await mount(SINGLE_QUESTION, jest.fn(async () => {
+    throw new TypeError('Network request failed');
+  }));
+  await act(async () => {
+    optionRow(tree, 'Blue').props.onPress();
+  });
+  await act(async () => {
+    await submitButton(tree).props.onPress();
+  });
+  expect(textsIn(tree)).toContain('Your PC did not answer.');
+  expect(textsIn(tree).join(' ')).not.toContain('Network request failed');
+});

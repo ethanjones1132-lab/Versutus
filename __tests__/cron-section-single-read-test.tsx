@@ -429,3 +429,12 @@ test('creating a gateway-level job schedules no routine notice and still re-list
   expect(draft?.[2]?.props.value).toBe('');
   expect(stringsIn(renderer?.toJSON())).not.toContain('Adding…');
 });
+
+test('a list that never reached the PC says so plainly', async () => {
+  mockGateway = gatewayValue();
+  mockGateway.cron.list = async () => {
+    throw new TypeError('Network request failed');
+  };
+  await mount();
+  expect((renderer!.root.findByType(ERROR_CARD).props as { cause: string }).cause).toBe('Your PC did not answer.');
+});

@@ -394,7 +394,7 @@ describe('the day', () => {
     mockGateway.activityFeed.readActivity.mockRejectedValue(new Error('gateway read timed out'));
     mockGateway.activityFeed.readTurns.mockResolvedValue([turn()]);
     await draw();
-    expect(root().findByType('ErrorCard' as never).props.cause).toBe('gateway read timed out');
+    expect(root().findByType('ErrorCard' as never).props.cause).toBe('Your PC did not answer.');
     expect(labelled('Coder, 1 mark')).toBeDefined();
     expect(texts()).toContain('1 working');
     expect(texts()).toContain('Replying to you');
@@ -757,4 +757,23 @@ describe('what is known first', () => {
     await flush();
     expect(texts()).toContain('All quiet');
   });
+});
+
+test('a switch that never reached the PC says so plainly', async () => {
+  mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([routine('soon')]));
+  mockGateway.botJobs.pause.mockRejectedValue(new TypeError('Network request failed'));
+  await draw();
+  await act(async () => switchFor('Routine soon').props.onValueChange(false));
+  await flush();
+  expect(texts()).toContain('Your PC did not answer.');
+  expect(texts().join(' ')).not.toContain('Network request failed');
+});
+
+test('a chat nothing was ever said in is not listed under Earlier', async () => {
+  const opened = iso(now - 2 * HOUR);
+  mockGateway.activityFeed.readActivity.mockResolvedValue(
+    activity([session('empty', { title: 'Session', startedAt: opened, lastActiveAt: opened, metrics: {} })]),
+  );
+  await draw();
+  expect(texts()).not.toContain('Earlier');
 });
