@@ -10,6 +10,7 @@ import { createRegistryMethods } from './capabilities/registry-methods.mjs';
 import { createGatewayMethods } from './capabilities/gateway-methods.mjs';
 import { createTerminalSessions } from './cli-environments/terminal.mjs';
 import { createPtySessions, loadPtyRuntime } from './cli-environments/pty-terminal.mjs';
+import { createCommandRunner, CommandError } from './commands/runner.mjs';
 import { foldersFor } from './folders.mjs';
 import { createWorkspaceFiles, FilesError } from './workspace-files.mjs';
 import { getSecret } from './capabilities/secrets.mjs';
@@ -812,7 +813,11 @@ function grantHasScope(scopes, scope) {
  * stay caller-scoped — and the Gate's own token carries no device grant, so
  * it stays the operator's unrestricted credential.
  */
+const commandRead = /^\/v1\/commands\/runs(?:\/((?:[a-zA-Z0-9_:-]|%3[Aa]){1,128}))?$/;
+const commandWrite = /^\/v1\/commands\/runs(?:\/((?:[a-zA-Z0-9_:-]|%3[Aa]){1,128})\/stop)?$/;
 const DEVICE_ACT_SCOPES = [
+  { method: 'GET', path: commandRead, scope: 'terminal:use', action: 'run a command' },
+  { method: 'POST', path: commandWrite, scope: 'terminal:use', action: 'run a command' },
   { method: 'GET', path: /^\/v1\/terminal\/stream$/, scope: 'terminal:use', action: 'open a shell' },
   // A shell that waits is still a shell: finding and ending one ask the same.
   { method: 'GET', path: /^\/v1\/terminal\/sessions$/, scope: 'terminal:use', action: 'open a shell' },
@@ -2204,6 +2209,7 @@ export async function createGate(config = {}) {
   // Shell sessions for the app's Shell tab. See terminal.mjs for why this is a
   // piped shell rather than a PTY — it is what this client actually consumes.
   const terminalSessions = injectedTerminalSessions ?? createTerminalSessions();
+  const commands = createCommandRunner({ file: join(gateHome, 'command-runs.json'), onFinished: notifyPush });
   const filesFor = (owner) => createWorkspaceFiles({ folders: foldersFor(gateHome, owner), listEnvironments: () => environmentStore.list() });
   // A real terminal when the phone asks for one and the optional packages are
   // installed; null otherwise, and the Shell tab stays in line mode.
@@ -2675,6 +2681,7 @@ export async function createGate(config = {}) {
           // longer allowed one, and an attached one would keep being sent to.
           for (const { sid } of livePtySessions?.list(deviceId) ?? []) endPtyStream(sid);
           livePtySessions?.closeFor(deviceId);
+          await commands.closeFor(deviceId);
           await pushTokens.remove(deviceId);
         }
         return revoked;
@@ -3139,7 +3146,9 @@ export async function createGate(config = {}) {
 
       // Check if route exists before requiring authentication
       // This allows us to return 404 for unknown routes
+      const commandRoute = method === 'GET' ? commandRead.exec(pathname) : method === 'POST' ? commandWrite.exec(pathname) : null;
       const isKnownAuthenticatedRoute =
+        !!commandRoute ||
         (pathname === '/v1/models' && method === 'GET') ||
         (pathname === '/v1/activity' && method === 'GET') ||
         (pathname === '/v1/routines' && method === 'GET') ||
@@ -4319,6 +4328,39 @@ export async function createGate(config = {}) {
         return;
       }
 
+      if (commandRoute) {
+        const id = commandRoute[1]?.replace(/%3a/gi, ':');
+        try {
+          let result;
+          if (method === 'GET') {
+            result = id
+              ? await commands.read(callerId, id, Number(url.searchParams.get('after') ?? 0))
+              : { runs: await commands.list(callerId) };
+          } else if (id) {
+            const run = await commands.stop(callerId, id);
+            result = run && { run };
+          } else {
+            const { runId, name, command, location } = (await readJsonBody(req, { maxBytes: 256 * 1024 })) ?? {};
+            let cwd;
+            try {
+              cwd = await filesFor(callerId).directory(location?.environmentId, location?.root);
+            } catch (error) {
+              // A missing root is a durable failed result, even on a retry.
+              if (!(error instanceof FilesError) || error.status >= 500) throw error;
+            }
+            result = { run: await commands.start(callerId, { runId, name, command, cwd }) };
+          }
+          if (!result) throw new CommandError('not_found', 'That run could not be found.', 404);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(result));
+        } catch (error) {
+          if (!(error instanceof CommandError || error instanceof FilesError)) throw error;
+          res.writeHead(error.status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: error.message, code: error.code } }));
+        }
+        return;
+      }
+
       if ((pathname === '/v1/folders' && (method === 'GET' || method === 'PUT')) ||
         (pathname.startsWith('/v1/files/') && (
         (method === 'GET' && /^\/v1\/files\/(?:roots|list|read)$/.test(pathname))
@@ -4328,7 +4370,7 @@ export async function createGate(config = {}) {
           const workspaceFiles = filesFor(callerId);
           if (pathname === '/v1/folders') {
             const store = foldersFor(gateHome, callerId);
-            result = { folders: method === 'GET' ? await store.list() : await store.replace((await readJsonBody(req))?.paths) };
+            result = { folders: method === 'GET' ? await store.list() : await store.replace((await readJsonBody(req, { maxBytes: 256 * 1024 }))?.paths) };
           } else if (pathname === '/v1/files/roots') {
             result = { environments: await workspaceFiles.roots() };
           } else if (method === 'GET') {
@@ -5907,6 +5949,7 @@ export async function createGate(config = {}) {
       ]);
       // Kill any live shells before the listener goes away, or they outlive it,
       // and end their streams or `server.close()` waits on them forever.
+      await commands.close();
       terminalSessions.closeAll();
       livePtySessions?.closeAll();
       for (const stream of [...terminalStreams]) {

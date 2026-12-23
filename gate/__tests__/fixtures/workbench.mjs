@@ -16,6 +16,7 @@ export async function workbench(t, options = {}) {
     devices[id] = await store.issue(id, { role: 'operator', scopes: id === 'reader' ? ['operator.read'] : ['terminal:use'] });
   }
   const gate = await createGate({ root, port: 0, gateHome: join(root, 'home'), ...options });
+  devices.admin = gate.token;
   t.after(async () => {
     await gate.close();
     await rm(root, { recursive: true, force: true });

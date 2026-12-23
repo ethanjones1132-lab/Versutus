@@ -126,6 +126,12 @@ function classifiedEvent(event) {
     } : null;
   }
 
+  if (trigger === 'button') {
+    const runId = nonEmptyString(event.runId);
+    if (!runId || !nonEmptyString(event.deviceId)) return null;
+    return { trigger, id: JSON.stringify([event.deviceId, runId]), data: { kind: 'button', runId } };
+  }
+
   if (trigger === 'run') {
     const runId = nonEmptyString(event?.runId);
     return runId ? { trigger, id: runId, data: { kind: 'run', runId } } : null;
@@ -200,6 +206,17 @@ function messageFor(classified, event, row) {
       // button whose tap sends nothing. A run, approval or routine notice
       // names no destination an action could serve, so they carry none either.
       ...(nonEmptyString(classified.data.botId) ? { categoryId: BOT_MESSAGE_CATEGORY_ID } : {}),
+    };
+  }
+  if (classified.data.kind === 'button') {
+    const verdict = state === 'done' ? 'finished' : state === 'stopped' ? 'stopped' : 'failed';
+    return {
+      to: row.expoPushToken,
+      title: event.name + ' ' + verdict,
+      body: richBody ? 'Open Tools to see the result.' : '',
+      data,
+      channelId: 'model-replies',
+      sound: 'default',
     };
   }
   if (classified.data.kind === 'run') {
@@ -401,7 +418,8 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
     const key = `${classified.trigger}:${classified.id}:${event?.state ?? ''}`;
     if (!remember(key)) return { ok: true, sent: 0 };
 
-    const rows = await tokens.listEnabled();
+    const button = classified.trigger === 'button';
+    const rows = button ? [await tokens.get(event.deviceId)] : await tokens.listEnabled();
     const messages = [];
     let addressed = false;
     for (const row of Array.isArray(rows) ? rows : []) {
@@ -410,6 +428,7 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
       addressed = true;
       if (isQuiet(row, localMinutes(row.timezone, nowSource())) && !quietExemptsEvent(row, classified)) continue;
       messages.push(messageFor(classified, event, row));
+      if (button) continue;
       const companion = widgetCompanion(row, event, snapshot);
       if (companion) messages.push(companion);
     }
