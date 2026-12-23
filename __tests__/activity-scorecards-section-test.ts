@@ -527,7 +527,7 @@ describe('the section sits in the Runs footer, while Activity keeps its Today/Ro
   test('Activity carries Today and Routines without legacy sections or cards', () => {
     const src = tab();
 
-    expect(src).toContain('<TodaySection');
+    expect(src).toContain('<ActivityPage');
     expect(src).toContain('<RoutinesSection reloadSignal={routinesReloadSignal} />');
     expect(src).not.toContain('<CronSection');
     expect(src).not.toContain('<ActivityGlance');
@@ -625,7 +625,7 @@ describe('what must keep working', () => {
   test('Activity keeps Today/Routines and leaves spend at Gateway settings', () => {
     const src = tab();
 
-    expect(src).toContain('<TodaySection');
+    expect(src).toContain('<ActivityPage');
     expect(src).toContain('<RoutinesSection reloadSignal={routinesReloadSignal} />');
     expect(src).not.toContain('<CronSection');
     expect(src).not.toContain('<SpendEntryRow />');

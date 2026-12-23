@@ -1,48 +1,81 @@
-import { useId, useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
-import { BotAvatar } from '@/components/chat/bot-avatar';
+import { Face, LitShell, useLaneTone } from '@/components/activity/lit-shell';
 import { QuestionCard } from '@/components/chat/question-card';
-import { Button, ErrorCard, Icon, Skeleton, Text } from '@/components/ui';
-import { FontFamily, Radius, Spacing } from '@/constants/tokens';
+import { Button, ErrorCard, Skeleton, Text } from '@/components/ui';
+import { FontFamily, Spacing } from '@/constants/tokens';
+import { useBotRosterIfAny } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
-import { useTokens } from '@/hooks/use-tokens';
-import { useBotCrest } from '@/hooks/use-crest-fleet';
 import {
   approvalClassLabel,
   approvalInboxCopy,
   approvalNoLongerWaiting,
   batchApprovableRows,
   refusalMessage,
+  type ApprovalRow,
 } from '@/lib/gateway/approvals';
-import { BRAND_TONE } from '@/lib/stage/lamp';
+import { LIT_INK } from '@/lib/stage/composer-light';
 
-const GLOW_W = 260;
-const GLOW_H = 180;
-
-/**
- * The one thing on Activity that needs the operator is lit by whoever is
- * asking: a soft pool of the requesting Bot's crest light in the row's upper
- * left, the way the lamp lights a Bot's own thread.
- */
-function RequesterGlow({ botId }: { botId?: string }) {
-  const id = `ask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  const crest = useBotCrest(botId ?? '');
-  const tone = botId ? crest.tone : BRAND_TONE;
+/** Who is asking and what for, at the top of a waiting card. */
+function AskHead({ botId, name, summary, detail }: { botId?: string; name?: string; summary: string; detail?: string }) {
   return (
-    <View pointerEvents="none" style={styles.glow}>
-      <Svg width={GLOW_W} height={GLOW_H}>
-        <Defs>
-          <RadialGradient id={id} cx="18%" cy="22%" rx="62%" ry="70%" fx="18%" fy="22%">
-            <Stop offset="0" stopColor={tone.from} stopOpacity={0.2} />
-            <Stop offset="0.5" stopColor={tone.to} stopOpacity={0.08} />
-            <Stop offset="1" stopColor={tone.to} stopOpacity={0} />
-          </RadialGradient>
-        </Defs>
-        <Rect width={GLOW_W} height={GLOW_H} fill={`url(#${id})`} />
-      </Svg>
+    <View style={styles.rowHead}>
+      <Face botId={botId} size={58} tile="shield" />
+      <View style={styles.rowText}>
+        <Text variant="caption" color="statusConnecting">
+          {`${name ?? 'An agent'} is waiting on you`}
+        </Text>
+        <Text variant="body" style={styles.summary}>
+          {summary}
+        </Text>
+        {detail ? (
+          <Text variant="caption" color="tertiary">
+            {detail}
+          </Text>
+        ) : null}
+      </View>
     </View>
+  );
+}
+
+function ApprovalAsk({
+  row,
+  name,
+  disabled,
+  decide,
+}: {
+  row: ApprovalRow;
+  name?: string;
+  disabled: boolean;
+  decide: (approvalId: string, decision: 'approve' | 'deny') => Promise<void>;
+}) {
+  const tone = useLaneTone(row.botId);
+  return (
+    <LitShell botId={row.botId} waiting>
+      <AskHead
+        botId={row.botId}
+        name={name}
+        summary={approvalInboxCopy(row)}
+        detail={`${approvalClassLabel(row.cls)}${row.operation ? ` · ${row.operation}` : ''}`}
+      />
+      <View style={styles.actions}>
+        <Button
+          label="Approve"
+          colors={{ fill: tone.from, ink: LIT_INK }}
+          onPress={() => void decide(row.approvalId, 'approve')}
+          disabled={disabled}
+          style={styles.action}
+        />
+        <Button
+          label="Deny"
+          variant="secondary"
+          onPress={() => void decide(row.approvalId, 'deny')}
+          disabled={disabled}
+          style={[styles.action, styles.deny]}
+        />
+      </View>
+    </LitShell>
   );
 }
 
@@ -52,7 +85,15 @@ function RequesterGlow({ botId }: { botId?: string }) {
  * longer requires the run that raised it to be open. The class is advisory
  * (the Gate already fails closed); the inbox adds no policy of its own.
  */
-export function ApprovalInbox() {
+export function ApprovalInbox({
+  heading,
+  children,
+}: {
+  /** Shown only when something here waits. */
+  heading?: ReactNode;
+  /** More that waits on the operator, under the same heading. */
+  children?: ReactNode;
+} = {}) {
   const {
     pendingApprovals,
     pendingApprovalsState,
@@ -64,7 +105,9 @@ export function ApprovalInbox() {
     answerQuestion = async () => undefined,
     declineQuestion = async () => undefined,
   } = useGateway();
-  const tokens = useTokens();
+  const roster = useBotRosterIfAny();
+  const nameOf = (botId?: string) =>
+    botId ? (roster?.bots.find((bot) => bot.id === botId)?.displayName ?? botId) : undefined;
   const [batchBusy, setBatchBusy] = useState(false);
   // How far a batch has got. A decision per row used to blank the whole inbox
   // into its own skeleton, N times for N rows, so a long batch showed no sign
@@ -136,8 +179,20 @@ export function ApprovalInbox() {
     setBatchFailure({ decided, failed: failures.length, reason: failures[0] ?? 'The Gate refused this decision.' });
   };
 
+  const rows = pendingApprovalsState !== 'loading' ? pendingApprovals : [];
+  const shown =
+    rows.length > 0 ||
+    pendingQuestions.length > 0 ||
+    pendingApprovalsState === 'failed' ||
+    !!decideError ||
+    !!batchFailure ||
+    !!children;
+  // Nothing waiting says nothing: the page's summary does.
+  if (!shown && pendingApprovalsState !== 'loading') return null;
+
   return (
-    <View style={[styles.group, { backgroundColor: tokens.stagePanel }]}>
+    <View style={styles.block}>
+      {shown ? heading : null}
       {decideError ? (
         <ErrorCard
           cause={decideError.message}
@@ -156,22 +211,19 @@ export function ApprovalInbox() {
         />
       ) : null}
 
-      {/* Questions are waiting on the operator right now, so they sit above
-          every approval row and keep the empty caption from claiming nothing
-          needs an answer. */}
-      {pendingQuestions.length > 0 ? (
-        <View style={styles.questions}>
-          {pendingQuestions.map((question) => (
-            <View key={question.questionId} style={styles.question}>
-              <QuestionCard
-                question={question}
-                onAnswer={(answer) => answerQuestion(question.questionId, answer)}
-                onDecline={() => declineQuestion(question.questionId)}
-              />
-            </View>
-          ))}
-        </View>
-      ) : null}
+      {/* Questions are waiting on the operator right now, so they sit above every approval. */}
+      {pendingQuestions.map((question) => (
+        <LitShell key={question.questionId} botId={question.botId} waiting>
+          <AskHead botId={question.botId} name={nameOf(question.botId)} summary={question.title} />
+          <View style={styles.question}>
+            <QuestionCard
+              question={question}
+              onAnswer={(answer) => answerQuestion(question.questionId, answer)}
+              onDecline={() => declineQuestion(question.questionId)}
+            />
+          </View>
+        </LitShell>
+      ))}
 
       {pendingApprovalsState === 'loading' ? (
         <View style={styles.pad}>
@@ -189,81 +241,26 @@ export function ApprovalInbox() {
         />
       ) : null}
 
-      {pendingApprovalsState === 'unavailable' ? (
-        <View style={styles.quiet}>
-          <Text variant="caption" color="secondary">
-            Connect to a gateway to check approvals.
-          </Text>
-        </View>
-      ) : null}
-
       {/* The rows stay on screen under a failed read: the refusal says nothing
-          about what the Gate is still holding, and a half-decided approval that
-          vanished took its context with it. Only `ready` may claim the list is
-          settled, so a `loading` skeleton still stands in for it. */}
-      {pendingApprovalsState === 'ready' && pendingApprovals.length === 0 && pendingQuestions.length === 0 ? (
-        <View style={styles.quiet}>
-          <Icon name={{ ios: 'checkmark.circle', android: 'check_circle', web: 'check_circle' }} size={18} color="statusConnected" />
-          <Text variant="caption" color="secondary">
-            No approvals are waiting.
-          </Text>
-        </View>
-      ) : pendingApprovalsState !== 'loading' && pendingApprovals.length > 0 ? (
+          about what the Gate is still holding. */}
+      {rows.length > 0 ? (
         <>
           {batchProgress ? (
-            <View style={styles.quiet}>
-              <Text variant="caption" color="secondary">
-                {`Deciding ${batchProgress.done} of ${batchProgress.total}…`}
-              </Text>
-            </View>
+            <Text variant="caption" color="secondary" style={styles.progress}>
+              {`Deciding ${batchProgress.done} of ${batchProgress.total}…`}
+            </Text>
           ) : null}
-          {pendingApprovals.map((row, index) => (
-            <View
+          {rows.map((row) => (
+            <ApprovalAsk
               key={row.approvalId}
-              style={[
-                styles.row,
-                index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.borderSubtle } : null,
-              ]}>
-              <RequesterGlow botId={row.botId} />
-              <View style={styles.rowHead}>
-                {row.botId ? (
-                  <BotAvatar botId={row.botId} size={40} />
-                ) : (
-                  <View style={[styles.shield, { backgroundColor: tokens.backgroundRaised }]}>
-                    <Icon name={{ ios: 'checkmark.shield', android: 'verified_user', web: 'verified_user' }} size={16} color="statusConnecting" />
-                  </View>
-                )}
-                <View style={styles.rowText}>
-                  <Text variant="body" style={styles.summary}>
-                    {approvalInboxCopy(row)}
-                  </Text>
-                  <Text variant="caption" color="tertiary">
-                    {approvalClassLabel(row.cls)}
-                    {row.operation ? ` · ${row.operation}` : ''}
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.actions}>
-                <Button
-                  label="Deny"
-                  size="sm"
-                  variant="secondary"
-                  onPress={() => void decide(row.approvalId, 'deny')}
-                  disabled={batchBusy || approvalBusy === row.approvalId}
-                  style={styles.action}
-                />
-                <Button
-                  label="Approve"
-                  size="sm"
-                  onPress={() => void decide(row.approvalId, 'approve')}
-                  disabled={batchBusy || approvalBusy === row.approvalId}
-                  style={styles.action}
-                />
-              </View>
-            </View>
+              row={row}
+              name={nameOf(row.botId)}
+              disabled={batchBusy || approvalBusy === row.approvalId}
+              decide={decide}
+            />
           ))}
-          {pendingApprovals.length > 1 ? (
-            <View style={[styles.batch, { borderTopColor: tokens.borderSubtle }]}>
+          {rows.length > 1 ? (
+            <View style={styles.batch}>
               {approvable.length > 0 ? (
                 <Button
                   label={`Approve ${approvable.length} read-only`}
@@ -278,58 +275,27 @@ export function ApprovalInbox() {
                 size="sm"
                 variant="ghost"
                 disabled={batchBusy}
-                onPress={() => void decideAll(pendingApprovals.map((row) => row.approvalId), 'deny')}
+                onPress={() => void decideAll(rows.map((row) => row.approvalId), 'deny')}
               />
             </View>
           ) : null}
         </>
       ) : null}
+      {children}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // One grouped block: each approval is a row, told from the next by a quiet
-  // inset rule — the group is the card, the rows are not boxed again.
-  group: { borderRadius: Radius.lg, overflow: 'hidden' },
+  block: { gap: 10 },
   pad: { padding: Spacing.three, gap: Spacing.two },
-  questions: {
-    gap: Spacing.two,
-  },
-  question: {
-    paddingHorizontal: Spacing.three - 2,
-    paddingTop: Spacing.three - 2,
-  },
-  quiet: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    padding: Spacing.three,
-  },
-  row: {
-    gap: Spacing.three - 4,
-    paddingHorizontal: Spacing.three - 2,
-    paddingVertical: Spacing.three - 2,
-  },
-  rowHead: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.three - 4 },
-  glow: { position: 'absolute', left: 0, top: 0, width: GLOW_W, height: GLOW_H },
-  shield: {
-    width: 40,
-    height: 40,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  question: { marginTop: 14 },
+  progress: { paddingHorizontal: Spacing.one },
+  rowHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
   rowText: { flex: 1, minWidth: 0, gap: 2 },
-  summary: { fontSize: 16, lineHeight: 22, fontFamily: FontFamily.sans },
-  actions: { flexDirection: 'row', gap: Spacing.two, paddingLeft: 52 },
-  action: { flex: 1 },
-  batch: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: Spacing.two,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
+  summary: { fontSize: 16.5, lineHeight: 21, fontFamily: FontFamily.sansSemiBold },
+  actions: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  action: { flex: 1, height: 46, minHeight: 46, paddingVertical: 0, borderRadius: 16 },
+  deny: { backgroundColor: 'rgba(255,255,255,0.08)', borderColor: 'transparent' },
+  batch: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.two },
 });

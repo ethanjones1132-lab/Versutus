@@ -17,10 +17,12 @@ const approvalCard = () => readSource('src', 'components', 'activity', 'approval
 const scorecards = () => readSource('src', 'components', 'activity', 'scorecards-section.tsx');
 const agentTargets = () => readSource('src', 'components', 'activity', 'agent-targets.tsx');
 const spendEntry = () => readSource('src', 'components', 'gateway', 'spend-entry-row.tsx');
+const activityPart = (name: string) => () => readSource('src', 'components', 'activity', `${name}.tsx`);
+const pageParts = ['activity-page', 'day-timeline', 'working-now', 'up-next', 'finished-list', 'approval-inbox', 'lit-shell'].map(activityPart);
 
 describe('Activity carries quieter violet weight than Chat', () => {
   test('resting Activity surfaces avoid focus, glass, and gold roles', () => {
-    for (const read of [activity, runCard, cronSection, cronJobSheet, approvalCard, scorecards, agentTargets, spendEntry]) {
+    for (const read of [activity, runCard, cronSection, cronJobSheet, approvalCard, scorecards, agentTargets, spendEntry, ...pageParts]) {
       const src = read();
       expect(src).not.toMatch(/accentWarm|accentWarmMuted|glassBorder|glassHighlight|Palette\.gold|rgba\(229, 198, 126/);
     }
@@ -53,11 +55,11 @@ describe('Activity carries quieter violet weight than Chat', () => {
     const screen = activity();
     // The two Activity views own their loading panels; legacy Activity cards
     // no longer sit on this screen.
-    expect(screen).toContain('<TodaySection');
-    expect(readSource('src', 'components', 'activity', 'today-section.tsx')).toContain('<RecentRuns runs={liveRuns}');
-    expect(readSource('src', 'components', 'activity', 'today-section.tsx')).toContain(
-      '<Card variant="stage" padding={Spacing.three} style={styles.skeleton}>',
-    );
+    expect(screen).toContain('<ActivityPage');
+    expect(readSource('src', 'components', 'activity', 'activity-page.tsx')).toContain('<WorkingNow');
+    const day = readSource('src', 'components', 'activity', 'day-timeline.tsx');
+    expect(day).toContain("backgroundColor: '#111115'");
+    expect(day).toContain('<Skeleton height={LANE} />');
     expect(readSource('src', 'components', 'activity', 'routines-section.tsx')).toContain(
       '<Card variant="stage" padding={Spacing.three} style={styles.skeleton}>',
     );
@@ -67,7 +69,7 @@ describe('Activity carries quieter violet weight than Chat', () => {
   test("Activity's supporting entry points keep their existing routes and callbacks", () => {
     const screen = activity();
     expect(screen).toContain("router.push('/runs')");
-    expect(readSource('src', 'components', 'activity', 'today-section.tsx')).toContain('<ApprovalInbox />');
+    expect(readSource('src', 'components', 'activity', 'activity-page.tsx')).toContain('<ApprovalInbox ');
     expect(screen).toContain('<RoutinesSection');
     expect(screen).not.toContain('<CronSection');
     expect(screen).not.toContain('<SpendEntryRow');

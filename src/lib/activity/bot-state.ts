@@ -81,7 +81,7 @@ export function botStateLine(state: BotState, now: number): string {
 }
 
 /** The PC's clock can run ahead of the phone's, so nothing is ever in the future. */
-function ago(elapsed: number): string {
+export function ago(elapsed: number): string {
   const minutes = Math.floor(elapsed / MINUTE);
   if (minutes < 1) return 'just now';
   if (minutes < 60) return `${minutes} min ago`;

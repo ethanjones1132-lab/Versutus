@@ -67,8 +67,8 @@ describe('Every high-value action is ≤3 taps from the Chat root', () => {
   });
 
   test('pending approvals are one Activity drawer hop away, listed at its top', () => {
-    const src = readSource(['src', 'components', 'activity', 'today-section.tsx']);
-    expect(src).toContain('<ApprovalInbox />');
+    const src = readSource(['src', 'components', 'activity', 'activity-page.tsx']);
+    expect(src).toContain('<ApprovalInbox ');
   });
 
   test('connect gateway is the not-connected Chat empty CTA', () => {

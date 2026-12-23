@@ -1,0 +1,535 @@
+import { createElement } from 'react';
+import { BackHandler, Switch } from 'react-native';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+
+import ActivityScreen from '@/app/(tabs)/activity';
+import type { ActivityFeed, ActivityItem, RoutineEntry, RoutineFeed } from '@/lib/gateway/activity-feed';
+import type { ActivityRun } from '@/lib/gateway/runs';
+import type { TurnMeta } from '@/lib/gateway/turns';
+
+jest.mock('react-native-reanimated', () => {
+  const chain = (): unknown => {
+    const proxy: unknown = new Proxy(function () {}, {
+      get: (_target, key) => (key === 'then' ? undefined : proxy),
+      apply: () => proxy,
+    });
+    return proxy;
+  };
+  const box = (value: unknown) => ({ value, get: () => value, set: () => undefined });
+  const known: Record<string, unknown> = {
+    default: { View: 'Animated.View', createAnimatedComponent: (component: unknown) => component },
+    useSharedValue: box,
+    useAnimatedStyle: () => ({}),
+    useReducedMotion: () => true,
+    Easing: new Proxy({}, { get: () => () => (value: number) => value }),
+  };
+  return new Proxy(known, { get: (target, key) => (key in target ? target[key as string] : chain()) });
+});
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('@/lib/haptics', () => ({ haptics: { selection: () => Promise.resolve() } }));
+jest.mock('@/components/ui', () => {
+  const { createElement: make } = require('react');
+  const known: Record<string, unknown> = {
+    AppHeader: ({ title, leading }: { title: string; leading: unknown }) => make('AppHeader', { title }, leading),
+  };
+  return new Proxy(known, {
+    get: (target, key) => (key in target ? target[key as string] : typeof key === 'string' && key !== '__esModule' ? key : undefined),
+  });
+});
+const mockTabs: { onReselect?: () => void } = {};
+jest.mock('@/components/nav/tab-bar', () => ({
+  TabBar: ({ onReselect }: { onReselect?: () => void }) => {
+    mockTabs.onReselect = onReselect;
+    return null;
+  },
+}));
+jest.mock('@/components/nav/drawer-menu-button', () => ({ DrawerMenuButton: 'DrawerMenuButton' }));
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/components/chat/question-card', () => ({ QuestionCard: 'QuestionCard' }));
+jest.mock('@/components/bots/bot-card', () => ({
+  CardLight: 'CardLight',
+  WorkingLine: 'WorkingLine',
+  CARD_GROUND: '#131317',
+  CARD_RADIUS: 26,
+  glow: () => ({}),
+}));
+jest.mock('@/components/activity/routines-section', () => ({ RoutinesSection: 'RoutinesSection' }));
+jest.mock('@/components/activity/approval-decision-card', () => ({ ApprovalDecisionCard: 'ApprovalDecisionCard' }));
+jest.mock('@/lib/motion/ambient-parallax', () => ({
+  useAmbientParallaxScroll: () => ({ parallaxY: 0, onScroll: () => undefined }),
+}));
+jest.mock('@/lib/motion/screen-edges', () => ({ screenEdgesFor: () => [] }));
+jest.mock('@/lib/motion/tab-insets', () => ({ tabContentPaddingBottom: () => 0 }));
+jest.mock('@/hooks/use-crest-fleet', () => ({ useBotCrest: () => ({ tone: { from: '#8b7cff', to: '#4a3fb0' } }) }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }), useIsFocused: () => true }));
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const now = new Date(2026, 11, 23, 15, 0, 0).getTime();
+const at = (hour: number, minute = 0) => new Date(2026, 11, 23, hour, minute).getTime();
+const iso = (time: number) => new Date(time).toISOString();
+
+const mockBots = [
+  { id: 'writer', displayName: 'Writer', routable: true },
+  { id: 'coder', displayName: 'Coder', routable: true },
+];
+jest.mock('@/context/bot-roster-provider', () => ({
+  useBotRoster: () => ({ bots: mockBots }),
+  useBotRosterIfAny: () => ({ bots: mockBots }),
+}));
+jest.mock('@/lib/gateway/bot-home-store', () => ({ useBotHome: () => ({ defaultId: 'writer' }) }));
+
+const mockGateway: Record<string, any> = {};
+jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
+
+const coverage = [{ id: 'h', label: 'Hermes', status: 'complete' as const }];
+const activity = (items: ActivityItem[] = [], patch: Partial<ActivityFeed> = {}): ActivityFeed => ({
+  since: iso(at(0)),
+  generatedAt: iso(now),
+  backends: coverage,
+  items,
+  ...patch,
+});
+const routines = (list: RoutineEntry[] = [], backends = coverage): RoutineFeed => ({
+  generatedAt: iso(now),
+  backends,
+  routines: list,
+});
+const session = (id: string, patch: Partial<ActivityItem> = {}): ActivityItem => ({
+  id: `h:session:${id}`,
+  backendId: 'h',
+  botId: 'writer',
+  kind: 'session',
+  sessionId: id,
+  startedAt: iso(at(9)),
+  lastActiveAt: iso(at(13)),
+  status: 'active',
+  title: `Thread ${id}`,
+  metrics: {},
+  ...patch,
+});
+const run = (patch: Partial<ActivityRun> = {}): ActivityRun => ({
+  id: 'r1',
+  prompt: 'Draft the reply',
+  status: 'complete',
+  startedAt: at(14, 10),
+  finishedAt: at(14, 14),
+  events: [],
+  botId: 'writer',
+  ...patch,
+});
+const turn = (patch: Partial<TurnMeta> = {}): TurnMeta => ({
+  turnId: 't1',
+  botId: 'coder',
+  sessionId: 's-t',
+  backendId: 'h',
+  status: 'running',
+  startedAt: now - 4 * MIN,
+  ...patch,
+});
+const routine = (id: string, patch: Partial<RoutineEntry> = {}): RoutineEntry => ({
+  id,
+  backendId: 'h',
+  botId: 'writer',
+  name: `Routine ${id}`,
+  paused: false,
+  nextRunAt: iso(at(18)),
+  ...patch,
+});
+
+let renderer: ReactTestRenderer | undefined;
+const element = () => createElement(ActivityScreen);
+const flush = (ms = 1) =>
+  act(async () => {
+    await jest.advanceTimersByTimeAsync(ms);
+  });
+async function draw() {
+  await act(async () => {
+    renderer = create(element());
+  });
+  await flush();
+}
+const redraw = async () => {
+  await act(async () => renderer!.update(element()));
+  await flush();
+};
+const root = () => renderer!.root;
+const textOf = (node: ReactTestInstance) =>
+  [node.props.children].flat().filter((part) => typeof part === 'string' || typeof part === 'number').join('');
+const texts = () => root().findAllByType('Text' as never).map(textOf).filter(Boolean);
+const labelled = (label: string | RegExp) =>
+  root().findAll(
+    (node) =>
+      typeof node.props?.onPress === 'function' &&
+      (typeof label === 'string' ? node.props.accessibilityLabel === label : label.test(String(node.props.accessibilityLabel))),
+  )[0];
+const press = async (label: string | RegExp) => {
+  const node = labelled(label);
+  if (!node) throw new Error(`nothing to press called "${label}"`);
+  await act(async () => {
+    await node.props.onPress({ nativeEvent: {} });
+  });
+  await flush();
+};
+const rows = (testID: string) => root().findAll((node) => node.props?.testID === testID && typeof node.type === 'string');
+const titles = (testID: string) => rows(testID).map((row) => textOf(row.findAllByType('Text' as never)[0]));
+const header = () => root().findByType('AppHeader' as never).props.title as string;
+const switchFor = (name: string) => root().findAllByType(Switch).find((node) => node.props.accessibilityLabel === name)!;
+
+let backHandlers: ((...args: any[]) => unknown)[] = [];
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.setSystemTime(now);
+  jest.clearAllMocks();
+  backHandlers = [];
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, handler) => {
+    backHandlers.push(handler);
+    return { remove: () => (backHandlers = backHandlers.filter((one) => one !== handler)) };
+  });
+  Object.assign(mockGateway, {
+    activeGateway: { id: 'gw-a', name: 'Alpha' },
+    status: 'connected',
+    activityRunsForActiveGateway: [],
+    pendingApprovals: [],
+    pendingApprovalsState: 'ready',
+    pendingApprovalsError: null,
+    approvalBusy: null,
+    pendingQuestions: [],
+    pendingRunApproval: null,
+    selectedBotId: undefined,
+    resolveRunApproval: jest.fn(),
+    refreshPendingApprovals: jest.fn(async () => undefined),
+    decideApproval: jest.fn(async () => undefined),
+    requestRunFocus: jest.fn(),
+    selectSession: jest.fn(),
+    stopActivityRun: jest.fn(),
+    openBot: jest.fn(async () => true),
+    sendChatInput: jest.fn(async () => 'complete'),
+    botJobs: { pause: jest.fn(async () => undefined) },
+    activityFeed: {
+      readActivity: jest.fn(async () => activity()),
+      readRoutines: jest.fn(async () => routines()),
+      readTurns: jest.fn(async () => []),
+    },
+  });
+});
+
+afterEach(() => {
+  act(() => renderer?.unmount());
+  renderer = undefined;
+  jest.restoreAllMocks();
+  jest.clearAllTimers();
+  jest.useRealTimers();
+});
+
+describe('the summary and what waits', () => {
+  test('counts what waits on you and what is working', async () => {
+    mockGateway.pendingApprovals = [{ approvalId: 'a', cls: 'read', botId: 'writer', summary: 'Read it?' }];
+    mockGateway.pendingQuestions = [{ questionId: 'q', sessionId: 's', title: 'Which one?', prompts: [] }];
+    mockGateway.activityRunsForActiveGateway = [run({ status: 'running', finishedAt: undefined })];
+    await draw();
+
+    expect(texts()).toContain('2 waiting on you, 1 working');
+    expect(texts()).toContain('Waiting on you');
+    expect(texts()).toContain('Writer is waiting on you');
+    expect(texts()).toContain('An agent is waiting on you');
+    expect(texts()).toContain('Working now');
+  });
+
+  test('a quiet page has no empty blocks', async () => {
+    await draw();
+    expect(texts()).toContain('All quiet');
+    for (const heading of ['Waiting on you', 'Working now', 'Earlier']) expect(texts()).not.toContain(heading);
+  });
+
+  test('a run approval sits under the same heading and resolves with its feedback', async () => {
+    mockGateway.pendingRunApproval = { runId: 'r9', prompt: 'Delete it' };
+    await draw();
+    expect(texts()).toContain('Waiting on you');
+    expect(texts()).toContain('1 waiting on you');
+    root().findByType('ApprovalDecisionCard' as never).props.onResolve(false, 'not now');
+    expect(mockGateway.resolveRunApproval).toHaveBeenCalledWith(false, 'not now');
+  });
+
+  test('offline says whether there is anything from before', async () => {
+    mockGateway.status = 'disconnected';
+    mockGateway.pendingApprovalsState = 'unavailable';
+    await draw();
+    expect(texts()).toContain('Connect to a gateway to see activity.');
+
+    mockGateway.activityRunsForActiveGateway = [run()];
+    await redraw();
+    expect(texts()).toContain('Not connected. Showing what this phone last saw.');
+  });
+});
+
+describe('the day', () => {
+  test('lanes only for Bots with marks, and the rest in the quiet row', async () => {
+    mockGateway.activityRunsForActiveGateway = [run()];
+    await draw();
+    expect(labelled('Writer, 1 mark')).toBeDefined();
+    expect(labelled('Coder, 1 mark')).toBeUndefined();
+    expect(texts()).toContain('1 Bot was quiet');
+  });
+
+  test('a run mark shows its caption, and Open goes to Runs', async () => {
+    mockGateway.activityRunsForActiveGateway = [run()];
+    await draw();
+    await act(async () => {
+      labelled('Writer, 1 mark').props.onAccessibilityAction?.({ nativeEvent: { actionName: 'increment' } });
+    });
+    const lane = root().find((node) => node.props?.accessibilityRole === 'adjustable' && typeof node.props.onPress === 'function');
+    await act(async () => lane.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+    expect(root().findAll((node) => node.props?.accessibilityLabel === 'Writer, 2:10 PM to 2:14 PM: Draft the reply')).not.toHaveLength(0);
+
+    await press('Open');
+    expect(mockGateway.requestRunFocus).toHaveBeenCalledWith({ runId: 'r1' });
+    expect(mockPush).toHaveBeenCalledWith('/runs');
+  });
+
+  test('a Gate with no journal says so', async () => {
+    mockGateway.activityFeed.readTurns.mockResolvedValue(null);
+    await draw();
+    expect(texts()).toContain('This Gate does not record when Bots worked, so chats show as dots.');
+  });
+
+  test('a failed feed never blanks the turns that answered', async () => {
+    mockGateway.activityFeed.readActivity.mockRejectedValue(new Error('gateway read timed out'));
+    mockGateway.activityFeed.readTurns.mockResolvedValue([turn()]);
+    await draw();
+    expect(root().findByType('ErrorCard' as never).props.cause).toBe('gateway read timed out');
+    expect(labelled('Coder, 1 mark')).toBeDefined();
+    expect(texts()).toContain('1 working');
+    expect(texts()).toContain('Replying to you');
+  });
+
+  test('a failed backend is not called a quiet day', async () => {
+    mockGateway.activityFeed.readActivity.mockResolvedValue(
+      activity([], { backends: [{ id: 'h', label: 'Hermes', status: 'failed' }] }),
+    );
+    await draw();
+    expect(texts()).not.toContain('Nothing in the last 8 hours.');
+    expect(texts()).toContain("Hermes: This backend's activity could not be read");
+  });
+});
+
+describe('working now', () => {
+  test('a running run can be stopped, and opens on a tap', async () => {
+    mockGateway.activityRunsForActiveGateway = [run({ status: 'running', startedAt: now - 245_000, finishedAt: undefined })];
+    await draw();
+    expect(texts()).toContain('4:05');
+    await press('Stop Writer');
+    expect(mockGateway.stopActivityRun).toHaveBeenCalledWith('r1');
+    await press('Draft the reply. Working');
+    expect(mockPush).toHaveBeenCalledWith('/runs');
+  });
+
+  test('an unknown outcome has no clock and no Stop, and is not counted as working', async () => {
+    mockGateway.activityRunsForActiveGateway = [run({ status: 'unresolved', finishedAt: undefined })];
+    await draw();
+    expect(texts()).toContain('Outcome unknown');
+    expect(labelled('Stop Writer')).toBeUndefined();
+    expect(texts()).toContain('All quiet');
+  });
+
+  test('a live chat turn takes its conversation title and opens it', async () => {
+    mockGateway.activityFeed.readActivity.mockResolvedValue(activity([session('s-t', { botId: 'coder', title: 'Fix the build' })]));
+    mockGateway.activityFeed.readTurns.mockResolvedValue([turn()]);
+    await draw();
+    await press('Fix the build. Replying to you');
+    expect(mockGateway.selectSession).toHaveBeenCalledWith('s-t', { backendId: 'h', botId: 'coder' });
+    // Being replied to, it is not also listed as earlier.
+    expect(titles('earlier-row')).toEqual([]);
+  });
+});
+
+describe('up next', () => {
+  const listed = [
+    routine('paused', { paused: true }),
+    routine('later', { nextRunAt: iso(at(20)) }),
+    routine('soon'),
+    routine('unknown', { nextRunAt: undefined, schedule: 'every hour' }),
+    routine('fifth', { nextRunAt: iso(at(21)) }),
+  ];
+
+  test('four routines: by next run, then unknown, then paused', async () => {
+    mockGateway.activityFeed.readRoutines.mockResolvedValue(routines(listed));
+    await draw();
+    expect(titles('routine-row')).toEqual(['Routine soon', 'Routine later', 'Routine fifth', 'Routine unknown']);
+    expect(texts()).toContain('Today, 6:00 PM');
+    expect(texts()).toContain('every hour');
+    expect(texts()).toContain('All routines');
+  });
+
+  test('a flipped row stays put and pauses its exact job', async () => {
+    mockGateway.activityFeed.readRoutines.mockResolvedValue(routines(listed));
+    await draw();
+    await act(async () => switchFor('Routine soon').props.onValueChange(false));
+    await flush();
+    expect(mockGateway.botJobs.pause).toHaveBeenCalledWith('soon', true, { backendId: 'h', botId: null });
+    expect(switchFor('Routine soon').props.value).toBe(false);
+    expect(titles('routine-row')[0]).toBe('Routine soon');
+    expect(texts()).toContain('Paused');
+  });
+
+  test('a refused switch goes back and says why', async () => {
+    mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([routine('soon')]));
+    mockGateway.botJobs.pause.mockRejectedValue(new Error('This gateway does not pause jobs.'));
+    await draw();
+    await act(async () => switchFor('Routine soon').props.onValueChange(false));
+    await flush();
+    expect(switchFor('Routine soon').props.value).toBe(true);
+    expect(texts()).toContain('This gateway does not pause jobs.');
+  });
+
+  test('none set up, not reported, and not readable', async () => {
+    await draw();
+    expect(texts()).toContain('Set up a routine');
+
+    act(() => renderer!.unmount());
+    mockGateway.activityFeed.readRoutines.mockRejectedValue(new Error('boom'));
+    await draw();
+    expect(texts()).toContain('Routines could not be read.');
+    expect(texts()).toContain('All routines');
+
+    act(() => renderer!.unmount());
+    const { GatewayHttpError } = require('@/lib/gateway/errors');
+    mockGateway.activityFeed.readRoutines.mockRejectedValue(Object.assign(Object.create(GatewayHttpError.prototype), { status: 404 }));
+    await draw();
+    expect(texts()).not.toContain('Up next');
+  });
+
+  test('All routines swaps the body, and Back, Android back and the tab return', async () => {
+    mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([routine('soon')]));
+    await draw();
+    expect(backHandlers).toHaveLength(0);
+
+    await press(/^All routines/);
+    expect(header()).toBe('Routines');
+    expect(root().findAllByType('RoutinesSection' as never)).toHaveLength(1);
+    expect(titles('routine-row')).toEqual([]);
+
+    const reads = mockGateway.activityFeed.readRoutines.mock.calls.length;
+    let handled: unknown;
+    await act(async () => {
+      handled = backHandlers[0]();
+    });
+    await flush();
+    expect(handled).toBe(true);
+    expect(header()).toBe('Activity');
+    expect(mockGateway.activityFeed.readRoutines.mock.calls.length).toBeGreaterThan(reads);
+
+    await press(/^All routines/);
+    await press('Back to Activity');
+    expect(header()).toBe('Activity');
+
+    await press(/^All routines/);
+    await act(async () => mockTabs.onReselect?.());
+    expect(header()).toBe('Activity');
+  });
+});
+
+describe('earlier', () => {
+  const failed = (patch: Partial<ActivityRun> = {}) =>
+    run({ status: 'failed', finishedAt: now - 12 * MIN, ...patch });
+
+  test('a failed run says so, with what was reported', async () => {
+    mockGateway.activityRunsForActiveGateway = [failed()];
+    mockGateway.activityFeed.readActivity.mockResolvedValue(
+      activity([session('s1', { metrics: { turns: 14, costUsd: 0.02 } })]),
+    );
+    await draw();
+    expect(texts()).toContain('Failed 12 min ago');
+    expect(texts()).toContain('Writer, 14 turns, $0.02');
+  });
+
+  test('five rows, then twenty more, then a backend filter', async () => {
+    const items = Array.from({ length: 30 }, (_, index) =>
+      session(`s${index}`, { backendId: index % 2 ? 'h' : 'o', lastActiveAt: iso(at(13) - index * MIN) }),
+    );
+    mockGateway.activityFeed.readActivity.mockResolvedValue(
+      activity(items, { backends: [...coverage, { id: 'o', label: 'OpenCode', status: 'complete' }] }),
+    );
+    await draw();
+    expect(titles('earlier-row')).toHaveLength(5);
+    expect(root().findAllByType('Chip' as never)).toHaveLength(0);
+
+    await press('Show more');
+    expect(titles('earlier-row')).toHaveLength(25);
+
+    const chip = root().findAllByType('Chip' as never).find((node) => node.props.label === 'OpenCode')!;
+    await act(async () => chip.props.onPress());
+    expect(titles('earlier-row')).toHaveLength(15);
+  });
+
+  test('Try again opens the run’s own Bot first', async () => {
+    mockGateway.selectedBotId = 'coder';
+    mockGateway.activityRunsForActiveGateway = [failed()];
+    await draw();
+    await press('Try again');
+    expect(mockGateway.openBot).toHaveBeenCalledWith('writer');
+    expect(mockGateway.sendChatInput).toHaveBeenCalledWith('/run Draft the reply');
+  });
+
+  test('a refused openBot starts nothing', async () => {
+    mockGateway.selectedBotId = 'coder';
+    mockGateway.openBot = jest.fn(async () => false);
+    mockGateway.activityRunsForActiveGateway = [failed()];
+    await draw();
+    await press('Try again');
+    expect(mockGateway.sendChatInput).not.toHaveBeenCalled();
+    expect(texts()).toContain('Writer could not be opened, so nothing started.');
+  });
+
+  test('a run with no Bot is offered only while no Bot is open', async () => {
+    mockGateway.selectedBotId = 'coder';
+    mockGateway.activityRunsForActiveGateway = [failed({ botId: undefined })];
+    mockGateway.sendChatInput.mockResolvedValue('queued');
+    await draw();
+    expect(labelled('Try again')).toBeUndefined();
+
+    mockGateway.selectedBotId = undefined;
+    await redraw();
+    await press('Try again');
+    expect(mockGateway.openBot).not.toHaveBeenCalled();
+    expect(texts()).toContain("Not sent — you're offline. It will run when the connection returns.");
+  });
+
+  test('a Gate archive run is not pressable, and an app run is listed once', async () => {
+    const archived: ActivityItem = {
+      id: 'h:run:old',
+      backendId: 'h',
+      kind: 'run',
+      startedAt: iso(at(12)),
+      finishedAt: iso(at(12, 5)),
+      status: 'completed',
+      title: 'Archived run',
+      metrics: {},
+    };
+    mockGateway.activityRunsForActiveGateway = [run()];
+    mockGateway.activityFeed.readActivity.mockResolvedValue(activity([archived, { ...archived, id: 'h:run:r1', title: 'Twin' }]));
+    await draw();
+    expect(titles('earlier-row')).toEqual(['Draft the reply', 'Archived run']);
+    expect(labelled(/^Archived run/)).toBeUndefined();
+  });
+
+  test('a late answer from a Gate that was left is dropped', async () => {
+    let answer: (feed: ActivityFeed) => void = () => {};
+    mockGateway.activityFeed.readActivity.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await draw();
+    mockGateway.activeGateway = { id: 'gw-b', name: 'Beta' };
+    mockGateway.activityFeed = {
+      ...mockGateway.activityFeed,
+      readActivity: jest.fn(async () => activity([session('b', { title: 'B thread' })])),
+    };
+    await redraw();
+    await act(async () => answer(activity([session('a', { title: 'A thread' })])));
+    await flush();
+    expect(titles('earlier-row')).toEqual(['B thread']);
+  });
+});

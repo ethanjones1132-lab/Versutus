@@ -1,0 +1,229 @@
+import { createElement } from 'react';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+
+import { DayTimeline } from '@/components/activity/day-timeline';
+import { drawnBars, foldDay, markCaption, type DayMark } from '@/lib/activity/day-spans';
+import type { PublicBot } from '@/lib/gateway/bots';
+import type { TurnMeta } from '@/lib/gateway/turns';
+
+jest.mock('react-native-reanimated', () => {
+  const chain = (): unknown => {
+    const proxy: unknown = new Proxy(function () {}, {
+      get: (_target, key) => (key === 'then' ? undefined : proxy),
+      apply: () => proxy,
+    });
+    return proxy;
+  };
+  const box = (value: unknown) => ({ value, get: () => value, set: () => undefined });
+  const known: Record<string, unknown> = {
+    default: { View: 'Animated.View', createAnimatedComponent: (component: unknown) => component },
+    useSharedValue: box,
+    useAnimatedStyle: () => ({}),
+    useReducedMotion: () => true,
+    Easing: new Proxy({}, { get: () => () => (value: number) => value }),
+  };
+  return new Proxy(known, { get: (target, key) => (key in target ? target[key as string] : chain()) });
+});
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+const mockSelection = jest.fn(() => Promise.resolve());
+jest.mock('@/lib/haptics', () => ({ haptics: { selection: () => mockSelection() } }));
+jest.mock('@/components/ui', () => ({ Icon: 'Icon', PressableScale: 'PressableScale', Skeleton: 'Skeleton', Text: 'Text' }));
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/hooks/use-crest-fleet', () => ({ useBotCrest: () => ({ tone: { from: '#8b7cff', to: '#4a3fb0' } }) }));
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const now = new Date(2026, 11, 23, 15, 0, 0).getTime();
+const at = (hour: number, minute = 0) => new Date(2026, 11, 23, hour, minute).getTime();
+const bot = (id: string, displayName: string): PublicBot => ({ id, displayName, routable: true });
+const BOTS = [bot('writer', 'Writer'), bot('coder', 'Coder'), bot('scout', 'Scout')];
+
+const turn = (turnId: string, botId: string, from: number, to: number, patch: Partial<TurnMeta> = {}): TurnMeta => ({
+  turnId,
+  botId,
+  sessionId: `s-${turnId}`,
+  backendId: 'h',
+  status: 'done',
+  startedAt: from,
+  finishedAt: to,
+  ...patch,
+});
+const marksOf = (turns: TurnMeta[]) => foldDay({ now, turns, runs: [], items: [], routines: [] });
+
+const bar = (id: string, from: number, to: number, live = false): DayMark => ({
+  id,
+  lane: 'bot:writer',
+  shape: 'bar',
+  from,
+  to,
+  live,
+  title: id,
+  kind: 'turn',
+});
+
+describe('drawnBars', () => {
+  // 600 px across ten hours is one pixel a minute.
+  const draw = (marks: DayMark[]) => drawnBars(marks, 600).map((group) => group.marks.map((mark) => mark.id));
+
+  test('neighbouring finished bars under 2 px apart become one', () => {
+    const a = bar('a', at(9), at(9, 10));
+    const b = bar('b', at(9, 11), at(9, 20));
+    const c = bar('c', at(9, 22), at(9, 30));
+    expect(draw([c, a, b])).toEqual([['a', 'b'], ['c']]);
+    expect(drawnBars([a, b], 600)[0]).toMatchObject({ from: at(9), to: at(9, 20), live: false });
+  });
+
+  test('a live bar is never merged, and dots are not bars', () => {
+    const a = bar('a', at(9), at(9, 10));
+    const live = bar('live', at(9, 10), now, true);
+    expect(draw([a, live, { ...bar('dot', at(9), at(9)), shape: 'dot' }])).toEqual([['a'], ['live']]);
+  });
+
+  test('nothing is merged before the track has a width, and 300 turns are not 300 bars', () => {
+    const many = Array.from({ length: 300 }, (_, index) => bar(`m${index}`, at(8) + index * MIN, at(8) + index * MIN + 30_000));
+    expect(drawnBars(many, 0)).toHaveLength(300);
+    expect(drawnBars(many, 600)).toHaveLength(1);
+  });
+});
+
+describe('markCaption', () => {
+  const now2 = at(15);
+  test('says what each mark knows, and never that a dot worked', () => {
+    expect(markCaption(bar('a', at(14, 10), at(14, 14)), 'Writer', now2)).toBe('Writer, 2:10 PM to 2:14 PM');
+    expect(markCaption(bar('a', at(14, 10), now2, true), 'Writer', now2)).toBe('Writer, since 2:10 PM');
+    expect(markCaption({ ...bar('a', at(13, 2), at(13, 2)), shape: 'dot' }, 'Coder', now2)).toBe('Coder, last active 1:02 PM');
+    expect(markCaption({ ...bar('a', at(18), at(18)), shape: 'outline' }, 'Curator', now2)).toBe('Curator, due 6:00 PM');
+  });
+
+  test('a turn that did not end well says so', () => {
+    for (const [status, word] of [['failed', 'failed'], ['cancelled', 'stopped'], ['interrupted', 'interrupted']] as const) {
+      const [mark] = marksOf([turn('t', 'writer', at(14, 10), at(14, 14), { status })]);
+      expect(mark.ended).toBe(status);
+      expect(markCaption(mark, 'Writer', now2)).toBe(`Writer, 2:10 PM to 2:14 PM, ${word}`);
+    }
+    expect(marksOf([turn('t', 'writer', at(14, 10), at(14, 14))])[0].ended).toBeUndefined();
+  });
+});
+
+let renderer: ReactTestRenderer;
+const onOpen = jest.fn();
+type Props = React.ComponentProps<typeof DayTimeline>;
+const props = (patch: Partial<Props> = {}): Props => ({
+  now,
+  marks: [],
+  todayMarks: [],
+  bots: BOTS,
+  defaultBotId: 'writer',
+  backends: [{ id: 'h', label: 'Hermes' }],
+  focused: true,
+  loading: false,
+  journal: 'kept',
+  emptyProven: true,
+  canOpen: () => true,
+  onOpen,
+  ...patch,
+});
+const draw = (patch: Partial<Props> = {}) => {
+  act(() => {
+    renderer = create(createElement(DayTimeline, props(patch)));
+  });
+};
+const texts = () =>
+  renderer.root
+    .findAllByType('Text' as never)
+    .map((node) => [node.props.children].flat().filter((part) => typeof part === 'string' || typeof part === 'number').join(''))
+    .filter(Boolean);
+const lanes = () => renderer.root.findAll((node) => node.props?.accessibilityRole === 'adjustable' && typeof node.type === 'string');
+const lane = (label: string): ReactTestInstance =>
+  renderer.root.find((node) => node.props?.accessibilityRole === 'adjustable' && String(node.props.accessibilityLabel).startsWith(label) && typeof node.props.onPress === 'function');
+const layout = (width: number) =>
+  act(() => {
+    renderer.root.find((node) => node.props?.testID === 'day-track' && typeof node.props.onLayout === 'function').props.onLayout({
+      nativeEvent: { layout: { width } },
+    });
+  });
+// The lane is pressed; the track starts after the face and the gap.
+const tap = (label: string, x: number) => act(async () => lane(label).props.onPress({ nativeEvent: { locationX: 42 + x } }));
+const caption = (label: string) => renderer.root.findAll((node) => node.props?.accessibilityLabel === label).length > 0;
+const x = (time: number, width = 600) => ((time - (now - 8 * HOUR)) / (10 * HOUR)) * width;
+
+afterEach(() => {
+  act(() => renderer?.unmount());
+  jest.clearAllMocks();
+});
+
+describe('DayTimeline', () => {
+  test('lanes only for Bots with a mark, default first, then the roster, then backends', () => {
+    const marks = marksOf([
+      turn('c', 'coder', at(10), at(10, 30)),
+      turn('w', 'writer', at(11), at(11, 30)),
+      { turnId: 'b', backendId: 'h', status: 'done', startedAt: at(12), finishedAt: at(12, 30) },
+    ]);
+    draw({ marks, todayMarks: marks });
+    expect(lanes().map((node) => node.props.accessibilityLabel)).toEqual(['Writer, 1 mark', 'Coder, 1 mark', 'Hermes, 1 mark']);
+    expect(texts()).toContain('1 Bot was quiet');
+    expect(texts()).toContain('90 min today, from this phone');
+    expect(texts()).toContain('Last 8 hours');
+    expect(texts()).toContain('Tap a lane to see what it was.');
+  });
+
+  test('a tap picks the nearest mark, and Open hands it over', async () => {
+    const marks = marksOf([turn('one', 'writer', at(9), at(9, 30)), turn('two', 'writer', at(14, 10), at(14, 14))]);
+    draw({ marks, todayMarks: marks });
+    layout(600);
+    await tap('Writer', x(at(14, 30)));
+    expect(caption('Writer, 2:10 PM to 2:14 PM: Chat')).toBe(true);
+    expect(mockSelection).toHaveBeenCalledTimes(1);
+    act(() => renderer.root.find((node) => node.props?.accessibilityLabel === 'Open' && typeof node.props.onPress === 'function').props.onPress());
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'turn:two' }));
+  });
+
+  test('the same spot again steps through the marks drawn in one bar', async () => {
+    const marks = marksOf([turn('one', 'writer', at(9), at(9, 10)), turn('two', 'writer', at(9, 10), at(9, 20))]);
+    draw({ marks, todayMarks: marks });
+    layout(600);
+    await tap('Writer', x(at(9, 5)));
+    expect(caption('Writer, 9:00 AM to 9:10 AM: Chat')).toBe(true);
+    await tap('Writer', x(at(9, 5)));
+    expect(caption('Writer, 9:10 AM to 9:20 AM: Chat')).toBe(true);
+    await tap('Writer', x(at(9, 5)));
+    expect(caption('Writer, 9:00 AM to 9:10 AM: Chat')).toBe(true);
+  });
+
+  test('a screen reader steps through the marks', () => {
+    const marks = marksOf([turn('one', 'writer', at(9), at(9, 30)), turn('two', 'writer', at(14, 10), at(14, 14))]);
+    draw({ marks, todayMarks: marks });
+    const step = (actionName: string) => act(() => lane('Writer').props.onAccessibilityAction({ nativeEvent: { actionName } }));
+    step('increment');
+    expect(lane('Writer').props.accessibilityValue).toEqual({ text: 'Writer, 9:00 AM to 9:30 AM' });
+    step('increment');
+    expect(lane('Writer').props.accessibilityValue).toEqual({ text: 'Writer, 2:10 PM to 2:14 PM' });
+    step('decrement');
+    expect(lane('Writer').props.accessibilityValue).toEqual({ text: 'Writer, 9:00 AM to 9:30 AM' });
+  });
+
+  test('a mark that cannot be opened has no Open button', async () => {
+    const marks = marksOf([turn('one', 'writer', at(9), at(9, 30))]);
+    draw({ marks, todayMarks: marks, canOpen: () => false });
+    layout(600);
+    await tap('Writer', 0);
+    expect(renderer.root.findAll((node) => node.props?.accessibilityLabel === 'Open')).toHaveLength(0);
+  });
+
+  test('empty, loading and journal lines', () => {
+    draw();
+    expect(texts()).toContain('Nothing in the last 8 hours.');
+    expect(texts()).toContain('3 Bots were quiet');
+    expect(texts()).not.toContain('Tap a lane to see what it was.');
+    act(() => renderer.update(createElement(DayTimeline, props({ emptyProven: false }))));
+    expect(texts()).not.toContain('Nothing in the last 8 hours.');
+    act(() => renderer.update(createElement(DayTimeline, props({ loading: true }))));
+    expect(renderer.root.findAllByType('Skeleton' as never)).toHaveLength(3);
+    act(() => renderer.update(createElement(DayTimeline, props({ journal: 'none' }))));
+    expect(texts()).toContain('This Gate does not record when Bots worked, so chats show as dots.');
+    act(() => renderer.update(createElement(DayTimeline, props({ journal: 'failed' }))));
+    expect(texts()).toContain('Chat times could not be read, so chats show as dots.');
+  });
+});

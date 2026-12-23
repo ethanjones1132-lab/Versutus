@@ -11,10 +11,15 @@ jest.mock('@/components/ui', () => ({
   AppHeader: 'AppHeader',
   PageTitle: 'PageTitle',
   Screen: 'Screen',
-  SegmentedControl: 'SegmentedControl',
+  PressableScale: 'PressableScale',
+  Icon: 'Icon',
   Text: 'Text',
 }));
-jest.mock('@/components/activity/today-section', () => ({ TodaySection: 'TodaySection' }));
+jest.mock('@/components/activity/activity-page', () => ({ ActivityPage: 'ActivityPage' }));
+const mockDayRefresh = jest.fn(async () => undefined);
+jest.mock('@/hooks/use-activity-day', () => ({
+  useActivityDay: () => ({ refresh: mockDayRefresh, refreshRoutines: async () => undefined }),
+}));
 jest.mock('@/components/activity/routines-section', () => ({ RoutinesSection: 'RoutinesSection' }));
 jest.mock('@/components/nav/drawer-menu-button', () => ({ DrawerMenuButton: 'DrawerMenuButton' }));
 jest.mock('@/components/connection-badge', () => ({ PulsingDot: 'PulsingDot' }));
@@ -31,7 +36,7 @@ jest.mock('@/hooks/use-tokens', () => ({
     textTertiary: '#888',
   }),
 }));
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useIsFocused: () => true }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -83,6 +88,7 @@ async function refresh(): Promise<void> {
 
 beforeEach(() => {
   jest.useFakeTimers();
+  mockDayRefresh.mockClear();
   mockRefreshPendingApprovals.mockReset();
   mockRefreshPendingApprovals.mockResolvedValue(undefined);
 });
@@ -97,9 +103,9 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
-test('Activity waits for approvals before reloading the selected Today or Routines view', async () => {
+test('Activity waits for approvals before reloading the day or All routines', async () => {
   await mount();
-  expect(node('TodaySection')?.props.reloadSignal).toBe(0);
+  expect(node('ActivityPage')).toBeDefined();
   expect(node('RoutinesSection')).toBeUndefined();
 
   const pending = deferred();
@@ -109,19 +115,19 @@ test('Activity waits for approvals before reloading the selected Today or Routin
     await Promise.resolve();
   });
   expect(mockRefreshPendingApprovals).toHaveBeenCalledTimes(1);
-  expect(node('TodaySection')?.props.reloadSignal).toBe(0);
+  expect(mockDayRefresh).not.toHaveBeenCalled();
 
   await act(async () => {
     pending.resolve();
     await pending.promise;
     await jest.advanceTimersByTimeAsync(500);
   });
-  expect(node('TodaySection')?.props.reloadSignal).toBe(1);
+  expect(mockDayRefresh).toHaveBeenCalledTimes(1);
 
   await act(async () => {
-    node('SegmentedControl')?.props.onSelect('routines');
+    node('ActivityPage')?.props.onAllRoutines();
   });
-  expect(node('TodaySection')).toBeUndefined();
+  expect(node('ActivityPage')).toBeUndefined();
   expect(node('RoutinesSection')?.props.reloadSignal).toBe(1);
 
   await refresh();

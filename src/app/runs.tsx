@@ -4,6 +4,7 @@ import { FlatList, KeyboardAvoidingView, Platform, RefreshControl, StyleSheet, V
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ComposerKeyboardLift } from '@/components/layout/ComposerKeyboardLift';
+import { RETRY_REFUSED_COPY, RUN_QUEUED_COPY } from '@/lib/activity/summary';
 import { activityKeyboardBehavior } from '@/lib/activity/keyboard-behavior';
 import { partitionRunsByState } from '@/lib/activity/run-partition';
 
@@ -39,9 +40,7 @@ import type { ActivityRun } from '@/lib/gateway/runs';
  * purpose — so without a line here a queued run is indistinguishable from a
  * refusal, and a later flush starts a run the operator never saw start.
  */
-const RUN_QUEUED_COPY = "Not sent — you're offline. It will run when the connection returns.";
 const RETRY_PENDING_COPY = 'Retrying…';
-const RETRY_REFUSED_COPY = 'Retry did not start — see Chat for the verdict.';
 /** A pull that read nothing from the gateway says so instead of ending clean. */
 const REFRESH_UNREAD_COPY = "Couldn't refresh from the gateway — showing what was already here";
 

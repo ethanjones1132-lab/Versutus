@@ -1,378 +1,322 @@
-import React from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+// What the old Today section promised, now kept by use-activity-day and the page.
+import { createElement } from 'react';
+import { AppState, BackHandler, type AppStateStatus } from 'react-native';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
-import { TodaySection } from '@/components/activity/today-section';
-import { sinceMidnightAnchor } from '@/lib/activity/today';
-import type { ApprovalRow } from '@/lib/gateway/approvals';
-import type { ActivityFeed } from '@/lib/gateway/activity-feed';
+import ActivityScreen from '@/app/(tabs)/activity';
+import type { ActivityFeed, ActivityItem, RoutineEntry, RoutineFeed } from '@/lib/gateway/activity-feed';
 import type { ActivityRun } from '@/lib/gateway/runs';
 
-jest.mock('react-native-reanimated', () => ({
-  Easing: {
-    bezier: () => (value: number) => value,
-    elastic: () => (value: number) => value,
-  },
-}));
-
-jest.mock('@/components/ui', () => ({
-  Card: 'Card',
-  Chip: 'Chip',
-  ErrorCard: 'ErrorCard',
-  SectionHeader: 'SectionHeader',
-  Skeleton: 'Skeleton',
-  Text: 'Text',
-}));
-jest.mock('@/components/activity/activity-row', () => {
-  const { createElement } = jest.requireActual<typeof import('react')>('react');
-  return {
-    ActivityRow: (props: Record<string, unknown>) => createElement('ActivityRow', props),
+jest.mock('react-native-reanimated', () => {
+  const chain = (): unknown => {
+    const proxy: unknown = new Proxy(function () {}, {
+      get: (_target, key) => (key === 'then' ? undefined : proxy),
+      apply: () => proxy,
+    });
+    return proxy;
   };
+  const box = (value: unknown) => ({ value, get: () => value, set: () => undefined });
+  const known: Record<string, unknown> = {
+    default: { View: 'Animated.View', createAnimatedComponent: (component: unknown) => component },
+    useSharedValue: box,
+    useAnimatedStyle: () => ({}),
+    useReducedMotion: () => true,
+    Easing: new Proxy({}, { get: () => () => (value: number) => value }),
+  };
+  return new Proxy(known, { get: (target, key) => (key in target ? target[key as string] : chain()) });
 });
-jest.mock('@/components/activity/approval-decision-card', () => ({ ApprovalDecisionCard: 'ApprovalDecisionCard' }));
-jest.mock('@/components/activity/approval-inbox', () => ({ ApprovalInbox: 'ApprovalInbox' }));
-jest.mock('@/components/activity/recent-runs', () => ({ RecentRuns: 'RecentRuns' }));
-jest.mock('@/components/ui/ListRow', () => ({ ListRow: 'ListRow' }));
-jest.mock('@/hooks/use-tokens', () => ({
-  useTokens: () => ({
-    accent: '#a0f',
-    statusConnecting: '#fc0',
-    statusDisconnected: '#f00',
-    statusConnected: '#0f0',
-  }),
-}));
-
-const mockGateway = {
-  activeGateway: { id: 'gw-a', name: 'Alpha', url: 'http://alpha.test:8642' } as
-    | { id: string; name: string; url: string }
-    | undefined,
-  status: 'connected',
-  activityRunsForActiveGateway: [] as ActivityRun[],
-  pendingApprovals: [] as ApprovalRow[],
-  pendingRunApproval: null,
-  resolveRunApproval: () => undefined,
-  listBots: jest.fn(async () => []),
-  activityFeed: {
-    readActivity: jest.fn(),
-    readRoutines: jest.fn(),
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('@/lib/haptics', () => ({ haptics: { selection: () => Promise.resolve() } }));
+jest.mock('@/components/ui', () => {
+  const { createElement: make } = require('react');
+  const known: Record<string, unknown> = {
+    AppHeader: ({ title, leading }: { title: string; leading: unknown }) => make('AppHeader', { title }, leading),
+  };
+  return new Proxy(known, {
+    get: (target, key) => (key in target ? target[key as string] : typeof key === 'string' && key !== '__esModule' ? key : undefined),
+  });
+});
+const mockTabs: { onReselect?: () => void } = {};
+jest.mock('@/components/nav/tab-bar', () => ({
+  TabBar: ({ onReselect }: { onReselect?: () => void }) => {
+    mockTabs.onReselect = onReselect;
+    return null;
   },
-};
+}));
+jest.mock('@/components/nav/drawer-menu-button', () => ({ DrawerMenuButton: 'DrawerMenuButton' }));
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/components/chat/question-card', () => ({ QuestionCard: 'QuestionCard' }));
+jest.mock('@/components/bots/bot-card', () => ({
+  CardLight: 'CardLight',
+  WorkingLine: 'WorkingLine',
+  CARD_GROUND: '#131317',
+  CARD_RADIUS: 26,
+  glow: () => ({}),
+}));
+jest.mock('@/components/activity/routines-section', () => ({ RoutinesSection: 'RoutinesSection' }));
+jest.mock('@/components/activity/approval-decision-card', () => ({ ApprovalDecisionCard: 'ApprovalDecisionCard' }));
+jest.mock('@/lib/motion/ambient-parallax', () => ({
+  useAmbientParallaxScroll: () => ({ parallaxY: 0, onScroll: () => undefined }),
+}));
+jest.mock('@/lib/motion/screen-edges', () => ({ screenEdgesFor: () => [] }));
+jest.mock('@/lib/motion/tab-insets', () => ({ tabContentPaddingBottom: () => 0 }));
+jest.mock('@/hooks/use-crest-fleet', () => ({ useBotCrest: () => ({ tone: { from: '#8b7cff', to: '#4a3fb0' } }) }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }), useIsFocused: () => true }));
 
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const now = new Date(2026, 11, 23, 15, 0, 0).getTime();
+const at = (hour: number, minute = 0) => new Date(2026, 11, 23, hour, minute).getTime();
+const iso = (time: number) => new Date(time).toISOString();
+
+const mockBots = [
+  { id: 'writer', displayName: 'Writer', routable: true },
+  { id: 'coder', displayName: 'Coder', routable: true },
+];
+jest.mock('@/context/bot-roster-provider', () => ({
+  useBotRoster: () => ({ bots: mockBots }),
+  useBotRosterIfAny: () => ({ bots: mockBots }),
+}));
+jest.mock('@/lib/gateway/bot-home-store', () => ({ useBotHome: () => ({ defaultId: 'writer' }) }));
+
+const mockGateway: Record<string, any> = {};
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
 
-function feed(since: string, title: string, backendId = 'backend-a'): ActivityFeed {
-  return {
-    since,
-    generatedAt: '2026-11-10T12:00:00.000Z',
-    backends: [{ id: backendId, label: backendId, status: 'complete' }],
-    items: [{
-      id: `${backendId}:session:1`,
-      backendId,
-      kind: 'session',
-      sessionId: 's-1',
-      startedAt: '2026-11-10T10:00:00.000Z',
-      status: 'complete',
-      title,
-      metrics: {},
-    }],
-  };
-}
-
-function deferredFeed(): { promise: Promise<ActivityFeed>; resolve: (value: ActivityFeed) => void } {
-  let resolve!: (value: ActivityFeed) => void;
-  const promise = new Promise<ActivityFeed>((settle) => { resolve = settle; });
-  return { promise, resolve };
-}
-
-function emptyFeed(since: string): ActivityFeed {
-  return { since, generatedAt: '2026-11-10T12:00:00.000Z', backends: [], items: [] };
-}
-
-let renderer: ReactTestRenderer | null = null;
-
-function mount(): void {
-  act(() => {
-    renderer = create(<TodaySection reloadSignal={0} onOpenRun={() => undefined} onOpenSession={() => undefined} />);
-  });
-}
-
-async function flush(ms = 1): Promise<void> {
-  await act(async () => {
+const coverage = [{ id: 'h', label: 'Hermes', status: 'complete' as const }];
+const activity = (items: ActivityItem[] = [], patch: Partial<ActivityFeed> = {}): ActivityFeed => ({
+  since: iso(at(0)),
+  generatedAt: iso(now),
+  backends: coverage,
+  items,
+  ...patch,
+});
+const routines = (list: RoutineEntry[] = [], backends = coverage): RoutineFeed => ({
+  generatedAt: iso(now),
+  backends,
+  routines: list,
+});
+const session = (id: string, patch: Partial<ActivityItem> = {}): ActivityItem => ({
+  id: `h:session:${id}`,
+  backendId: 'h',
+  botId: 'writer',
+  kind: 'session',
+  sessionId: id,
+  startedAt: iso(at(9)),
+  lastActiveAt: iso(at(13)),
+  status: 'active',
+  title: `Thread ${id}`,
+  metrics: {},
+  ...patch,
+});
+const run = (patch: Partial<ActivityRun> = {}): ActivityRun => ({
+  id: 'r1',
+  prompt: 'Draft the reply',
+  status: 'complete',
+  startedAt: at(14, 10),
+  finishedAt: at(14, 14),
+  events: [],
+  botId: 'writer',
+  ...patch,
+});
+let renderer: ReactTestRenderer | undefined;
+const element = () => createElement(ActivityScreen);
+const flush = (ms = 1) =>
+  act(async () => {
     await jest.advanceTimersByTimeAsync(ms);
   });
-}
-
-function rowTitles(): string[] {
-  if (!renderer) return [];
-  return renderer.root
-    .findAllByType('ActivityRow' as never)
-    .map((node) => (node.props as { item: { title: string } }).item.title);
-}
-
-function visibleText(): string[] {
-  if (!renderer) return [];
-  return renderer.root.findAllByType('Text' as never).flatMap((node) => {
-    const value = (node.props as { children?: unknown }).children;
-    return typeof value === 'string' ? [value] : [];
+async function draw() {
+  await act(async () => {
+    renderer = create(element());
   });
+  await flush();
 }
+const redraw = async () => {
+  await act(async () => renderer!.update(element()));
+  await flush();
+};
+const root = () => renderer!.root;
+const textOf = (node: ReactTestInstance) =>
+  [node.props.children].flat().filter((part) => typeof part === 'string' || typeof part === 'number').join('');
+const texts = () => root().findAllByType('Text' as never).map(textOf).filter(Boolean);
+const labelled = (label: string | RegExp) =>
+  root().findAll(
+    (node) =>
+      typeof node.props?.onPress === 'function' &&
+      (typeof label === 'string' ? node.props.accessibilityLabel === label : label.test(String(node.props.accessibilityLabel))),
+  )[0];
+const press = async (label: string | RegExp) => {
+  const node = labelled(label);
+  if (!node) throw new Error(`nothing to press called "${label}"`);
+  await act(async () => {
+    await node.props.onPress({ nativeEvent: {} });
+  });
+  await flush();
+};
+const rows = (testID: string) => root().findAll((node) => node.props?.testID === testID && typeof node.type === 'string');
+const titles = (testID: string) => rows(testID).map((row) => textOf(row.findAllByType('Text' as never)[0]));
 
-function sectionTitles(): string[] {
-  if (!renderer) return [];
-  return renderer.root
-    .findAllByType('SectionHeader' as never)
-    .map((node) => (node.props as { title: string }).title);
-}
+let backHandlers: ((...args: any[]) => unknown)[] = [];
 
 beforeEach(() => {
   jest.useFakeTimers();
-  mockGateway.activeGateway = { id: 'gw-a', name: 'Alpha', url: 'http://alpha.test:8642' };
-  mockGateway.status = 'connected';
-  mockGateway.activityRunsForActiveGateway = [];
-  mockGateway.pendingApprovals = [];
-  mockGateway.listBots.mockClear();
-  mockGateway.activityFeed.readActivity.mockReset();
+  jest.setSystemTime(now);
+  jest.clearAllMocks();
+  backHandlers = [];
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, handler) => {
+    backHandlers.push(handler);
+    return { remove: () => (backHandlers = backHandlers.filter((one) => one !== handler)) };
+  });
+  Object.assign(mockGateway, {
+    activeGateway: { id: 'gw-a', name: 'Alpha' },
+    status: 'connected',
+    activityRunsForActiveGateway: [],
+    pendingApprovals: [],
+    pendingApprovalsState: 'ready',
+    pendingApprovalsError: null,
+    approvalBusy: null,
+    pendingQuestions: [],
+    pendingRunApproval: null,
+    selectedBotId: undefined,
+    resolveRunApproval: jest.fn(),
+    refreshPendingApprovals: jest.fn(async () => undefined),
+    decideApproval: jest.fn(async () => undefined),
+    requestRunFocus: jest.fn(),
+    selectSession: jest.fn(),
+    stopActivityRun: jest.fn(),
+    openBot: jest.fn(async () => true),
+    sendChatInput: jest.fn(async () => 'complete'),
+    botJobs: { pause: jest.fn(async () => undefined) },
+    activityFeed: {
+      readActivity: jest.fn(async () => activity()),
+      readRoutines: jest.fn(async () => routines()),
+      readTurns: jest.fn(async () => []),
+    },
+  });
 });
 
 afterEach(() => {
   act(() => renderer?.unmount());
-  renderer = null;
+  renderer = undefined;
   jest.restoreAllMocks();
   jest.clearAllTimers();
   jest.useRealTimers();
 });
 
-describe("Today's read belongs to the Gate on screen", () => {
+const read = () => mockGateway.activityFeed.readActivity as jest.Mock;
+const sinceOf = (call: number) => read().mock.calls[call][0].since;
+const appState = () => {
+  const listeners: ((state: AppStateStatus) => void)[] = [];
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, listener: (state: AppStateStatus) => void) => {
+    listeners.push(listener);
+    return { remove: () => undefined };
+  }) as unknown as typeof AppState.addEventListener);
+  return () => listeners.forEach((listener) => listener('active'));
+};
+
+describe("the day's read belongs to the Gate on screen", () => {
   test('a switch does not show the previous Gate feed and starts its own read', async () => {
-    const fromA = deferredFeed();
-    mockGateway.activityFeed.readActivity
-      .mockReturnValueOnce(fromA.promise)
-      .mockResolvedValueOnce(feed('2026-11-10T00:00:00.000Z', 'B thread', 'backend-b'));
+    let answerA: (feed: ActivityFeed) => void = () => {};
+    read()
+      .mockReturnValueOnce(new Promise((resolve) => (answerA = resolve)))
+      .mockResolvedValueOnce(activity([session('b', { title: 'B thread' })]));
+    await draw();
+    expect(read()).toHaveBeenCalledTimes(1);
 
-    mount();
-    await flush();
-    expect(mockGateway.activityFeed.readActivity).toHaveBeenCalledTimes(1);
-
-    mockGateway.activeGateway = { id: 'gw-b', name: 'Beta', url: 'http://beta.test:8642' };
-    act(() => {
-      renderer!.update(
-        <TodaySection reloadSignal={0} onOpenRun={() => undefined} onOpenSession={() => undefined} />,
-      );
-    });
+    mockGateway.activeGateway = { id: 'gw-b', name: 'Beta' };
+    await redraw();
     // The B read must be a new request, not the A one still open.
-    await flush();
-    expect(mockGateway.activityFeed.readActivity).toHaveBeenCalledTimes(2);
-    expect(rowTitles()).toEqual(['B thread']);
+    expect(read()).toHaveBeenCalledTimes(2);
+    expect(titles('earlier-row')).toEqual(['B thread']);
 
-    // The deferred A answer lands after the switch. It must neither paint
-    // under B nor count as the answer to B's read.
-    act(() => {
-      fromA.resolve(feed('2026-11-10T00:00:00.000Z', 'A thread', 'backend-a'));
-    });
+    await act(async () => answerA(activity([session('a', { title: 'A thread' })])));
     await flush();
-    expect(rowTitles()).toEqual(['B thread']);
+    expect(titles('earlier-row')).toEqual(['B thread']);
   });
 });
 
-describe('Today re-reads when the day or the foreground changes', () => {
-  test('crossing local midnight reads again with the new day boundary', async () => {
+describe('the day re-reads when the day or the foreground changes', () => {
+  test('crossing local midnight reads again with the new boundary', async () => {
     jest.setSystemTime(new Date(2026, 10, 10, 23, 59, 50));
-    mockGateway.activityFeed.readActivity.mockImplementation(async ({ since }: { since: string }) => emptyFeed(since));
+    await draw();
+    expect(sinceOf(0)).toBe(new Date(2026, 10, 10).toISOString());
 
-    mount();
-    await flush();
-    expect(mockGateway.activityFeed.readActivity.mock.calls[0][0].since).toBe(
-      new Date(2026, 10, 10).toISOString(),
-    );
-
-    // 20s later the local day has rolled over; the one midnight timer fires.
     await flush(20_000);
-    // The new boundary re-renders, and the read it schedules runs on the next tick.
     await flush();
-    const last = mockGateway.activityFeed.readActivity.mock.calls.at(-1)?.[0] as { since: string };
-    expect(mockGateway.activityFeed.readActivity).toHaveBeenCalledTimes(2);
-    expect(last.since).toBe(new Date(2026, 10, 11).toISOString());
+    expect(read()).toHaveBeenCalledTimes(2);
+    // Eight hours back still reaches into yesterday afternoon.
+    expect(sinceOf(1)).toBe(new Date(2026, 10, 10, 16).toISOString());
   });
 
   test('returning to the foreground reads again with the new day boundary', async () => {
-    const listeners: ((state: AppStateStatus) => void)[] = [];
-    jest.spyOn(AppState, 'addEventListener').mockImplementation(((
-      _type: string,
-      listener: (state: AppStateStatus) => void,
-    ) => {
-      listeners.push(listener);
-      return { remove: () => undefined };
-    }) as unknown as typeof AppState.addEventListener);
-
+    const resume = appState();
     jest.setSystemTime(new Date(2026, 10, 10, 12));
-    mockGateway.activityFeed.readActivity.mockImplementation(async ({ since }: { since: string }) => emptyFeed(since));
-
-    mount();
-    await flush();
-    expect(mockGateway.activityFeed.readActivity.mock.calls[0][0].since).toBe(
-      new Date(2026, 10, 10).toISOString(),
-    );
+    await draw();
+    expect(sinceOf(0)).toBe(new Date(2026, 10, 10).toISOString());
 
     jest.setSystemTime(new Date(2026, 10, 11, 9));
-    act(() => {
-      for (const listener of listeners) listener('active');
-    });
+    await act(async () => resume());
     await flush();
-
-    const last = mockGateway.activityFeed.readActivity.mock.calls.at(-1)?.[0] as { since: string };
-    expect(mockGateway.activityFeed.readActivity).toHaveBeenCalledTimes(2);
-    expect(last.since).toBe(new Date(2026, 10, 11).toISOString());
+    expect(read()).toHaveBeenCalledTimes(2);
+    expect(sinceOf(1)).toBe(new Date(2026, 10, 11).toISOString());
   });
 
-  test('a same-day foreground return still refreshes without inventing a new boundary', async () => {
-    const listeners: ((state: AppStateStatus) => void)[] = [];
-    jest.spyOn(AppState, 'addEventListener').mockImplementation(((
-      _type: string,
-      listener: (state: AppStateStatus) => void,
-    ) => {
-      listeners.push(listener);
-      return { remove: () => undefined };
-    }) as unknown as typeof AppState.addEventListener);
-
+  test('a same-day foreground return refreshes without inventing a new boundary', async () => {
+    const resume = appState();
     jest.setSystemTime(new Date(2026, 10, 10, 12));
-    mockGateway.activityFeed.readActivity.mockImplementation(async ({ since }: { since: string }) => emptyFeed(since));
-
-    mount();
+    await draw();
+    await act(async () => resume());
     await flush();
-    expect(mockGateway.activityFeed.readActivity).toHaveBeenCalledTimes(1);
-
-    act(() => {
-      for (const listener of listeners) listener('active');
-    });
-    await flush();
-
-    expect(mockGateway.activityFeed.readActivity).toHaveBeenCalledTimes(2);
-    expect(mockGateway.activityFeed.readActivity.mock.calls[1][0].since).toBe(
-      new Date(2026, 10, 10).toISOString(),
-    );
+    expect(read()).toHaveBeenCalledTimes(2);
+    expect(sinceOf(1)).toBe(new Date(2026, 10, 10).toISOString());
   });
 });
 
-describe('Today keeps its empty and stale copy honest', () => {
+describe('the page keeps its empty and stale copy honest', () => {
   test('does not call a failed backend an empty day', async () => {
-    mockGateway.activityFeed.readActivity.mockResolvedValue({
-      since: new Date(2026, 10, 14).toISOString(),
-      generatedAt: '2026-11-14T12:00:00.000Z',
-      backends: [{ id: 'hermes', label: 'Hermes', status: 'failed', error: 'read timed out' }],
-      items: [],
-    } satisfies ActivityFeed);
-
-    mount();
-    await flush();
-
-    expect(visibleText()).not.toContain('Nothing since midnight.');
-    expect(visibleText().some((line) => line.startsWith('Since midnight ·'))).toBe(false);
-    expect(visibleText()).toContain("Hermes: This backend's activity could not be read");
+    read().mockResolvedValue(activity([], { backends: [{ id: 'hermes', label: 'Hermes', status: 'failed' }] }));
+    await draw();
+    expect(texts()).not.toContain('Nothing in the last 8 hours.');
+    expect(texts()).toContain("Hermes: This backend's activity could not be read");
   });
 
-  test('renders the count and stale-read separators as real Unicode punctuation', async () => {
+  test('a failed re-read keeps the rows, says so, and dates them when offline', async () => {
     jest.setSystemTime(new Date(2026, 10, 14, 12));
-    const since = new Date(2026, 10, 14).toISOString();
-    mockGateway.activityFeed.readActivity
-      .mockResolvedValueOnce(feed(since, 'A session'))
+    const resume = appState();
+    read()
+      .mockResolvedValueOnce(activity([session('a')], { generatedAt: '2026-11-13T12:00:00.000Z' }))
       .mockRejectedValueOnce(new Error('gateway read timed out'));
-
-    mount();
+    await draw();
+    await act(async () => resume());
     await flush();
-    expect(visibleText()).toContain('0 runs · 1 session');
-    expect(visibleText()).toContain(sinceMidnightAnchor(since));
-
-    act(() => {
-      renderer!.update(
-        <TodaySection reloadSignal={1} onOpenRun={() => undefined} onOpenSession={() => undefined} />,
-      );
-    });
-    await flush();
-    expect(visibleText()).toContain('Could not refresh — showing the last read.');
+    expect(titles('earlier-row')).toEqual(['Thread a']);
+    expect(texts()).toContain('Could not refresh — showing the last read.');
 
     mockGateway.status = 'disconnected';
-    act(() => {
-      renderer!.update(
-        <TodaySection reloadSignal={1} onOpenRun={() => undefined} onOpenSession={() => undefined} />,
-      );
-    });
-    await flush();
-    expect(visibleText().some((line) => line.includes(' · Older than today'))).toBe(true);
+    await redraw();
+    expect(texts().some((line) => line.startsWith('Last updated ') && line.endsWith(' · Older than today'))).toBe(true);
   });
 });
 
-describe('Today says which day, and which scope, its rows belong to', () => {
-  test('a failed post-midnight re-read keeps the anchor on the day its rows were read', async () => {
-    jest.setSystemTime(new Date(2026, 10, 10, 23, 59, 50));
-    const yesterday = new Date(2026, 10, 10).toISOString();
-    mockGateway.activityFeed.readActivity
-      .mockResolvedValueOnce(feed(yesterday, 'A session'))
-      .mockRejectedValueOnce(new Error('gateway read timed out'));
-
-    mount();
-    await flush();
-    expect(visibleText()).toContain(sinceMidnightAnchor(yesterday));
-
-    // The day rolls over and the re-read fails, so the previous feed stays on
-    // screen: its anchor must stay on that feed's boundary, not today's.
-    await flush(20_000);
-    await flush();
-    expect(mockGateway.activityFeed.readActivity).toHaveBeenCalledTimes(2);
-    expect(visibleText()).toContain(sinceMidnightAnchor(yesterday));
-    expect(visibleText()).not.toContain(sinceMidnightAnchor(new Date(2026, 10, 11).toISOString()));
-  });
-
-  test('a selected chip says the live runs and the need-you count cover every backend', async () => {
-    jest.setSystemTime(new Date(2026, 10, 10, 12));
-    const since = new Date(2026, 10, 10).toISOString();
-    const session = (backendId: string, title: string) => ({
-      id: `${backendId}:session:1`,
-      backendId,
-      kind: 'session' as const,
-      sessionId: `${backendId}-s-1`,
-      startedAt: '2026-11-10T10:00:00.000Z',
-      status: 'complete' as const,
-      title,
-      metrics: {},
-    });
-    mockGateway.activityFeed.readActivity.mockResolvedValue({
-      since,
-      generatedAt: '2026-11-10T12:00:00.000Z',
-      backends: [
-        { id: 'backend-a', label: 'Alpha', status: 'complete' },
-        { id: 'backend-b', label: 'Beta', status: 'complete' },
-      ],
-      items: [session('backend-a', 'A session'), session('backend-b', 'B session')],
-    } satisfies ActivityFeed);
-    mockGateway.activityRunsForActiveGateway = [{
-      id: 'run-1',
-      prompt: 'Still going',
-      status: 'running',
-      startedAt: new Date(2026, 10, 10, 11).getTime(),
-      events: [],
-    }];
+describe('a backend chip narrows only what it sits above', () => {
+  test('work in progress and what waits stay whole', async () => {
+    const items = Array.from({ length: 8 }, (_, index) => session(`s${index}`, { backendId: index < 4 ? 'h' : 'o' }));
+    read().mockResolvedValue(activity(items, { backends: [...coverage, { id: 'o', label: 'OpenCode', status: 'complete' }] }));
+    mockGateway.activityRunsForActiveGateway = [run({ status: 'running', finishedAt: undefined })];
     mockGateway.pendingApprovals = [
       { approvalId: 'ap-1', cls: 'read' },
       { approvalId: 'ap-2', cls: 'workspace_write' },
     ];
+    await draw();
+    await press('Show more');
+    const chip = root().findAllByType('Chip' as never).find((node) => node.props.label === 'OpenCode')!;
+    await act(async () => chip.props.onPress());
 
-    mount();
-    await flush();
-    // Unfiltered, the copy makes no claim about scope.
-    expect(rowTitles()).toEqual(['A session', 'B session']);
-    expect(visibleText()).not.toContain('Covers every backend, not just this one.');
-
-    const chip = renderer!.root
-      .findAllByType('Chip' as never)
-      .find((node) => (node.props as { label?: string }).label === 'Alpha');
-    expect(chip).toBeDefined();
-    act(() => { (chip!.props as { onPress: () => void }).onPress(); });
-    await flush();
-
-    // Feed rows obey the chip; the live runs and the count cannot, and say so.
-    expect(rowTitles()).toEqual(['A session']);
-    expect(sectionTitles()).toContain('In progress');
-    expect(visibleText()).toContain('Covers every backend, not just this one.');
-    expect(visibleText().some((line) => line.includes('2 need you on every backend'))).toBe(true);
+    expect(titles('earlier-row')).toHaveLength(4);
+    expect(texts()).toContain('2 waiting on you, 1 working');
+    expect(texts()).toContain('Working now');
   });
 });

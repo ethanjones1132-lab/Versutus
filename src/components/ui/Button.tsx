@@ -14,6 +14,7 @@ export function Button({
   size = 'md',
   disabled: isDisabled,
   style,
+  colors,
   accessibilityHint,
   expanded,
   busy,
@@ -51,6 +52,7 @@ export function Button({
           opacity: isDisabled ? 0.5 : 1,
         },
         variant === 'primary' && styles.primary,
+        colors && { backgroundColor: colors.fill, borderColor: colors.fill, boxShadow: 'none' },
         style,
       ]}>
       <Text
@@ -61,7 +63,7 @@ export function Button({
         // scaling made labels wrap out of their container and collide with
         // adjacent controls.
         maxFontSizeMultiplier={1.3}
-        style={[styles.label, variant === 'primary' && styles.primaryLabel]}>
+        style={[styles.label, variant === 'primary' && styles.primaryLabel, colors && { color: colors.ink }]}>
         {label}
       </Text>
     </PressableScale>

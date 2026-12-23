@@ -27,6 +27,8 @@ export type DayMark = {
   routineId?: string;
   botId?: string;
   backendId?: string;
+  /** How a finished chat turn ended, when it did not end well. */
+  ended?: 'failed' | 'cancelled' | 'interrupted';
 };
 
 /** A conversation last active this soon after one of its bars is that same work. */
@@ -35,7 +37,7 @@ const LIVE_ITEM_STATES = ['starting', 'running', 'active', 'in_progress', 'waiti
 
 type Owner = { botId?: string | null; backendId?: string | null };
 type Work = Owner &
-  Pick<DayMark, 'id' | 'kind' | 'title' | 'runId'> & {
+  Pick<DayMark, 'id' | 'kind' | 'title' | 'runId' | 'ended'> & {
     sessionId?: string;
     start: number;
     end?: number;
@@ -73,7 +75,7 @@ export function foldDay(input: {
   const marks = new Map<string, DayMark>();
 
   // The PC's clock can run ahead, so work is never drawn past now.
-  const addWork = ({ start, end, live, botId, backendId, sessionId, ...rest }: Work) => {
+  const addWork = ({ start, end, live, botId, backendId, sessionId, ended, ...rest }: Work) => {
     if (!Number.isFinite(start)) return;
     const until = live ? now : end !== undefined && Number.isFinite(end) && end >= start ? end : undefined;
     if ((until ?? start) < first || start > last) return;
@@ -82,6 +84,7 @@ export function foldDay(input: {
       ...rest,
       ...owned({ botId, backendId }),
       ...(sessionId ? { sessionId } : {}),
+      ...(ended ? { ended } : {}),
       shape: until === undefined ? 'dot' : 'bar',
       from,
       to: until === undefined ? from : Math.max(Math.min(until, now), from),
@@ -102,6 +105,10 @@ export function foldDay(input: {
       start: turn.startedAt ?? NaN,
       end: turn.finishedAt ?? (turn.status === 'interrupted' ? turn.updatedAt : undefined),
       live: running,
+      ended:
+        turn.status === 'failed' || turn.status === 'cancelled' || turn.status === 'interrupted'
+          ? turn.status
+          : undefined,
     });
   }
 
@@ -207,4 +214,42 @@ export function markPlace(mark: DayMark, now: number): { left: number; width: nu
   const place = (at: number) => Math.min(100, Math.max(0, ((at - (now - DAY_WINDOW.backMs)) / span) * 100));
   const left = place(mark.from);
   return { left, width: mark.shape === 'bar' ? place(mark.to) - left : 0 };
+}
+
+/** Finished bars closer than this on screen are drawn as one. */
+const MERGE_PX = 2;
+
+export type DrawnBar = { from: number; to: number; live: boolean; marks: DayMark[] };
+
+/** One lane's bars as they are drawn. Picking still works on the marks inside. */
+export function drawnBars(marks: DayMark[], trackWidth: number): DrawnBar[] {
+  const perMs = trackWidth / (DAY_WINDOW.backMs + DAY_WINDOW.aheadMs);
+  const drawn: DrawnBar[] = [];
+  const bars = marks.filter((mark) => mark.shape === 'bar').sort((a, b) => a.from - b.from);
+  for (const mark of bars) {
+    const last = drawn[drawn.length - 1];
+    if (trackWidth > 0 && last && !last.live && !mark.live && (mark.from - last.to) * perMs < MERGE_PX) {
+      last.to = Math.max(last.to, mark.to);
+      last.marks.push(mark);
+    } else drawn.push({ from: mark.from, to: mark.to, live: mark.live, marks: [mark] });
+  }
+  return drawn;
+}
+
+/** The time of day, with one plain space on every runtime. */
+export function clockTime(at: number): string {
+  return new Date(at)
+    .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    .replace(/[\u00a0\u202f]/g, ' ');
+}
+
+const ENDED_WORD = { failed: 'failed', cancelled: 'stopped', interrupted: 'interrupted' } as const;
+
+/** What a mark is known to be. A dot is only "last active", never work. */
+export function markCaption(mark: DayMark, name: string, now: number): string {
+  if (mark.shape === 'dot') return `${name}, last active ${clockTime(mark.from)}`;
+  if (mark.shape === 'outline') return `${name}, due ${clockTime(mark.from)}`;
+  if (mark.live) return `${name}, since ${clockTime(mark.from)}`;
+  const span = `${name}, ${clockTime(mark.from)} to ${clockTime(Math.min(mark.to, now))}`;
+  return mark.ended ? `${span}, ${ENDED_WORD[mark.ended]}` : span;
 }

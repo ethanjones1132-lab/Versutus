@@ -28,6 +28,7 @@ jest.mock('@/components/ui', () => ({
 }));
 
 jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/components/bots/bot-card', () => ({ CardLight: 'CardLight', WorkingLine: 'WorkingLine', CARD_GROUND: '#131317', CARD_RADIUS: 26 }));
 
 jest.mock('react-native-svg', () => ({
   __esModule: true,

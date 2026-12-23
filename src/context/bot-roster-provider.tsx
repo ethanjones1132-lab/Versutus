@@ -60,6 +60,11 @@ export function useBotRoster(): BotRoster {
   return roster;
 }
 
+/** For a card that only wants names, wherever it is mounted. */
+export function useBotRosterIfAny(): BotRoster | null {
+  return useContext(BotRosterContext);
+}
+
 export function BotRosterProvider({ children }: { children?: ReactNode }) {
   const { activeGateway, status, listBots, botGroups } = useGateway();
   const [rosterRows, setRosterRows] = useState<RosterRow[]>([{ kind: 'configurable' }]);

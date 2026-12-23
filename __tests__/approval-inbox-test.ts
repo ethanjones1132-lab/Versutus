@@ -36,6 +36,7 @@ jest.mock('@/components/ui', () => ({
 }));
 
 jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/components/bots/bot-card', () => ({ CardLight: 'CardLight', WorkingLine: 'WorkingLine', CARD_GROUND: '#131317', CARD_RADIUS: 26 }));
 jest.mock('@/components/chat/question-card', () => ({ QuestionCard: 'QuestionCard' }));
 jest.mock('@/components/ui/ListRow', () => ({ ListRow: 'ListRow' }));
 jest.mock('react-native-svg', () => ({
@@ -175,9 +176,9 @@ describe('copy', () => {
 describe('Activity mounts the inbox', () => {
   it('renders ApprovalInbox and refreshes it on pull', () => {
     const activity = readSource(['src', 'app', '(tabs)', 'activity.tsx']);
-    const today = readSource(['src', 'components', 'activity', 'today-section.tsx']);
-    expect(today).toContain("import { ApprovalInbox } from '@/components/activity/approval-inbox'");
-    expect(today).toContain('<ApprovalInbox');
+    const page = readSource(['src', 'components', 'activity', 'activity-page.tsx']);
+    expect(page).toContain("import { ApprovalInbox } from '@/components/activity/approval-inbox'");
+    expect(page).toContain('<ApprovalInbox');
     expect(activity).toContain('refreshPendingApprovals');
   });
 
@@ -210,43 +211,31 @@ describe('Approvals card tells loading, failed, and empty apart', () => {
     expect(src).toContain('setPendingApprovalsError(');
   });
 
-  test('while the read is in flight the card shows a Skeleton, never the empty caption', () => {
+  test('while the read is in flight the card shows a Skeleton', () => {
     const src = readInbox();
     const loadingAt = src.indexOf("pendingApprovalsState === 'loading'");
-    const skeletonAt = src.indexOf('<Skeleton');
-    const readyAt = src.indexOf("pendingApprovalsState === 'ready'");
-    const emptyAt = src.indexOf('No approvals are waiting.');
     expect(loadingAt).toBeGreaterThanOrEqual(0);
-    expect(skeletonAt).toBeGreaterThan(loadingAt);
-    expect(readyAt).toBeGreaterThan(loadingAt);
-    // The empty caption is only reachable from the ready branch.
-    expect(emptyAt).toBeGreaterThan(readyAt);
+    expect(src.indexOf('<Skeleton')).toBeGreaterThan(loadingAt);
   });
 
-  test('a failed read renders an ErrorCard with a retry, not the empty caption', () => {
+  test('a failed read renders an ErrorCard with a retry', () => {
     const src = readInbox();
-    const failedAt = src.indexOf("pendingApprovalsState === 'failed'");
+    const failedAt = src.indexOf("{pendingApprovalsState === 'failed'");
     expect(failedAt).toBeGreaterThanOrEqual(0);
-    const errorCardAt = src.indexOf('<ErrorCard', failedAt);
-    expect(errorCardAt).toBeGreaterThan(failedAt);
+    expect(src.indexOf('<ErrorCard', failedAt)).toBeGreaterThan(failedAt);
     expect(src.slice(failedAt)).toMatch(/onRetry=\{[\s\S]*refreshPendingApprovals/);
-    const readyAt = src.indexOf("pendingApprovalsState === 'ready'");
-    expect(readyAt).toBeGreaterThan(failedAt);
-    const emptyAt = src.indexOf('No approvals are waiting.');
-    expect(emptyAt).toBeGreaterThan(readyAt);
   });
 
-  test('the ready branch keeps the empty caption, the batch controls, and the rows', () => {
+  test('the rows keep the batch controls, and the page never claims nothing is waiting', () => {
     const src = readInbox();
-    // Fail-closed batch filter still feeds the branch (derived at the top).
+    // Fail-closed batch filter still feeds the block (derived at the top).
     expect(src).toContain('batchApprovableRows(pendingApprovals)');
-    const readyAt = src.indexOf("pendingApprovalsState === 'ready'");
-    expect(readyAt).toBeGreaterThanOrEqual(0);
-    const readyBody = src.slice(readyAt);
-    expect(readyBody).toContain('No approvals are waiting.');
-    expect(readyBody).toContain('approvable.length > 0');
-    expect(readyBody).toContain('Deny all');
-    expect(readyBody).toContain('approvalBusy === row.approvalId');
+    expect(src).toContain('approvable.length > 0');
+    expect(src).toContain('Deny all');
+    expect(src).toContain('approvalBusy === row.approvalId');
+    // The summary line says when nothing waits, and only from the page.
+    expect(src).not.toContain('No approvals are waiting.');
+    expect(src).not.toContain('Connect to a gateway to check approvals.');
   });
 });
 
@@ -395,5 +384,11 @@ describe('ApprovalInbox shows pending questions', () => {
         && (node.props as { children?: unknown }).children === 'No approvals are waiting.',
     );
     expect(emptyCaption).toHaveLength(0);
+  });
+
+  it.each(['ready', 'unavailable'] as const)('renders nothing when nothing waits and the read is %s', async (read) => {
+    mockInboxState.pendingApprovalsState = read;
+    const tree = await renderInbox();
+    expect(tree.toJSON()).toBeNull();
   });
 });

@@ -10,10 +10,15 @@ jest.mock('@/components/ui', () => ({
   AppHeader: 'AppHeader',
   PageTitle: 'PageTitle',
   Screen: 'Screen',
-  SegmentedControl: 'SegmentedControl',
+  PressableScale: 'PressableScale',
+  Icon: 'Icon',
   Text: 'Text',
 }));
-jest.mock('@/components/activity/today-section', () => ({ TodaySection: 'TodaySection' }));
+jest.mock('@/components/activity/activity-page', () => ({ ActivityPage: 'ActivityPage' }));
+const mockDayRefresh = jest.fn(async () => undefined);
+jest.mock('@/hooks/use-activity-day', () => ({
+  useActivityDay: () => ({ refresh: mockDayRefresh, refreshRoutines: async () => undefined }),
+}));
 jest.mock('@/components/activity/routines-section', () => ({ RoutinesSection: 'RoutinesSection' }));
 jest.mock('@/components/nav/drawer-menu-button', () => ({ DrawerMenuButton: 'DrawerMenuButton' }));
 jest.mock('@/components/connection-badge', () => ({ PulsingDot: 'PulsingDot' }));
@@ -30,7 +35,7 @@ jest.mock('@/hooks/use-tokens', () => ({
     textTertiary: '#888',
   }),
 }));
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useIsFocused: () => true }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -121,21 +126,16 @@ test('a failed approvals refresh is named honestly and its Retry repeats the ref
   expect(refreshError()).toBeUndefined();
 });
 
-test('Activity contains Today and Routines without the retired legacy sections', async () => {
+test('Activity contains its page and All routines without the retired legacy sections', async () => {
   await mount();
 
-  expect(first('TodaySection')).toBeDefined();
+  expect(first('ActivityPage')).toBeDefined();
   expect(first('RoutinesSection')).toBeUndefined();
-  const segmented = first('SegmentedControl');
-  expect(segmented?.props.options).toEqual([
-    { key: 'today', label: 'Today' },
-    { key: 'routines', label: 'Routines' },
-  ]);
   for (const legacy of ['AgentTargets', 'ActivityGlance', 'CronSection', 'SpendEntryRow', 'ScorecardsSection']) {
     expect(renderer?.root.findAllByType(legacy as ElementType)).toHaveLength(0);
   }
 
-  await act(async () => segmented?.props.onSelect('routines'));
-  expect(first('TodaySection')).toBeUndefined();
+  await act(async () => first('ActivityPage')?.props.onAllRoutines());
+  expect(first('ActivityPage')).toBeUndefined();
   expect(first('RoutinesSection')).toBeDefined();
 });

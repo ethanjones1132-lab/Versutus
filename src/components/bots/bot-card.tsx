@@ -42,7 +42,7 @@ const OVERHEAD: Lamp = { x: 50, above: 6, reachX: 85, reachY: 74, strength: 0.78
  * A gradient the phone's own renderer draws. An SVG one is painted in software
  * on the main thread, which held a scroll up each time a card came into view.
  */
-const glow = (gradient: string): ViewStyle =>
+export const glow = (gradient: string): ViewStyle =>
   Platform.OS === 'web'
     ? ({ backgroundImage: gradient } as ViewStyle)
     : { experimental_backgroundImage: gradient };
@@ -86,7 +86,7 @@ export const CardLight = memo(function CardLight({
 });
 
 /** Light passing along the top of a card while its Bot works. */
-function WorkingLine({ color }: { color: string }) {
+export function WorkingLine({ color }: { color: string }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const reduced = useReducedMotion();
   const seen = useFigureAnimationActive();

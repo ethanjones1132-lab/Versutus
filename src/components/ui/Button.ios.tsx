@@ -29,6 +29,7 @@ export function Button({
   size,
   disabled: isDisabled,
   style,
+  colors,
   accessibilityHint: hint,
   expanded,
   busy,
@@ -58,7 +59,7 @@ export function Button({
           modifiers={[
             buttonStyle(swiftStyle),
             controlSize(controlSizeFor(size)),
-            tint(accentTint),
+            tint(colors?.fill ?? accentTint),
             disabled(!!isDisabled),
             ...(hint ? [accessibilityHint(hint)] : []),
             ...(selectedTraitFor(selected) ? [accessibilityAddTraits(['isSelected'])] : []),

@@ -31,7 +31,7 @@ function readFleet(): string {
 describe('gateway selection stays on Fleet and Activity stays focused', () => {
   test('Activity shows Today and Routines without a profile switcher', () => {
     const activity = readActivity();
-    expect(activity).toContain('<TodaySection');
+    expect(activity).toContain('<ActivityPage');
     expect(activity).toContain('<RoutinesSection');
     expect(activity).not.toContain('<AgentTargets');
     expect(activity).not.toContain('connectGateway(');

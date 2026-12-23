@@ -30,7 +30,7 @@ function readAuditCard(): string {
 describe('approval decision history ownership', () => {
   test('Activity stays focused on Today and Routines', () => {
     const src = readSource(['src', 'app', '(tabs)', 'activity.tsx']);
-    expect(src).toContain('<TodaySection');
+    expect(src).toContain('<ActivityPage');
     expect(src).toContain('<RoutinesSection');
     expect(src).not.toContain('Your decisions');
     expect(src).not.toContain('loadApprovalAudit');

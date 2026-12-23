@@ -22,7 +22,7 @@ const cronModel = () => readSource('src', 'lib', 'gateway', 'cron.ts');
 describe('Activity defaults to Today and preserves Routines', () => {
   test('the Today feed replaces the old standalone Runs section', () => {
     const src = activity();
-    expect(src).toContain('<TodaySection');
+    expect(src).toContain('<ActivityPage');
     expect(src).not.toContain('<RecentRuns');
     expect(src).not.toContain('<ScorecardsSection');
     expect(src).not.toContain('activityRuns.length === 0');
@@ -30,7 +30,7 @@ describe('Activity defaults to Today and preserves Routines', () => {
   });
 
   test('scheduled work remains on Routines without the generic Activity create form', () => {
-    expect(activity()).toContain("activityView === 'routines'");
+    expect(activity()).toContain('{allRoutines ? (');
     expect(activity()).toContain('<RoutinesSection reloadSignal={routinesReloadSignal} />');
     expect(activity()).not.toContain('<CronSection');
     expect(activity()).not.toContain('New scheduled job');
@@ -42,7 +42,7 @@ describe('Activity defaults to Today and preserves Routines', () => {
 
   test('approval decisions, gateway switching and spend keep their existing destinations', () => {
     const src = activity();
-    expect(src).toContain('<TodaySection');
+    expect(src).toContain('<ActivityPage');
     expect(src).not.toContain('<AgentTargets');
     expect(src).not.toContain('<SpendEntryRow');
     expect(gatewaySettings()).toContain('approvalAuditCopy');

@@ -23,7 +23,8 @@ const runsScreen = () => readSource('src', 'app', 'runs.tsx');
 const capabilitiesScreen = () => readSource('src', 'app', 'gateway', 'capabilities.tsx');
 const cronSection = () => readSource('src', 'components', 'activity', 'cron-section.tsx');
 const scorecardsSection = () => readSource('src', 'components', 'activity', 'scorecards-section.tsx');
-const todaySection = () => readSource('src', 'components', 'activity', 'today-section.tsx');
+const activityPage = () => readSource('src', 'components', 'activity', 'activity-page.tsx');
+const workingNow = () => readSource('src', 'components', 'activity', 'working-now.tsx');
 const routinesSection = () => readSource('src', 'components', 'activity', 'routines-section.tsx');
 const toolsetsSection = () => readSource('src', 'components', 'gateway', 'toolsets-section.tsx');
 const rpcMethodsSection = () => readSource('src', 'components', 'gateway', 'rpc-methods-section.tsx');
@@ -47,7 +48,7 @@ describe('named screens carry exactly one title-level heading in their own body'
     const src = activityScreen();
     expect(countTitles(src)).toBe(0);
     expect((src.match(/<AppHeader/g) ?? []).length).toBe(1);
-    expect(src).toContain('title="Activity"');
+    expect(src).toContain("title={allRoutines ? 'Routines' : 'Activity'}");
   });
 
   test('Runs', () => {
@@ -102,13 +103,13 @@ describe('section headers sit at headline, never competing with the screen title
 describe('Activity sections use one headline level beneath the page title', () => {
   test('Today and Routines have their own headers, without the removed Activity sections', () => {
     const screen = activityScreen();
-    const today = todaySection();
+    const page = activityPage();
     const routines = routinesSection();
-    expect(screen).toContain("options={[{ key: 'today', label: 'Today' }, { key: 'routines', label: 'Routines' }]}");
-    expect(today).toContain('<SectionHeader title="Needs you" />');
-    expect(today).toContain('<SectionHeader title="In progress" />');
+    expect(screen).toContain('{allRoutines ? (');
+    expect(page).toContain('<BlockHeading>Waiting on you</BlockHeading>');
+    expect(workingNow()).toContain('<BlockHeading>Working now</BlockHeading>');
     expect(routines).toMatch(/<SectionHeader title=\{`Routines/);
-    expect(countTitles(today)).toBe(0);
+    expect(countTitles(page)).toBe(0);
     expect(countTitles(routines)).toBe(0);
     expect(screen).not.toContain('<CronSection');
     expect(screen).not.toContain('<AgentTargets');
@@ -177,9 +178,9 @@ describe('keep-working: copy, badges, and mounts under the demoted headings', ()
 
   test('the screens mount their current sections after the composition change', () => {
     const activity = activityScreen();
-    const today = todaySection();
-    expect(today).toContain('<ApprovalInbox />');
-    expect(activity).toContain('<TodaySection');
+    const page = activityPage();
+    expect(page).toContain('<ApprovalInbox ');
+    expect(activity).toContain('<ActivityPage');
     expect(activity).toContain('<RoutinesSection');
     expect(activity).not.toContain('<CronSection');
     expect(activity).not.toContain('<AgentTargets');

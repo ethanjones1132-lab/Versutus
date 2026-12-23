@@ -78,7 +78,7 @@ describe('runs connect-to-start-runs empty state', () => {
 
   test('Activity leaves gateway selection on Fleet while keeping Today and Routines', () => {
     const src = readActivity();
-    expect(src).toContain('<TodaySection');
+    expect(src).toContain('<ActivityPage');
     expect(src).toContain('<RoutinesSection');
     expect(src).not.toContain('<AgentTargets');
     expect(src).not.toContain('connectGateway(');

@@ -50,14 +50,11 @@ describe('cron section refresh', () => {
   test('Activity refresh bumps Today and Routines reload signals', () => {
     const src = readSource('src', 'app', '(tabs)', 'activity.tsx');
     expect(src).toMatch(
-      /const \[todayReloadSignal, setTodayReloadSignal\] = useState\(0\);/,
-    );
-    expect(src).toMatch(
       /const \[routinesReloadSignal, setRoutinesReloadSignal\] = useState\(0\);/,
     );
-    expect(src).toMatch(/setTodayReloadSignal\(\(n\) => n \+ 1\)/);
+    expect(src).toContain('void day.refresh();');
     expect(src).toMatch(/setRoutinesReloadSignal\(\(n\) => n \+ 1\)/);
-    expect(src).toMatch(/<TodaySection\s+reloadSignal=\{todayReloadSignal\}/);
+    expect(src).toMatch(/<ActivityPage\s+day=\{day\}/);
     expect(src).toMatch(/<RoutinesSection reloadSignal=\{routinesReloadSignal\}/);
     expect(src).not.toContain('<CronSection');
   });

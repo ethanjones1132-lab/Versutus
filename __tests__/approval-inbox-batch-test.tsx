@@ -26,6 +26,7 @@ jest.mock('@/components/ui', () => ({
 }));
 
 jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/components/bots/bot-card', () => ({ CardLight: 'CardLight', WorkingLine: 'WorkingLine', CARD_GROUND: '#131317', CARD_RADIUS: 26 }));
 
 jest.mock('react-native-svg', () => ({
   __esModule: true,
@@ -316,29 +317,25 @@ describe('a failed read leaves the rows the operator still has to act on', () =>
     expect(mockDecided).toEqual(['half']);
   });
 
-  it('a read in flight still stands in for the list, and an empty settled one says so', async () => {
+  it('a read in flight still stands in for the list, and an empty settled one shows nothing', async () => {
+    mockState.pendingApprovals = [];
     mockState.pendingApprovalsState = 'loading';
     await mount();
     expect(renderer?.root.findAllByType(BUTTON)).toHaveLength(0);
-    expect(stringsIn(renderer?.toJSON())).not.toContain('No approvals are waiting.');
+    expect(renderer?.root.findAllByType('Skeleton' as ElementType)).not.toHaveLength(0);
 
-    mockState.pendingApprovals = [];
     mockState.pendingApprovalsState = 'ready';
     await act(async () => {
       renderer?.update(createElement(ApprovalInbox));
     });
-    expect(stringsIn(renderer?.toJSON())).toContain('No approvals are waiting.');
+    expect(renderer?.toJSON()).toBeNull();
   });
 
-  it('an unavailable inbox invites connection without claiming it is empty', async () => {
+  it('an unavailable inbox shows nothing, and claims nothing', async () => {
     mockState.pendingApprovals = [];
     mockState.pendingApprovalsState = 'unavailable';
     await mount();
-
-    const strings = stringsIn(renderer?.toJSON());
-    expect(strings).toContain('Connect to a gateway to check approvals.');
-    expect(strings).not.toContain('No approvals are waiting.');
-    expect(renderer?.root.findAllByType('Icon' as ElementType)).toHaveLength(0);
+    expect(renderer?.toJSON()).toBeNull();
   });
 });
 

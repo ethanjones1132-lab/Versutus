@@ -49,11 +49,11 @@ describe('runs list windowing', () => {
     expect(src).toContain('ListHeaderComponent=');
     expect(src).toContain('ListFooterComponent=');
     expect(src).toContain('startCard');
-    // Activity delegates its current views to TodaySection and RoutinesSection.
+    // Activity delegates its current views to ActivityPage and RoutinesSection.
     const tab = readCronTabSource();
-    expect(tab).toContain('<TodaySection');
+    expect(tab).toContain('<ActivityPage');
     expect(tab).toContain('<RoutinesSection');
-    expect(tab).toContain('reloadSignal={todayReloadSignal}');
+    expect(tab).toContain('void day.refresh();');
     expect(tab).toContain('reloadSignal={routinesReloadSignal}');
     expect(tab).not.toContain('<CronSection');
   });

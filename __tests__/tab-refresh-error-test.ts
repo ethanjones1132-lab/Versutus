@@ -73,9 +73,9 @@ describe('tab pull-to-refresh failure is surfaced', () => {
 
   test('the Activity notice renders below the title row and above the runs entry card', () => {
     const src = readActivity();
-    const titleAt = src.indexOf('title="Activity"');
+    const titleAt = src.indexOf("title={allRoutines ? 'Routines' : 'Activity'}");
     const errorAt = src.indexOf('refreshError ? (');
-    const entryAt = src.indexOf('<TodaySection');
+    const entryAt = src.indexOf('<ActivityPage');
     expect(titleAt).toBeGreaterThanOrEqual(0);
     expect(errorAt).toBeGreaterThan(titleAt);
     expect(entryAt).toBeGreaterThan(errorAt);
@@ -120,7 +120,7 @@ describe('tab pull-to-refresh failure is surfaced', () => {
   test('Activity refreshes Today and Routines after the approvals inbox read', () => {
     const body = onRefreshBody(readActivity());
     expect(body).toContain('await refreshPendingApprovals();');
-    expect(body).toContain('setTodayReloadSignal((n) => n + 1);');
+    expect(body).toContain('void day.refresh();');
     expect(body).toContain('setRoutinesReloadSignal((n) => n + 1);');
   });
 

@@ -56,6 +56,8 @@ export type GlassSurfaceProps = {
 
 export type ButtonProps = {
   label: string;
+  /** A fill and its ink where the button wears a Bot's own light; iOS keeps its own ink. */
+  colors?: { fill: string; ink: string };
   onPress?: () => void;
   variant?: ButtonVariant;
   size?: ButtonSize;
