@@ -60,6 +60,18 @@ function sameSession(a: { sessionId?: string; backendId?: string | null }, b: Ac
   return !!a.sessionId && a.sessionId === b.sessionId && (!a.backendId || a.backendId === b.backendId);
 }
 
+/**
+ * A turn with no Bot on record takes the one the feed names for that very
+ * conversation: a record, not a guess.
+ */
+export function withFeedBots(turns: TurnMeta[], items: ActivityItem[]): TurnMeta[] {
+  return turns.map((turn) => {
+    if (turn.botId) return turn;
+    const botId = items.find((item) => item.kind === 'session' && !!item.botId && sameSession(turn, item))?.botId;
+    return botId ? { ...turn, botId } : turn;
+  });
+}
+
 export function foldDay(input: {
   now: number;
   turns: TurnMeta[] | null;
@@ -93,7 +105,7 @@ export function foldDay(input: {
   };
 
   const sessions = items.filter((item) => item.kind === 'session');
-  for (const turn of input.turns ?? []) {
+  for (const turn of withFeedBots(input.turns ?? [], items)) {
     const running = turn.status === 'running';
     addWork({
       id: `turn:${turn.turnId}`,

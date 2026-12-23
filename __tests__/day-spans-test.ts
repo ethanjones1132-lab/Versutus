@@ -1,4 +1,4 @@
-import { DAY_WINDOW, foldDay, markPlace, minutesToday, type DayMark } from '@/lib/activity/day-spans';
+import { DAY_WINDOW, foldDay, markPlace, minutesToday, withFeedBots, type DayMark } from '@/lib/activity/day-spans';
 import type { ActivityItem, RoutineEntry } from '@/lib/gateway/activity-feed';
 import type { ActivityRun } from '@/lib/gateway/runs';
 import type { TurnMeta } from '@/lib/gateway/turns';
@@ -134,6 +134,25 @@ describe('conversations and lanes', () => {
     expect(fold({ items: [session({ botId: undefined, backendId: 'codex' })] })[0].lane).toBe('backend:codex');
     expect(fold({ turns: [turn({ botId: null, backendId: null })] })[0].lane).toBe('backend:unknown');
     expect(fold({ runs: [run({ botId: undefined })] })[0].lane).toBe('backend:unknown');
+  });
+});
+
+describe('a chat with no Bot on record', () => {
+  const chat = turn({ botId: null, backendId: 'h', sessionId: 's1' });
+
+  test('takes the Bot the feed names for that conversation', () => {
+    expect(fold({ turns: [chat], items: [session()] })[0]).toMatchObject({ lane: 'bot:a', botId: 'a' });
+    expect(withFeedBots([chat], [session()])[0].botId).toBe('a');
+  });
+
+  test('stays in its backend lane when nothing names one', () => {
+    expect(withFeedBots([chat], [session({ sessionId: 'other' })])[0].botId).toBeNull();
+    expect(withFeedBots([chat], [session({ backendId: 'x' })])[0].botId).toBeNull();
+    expect(fold({ turns: [chat], items: [session({ botId: undefined })] })[0].lane).toBe('backend:h');
+  });
+
+  test('never overrides a Bot the turn names', () => {
+    expect(withFeedBots([turn({ botId: 'b', sessionId: 's1', backendId: 'h' })], [session()])[0].botId).toBe('b');
   });
 });
 

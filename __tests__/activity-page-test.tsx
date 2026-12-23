@@ -346,6 +346,23 @@ describe('working now', () => {
     // Being replied to, it is not also listed as earlier.
     expect(titles('earlier-row')).toEqual([]);
   });
+
+  test('a live chat with no Bot on record takes the one the feed names', async () => {
+    mockGateway.activityFeed.readActivity.mockResolvedValue(activity([session('s-t', { botId: 'coder', title: 'Fix the build' })]));
+    mockGateway.activityFeed.readTurns.mockResolvedValue([turn({ botId: null })]);
+    await draw();
+    expect(labelled('Coder, 1 mark')).toBeDefined();
+    await press('Fix the build. Replying to you');
+    expect(mockGateway.selectSession).toHaveBeenCalledWith('s-t', { backendId: 'h', botId: 'coder' });
+  });
+
+  test('a lane nobody can name says so', async () => {
+    mockGateway.activityFeed.readTurns.mockResolvedValue([
+      turn({ botId: null, backendId: null, status: 'done', finishedAt: now - MIN }),
+    ]);
+    await draw();
+    expect(labelled('Not recorded, 1 mark')).toBeDefined();
+  });
 });
 
 describe('up next', () => {

@@ -152,6 +152,11 @@ export function turnFromMeta(value: unknown): TurnMeta | null {
     status: turnStatusOf(raw.status) ?? 'unknown',
   };
   if (sessionId) meta.sessionId = sessionId;
+  // Which Bot and backend it ran on: kept as sent, null meaning none.
+  for (const key of ['backendId', 'botId', 'model'] as const) {
+    const named = raw[key];
+    if (named === null || (typeof named === 'string' && named)) meta[key] = named;
+  }
   // The current journal writes `error: { message, code }`; an older one wrote the
   // message alone as a string. Both are read, and a field that names nothing is
   // dropped rather than stored as `''`.

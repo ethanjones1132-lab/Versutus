@@ -73,7 +73,8 @@ function lanesOf({ marks, bots, defaultBotId, backends }: Pick<Props, 'marks' | 
       const backendId = key.slice('backend:'.length);
       const name = botId
         ? (bots.find((bot) => bot.id === botId)?.displayName ?? botId)
-        : (backends.find((backend) => backend.id === backendId)?.label ?? backendId);
+        : (backends.find((backend) => backend.id === backendId)?.label ??
+          (backendId === 'unknown' ? 'Not recorded' : backendId));
       return { key, name, botId, marks: own };
     });
 }

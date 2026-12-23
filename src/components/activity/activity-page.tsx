@@ -13,7 +13,7 @@ import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import type { useActivityDay } from '@/hooks/use-activity-day';
 import { useNow } from '@/hooks/use-now';
-import { foldDay, type DayMark } from '@/lib/activity/day-spans';
+import { foldDay, withFeedBots, type DayMark } from '@/lib/activity/day-spans';
 import { runIsInFlight } from '@/lib/activity/run-partition';
 import { activitySummary } from '@/lib/activity/summary';
 import { resolveDefaultBot } from '@/lib/gateway/bot-home';
@@ -54,7 +54,7 @@ export function ActivityPage({
   const connected = status === 'connected';
   const feed = day.activity.feed;
   const routines = day.routines.feed;
-  const turns = day.turns ?? NO_TURNS;
+  const turns = withFeedBots(day.turns ?? NO_TURNS, feed?.items ?? []);
   const now = useNow(30_000, focused, day.activity.feed ?? day.turns);
 
   const nameOf = (botId?: string) =>

@@ -242,6 +242,36 @@ describe('reading the journal envelope', () => {
     expect(turnsFromListEnvelope('nope')).toEqual([]);
   });
 
+  test('keeps which Bot, backend and model a Gate row names', () => {
+    // The row as a Gate writes it.
+    const row = {
+      turnId: 't-1',
+      callerId: 'device-1',
+      sessionId: 's1',
+      backendId: 'opencode-local',
+      botId: null,
+      model: null,
+      status: 'done',
+      startedAt: 1,
+      updatedAt: 2,
+      finishedAt: 2,
+      lastSeq: 3,
+      textLength: 9,
+      reason: null,
+      error: null,
+    };
+    expect(turnsFromListEnvelope({ object: 'list', data: [row] })[0]).toMatchObject({
+      backendId: 'opencode-local',
+      botId: null,
+      model: null,
+    });
+    expect(turnFromMeta({ ...row, botId: 'writer', model: 'm-1' })).toMatchObject({ botId: 'writer', model: 'm-1' });
+    const junk = turnFromMeta({ ...row, backendId: '', botId: 7, model: {} });
+    expect(junk).not.toHaveProperty('backendId');
+    expect(junk).not.toHaveProperty('botId');
+    expect(junk).not.toHaveProperty('model');
+  });
+
   test('a record that is not a turn is not one', () => {
     expect(turnFromMeta({ status: 'running' })).toBeNull();
     expect(turnFromMeta(null)).toBeNull();
