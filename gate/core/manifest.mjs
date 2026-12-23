@@ -138,6 +138,7 @@ export function buildManifest({
       // Unconditional: the shell is the Gate's own process, not a backend's,
       // so it needs no environment attached and no platform gate — the
       // implementation is child_process on every OS.
+      folders: '/v1/folders',
       terminal: '/v1/terminal/stream',
       // Shells that wait for their phone, listed so it can go back to one.
       terminalSessions: '/v1/terminal/sessions',

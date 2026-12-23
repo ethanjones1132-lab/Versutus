@@ -10,6 +10,7 @@ import { createRegistryMethods } from './capabilities/registry-methods.mjs';
 import { createGatewayMethods } from './capabilities/gateway-methods.mjs';
 import { createTerminalSessions } from './cli-environments/terminal.mjs';
 import { createPtySessions, loadPtyRuntime } from './cli-environments/pty-terminal.mjs';
+import { foldersFor } from './folders.mjs';
 import { createWorkspaceFiles, FilesError } from './workspace-files.mjs';
 import { getSecret } from './capabilities/secrets.mjs';
 import { buildManifest } from './manifest.mjs';
@@ -818,6 +819,8 @@ const DEVICE_ACT_SCOPES = [
   { method: 'POST', path: /^\/v1\/terminal\/close$/, scope: 'terminal:use', action: 'open a shell' },
   // Files in the agents' folders: a phone that may open a shell can already
   // read and write them, so the same grant covers it (workspace-files.mjs).
+  { method: 'GET', path: /^\/v1\/folders$/, scope: 'terminal:use', action: 'open a shell' },
+  { method: 'PUT', path: /^\/v1\/folders$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'GET', path: /^\/v1\/files\/(?:roots|list|read)$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'PUT', path: /^\/v1\/files\/write$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'POST', path: /^\/v1\/chat\/completions$/, scope: 'chat:send', action: 'send a chat turn' },
@@ -2201,7 +2204,7 @@ export async function createGate(config = {}) {
   // Shell sessions for the app's Shell tab. See terminal.mjs for why this is a
   // piped shell rather than a PTY — it is what this client actually consumes.
   const terminalSessions = injectedTerminalSessions ?? createTerminalSessions();
-  const workspaceFiles = createWorkspaceFiles({ listEnvironments: () => environmentStore.list() });
+  const filesFor = (owner) => createWorkspaceFiles({ folders: foldersFor(gateHome, owner), listEnvironments: () => environmentStore.list() });
   // A real terminal when the phone asks for one and the optional packages are
   // installed; null otherwise, and the Shell tab stays in line mode.
   let ptySessionsPromise = injectedPtySessions !== undefined ? Promise.resolve(injectedPtySessions) : null;
@@ -3157,6 +3160,7 @@ export async function createGate(config = {}) {
         (pathname === '/v1/terminal/sessions' && method === 'GET') ||
         (pathname === '/v1/terminal/close' && method === 'POST') ||
         (/^\/v1\/files\/(?:roots|list|read)$/.test(pathname) && method === 'GET') ||
+        (pathname === '/v1/folders' && (method === 'GET' || method === 'PUT')) ||
         (pathname === '/v1/files/write' && method === 'PUT') ||
         (pathname === '/v1/terminal/history' && method === 'GET') ||
         (pathname === '/v1/skills' && method === 'GET') ||
@@ -4315,12 +4319,17 @@ export async function createGate(config = {}) {
         return;
       }
 
-      if (pathname.startsWith('/v1/files/') && (
+      if ((pathname === '/v1/folders' && (method === 'GET' || method === 'PUT')) ||
+        (pathname.startsWith('/v1/files/') && (
         (method === 'GET' && /^\/v1\/files\/(?:roots|list|read)$/.test(pathname))
-        || (method === 'PUT' && pathname === '/v1/files/write'))) {
+        || (method === 'PUT' && pathname === '/v1/files/write')))) {
         try {
           let result;
-          if (pathname === '/v1/files/roots') {
+          const workspaceFiles = filesFor(callerId);
+          if (pathname === '/v1/folders') {
+            const store = foldersFor(gateHome, callerId);
+            result = { folders: method === 'GET' ? await store.list() : await store.replace((await readJsonBody(req))?.paths) };
+          } else if (pathname === '/v1/files/roots') {
             result = { environments: await workspaceFiles.roots() };
           } else if (method === 'GET') {
             const environmentId = url.searchParams.get('environmentId') ?? '';

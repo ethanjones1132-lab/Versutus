@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { lstat, open, readdir, realpath, stat } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { link, rm, writeFile, lstat, open, readdir, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { writeFileAtomic } from './atomic-file.mjs';
@@ -69,8 +69,13 @@ function looksBinary(bytes) {
  * @param {object} options
  * @param {Function} options.listEnvironments  async () => environment records
  */
-export function createWorkspaceFiles({ listEnvironments }) {
+export function createWorkspaceFiles({ listEnvironments, folders }) {
   async function rootsFor(environmentId) {
+    if (typeof environmentId === 'string' && environmentId.startsWith('folder:')) {
+      const path = await folders?.pathFor(environmentId.slice(7));
+      if (!path) throw notFound('That folder');
+      return [path];
+    }
     const records = await listEnvironments();
     const record = records.find((entry) => entry?.id === environmentId);
     const roots = Array.isArray(record?.workspacePolicy?.roots) ? record.workspacePolicy.roots : [];
@@ -94,6 +99,8 @@ export function createWorkspaceFiles({ listEnvironments }) {
     } catch {
       throw notFound('The agent’s folder');
     }
+    // A saved folder replaced by a junction must never widen access.
+    if (environmentId.startsWith('folder:') && realRoot !== roots[index]) throw outside();
     const wanted = resolve(realRoot, raw);
     if (!isInside(realRoot, wanted)) throw outside();
     let real;
@@ -118,6 +125,12 @@ export function createWorkspaceFiles({ listEnvironments }) {
   const relPath = (realRoot, real) => relative(realRoot, real).split(sep).join('/');
 
   return {
+    async directory(environmentId, rootIndex) {
+      const { real } = await locate(environmentId, rootIndex, '');
+      if (!(await stat(real)).isDirectory()) throw notFound('That folder');
+      return real;
+    },
+
     /** Every environment's folders, by index, for the phone's folder picker. */
     async roots() {
       const records = await listEnvironments();
@@ -214,7 +227,21 @@ export function createWorkspaceFiles({ listEnvironments }) {
       } else if (ifMatch !== null) {
         throw notFound();
       }
-      await writeFileAtomic(located.real, bytes, mode === undefined ? {} : { mode });
+      if (ifMatch === null) {
+        // Linking publishes a complete file only if the name is still free.
+        const tmp = join(dirname(located.real), '.' + randomUUID() + '.tmp');
+        try {
+          await writeFile(tmp, bytes, { flag: 'wx' });
+          await link(tmp, located.real);
+        } catch (error) {
+          if (error.code === 'EEXIST') throw new FilesError('conflict', 'A file with that name already exists.', 409);
+          throw error;
+        } finally {
+          await rm(tmp, { force: true }).catch(() => {});
+        }
+      } else {
+        await writeFileAtomic(located.real, bytes, { mode });
+      }
       const after = await stat(located.real);
       return {
         path: relPath(located.realRoot, located.real),
