@@ -54,11 +54,9 @@ describe('the drawer says what each teammate is doing', () => {
     expect(teamPresence([{ ...restored, finishedAt: 1 }]).has('forge')).toBe(false);
   });
 
-  test('the current destination is marked with the same light bar as a sheet row, and the count wears amber', () => {
+  test('what waits on the operator wears amber, and work wears the Bot’s own colour', () => {
     const drawer = source('src', 'components', 'nav', 'side-drawer-content.tsx');
-    expect(drawer).toContain('backgroundColor: tokens.rowSelected');
-    expect(drawer).toContain('styles.activeBar');
-    expect(drawer).toContain('backgroundColor: tokens.statusConnecting');
+    expect(drawer).toContain("state === 'working' ? tone.from : tokens.statusConnecting");
   });
 });
 

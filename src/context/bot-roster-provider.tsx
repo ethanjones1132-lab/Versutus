@@ -3,7 +3,7 @@
  *
  * Chat and Bots sit side by side and show the same Bots. This is the only
  * reader: it asks the Gate once, remembers whose answer it holds, and hands the
- * same rows to both. The drawer keeps its own copy until it moves here too.
+ * same rows to both, and to the drawer over them.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -32,6 +32,8 @@ export const ROSTER_REVALIDATE_MS = 20_000;
 const ROOMS_REVALIDATE_MS = 2_000;
 
 export type BotRoster = {
+  /** Whose rows these are. For one render after a switch, still the last Gate's. */
+  gatewayId: string | undefined;
   rows: RosterRow[];
   bots: PublicBot[];
   /** Nothing has answered yet for this Gate, not even this device's own copy. */
@@ -59,6 +61,7 @@ export function useBotRoster(): BotRoster {
 export function BotRosterProvider({ children }: { children?: ReactNode }) {
   const { activeGateway, status, listBots, botGroups } = useGateway();
   const [rosterRows, setRosterRows] = useState<RosterRow[]>([{ kind: 'configurable' }]);
+  const [rowsGatewayId, setRowsGatewayId] = useState<string | undefined>(undefined);
   // Starts true: nothing has loaded yet. The roster effect's resolve/reject
   // callbacks clear it — the flag is never written synchronously in an effect
   // body (react-hooks/set-state-in-effect), and the skeleton only renders for
@@ -125,6 +128,7 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
     // has left lands nowhere (see `refreshGroups`).
     groupsGatewayRef.current = gatewayId;
     setRosterRows((previous) => rosterRowsForGateway(previous, previousGatewayId, gatewayId));
+    setRowsGatewayId(gatewayId);
     // The error and the loading flag are about a read too: the old gateway's
     // refusal is not this gateway's, and the new one has not been read yet.
     setRosterError(undefined);
@@ -329,6 +333,7 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
 
   const value = useMemo<BotRoster>(
     () => ({
+      gatewayId: rowsGatewayId,
       rows: rosterRows,
       bots: rosterBots,
       loading: rosterLoading,
@@ -341,6 +346,7 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
       applyRoom,
     }),
     [
+      rowsGatewayId,
       rosterRows,
       rosterBots,
       rosterLoading,

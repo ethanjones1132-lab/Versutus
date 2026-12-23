@@ -2,12 +2,10 @@ import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
-  drawerRosterReadDue,
   openTeammateChat,
   SideDrawerContent,
-  DRAWER_ROSTER_OFFLINE_REVALIDATE_MS,
-  DRAWER_ROSTER_STALE_MS,
 } from '@/components/nav/side-drawer-content';
+import { BotRosterProvider } from '@/context/bot-roster-provider';
 import type { PublicBot } from '@/lib/gateway/bots';
 
 // The drawer content is mounted beside every screen, so its roster read is the
@@ -142,14 +140,20 @@ function drawProps(gatewayPatch: Record<string, unknown> = {}) {
   };
 }
 
+const mockGroups = { list: async () => [] };
+
+/** The drawer over the one shared roster, as the (tabs) layout mounts it. */
+const drawer = (props: unknown) =>
+  createElement(BotRosterProvider, null, createElement(SideDrawerContent, props as never));
+
 function drawDrawer(gatewayPatch: Record<string, unknown> = {}) {
-  return create(createElement(SideDrawerContent, drawProps(gatewayPatch) as never));
+  return create(drawer(drawProps(gatewayPatch)));
 }
 
 /** Re-render the SAME drawer with a new provider shape, as a status flip does. */
 async function redraw(gatewayPatch: Record<string, unknown>) {
   await act(async () => {
-    renderer?.update(createElement(SideDrawerContent, drawProps(gatewayPatch) as never));
+    renderer?.update(drawer(drawProps(gatewayPatch)));
   });
   await settle();
 }
@@ -230,6 +234,7 @@ beforeEach(() => {
     openBot: (id: string) => mockEnv.openBot(id),
     requestSurface: (value: unknown) => mockEnv.requestSurface(value),
     clearBot: () => mockEnv.clearBot(),
+    botGroups: mockGroups,
     pendingApprovals: [],
     activityRunsForActiveGateway: [],
   };
@@ -426,45 +431,6 @@ describe('the drawer roster read', () => {
     await advance(60_000);
 
     expect(mockEnv.listBots).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('drawerRosterReadDue', () => {
-  const base = {
-    status: 'connected' as const,
-    gatewayId: 'gate-1',
-    lastRead: { gatewayId: 'gate-1', at: 1_000 },
-    offlineSinceAt: null,
-    cachedSavedAt: 1_000,
-    now: 2_000,
-  };
-
-  test('disconnected, or no gateway, is never a read', () => {
-    expect(drawerRosterReadDue({ ...base, status: 'disconnected' })).toBe(false);
-    expect(drawerRosterReadDue({ ...base, gatewayId: null })).toBe(false);
-  });
-
-  test('a gateway never read for, and a gateway that changed, both read', () => {
-    expect(drawerRosterReadDue({ ...base, lastRead: null })).toBe(true);
-    expect(drawerRosterReadDue({ ...base, lastRead: { gatewayId: 'other', at: 1_000 } })).toBe(true);
-  });
-
-  test('a self-heal inside the window reads nothing', () => {
-    expect(drawerRosterReadDue({ ...base, offlineSinceAt: 1_500 })).toBe(false);
-  });
-
-  test('an outage past 10s is news and reads once', () => {
-    const offlineSinceAt = base.now - DRAWER_ROSTER_OFFLINE_REVALIDATE_MS;
-    expect(drawerRosterReadDue({ ...base, offlineSinceAt })).toBe(true);
-    expect(drawerRosterReadDue({ ...base, offlineSinceAt: offlineSinceAt + 1 })).toBe(false);
-  });
-
-  test('the cached copy decides while the connection held', () => {
-    const fresh = { ...base, cachedSavedAt: base.now - DRAWER_ROSTER_STALE_MS + 1 };
-    expect(drawerRosterReadDue(fresh)).toBe(false);
-    expect(drawerRosterReadDue({ ...fresh, cachedSavedAt: base.now - DRAWER_ROSTER_STALE_MS })).toBe(true);
-    // Nothing cached to age, so the Gate has to be asked.
-    expect(drawerRosterReadDue({ ...fresh, cachedSavedAt: null })).toBe(true);
   });
 });
 

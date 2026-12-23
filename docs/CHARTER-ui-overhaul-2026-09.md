@@ -19,7 +19,7 @@ North star: dark quiet stage; **assistant text is the hero**; chrome disappears;
 3. **One-row header** — back · title+model subtitle · one menu
 4. **Strip background + borders** — flat stage; widen surface steps; delete drifting art; drop hairline-everywhere
 5. **Swipeable sheets** — grab handle + dismiss gesture on BaseSheet
-6. **Side drawer** (2026-09-24; bottom tabs came back 2026-12-22: conversation screen + drawer for chats/bots/Activity/Tools/Gate; Home is not a tab)
+6. **Side drawer** (2026-09-24; bottom tabs came back 2026-12-22: conversation screen + drawer for pinned and recent Bots/Council/Runs/Spend/Settings/Gate; Home is not a tab)
 7. Residuals: plain-language copy, secondary text AA (`#8A8F98`), avatar≠status mint, Regular 400 body, 150–250ms fade+rise motion
 
 ## Explicit non-goals / forbidden

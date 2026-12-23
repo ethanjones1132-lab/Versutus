@@ -15,123 +15,54 @@ import { PulsingDot, statusColor, statusLabel } from '@/components/connection-ba
 import { Icon, PressableScale, Text } from '@/components/ui';
 import type { IconName } from '@/components/ui/Icon';
 import { Palette, Radius, Spacing } from '@/constants/tokens';
+import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
-import { readCached, writeCached } from '@/lib/cache/swr-store';
-import type { PublicBot } from '@/lib/gateway/bots';
-import { teamPresence, samePresence, type TeamPresence } from '@/lib/activity/presence';
+import { botStates, type BotState } from '@/lib/activity/bot-state';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
-import { botReportedRoutable } from '@/lib/gateway/roster-tap';
-import type { ActivityRun } from '@/lib/gateway/runs';
+import { drawerBots } from '@/lib/gateway/bot-home';
+import { togglePin, useBotHome } from '@/lib/gateway/bot-home-store';
+import type { PublicBot } from '@/lib/gateway/bots';
+import type { AgentQuestion } from '@/lib/gateway/questions';
 import type { ConnectionStatus } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
+import { readRecentBots } from '@/lib/gateway/shortcut-donation';
 
-type NavHref = '/chat' | '/activity' | '/terminal' | '/gateway/settings' | '/gateway/setup';
+type NavHref = '/council' | '/runs' | '/gateway/spend' | '/gateway/settings' | '/gateway/setup';
 
 /** One press per destination, created once and handed down whole. */
 type NavPresses = Record<NavHref, () => void>;
 
-type NavTarget = {
-  key: string;
-  title: string;
-  href: NavHref;
-  icon: IconName;
-  routeNames?: string[];
-};
+type NavTarget = { title: string; href: NavHref; icon: IconName };
 
-const PRIMARY: NavTarget[] = [
+/** The places the four tabs do not hold. */
+const LINKS: NavTarget[] = [
   {
-    key: 'chat',
-    title: 'Chats',
-    href: '/chat',
-    icon: {
-      ios: 'bubble.left.and.bubble.right',
-      android: 'chat',
-      web: 'chat',
-    },
-    routeNames: ['chat'],
+    title: 'Council',
+    href: '/council',
+    icon: { ios: 'person.3', android: 'groups', web: 'groups' },
   },
   {
-    key: 'activity',
-    title: 'Activity',
-    href: '/activity',
-    icon: { ios: 'bolt', android: 'bolt', web: 'bolt' },
-    routeNames: ['activity'],
+    title: 'Runs',
+    href: '/runs',
+    icon: { ios: 'clock.arrow.circlepath', android: 'history', web: 'history' },
   },
   {
-    key: 'terminal',
-    title: 'Tools',
-    href: '/terminal',
-    icon: { ios: 'terminal', android: 'terminal', web: 'terminal' },
-    routeNames: ['terminal'],
+    title: 'Spend',
+    href: '/gateway/spend',
+    icon: { ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart' },
   },
 ];
 
 const SETTINGS: NavTarget = {
-  key: 'settings',
   title: 'Settings',
   href: '/gateway/settings',
   icon: { ios: 'gearshape', android: 'settings', web: 'settings' },
 };
 
-/** How many Bots the drawer lists before the roster takes over. */
-const DRAWER_TEAM_LIMIT = 6;
-
-/**
- * How long the connection has to have been down before a `connected` again is
- * treated as news rather than a monitor self-heal. Below this the cached roster
- * is painted as it stands.
- */
-export const DRAWER_ROSTER_OFFLINE_REVALIDATE_MS = 10_000;
-
-/**
- * Past this age the drawer's copy of the roster is the drawer's problem. It is
- * the same namespace and key the Chat roster writes, so the two surfaces age
- * one copy instead of each keeping their own.
- */
-export const DRAWER_ROSTER_STALE_MS = 20_000;
-
-/**
- * Whether the drawer owes the Gate a roster read right now.
- *
- * The drawer content is mounted beside every screen in the `(tabs)` group, so
- * an effect keyed on `status` alone read the whole roster on every transition —
- * a reconnect and a monitor self-heal each added a `/v1/bots` on top of the one
- * the Chat screen already makes. The rules now:
- * - not connected, or no gateway to read for: nothing to do;
- * - a different gateway than the last read, or no read yet: read;
- * - back from an outage longer than `offlineForMs`: read, because the roster may
- *   have moved while the connection was gone;
- * - otherwise the cached copy decides — read only once it has aged past
- *   `staleAfterMs`, and there is no cached copy to age, so read.
- */
-export function drawerRosterReadDue({
-  status,
-  gatewayId,
-  lastRead,
-  offlineSinceAt,
-  cachedSavedAt,
-  now,
-  offlineForMs = DRAWER_ROSTER_OFFLINE_REVALIDATE_MS,
-  staleAfterMs = DRAWER_ROSTER_STALE_MS,
-}: {
-  status: ConnectionStatus;
-  gatewayId: string | null;
-  lastRead: { gatewayId: string; at: number } | null;
-  /** When the connection last left `connected`, or null if it never has. */
-  offlineSinceAt: number | null;
-  /** `savedAt` of the cached copy currently painted, or null if there is none. */
-  cachedSavedAt: number | null;
-  now: number;
-  offlineForMs?: number;
-  staleAfterMs?: number;
-}): boolean {
-  if (status !== 'connected' || !gatewayId) return false;
-  if (!lastRead || lastRead.gatewayId !== gatewayId) return true;
-  if (offlineSinceAt !== null && now - offlineSinceAt >= offlineForMs) return true;
-  if (cachedSavedAt === null) return true;
-  return now - cachedSavedAt >= staleAfterMs;
-}
+/** What a press or a hold needs of a Bot. */
+type DrawerBot = Pick<PublicBot, 'id' | 'displayName'>;
 
 export type TeammateOpenOutcome = { ok: true } | { ok: false; reason: string };
 
@@ -144,7 +75,7 @@ export type TeammateOpenOutcome = { ok: true } | { ok: false; reason: string };
  * that is a failure too and not only a thrown one.
  */
 export async function openTeammateChat(
-  bot: Pick<PublicBot, 'id' | 'displayName'>,
+  bot: DrawerBot,
   openBot: (botId: string) => Promise<boolean>,
   onOpened: (botId: string) => void,
 ): Promise<TeammateOpenOutcome> {
@@ -162,67 +93,43 @@ export async function openTeammateChat(
 }
 
 /**
- * The same roster, in the same order, saying the same things — so a Gate that
- * answers a re-read with the list the drawer is already showing must not
- * repaint its rows. Compared on what the drawer draws: the name on the row, and
- * the two fields `botReportedRoutable` reads.
+ * What a press on the line under the Bots does: re-read the roster, or re-open
+ * the Bot whose tap failed. A refused pin has nothing to try again; its words
+ * say what to do instead.
  */
-function sameRoster(a: readonly PublicBot[], b: readonly PublicBot[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  return a.every((bot, index) => {
-    const other = b[index];
-    return (
-      bot.id === other.id &&
-      bot.displayName === other.displayName &&
-      Boolean(bot.routable) === Boolean(other.routable) &&
-      bot.routingIssue === other.routingIssue
-    );
-  });
-}
+type TeamNoteRetry = { kind: 'read' } | { kind: 'open'; bot: DrawerBot };
+type TeamNote = { message: string; retry?: TeamNoteRetry };
 
 /**
- * A roster belongs to the gateway it was read from, and so does the line that
- * says it could not be refreshed. The drawer outlives every gateway switch —
- * it is mounted beside every screen for the life of the app — so both carry
- * their owner: rows remembered for A are never B's to paint or to open,
- * however late A's read lands.
- */
-type OwnedRoster = { gatewayId: string; bots: PublicBot[] };
-/**
- * What a press on the line under the team does: re-read the roster, or re-open
- * the Bot whose tap failed. Both are the operator's one way forward from the
- * note, so neither is written as a dead end.
- */
-type TeamNoteRetry = { kind: 'read' } | { kind: 'open'; bot: PublicBot };
-type OwnedTeamNote = { gatewayId: string; message: string; retry: TeamNoteRetry };
-
-/**
- * How long a failed tap's line stays under the list. Long enough to read and
- * press again; short enough that a line about one tap does not outlive the
- * moment and read as a fact about the team.
+ * How long a line about one press stays under the Bots. Long enough to read and
+ * act on; short enough that it does not outlive the moment and read as a fact
+ * about the team.
  */
 export const DRAWER_TEAM_NOTE_TTL_MS = 10_000;
 
-/** Nothing to draw while the displayed roster belongs to another gateway. */
-const NO_TEAM: readonly PublicBot[] = [];
+const NO_QUESTIONS: readonly AgentQuestion[] = [];
+/** Nothing to draw while the roster belongs to another gateway. */
+const NO_BOTS: readonly PublicBot[] = [];
 
 /**
- * Presence folded from the runs, KEPT as the same map whenever the answer did
- * not change. `teamPresence` builds a fresh map per call, so without this a run
- * event that moves no Bot between "working" and "needs you" would arrive as a
- * new map and redraw every teammate's figure on a phone that is already busy.
+ * The Bots last written to on this Gate. Read when the drawer opens, because
+ * that is when a send since the last look would show.
  */
-function useStablePresence(runs: readonly ActivityRun[]): ReadonlyMap<string, TeamPresence> {
-  const folded = useMemo(() => teamPresence(runs), [runs]);
-  const [held, setHeld] = useState<ReadonlyMap<string, TeamPresence>>(folded);
-  // Adjusting state while rendering (rather than in an effect) is what lets this
-  // hand back the map it already had: an effect would paint one stale frame
-  // first, and a run event lands on this far too often for that.
-  if (samePresence(held, folded)) return held;
-  setHeld(folded);
-  return folded;
+function useRecentBots(gatewayId: string | null, open: boolean): readonly string[] {
+  const [recent, setRecent] = useState<{ gatewayId: string; ids: string[] } | null>(null);
+  useEffect(() => {
+    if (!gatewayId) return;
+    let cancelled = false;
+    void readRecentBots(gatewayId).then((ids) => {
+      if (!cancelled) setRecent({ gatewayId, ids });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [gatewayId, open]);
+  return recent !== null && recent.gatewayId === gatewayId ? recent.ids : NO_IDS;
 }
+const NO_IDS: readonly string[] = [];
 
 /**
  * The drawer is part of the lit room: the house violet pools behind the mark
@@ -298,47 +205,8 @@ const NewChatButton = memo(function NewChatButton({ onStart }: { onStart: () => 
   );
 });
 
-function PresenceNote({ presence }: { presence: TeamPresence }) {
-  const tokens = useTokens();
-  const color = presence === 'needs-you' ? tokens.statusConnecting : tokens.accent;
-  return (
-    <View style={styles.presence}>
-      <View style={[styles.presenceDot, { backgroundColor: color }]} />
-      <Text variant="micro" style={{ color }}>
-        {presence === 'needs-you' ? 'needs you' : 'working'}
-      </Text>
-    </View>
-  );
-}
-
-/**
- * One row, memoised: the drawer's cheapest leaf is still a `PressableScale`
- * with a haptics wait in it, and there are ten of them on screen at once. Its
- * callers therefore hand it primitive or referentially stable props — a press
- * is one of the shared `presses`, never a closure built inline.
- */
-const DrawerRow = memo(function DrawerRow({
-  title,
-  icon,
-  leading,
-  active = false,
-  count,
-  note,
-  onPress,
-  accessibilityLabel,
-}: {
-  title: string;
-  icon?: IconName;
-  leading?: React.ReactNode;
-  active?: boolean;
-  /** A number that needs the operator (pending approvals). Hidden at zero. */
-  count?: number;
-  /** A quiet line at the row's end: what a teammate is doing right now. */
-  note?: React.ReactNode;
-  onPress: () => void;
-  accessibilityLabel?: string;
-}) {
-  const tokens = useTokens();
+/** One place to go. Memoised, so its press is one of the shared `presses`. */
+const DrawerRow = memo(function DrawerRow({ title, icon, onPress }: Omit<NavTarget, 'href'> & { onPress: () => void }) {
   return (
     <PressableScale
       onPress={async () => {
@@ -346,134 +214,180 @@ const DrawerRow = memo(function DrawerRow({
         onPress();
       }}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? title}
-      accessibilityState={{ selected: active }}
-      style={[styles.row, active ? { backgroundColor: tokens.rowSelected } : null]}>
-      {/* Where you are: the same lit lift and violet light bar as the current
-          row in every sheet — one way the app says "this one". */}
-      {active ? <View pointerEvents="none" style={[styles.activeBar, { backgroundColor: tokens.accent }]} /> : null}
-      {leading ?? (icon ? <Icon name={icon} size={19} color={active ? 'textPrimary' : 'textSecondary'} /> : null)}
-      <Text
-        variant="callout"
-        color={active ? 'primary' : 'secondary'}
-        numberOfLines={1}
-        style={styles.rowTitle}>
+      accessibilityLabel={title}
+      style={styles.row}>
+      <Icon name={icon} size={19} color="textSecondary" />
+      <Text variant="callout" color="secondary" numberOfLines={1} style={styles.rowTitle}>
         {title}
       </Text>
-      {note}
-      {count ? (
-        // What needs you wears the attention amber, as it does on Activity.
-        <View style={[styles.count, { backgroundColor: tokens.statusConnecting }]}>
-          <Text variant="micro" style={[styles.countText, { color: tokens.textInverse }]}>
-            {count > 99 ? '99+' : String(count)}
+    </PressableScale>
+  );
+});
+
+/** Council, Runs and Spend. Nothing about them moves. */
+const LinksSection = memo(function LinksSection({ presses }: { presses: NavPresses }) {
+  return (
+    <View style={styles.section}>
+      {LINKS.map((item) => (
+        <DrawerRow key={item.href} title={item.title} icon={item.icon} onPress={presses[item.href]} />
+      ))}
+    </View>
+  );
+});
+
+const STATE_WORDS: Partial<Record<BotState['kind'], { shown: string; spoken: string }>> = {
+  waiting: { shown: 'Waiting', spoken: ', waiting on you' },
+  working: { shown: 'Working', spoken: ', working' },
+  setup: { shown: 'Needs setup', spoken: ', needs setup' },
+};
+
+/**
+ * One Bot, as a stone in the pinned row or as a line under it. Its own memo
+ * boundary, on names and words rather than the Bot itself: a change of state
+ * redraws the one Bot it is about, and a roster read again redraws none.
+ */
+const DrawerBotButton = memo(function DrawerBotButton({
+  botId,
+  name,
+  state,
+  look,
+  pinned,
+  onPress,
+  onHold,
+}: {
+  botId: string;
+  name: string;
+  state: BotState['kind'] | undefined;
+  look: 'stone' | 'line';
+  pinned: boolean;
+  onPress: (bot: DrawerBot) => void;
+  onHold: (botId: string) => void;
+}) {
+  const tokens = useTokens();
+  const { tone } = useBotCrest(botId, name);
+  const words = state ? STATE_WORDS[state] : undefined;
+  // Working wears the Bot's own colour; what needs you wears the amber it
+  // wears everywhere else.
+  const ink = state === 'working' ? tone.from : tokens.statusConnecting;
+  const stone = look === 'stone';
+  const hold = async () => {
+    await haptics.selection();
+    onHold(botId);
+  };
+  return (
+    <PressableScale
+      onPress={async () => {
+        await haptics.selection();
+        onPress({ id: botId, displayName: name });
+      }}
+      onLongPress={hold}
+      accessibilityRole="button"
+      accessibilityLabel={`Chat with ${name}${words?.spoken ?? ''}`}
+      accessibilityActions={[{ name: 'longpress', label: pinned ? 'Unpin' : 'Pin' }]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'longpress') void hold();
+      }}
+      style={stone ? styles.stone : styles.row}>
+      <BotAvatar botId={botId} name={name} size={stone ? 48 : 32} />
+      {stone ? (
+        <View style={styles.stoneName}>
+          {words ? <View style={[styles.stateDot, { backgroundColor: ink }]} /> : null}
+          <Text variant="caption" color="secondary" numberOfLines={2} style={styles.stoneLabel}>
+            {name}
           </Text>
         </View>
-      ) : null}
+      ) : (
+        <>
+          <Text variant="callout" color="secondary" numberOfLines={1} style={styles.rowTitle}>
+            {name}
+          </Text>
+          {words ? (
+            <Text variant="caption" style={{ color: ink }}>
+              {words.shown}
+            </Text>
+          ) : null}
+        </>
+      )}
     </PressableScale>
   );
 });
 
 /**
- * Chats, Activity, Tools — the three pillars. Only two things about them can
- * move: which one is where the operator is, and how many approvals are waiting.
+ * Your Bots: the pinned ones as a row of stones, then the last few you wrote
+ * to. With nothing pinned the first four stand in, and the drawer says how to
+ * choose. The line under them owns up to a roster that could not be read, a Bot
+ * that would not open, or a fifth pin.
  */
-const PrimaryNavSection = memo(function PrimaryNavSection({
-  routeName,
-  pendingCount,
-  presses,
-}: {
-  routeName: string;
-  pendingCount: number;
-  presses: NavPresses;
-}) {
-  return (
-    <View style={styles.section}>
-      {PRIMARY.map((item) => (
-        <DrawerRow
-          key={item.key}
-          title={item.title}
-          icon={item.icon}
-          active={item.routeNames?.includes(routeName) ?? false}
-          count={item.key === 'activity' ? pendingCount : undefined}
-          accessibilityLabel={
-            item.key === 'activity' && pendingCount > 0
-              ? `Activity, ${pendingCount} waiting for you`
-              : item.title
-          }
-          onPress={presses[item.href]}
-        />
-      ))}
-    </View>
-  );
-});
-
-/**
- * One teammate. Its own memo boundary on purpose: a presence change is the one
- * thing that redraws a single row here, and the others must not come with it.
- */
-const TeamRow = memo(function TeamRow({
-  bot,
-  presence,
-  onPress,
-}: {
-  bot: PublicBot;
-  presence: TeamPresence | undefined;
-  onPress: (bot: PublicBot) => void;
-}) {
-  return (
-    <DrawerRow
-      title={bot.displayName}
-      leading={<BotAvatar botId={bot.id} name={bot.displayName} size={26} />}
-      note={presence ? <PresenceNote presence={presence} /> : undefined}
-      accessibilityLabel={`Chat with ${bot.displayName}${
-        presence === 'needs-you' ? ', needs you' : presence === 'working' ? ', working' : ''
-      }`}
-      onPress={() => onPress(bot)}
-    />
-  );
-});
-
-/**
- * The team block: the roster the drawer's own read painted, what each Bot is
- * doing right now, and the one line that admits the list could not be refreshed
- * — a failed first read used to leave nothing at all on screen.
- */
-const TeamSection = memo(function TeamSection({
-  team,
-  presence,
+function BotsSection({
+  bots,
+  states,
   note,
   onPressBot,
+  onHoldBot,
   onRetry,
 }: {
-  team: readonly PublicBot[];
-  /** Stable across activity events that change nobody's presence. */
-  presence: ReadonlyMap<string, TeamPresence>;
-  note: { message: string; retry: TeamNoteRetry } | null;
-  onPressBot: (bot: PublicBot) => void;
+  bots: ReturnType<typeof drawerBots>;
+  states: ReadonlyMap<string, BotState>;
+  note: TeamNote | null;
+  onPressBot: (bot: DrawerBot) => void;
+  onHoldBot: (botId: string) => void;
   onRetry: (retry: TeamNoteRetry) => void;
 }) {
-  return (
-    <View style={styles.section}>
-      <Text variant="eyebrow" color="tertiary" style={styles.sectionLabel}>
-        Your team
-      </Text>
-      {team.map((bot) => (
-        <TeamRow key={bot.id} bot={bot} presence={presence.get(bot.id)} onPress={onPressBot} />
-      ))}
-      {note ? (
-        <PressableScale
-          onPress={() => onRetry(note.retry)}
-          accessibilityRole="button"
-          accessibilityLabel={`${note.message.replace(/\.$/, '')}. Try again.`}
-          style={styles.teamNote}>
-          <Text variant="caption" color="secondary">
-            {note.message} · Try again
-          </Text>
-        </PressableScale>
-      ) : null}
-    </View>
+  const { pinned, recent, hint } = bots;
+  const retry = note?.retry;
+  const draw = (bot: PublicBot, look: 'stone' | 'line') => (
+    <DrawerBotButton
+      key={bot.id}
+      botId={bot.id}
+      name={bot.displayName}
+      state={states.get(bot.id)?.kind}
+      look={look}
+      pinned={look === 'stone' && !hint}
+      onPress={onPressBot}
+      onHold={onHoldBot}
+    />
   );
-});
+  return (
+    <>
+      <View style={styles.section} testID={hint ? 'drawer-Your team' : 'drawer-Pinned'}>
+        <Text variant="eyebrow" color="tertiary" style={styles.sectionLabel}>
+          {hint ? 'Your team' : 'Pinned'}
+        </Text>
+        {pinned.length > 0 ? <View style={styles.stones}>{pinned.map((bot) => draw(bot, 'stone'))}</View> : null}
+        {hint && pinned.length > 0 ? (
+          <Text variant="caption" color="tertiary" style={styles.hint}>
+            Hold a Bot to pin it
+          </Text>
+        ) : null}
+        {note && retry ? (
+          <PressableScale
+            onPress={() => onRetry(retry)}
+            accessibilityRole="button"
+            accessibilityLabel={`${note.message.replace(/\.$/, '')}. Try again.`}
+            style={styles.teamNote}>
+            <Text variant="caption" color="secondary">
+              {note.message} · Try again
+            </Text>
+          </PressableScale>
+        ) : note ? (
+          <View accessibilityLiveRegion="polite" style={styles.teamNote}>
+            <Text variant="caption" color="secondary">
+              {note.message}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+      {recent.length > 0 ? (
+        <View style={styles.section} testID="drawer-Recent">
+          <Text variant="eyebrow" color="tertiary" style={styles.sectionLabel}>
+            Recent
+          </Text>
+          {recent.map((bot) => draw(bot, 'line'))}
+        </View>
+      ) : null}
+    </>
+  );
+}
 
 /** Settings, and the thin Gate line. The only chrome that reads the status. */
 const DrawerFooter = memo(function DrawerFooter({
@@ -521,19 +435,16 @@ const DrawerFooter = memo(function DrawerFooter({
 });
 
 /**
- * Side drawer IA per CHARTER / visual-direction (LOCKED): chats, Activity,
- * Tools, settings entry, and a thin Gate/connect status. Home is not a
- * co-equal destination — Gate status here opens its retained controls under
- * Gateways settings. The bottom tabs (tab-bar.tsx) sit beside it, not instead.
- *
- * Nocturne adds the team: the Bots the operator talks to are one tap from
- * anywhere, the way a messages app keeps your people in its sidebar.
+ * The side drawer, per CHARTER / visual-direction: your pinned and recent Bots,
+ * the places the bottom tabs do not hold (Council, Runs, Spend, Settings), and
+ * a thin Gate line that opens Gate details. Chat, Bots, Activity and Tools are
+ * the tabs (tab-bar.tsx), which the drawer slides over.
  *
  * This component is the drawer's one unmemoised node, and that is the point:
  * it re-renders on every navigator state change and every gateway update, and
  * hands each piece below only what that piece draws. The drawer is mounted
  * beside every screen for the life of the app, so on the operator's phone all
- * of this work used to land on an OPEN_DRAWER — the one moment the slide
+ * of this work used to land on an OPEN_DRAWER, the one moment the slide
  * animation is trying to start.
  */
 export function SideDrawerContent(props: DrawerContentComponentProps) {
@@ -546,11 +457,11 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
     activeGateway,
     gateways,
     settings,
-    listBots,
     openBot,
     requestSurface,
     clearBot,
     pendingApprovals,
+    pendingQuestions = NO_QUESTIONS,
     activityRunsForActiveGateway,
   } = useGateway();
   // The navigator hands the drawer a fresh `props` object every time the drawer
@@ -561,37 +472,14 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   useEffect(() => {
     propsRef.current = props;
   });
-  const presence = useStablePresence(activityRunsForActiveGateway);
-  const routeName = props.state.routes[props.state.index]?.name;
-  const [roster, setRoster] = useState<OwnedRoster | null>(null);
-  // The line under the team list: a refused read keeps the last roster and says
-  // so instead of leaving an empty section, and a refused tap says which Bot
-  // would not open. Both carry "Try again" — the read re-reads the roster, the
-  // tap re-opens that Bot — because a line an operator cannot act on is just an
-  // apology. It names the gateway it describes, so A's refusal or A's failed
-  // tap is never painted beside B's team.
-  const [teamNote, setTeamNote] = useState<OwnedTeamNote | null>(null);
-  const [retryTick, setRetryTick] = useState(0);
-  // When this drawer's last live read ran, and for which gateway — the ledger
-  // `status` flips are throttled against.
-  const rosterReadAtRef = useRef<{ gatewayId: string; at: number } | null>(null);
-  // When the connection last left `connected`, so a real outage can be told
-  // from a monitor self-heal that never really dropped.
-  const offlineSinceAtRef = useRef<number | null>(null);
-  // `savedAt` of the copy currently painted, and the gateway it was remembered
-  // for. A's fresh timestamp must not stand in for B's missing cache when the
-  // read throttle decides whether B is due.
-  const cachedAtRef = useRef<{ gatewayId: string; at: number } | null>(null);
-  // Which gateway a LIVE read has already answered for. Both effects below
-  // start in the same commit, so on a cold start (AsyncStorage opening its
-  // SQLite DB) the `/v1/bots` answer can land first — and a remembered roster
-  // arriving after it would paint the older copy over the fresher one. Same
-  // guard the roster screen uses (`rosterAnsweredRef`, chat-screen.tsx): an
-  // empty-but-ok live read still counts, because it is the host telling the
-  // truth. A FAILED live read does not count — a remembered inventory beside
-  // the error is the point of painting one at all.
-  const liveAnsweredRef = useRef<string | null>(null);
   const gatewayId = activeGateway?.id ?? null;
+  const roster = useBotRoster();
+  const { pins } = useBotHome(gatewayId);
+  const recents = useRecentBots(gatewayId, drawerOpen);
+  // What a press just had to say. It names the gateway it is about, so A's
+  // failed tap is never painted beside B's Bots.
+  const [pressNote, setPressNote] = useState<(TeamNote & { gatewayId: string }) | null>(null);
+  const [rereading, setRereading] = useState(false);
   // Presses already in flight read this once they resume. The open is checked
   // again after it resolves, which is the gap where a switch can land.
   const gatewayIdRef = useRef(gatewayId);
@@ -599,115 +487,39 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
     gatewayIdRef.current = gatewayId;
   }, [gatewayId]);
 
-  // The display boundary is gateway identity, decided during render rather
-  // than in an effect: switching to B (or to no gateway) drops A's rows and
-  // A's note in that very render, before any effect could run. A cached or
-  // live A completion still only updates A's owned state, which B never shows.
-  const team = roster !== null && roster.gatewayId === gatewayId ? roster.bots : NO_TEAM;
-  const visibleTeamNote = teamNote !== null && teamNote.gatewayId === gatewayId ? teamNote : null;
+  // The display boundary is gateway identity, decided during render rather than
+  // in an effect: switching to B (or to no gateway) drops A's Bots in that very
+  // render, before the shared roster's own effect has moved.
+  const owned = gatewayId !== null && roster.gatewayId === gatewayId;
+  const bots = owned ? roster.bots : NO_BOTS;
+  const shown = useMemo(() => drawerBots({ pins, recents, bots }), [pins, recents, bots]);
+  const states = useMemo(
+    () =>
+      botStates({
+        bots,
+        runs: activityRunsForActiveGateway,
+        turns: [],
+        questions: pendingQuestions,
+        approvals: pendingApprovals,
+      }),
+    [bots, activityRunsForActiveGateway, pendingQuestions, pendingApprovals],
+  );
+  // The press speaks first; a roster that could not be read says so for as long
+  // as it is true.
+  const note: TeamNote | null =
+    pressNote !== null && pressNote.gatewayId === gatewayId
+      ? pressNote
+      : owned && roster.error && !rereading
+        ? { message: "Couldn't refresh your team", retry: { kind: 'read' } }
+        : null;
 
-  // When the connection last left `connected`, stamped the first time it is
-  // seen down. It is NOT cleared on the way back up: this effect is declared
-  // before the read effect, so clearing here would throw away the outage length
-  // before the read that has to judge it. The read effect consumes the stamp.
+  // Keyed on the note itself: a second one replaces the first and starts its
+  // own ten seconds.
   useEffect(() => {
-    if (status === 'connected') return;
-    if (offlineSinceAtRef.current === null) offlineSinceAtRef.current = Date.now();
-  }, [status]);
-
-  // Last-known-good first, through the same cache the Chat roster writes. The
-  // drawer is mounted beside every screen, so it paints this device's copy
-  // instead of waiting on its own `/v1/bots` — or showing nothing at all when
-  // that read is refused.
-  useEffect(() => {
-    if (!gatewayId) return;
-    // A gateway change is a new arrival: the previous gateway's live answer
-    // says nothing about this one's remembered copy, so the guard below starts
-    // clean for the gateway now being painted.
-    liveAnsweredRef.current = null;
-    let cancelled = false;
-    void readCached<PublicBot[]>('roster', gatewayId, 'bots')
-      .then((cached) => {
-        if (cancelled || !cached) return;
-        // Never over a live answer that already landed for this gateway.
-        if (liveAnsweredRef.current === gatewayId) return;
-        cachedAtRef.current = { gatewayId, at: cached.savedAt };
-        setRoster((painted) =>
-          painted !== null && painted.gatewayId === gatewayId && sameRoster(painted.bots, cached.value)
-            ? painted
-            : { gatewayId, bots: cached.value },
-        );
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [gatewayId]);
-
-  useEffect(() => {
-    if (!gatewayId) return;
-    const now = Date.now();
-    const offlineSinceAt = offlineSinceAtRef.current;
-    const cachedAt = cachedAtRef.current;
-    const due = drawerRosterReadDue({
-      status,
-      gatewayId,
-      lastRead: rosterReadAtRef.current,
-      offlineSinceAt,
-      cachedSavedAt: cachedAt !== null && cachedAt.gatewayId === gatewayId ? cachedAt.at : null,
-      now,
-    });
-    // Judged once per arrival at `connected`: an outage stamp is about that
-    // transition, and keeping it would make every later wave read.
-    if (status === 'connected') offlineSinceAtRef.current = null;
-    if (!due) return;
-    rosterReadAtRef.current = { gatewayId, at: now };
-    let cancelled = false;
-    void listBots()
-      .then((bots) => {
-        if (cancelled || !gatewayId) return;
-        liveAnsweredRef.current = gatewayId;
-        // An identical roster is still a fresh answer: it ages the cache below
-        // and it clears the retry line, but it must not repaint rows that
-        // already say exactly this.
-        setRoster((painted) =>
-          painted !== null && painted.gatewayId === gatewayId && sameRoster(painted.bots, bots)
-            ? painted
-            : { gatewayId, bots },
-        );
-        setTeamNote(null);
-        cachedAtRef.current = { gatewayId, at: Date.now() };
-        void writeCached('roster', gatewayId, 'bots', bots).catch(() => undefined);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        // The same rule the roster screen follows: a failed re-read keeps the
-        // rows the operator is looking at and names itself beside them. The
-        // reason stays on the provider's own status line; this line is the
-        // drawer admitting it is out of date. Named for the gateway it is
-        // about: B's refusal must not surface beside A's team, or the reverse.
-        setTeamNote({ gatewayId, message: "Couldn't refresh your team", retry: { kind: 'read' } });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [gatewayId, listBots, retryTick, status]);
-
-  const retryTeam = useCallback(() => {
-    rosterReadAtRef.current = null;
-    setTeamNote(null);
-    setRetryTick((tick) => tick + 1);
-  }, []);
-
-  // A failed tap's line is about one moment, so it also leaves on its own. The
-  // timer is keyed on the note itself: a second failure replaces the note,
-  // cancelling this timer and starting a fresh ten seconds. A read refusal
-  // keeps its line until the next read — it describes the list, not a gesture.
-  useEffect(() => {
-    if (teamNote === null || teamNote.retry.kind !== 'open') return;
-    const timer = setTimeout(() => setTeamNote(null), DRAWER_TEAM_NOTE_TTL_MS);
+    if (pressNote === null) return;
+    const timer = setTimeout(() => setPressNote(null), DRAWER_TEAM_NOTE_TTL_MS);
     return () => clearTimeout(timer);
-  }, [teamNote]);
+  }, [pressNote]);
 
   const go = useCallback(
     (href: NavHref) => {
@@ -717,13 +529,13 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
     [router],
   );
 
-  // One press per destination, made once. `PRIMARY` and `SETTINGS` are module
-  // constants, so their rows can hold these for the life of the drawer.
+  // One press per destination, made once, so the rows can hold them for the
+  // life of the drawer.
   const presses = useMemo<NavPresses>(
     () => ({
-      '/chat': () => go('/chat'),
-      '/activity': () => go('/activity'),
-      '/terminal': () => go('/terminal'),
+      '/council': () => go('/council'),
+      '/runs': () => go('/runs'),
+      '/gateway/spend': () => go('/gateway/spend'),
       '/gateway/settings': () => go('/gateway/settings'),
       '/gateway/setup': () => go('/gateway/setup'),
     }),
@@ -731,7 +543,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   );
 
   const openTeammate = useCallback(
-    async (bot: PublicBot) => {
+    async (bot: DrawerBot) => {
       // A press that began on A's row can reach here after the switch: the
       // drawer moved on, so the row no longer exists and its Bot is not B's to
       // open. Nothing is reported either — there is no B row to report about.
@@ -749,28 +561,52 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
         // previous Bot's chat with nothing said. The line carries the Bot so
         // "Try again" is the same open, not a guess. Named for the gateway whose
         // row was pressed, so a switch does not carry the complaint along.
-        setTeamNote({ gatewayId: pressedOn, message: outcome.reason, retry: { kind: 'open', bot } });
+        setPressNote({ gatewayId: pressedOn, message: outcome.reason, retry: { kind: 'open', bot } });
         return;
       }
       // A Bot that opened is the end of any earlier complaint about one that
       // did not, wherever this drawer currently sits.
-      setTeamNote(null);
+      setPressNote(null);
       propsRef.current.navigation.closeDrawer();
       router.push('/chat');
     },
     [gatewayId, openBot, requestSurface, router],
   );
 
+  // The roster's ids as last drawn, read by a hold so that the hold's own
+  // identity never has to change with them.
+  const rosterIdsRef = useRef<string[] | undefined>(undefined);
+  useEffect(() => {
+    rosterIdsRef.current = owned && roster.inventoryLoaded ? bots.map((bot) => bot.id) : undefined;
+  });
+  const holdBot = useCallback(
+    async (botId: string) => {
+      if (gatewayId === null || gatewayIdRef.current !== gatewayId) return;
+      const outcome = await togglePin(gatewayId, botId, rosterIdsRef.current);
+      setPressNote(
+        outcome === 'full'
+          ? { gatewayId, message: 'You can pin four Bots. Unpin one first.' }
+          : outcome === 'failed'
+            ? { gatewayId, message: "This phone couldn't save your pins." }
+            : null,
+      );
+    },
+    [gatewayId],
+  );
+
   // One line, two retries: the read re-reads the roster; a failed tap re-opens
   // the Bot it names. Both clear the line first so a second attempt is not
   // painted under the first attempt's verdict.
+  const { refresh } = roster;
   const retryNote = useCallback(
-    (retry: TeamNoteRetry) => {
-      setTeamNote(null);
-      if (retry.kind === 'read') retryTeam();
-      else void openTeammate(retry.bot);
+    async (retry: TeamNoteRetry) => {
+      setPressNote(null);
+      if (retry.kind === 'open') return openTeammate(retry.bot);
+      setRereading(true);
+      await refresh();
+      setRereading(false);
     },
-    [openTeammate, retryTeam],
+    [openTeammate, refresh],
   );
 
   // A fresh conversation with no Bot in between — the drawer's first answer
@@ -789,11 +625,6 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
       : gateways.length === 0
         ? 'No gateway yet'
         : statusDetail || statusLabel(status);
-  const routableTeam = useMemo(
-    () => team.filter(botReportedRoutable).slice(0, DRAWER_TEAM_LIMIT),
-    [team],
-  );
-
   return (
     <BotFigureAnimationProvider active={drawerOpen}>
     <View
@@ -810,24 +641,18 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
         contentContainerStyle={styles.scroll}
         style={styles.scrollView}
         showsVerticalScrollIndicator={false}>
-        <PrimaryNavSection
-          routeName={routeName}
-          pendingCount={pendingApprovals.length}
-          presses={presses}
-        />
-
-        {/* The team block appears for the roster OR for the line that admits the
-            roster could not be refreshed — a failed first read used to leave
-            nothing at all on screen. */}
-        {routableTeam.length > 0 || visibleTeamNote ? (
-          <TeamSection
-            team={routableTeam}
-            presence={presence}
-            note={visibleTeamNote}
+        {/* Shown for the Bots, or for the line that says they could not be read. */}
+        {shown.pinned.length > 0 || note ? (
+          <BotsSection
+            bots={shown}
+            states={states}
+            note={note}
             onPressBot={openTeammate}
+            onHoldBot={holdBot}
             onRetry={retryNote}
           />
         ) : null}
+        <LinksSection presses={presses} />
       </DrawerContentScrollView>
 
       <DrawerFooter
@@ -902,14 +727,6 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     overflow: 'hidden',
   },
-  activeBar: {
-    position: 'absolute',
-    left: 0,
-    top: 11,
-    bottom: 11,
-    width: 3,
-    borderRadius: 2,
-  },
   pool: {
     position: 'absolute',
     top: 0,
@@ -920,30 +737,38 @@ const styles = StyleSheet.create({
     top: 0,
     right: 0,
   },
-  presence: {
+  stones: {
+    flexDirection: 'row',
+  },
+  // A quarter of the row each, so one pinned Bot sits where the first of four would.
+  stone: {
+    width: '25%',
+    alignItems: 'center',
+    gap: Spacing.one + 2,
+    paddingVertical: Spacing.two,
+  },
+  stoneName: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
+    maxWidth: '100%',
+    paddingHorizontal: 2,
   },
-  presenceDot: {
-    width: 5,
-    height: 5,
+  stoneLabel: {
+    flexShrink: 1,
+    textAlign: 'center',
+  },
+  stateDot: {
+    width: 6,
+    height: 6,
     borderRadius: 3,
+  },
+  hint: {
+    paddingHorizontal: Spacing.three - 4,
+    paddingTop: Spacing.one,
   },
   rowTitle: {
     flex: 1,
-  },
-  count: {
-    minWidth: 20,
-    height: 20,
-    paddingHorizontal: 6,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  countText: {
-    letterSpacing: 0,
-    fontWeight: '700',
   },
   foot: {
     paddingHorizontal: Spacing.two,

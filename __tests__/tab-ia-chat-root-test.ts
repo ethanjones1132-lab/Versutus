@@ -21,7 +21,7 @@ const readDrawerContent = () => readSource(['src', 'components', 'nav', 'side-dr
 /**
  * Contract test for navigation (CHARTER / visual-direction, amended
  * 2026-12-22): Chat is the root land, the bottom tabs are our own bar, the drawer holds
- * chats/Activity/Tools/settings + thin Gate status, and deep links to the
+ * your Bots, Council, Runs, Spend, settings + thin Gate status, and deep links to the
  * former tab destinations stay named. `/home` is a compatibility redirect,
  * not a user-facing destination.
  */
@@ -67,11 +67,12 @@ describe('Navigation — Chat root, our own tabs, side drawer', () => {
     expect(readHome()).toContain('<Redirect href="/chat" />');
   });
 
-  test('drawer content lists chats, Activity, Tools, settings, and Gate status', () => {
+  test('drawer content lists what the tabs do not: Council, Runs, Spend, settings, and Gate status', () => {
     const src = readDrawerContent();
-    expect(src).toContain("href: '/chat'");
-    expect(src).toContain("href: '/activity'");
-    expect(src).toContain("href: '/terminal'");
+    expect(src).toContain("href: '/council'");
+    expect(src).toContain("href: '/runs'");
+    expect(src).toContain("href: '/gateway/spend'");
+    for (const tab of ['/chat', '/activity', '/terminal']) expect(src).not.toContain(`href: '${tab}'`);
     expect(src).toContain("href: '/gateway/settings'");
     expect(src).toContain("go('/gateway/setup')");
     expect(src).toContain('Gate status');

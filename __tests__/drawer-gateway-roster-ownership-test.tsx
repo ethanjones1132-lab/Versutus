@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { SideDrawerContent } from '@/components/nav/side-drawer-content';
+import { BotRosterProvider } from '@/context/bot-roster-provider';
 import type { PublicBot } from '@/lib/gateway/bots';
 
 // VS-004: the drawer is mounted beside every screen for the life of the app, so
@@ -137,14 +138,20 @@ function drawProps(gatewayPatch: Record<string, unknown> = {}) {
   };
 }
 
+const mockGroups = { list: async () => [] };
+
+/** The drawer over the one shared roster, as the (tabs) layout mounts it. */
+const drawer = (props: unknown) =>
+  createElement(BotRosterProvider, null, createElement(SideDrawerContent, props as never));
+
 function drawDrawer(gatewayPatch: Record<string, unknown> = {}) {
-  return create(createElement(SideDrawerContent, drawProps(gatewayPatch) as never));
+  return create(drawer(drawProps(gatewayPatch)));
 }
 
 /** Re-render the SAME mounted drawer with a new provider shape, as a switch or status flip does. */
 async function redraw(gatewayPatch: Record<string, unknown>) {
   await act(async () => {
-    renderer?.update(createElement(SideDrawerContent, drawProps(gatewayPatch) as never));
+    renderer?.update(drawer(drawProps(gatewayPatch)));
   });
   await settle();
 }
@@ -236,6 +243,7 @@ beforeEach(() => {
     openBot: (id: string) => mockEnv.openBot(id),
     requestSurface: (value: unknown) => mockEnv.requestSurface(value),
     clearBot: () => mockEnv.clearBot(),
+    botGroups: mockGroups,
     pendingApprovals: [],
     activityRunsForActiveGateway: [],
   };

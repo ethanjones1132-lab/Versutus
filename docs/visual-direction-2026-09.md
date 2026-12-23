@@ -71,7 +71,7 @@ A dark, quiet stage where the **assistant’s words** are the hero. Chrome disap
 Four bottom tabs (Chat, Bots, Activity, Tools) drawn by our own bar, plus the side drawer. Reversed by Ethan 2026-12-22.
 
 - One conversation screen is the product surface.
-- Drawer holds chats, agents/bots, Activity, Tools/settings entry, Gate/connect status.
+- Drawer holds pinned Bots (up to 4), recent Bots (up to 3), Council, Runs, Spend, Settings, Gate/connect status.
 - Home is not a tab and not a co-equal product — thin Gate/status lives in the drawer (or Chat chrome), never a bottom destination.
 - The bar is hidden inside a conversation and while the keyboard is up.
 
