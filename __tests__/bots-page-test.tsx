@@ -5,6 +5,8 @@
  */
 import { createElement } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { FlatList } from 'react-native';
+import { getStageSignals } from '@/lib/stage/signals';
 
 import BotsScreen from '@/app/(tabs)/bots';
 import { botStateLine } from '@/lib/activity/bot-state';
@@ -390,4 +392,13 @@ test('with no list held, the cause in words', async () => {
   const failed = root().findByType('EmptyState' as never);
   expect(failed.props.description).toBe('Your PC did not answer.');
   expect(said()).toEqual([]);
+});
+
+test('dragging the list holds the stage light still', async () => {
+  const list = () => root().findByType(FlatList);
+  await act(async () => list().props.onScrollBeginDrag());
+  expect(getStageSignals().moving).toBe(true);
+  mockFocused = false;
+  await act(async () => renderer!.update(createElement(BotsScreen)));
+  expect(getStageSignals().moving).toBe(false);
 });

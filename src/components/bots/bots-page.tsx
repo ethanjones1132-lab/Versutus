@@ -20,6 +20,7 @@ import {
   type PublicBot,
   type RosterRow,
 } from '@/lib/gateway/bots';
+import { useStageHold } from '@/lib/stage/use-stage-hold';
 import { lastSeenLine } from '@/lib/gateway/roster-gaps';
 import { filterGroupRooms, groupMemberLine, type BotGroupRoom } from '@/lib/gateway/groups';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
@@ -182,6 +183,7 @@ function BotsPageImpl({
   const columns = fontScale >= ONE_COLUMN_FROM ? 1 : 2;
   // "12 min ago" has to keep up while the page is being looked at.
   const now = useNow(30_000, active);
+  const stageHold = useStageHold(active);
   // A client with no roster call answers `[]`, which must read as "cannot say"
   // and never as "no Bots" (see rosterEmptyView).
   const inventoryAvailable = useSyncExternalStore(
@@ -409,6 +411,7 @@ function BotsPageImpl({
 
   return (
     <FlatList<PageItem>
+      {...stageHold}
       data={items}
       keyExtractor={(item) => item.key}
       renderItem={renderItem}

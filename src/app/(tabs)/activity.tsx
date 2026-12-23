@@ -13,6 +13,7 @@ import { useGateway } from '@/context/gateway-provider';
 import { useActivityDay } from '@/hooks/use-activity-day';
 import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
 import { useTokens } from '@/hooks/use-tokens';
+import { useStageHold } from '@/lib/stage/use-stage-hold';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
@@ -25,6 +26,7 @@ export default function ActivityScreen() {
   const { status, requestRunFocus, selectSession, requestSurface, refreshPendingApprovals } = useGateway();
   const focused = useIsFocused();
   const day = useActivityDay(focused);
+  const stageHold = useStageHold(focused);
 
   const [refreshing, setRefreshing] = useState(false);
   // A refused refresh read is named below the header instead of ending the
@@ -124,7 +126,11 @@ export default function ActivityScreen() {
         onScroll={(event) => {
           offset.current = event.nativeEvent.contentOffset.y;
           onScroll(event);
+          stageHold.onScroll();
         }}
+        onScrollEndDrag={stageHold.onScrollEndDrag}
+        onMomentumScrollBegin={stageHold.onMomentumScrollBegin}
+        onMomentumScrollEnd={stageHold.onMomentumScrollEnd}
         // The page is laid out again in stages, so this is retried as it grows.
         onContentSizeChange={() => {
           if (restoreTo.current === null || allRoutines) return;
@@ -132,6 +138,7 @@ export default function ActivityScreen() {
         }}
         onScrollBeginDrag={() => {
           restoreTo.current = null;
+          stageHold.onScrollBeginDrag();
         }}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"

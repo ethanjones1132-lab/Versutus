@@ -142,7 +142,8 @@ describe('the stage every Screen mounts is one lamp, not busy art', () => {
     // Importing react-native-worklets whole pulls its native module into every jest suite that renders a Screen (they mock Reanimated only); the UI-to-JS hop is Reanimated's runOnJS.
     expect(native).not.toContain('react-native-worklets');
     expect(native).toContain('runOnJS(setLevel)(');
-    expect(native).toContain('clock.setActive(running)');
+    // Held, not stopped for good, while a list moves.
+    expect(native).toContain('clock.setActive(running && !moving)');
     // The tilt sensor exists only while the lamp is running.
     // ...and not at the governor's last rung: rest must stop every writer of the shader's inputs.
     expect(native).toContain('const tiltOn = running && GOVERNOR_LEVELS[level].fieldHz !== 0;');

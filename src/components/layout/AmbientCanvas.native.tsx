@@ -213,8 +213,17 @@ function LampCanvas({ effect, lights, parallaxY }: { effect: SkRuntimeEffect; li
       pending.set(0);
     }
   }, false);
+  // Only the clock stops while a list moves, and the component is not redrawn for it.
   useEffect(() => {
-    clock.setActive(running);
+    let active: boolean | undefined;
+    const apply = () => {
+      const { moving } = getStageSignals();
+      if (active === (running && !moving)) return;
+      active = running && !moving;
+      clock.setActive(running && !moving);
+    };
+    apply();
+    return subscribeStageSignals(apply);
   }, [clock, running]);
 
   // The field is drawn at one fixed brightness at the oversize box. Brightness is the Veil, the swell

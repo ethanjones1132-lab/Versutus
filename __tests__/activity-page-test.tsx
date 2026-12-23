@@ -6,6 +6,7 @@ import ActivityScreen from '@/app/(tabs)/activity';
 import type { ActivityFeed, ActivityItem, RoutineEntry, RoutineFeed } from '@/lib/gateway/activity-feed';
 import type { ActivityRun } from '@/lib/gateway/runs';
 import type { TurnMeta } from '@/lib/gateway/turns';
+import { getStageSignals } from '@/lib/stage/signals';
 
 jest.mock('react-native-reanimated', () => {
   const chain = (): unknown => {
@@ -776,4 +777,15 @@ test('a chat nothing was ever said in is not listed under Earlier', async () => 
   );
   await draw();
   expect(texts()).not.toContain('Earlier');
+});
+
+test('dragging the page holds the stage light still, and keeps its own handlers', async () => {
+  await draw();
+  const scroll = () => root().findByType(ScrollView);
+  await act(async () => scroll().props.onScrollBeginDrag());
+  expect(getStageSignals().moving).toBe(true);
+  await act(async () => scroll().props.onScroll({ nativeEvent: { contentOffset: { y: 40 } } }));
+  await act(async () => scroll().props.onScrollEndDrag());
+  await flush(120);
+  expect(getStageSignals().moving).toBe(false);
 });

@@ -1,14 +1,18 @@
+import { Profiler } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { StoneStage, clockActive, stoneLift } from '@/components/avatar/stone-stage';
 import { stoneTick } from '@/lib/avatar/stone-motion';
 import { resetStoneFields } from '@/lib/avatar/use-stone-fields';
+import { resetStageSignals, signalMoving } from '@/lib/stage/signals';
 import type { BotLook } from '@/lib/avatar/look';
 import { BOT_CREST_TONES } from '@/lib/bot-avatar';
 
 const mockMake = jest.fn();
 const mockLoad = jest.fn();
 const mockSetActive = jest.fn();
+let mockFrame: (info: { timeSincePreviousFrame: number | null }) => void;
+const mockShared: { get: () => unknown }[] = [];
 
 jest.mock('@shopify/react-native-skia', () => ({
   Canvas: 'Canvas',
@@ -23,13 +27,21 @@ jest.mock('@shopify/react-native-skia', () => ({
   Skia: { RuntimeEffect: { Make: (source: string) => mockMake(source) }, Image: { MakeImageFromEncoded: jest.fn() } },
 }));
 jest.mock('react-native-reanimated', () => {
-  const box = (value: unknown) => ({ get: () => value, set: jest.fn() });
+  const box = (initial: unknown) => {
+    let value = initial;
+    const shared = { get: () => value, set: (next: unknown) => (value = next) };
+    mockShared.push(shared);
+    return shared;
+  };
   return {
     __esModule: true,
     default: { View: 'AnimatedView' },
     useAnimatedStyle: (make: () => unknown) => make(),
     useDerivedValue: (make: () => unknown) => box(make()),
-    useFrameCallback: () => ({ setActive: mockSetActive }),
+    useFrameCallback: (callback: typeof mockFrame) => {
+      mockFrame = callback;
+      return { setActive: mockSetActive };
+    },
     useReducedMotion: () => false,
     useSharedValue: box,
   };
@@ -53,6 +65,8 @@ const fallbacks = (tree: ReactTestRenderer) =>
 beforeEach(() => {
   resetStoneFields();
   mockSetActive.mockClear();
+  mockShared.length = 0;
+  resetStageSignals();
   mockMake.mockReset().mockReturnValue({ effect: true });
   mockLoad.mockReset().mockResolvedValue({ image: true });
 });
@@ -113,4 +127,34 @@ test('the stone redraws 24 times a second, its light 12, and never both in one f
     expect(drawn.stone / 10).toBeLessThanOrEqual(24);
     expect(drawn.light / drawn.stone).toBeCloseTo(0.5, 1);
   }
+});
+
+test('a moving list stops the stone, which goes on from the same moment', async () => {
+  const commits = jest.fn();
+  await act(async () => {
+    create(
+      <Profiler id="stone" onRender={commits}>
+        <StoneStage {...props} />
+      </Profiler>,
+    );
+  });
+  // The last render's boxes: the stone's own air, then its light's copy.
+  const time = () => {
+    const boxes = mockShared.map((shared) => shared.get() as { time?: number }).filter((v) => typeof v?.time === 'number');
+    return boxes[boxes.length - 2].time!;
+  };
+  for (let frame = 0; frame < 30; frame += 1) mockFrame({ timeSincePreviousFrame: 16 });
+  const before = time();
+  commits.mockClear();
+  act(() => signalMoving(true));
+  expect(mockSetActive).toHaveBeenLastCalledWith(false);
+  act(() => signalMoving(false));
+  expect(mockSetActive).toHaveBeenLastCalledWith(true);
+  expect(commits).not.toHaveBeenCalled();
+  // Reanimated hands a clock that starts again no gap at all.
+  mockFrame({ timeSincePreviousFrame: null });
+  expect(time()).toBe(before);
+  for (let frame = 0; frame < 4; frame += 1) mockFrame({ timeSincePreviousFrame: 16 });
+  expect(time() - before).toBeGreaterThan(0);
+  expect(time() - before).toBeLessThanOrEqual(0.1);
 });

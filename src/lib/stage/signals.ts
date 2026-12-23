@@ -22,12 +22,14 @@ export type StageSignalState = {
   connection: ConnectionStatus | undefined;
   /** The last time the operator touched the app (ms, `Date.now()`). */
   touchedAt: number;
+  /** A list is being scrolled, so the light holds still (use-stage-hold.ts). */
+  moving: boolean;
 };
 
 type Listener = () => void;
 
 const listeners = new Set<Listener>();
-let state: StageSignalState = { sendCount: 0, speaking: false, working: false, connection: undefined, touchedAt: 0 };
+let state: StageSignalState = { sendCount: 0, speaking: false, working: false, connection: undefined, touchedAt: 0, moving: false };
 
 function update(patch: Partial<StageSignalState>): void {
   const next = { ...state, ...patch };
@@ -36,7 +38,8 @@ function update(patch: Partial<StageSignalState>): void {
     next.speaking === state.speaking &&
     next.working === state.working &&
     next.connection === state.connection &&
-    next.touchedAt === state.touchedAt
+    next.touchedAt === state.touchedAt &&
+    next.moving === state.moving
   ) {
     return;
   }
@@ -74,6 +77,10 @@ export function signalConnection(connection: ConnectionStatus | undefined): void
   update({ connection });
 }
 
+export function signalMoving(moving: boolean): void {
+  update({ moving });
+}
+
 /**
  * The operator touched the app. Throttled to one notification a second: the
  * stage only needs to know the air may move again, not every touch.
@@ -85,6 +92,6 @@ export function signalTouched(now: number = Date.now()): void {
 
 /** Test seam: back to a quiet room. */
 export function resetStageSignals(): void {
-  state = { sendCount: 0, speaking: false, working: false, connection: undefined, touchedAt: 0 };
+  state = { sendCount: 0, speaking: false, working: false, connection: undefined, touchedAt: 0, moving: false };
   for (const listener of listeners) listener();
 }

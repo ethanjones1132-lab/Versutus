@@ -26,6 +26,7 @@ import { FORM_GEOMETRY } from '@/lib/avatar/forms';
 import { STONE_FPS, clockActive, stoneLift, stoneTick } from '@/lib/avatar/stone-motion';
 import { STAGE_BOX, STONE_SHADER_SKSL, stoneSkin, stoneUniformSet } from '@/lib/avatar/stone-shader';
 import { useStoneFields } from '@/lib/avatar/use-stone-fields';
+import { getStageSignals, subscribeStageSignals } from '@/lib/stage/signals';
 import { STILL_TIME_SEC } from '@/lib/stage/choreography';
 
 import { FigureBody } from './figure-body';
@@ -98,8 +99,17 @@ function LiveStone({
     air.set({ time: air.get().time + Math.min(since.get(), 100) / 1000, tiltX: tiltX.get(), tiltY: tiltY.get() });
     since.set(0);
   }, false);
+  // Held while a list moves. Read here so that the stone is not redrawn by React for it.
   useEffect(() => {
-    clock.setActive(running);
+    let active: boolean | undefined;
+    const apply = () => {
+      const { moving } = getStageSignals();
+      if (active === (running && !moving)) return;
+      active = running && !moving;
+      clock.setActive(running && !moving);
+    };
+    apply();
+    return subscribeStageSignals(apply);
   }, [clock, running]);
 
   const lightSize = size * LIGHT_SCALE;
