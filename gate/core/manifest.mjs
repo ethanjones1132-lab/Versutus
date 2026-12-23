@@ -179,7 +179,7 @@ export function buildManifest({
       environments: true,
       capabilityRegistry: true,
       terminal: true,
-      ...(backendCan('sessions') ? { sessions: true } : {}),
+      ...(backendCan('sessions') ? { sessions: true, freshSessions: true } : {}),
       ...(backendCan('tools') ? { tools: true } : {}),
       ...(backendCan('runs') ? { runs: true, approvals: true } : {}),
       // Hermes reports `jobs_admin: false` on its own /v1/capabilities while

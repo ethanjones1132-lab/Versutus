@@ -4962,7 +4962,9 @@ export async function createGate(config = {}) {
         const { backend, environmentId } = scope;
         let created;
         try {
-          created = await backend.createSession({ title: body.title, model: body.model });
+          created = await backend.createSession({
+            title: body.title, model: body.model, ...(body.fresh === true ? { fresh: true } : {}),
+          });
         } catch (error) {
           // A backend refusing the request ("Title already in use") is its
           // answer, not a Gate crash: pass its status and words through so the

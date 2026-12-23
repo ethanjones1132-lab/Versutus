@@ -1019,6 +1019,8 @@ test('a title Hermes already holds resolves to that session, not a failure', asy
   assert.equal(session.id, 'api_1787256183_54a46d4a');
   assert.equal(session.title, 'Bot Chat');
   assert.equal(calls[1].url, 'http://h:8642/api/sessions/api_1787256183_54a46d4a');
+  await assert.rejects(hermes.createSession({ title: 'Bot Chat', fresh: true }), /title already in use/i);
+  assert.equal(calls.length, 3, 'a fresh ask must never reopen the old chat');
 });
 
 test('a refusal that is not a title collision still fails', async () => {

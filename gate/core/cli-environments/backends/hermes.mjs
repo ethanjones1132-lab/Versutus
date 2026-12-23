@@ -293,7 +293,7 @@ export function createHermesBackend({
       }
     },
 
-    async createSession({ title, model } = {}) {
+    async createSession({ title, model, fresh } = {}) {
       const payload = {};
       if (title) payload.title = title;
       if (model?.modelId) payload.model = model.modelId;
@@ -308,7 +308,7 @@ export function createHermesBackend({
         // sessions than a single page holds, the id named in the refusal is
         // the only way back to it. Without this, tapping such an agent
         // reported a failure and bounced back to the roster.
-        const existing = title ? await sessionForTakenTitle(error, title) : null;
+        const existing = title && !fresh ? await sessionForTakenTitle(error, title) : null;
         if (existing) return existing;
         throw error;
       }
