@@ -1,7 +1,7 @@
 import { createElement, type ElementType } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { TerminalScreen } from '@/components/terminal/terminal-screen';
+import { TerminalFull } from '@/components/tools/terminal-full';
 import { ShellProvider, useShell } from '@/context/shell-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useAppForeground } from '@/hooks/use-app-foreground';
@@ -13,7 +13,7 @@ jest.mock('@/context/gateway-provider', () => ({ useGateway: jest.fn() }));
 jest.mock('@/hooks/use-app-foreground', () => ({ useAppForeground: jest.fn(() => true) }));
 jest.mock('@/components/nav/tab-bar', () => ({ TabBar: () => null }));
 jest.mock('react-native-reanimated', () => ({
-  Easing: { bezier: () => (value: number) => value, elastic: () => (value: number) => value },
+  useReducedMotion: () => true, Easing: { bezier: () => (value: number) => value, elastic: () => (value: number) => value },
 }));
 jest.mock('@/hooks/use-tokens', () => ({ useTokens: () => ({}) }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ replace: jest.fn() }) }));
@@ -28,7 +28,7 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('@/components/ui', () => ({
   Button: 'Button',
   Card: 'Card',
-  Chip: 'Chip',
+  Chip: 'Chip', ConfirmSheet: 'ConfirmSheet',
   EmptyState: 'EmptyState',
   ErrorCard: 'ErrorCard',
   AppHeader: 'AppHeader',
@@ -37,7 +37,7 @@ jest.mock('@/components/ui', () => ({
   Text: 'Text',
   TextField: 'TextField',
 }));
-jest.mock('@/components/terminal/mode-picker', () => ({ TerminalModePicker: 'TerminalModePicker' }));
+
 jest.mock('@/components/terminal/terminal-output', () => ({ TerminalOutput: 'TerminalOutput' }));
 jest.mock('@/components/terminal/command-log-sheet', () => ({ CommandLogSheet: 'CommandLogSheet' }));
 jest.mock('@/components/terminal/command-result-view', () => ({ CommandResultView: 'CommandResultView' }));
@@ -208,7 +208,7 @@ describe('the shell above the screens', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  test('a disconnect is not a Gate switch', async () => {
+  test('a temporary reconnect is not a Gate switch', async () => {
     const session = fakeSession('sid-1');
     jest.spyOn(client, 'openTerminalSession').mockResolvedValue(session);
     jest.spyOn(client, 'listTerminalSessions').mockResolvedValue([]);
@@ -216,7 +216,7 @@ describe('the shell above the screens', () => {
     await act(async () => { renderer = create(tree(true)); });
     await act(async () => { await shell.open(SIZE); });
 
-    jest.mocked(useGateway).mockReturnValue({ activeGateway: null, status: 'disconnected', activeManifest: null } as never);
+    jest.mocked(useGateway).mockReturnValue({ activeGateway: null, status: 'reconnecting', activeManifest: null } as never);
     await act(async () => { renderer!.update(tree(true)); });
     gatewayState('gw-1');
     await act(async () => { renderer!.update(tree(true)); });
@@ -351,6 +351,20 @@ describe('the shell above the screens', () => {
     expect(opened[1].options).toEqual({ pty: SIZE, wait: true });
   });
 
+  test('End waits for pending discovery and closes the shell it finds', async () => {
+    const pending = deferred<client.TerminalSessionInfo[]>();
+    const { store, api, link } = setup({connected:false});
+    api.list.mockReturnValueOnce(pending.promise);
+    link.set({connected:true});
+    const opening = store.open(SIZE);
+    const ending = store.end();
+    pending.resolve([listed('waiting')]);
+    await Promise.all([opening, ending]);
+    expect(store.getState().phase).toBe('none');
+    expect(api.close).toHaveBeenCalled();
+    expect(api.open).not.toHaveBeenCalled();
+  });
+
   test('end() ends a shell it has found but not joined', async () => {
     const { store, link, api, opened } = setup({ connected: false });
     api.list.mockResolvedValue([listed('left')]);
@@ -423,11 +437,11 @@ describe('the shell above the screens', () => {
     api.send.mockReturnValueOnce(first.promise);
 
     const sends = [store.send('a'), store.send('b'), store.send('c')];
-    expect(api.send.mock.calls.map((call) => call[2])).toEqual(['a']);
+    expect(api.send.mock.calls.map((call) => call[2])).toEqual(['a','b','c']);
     first.resolve(undefined);
 
     await expect(Promise.all(sends)).resolves.toEqual([true, true, true]);
-    expect(api.send.mock.calls.map((call) => call[2])).toEqual(['a', 'bc']);
+    expect(api.send.mock.calls.map((call) => call[2])).toEqual(['a', 'b', 'c']);
   });
 
   test('a failed send keeps the shell; a 404 lets it go', async () => {
@@ -550,13 +564,16 @@ describe('the client, with a shell that waits', () => {
 const TEXT_FIELD = 'TextField' as ElementType;
 const BUTTON = 'Button' as ElementType;
 const ERROR_CARD = 'ErrorCard' as ElementType;
-const MODE_PICKER = 'TerminalModePicker' as ElementType;
+
 
 describe('the Tools page on the shared shell', () => {
   let renderer: ReactTestRenderer;
   let handlers: Handlers[];
   let open: jest.SpyInstance;
-  const tree = () => createElement(ShellProvider, null, createElement(TerminalScreen));
+  let visible = false;
+  const tree = () => createElement(ShellProvider, null, visible ? createElement(TerminalFull, {
+    from:{x:0,y:0,width:300,height:100}, onClose:()=>{},
+  }) : null);
 
   const gatewayState = (status: string) => {
     jest.mocked(useGateway).mockReturnValue({
@@ -576,10 +593,12 @@ describe('the Tools page on the shared shell', () => {
     await act(async () => { renderer.update(tree()); });
   };
   const pick = async (mode: string) => {
-    await act(async () => { renderer.root.findByType(MODE_PICKER).props.onModeChange(mode); });
+    visible = mode === 'shell';
+    await act(async () => { renderer.update(tree()); });
   };
 
   beforeEach(async () => {
+    visible = false;
     handlers = [];
     open = jest.spyOn(client, 'openTerminalSession').mockImplementation(async (_url, given) => {
       handlers.push(given);
@@ -594,6 +613,8 @@ describe('the Tools page on the shared shell', () => {
     await act(async () => { renderer.unmount(); });
     jest.restoreAllMocks();
   });
+
+  test('the idle page starts no shell', () => { expect(open).not.toHaveBeenCalled(); });
 
   test('choosing Shell again keeps the shell it has', async () => {
     await pick('shell');

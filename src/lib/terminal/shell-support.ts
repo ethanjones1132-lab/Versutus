@@ -67,11 +67,11 @@ export function describeShellUnavailable(
   if (support === 'unsupported') {
     return {
       title: 'No shell on this gateway',
-      description: `${gatewayName} does not offer a terminal endpoint. Use Gateway RPC or Agent commands, or open a shell on the gateway host.`,
+      description: `${gatewayName} does not offer a terminal endpoint. Open a shell on the PC instead.`,
     };
   }
   return {
     title: 'Shell not confirmed yet',
-    description: `Still confirming what ${gatewayName} offers. Gateway RPC and Agent commands work meanwhile.`,
+    description: `Still confirming what ${gatewayName} offers.`,
   };
 }

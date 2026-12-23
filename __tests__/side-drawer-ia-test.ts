@@ -39,7 +39,7 @@ describe('S6 side drawer structural end-state', () => {
 
   test('Activity and Tools mount a drawer menu; Gateway status remains a settings entry', () => {
     expect(readSource(['src', 'app', '(tabs)', 'activity.tsx'])).toContain('DrawerMenuButton');
-    expect(readSource(['src', 'components', 'terminal', 'terminal-screen.tsx'])).toContain(
+    expect(readSource(['src', 'components', 'tools', 'tools-page.tsx'])).toContain(
       'DrawerMenuButton',
     );
     const drawer = readSource(['src', 'components', 'nav', 'side-drawer-content.tsx']);
@@ -50,7 +50,7 @@ describe('S6 side drawer structural end-state', () => {
   test('each main screen mounts the tab bar, and Chat only outside a conversation', () => {
     expect(readSource(['src', 'app', '(tabs)', 'bots.tsx'])).toContain('<TabBar active="bots"');
     expect(readSource(['src', 'app', '(tabs)', 'activity.tsx'])).toContain('<TabBar active="activity"');
-    expect(readSource(['src', 'components', 'terminal', 'terminal-screen.tsx'])).toContain('<TabBar active="tools"');
+    expect(readSource(['src', 'components', 'tools', 'tools-page.tsx'])).toContain('<TabBar active="tools"');
     expect(readSource(['src', 'components', 'chat', 'chat-screen.tsx'])).toContain(
       "{surface.kind === 'opening' ? <TabBar active=\"chat\"",
     );
@@ -59,7 +59,7 @@ describe('S6 side drawer structural end-state', () => {
   test('top-level screens and Gateway status respect the bottom safe area', () => {
     for (const rel of [
       ['src', 'components', 'chat', 'chat-screen.tsx'],
-      ['src', 'components', 'terminal', 'terminal-screen.tsx'],
+      ['src', 'components', 'tools', 'tools-page.tsx'],
       ['src', 'app', '(tabs)', 'activity.tsx'],
     ]) {
       const src = readSource(rel);

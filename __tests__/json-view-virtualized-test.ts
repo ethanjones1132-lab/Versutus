@@ -408,7 +408,7 @@ describe('CommandLogSheet hosts', () => {
 
 describe('terminal RPC pane host', () => {
   test('the RPC pane hosts the result card in a list so the tree is never nested in a plain ScrollView', () => {
-    const source = readSource('components/terminal/terminal-screen.tsx');
+    const source = readSource('components/tools/gateway-checks.tsx');
     // The pane used to be a plain ScrollView; a windowed tree inside it would
     // warn and render every node. It is now a FlatList: panel in the header,
     // result card as the item, hint as the empty state.

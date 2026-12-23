@@ -13,7 +13,7 @@ function readSource(rel: string[]): string {
 
 const readTabsLayout = () => readSource(['src', 'app', '(tabs)', '_layout.tsx']);
 const readActivity = () => readSource(['src', 'app', '(tabs)', 'activity.tsx']);
-const readTerminal = () => readSource(['src', 'components', 'terminal', 'terminal-screen.tsx']);
+const readTerminal = () => readSource(['src', 'components', 'tools', 'tools-page.tsx']);
 const readCommandChip = () => readSource(['src', 'components', 'terminal', 'command-chip.tsx']);
 
 /**
@@ -39,7 +39,7 @@ describe('Activity and Tools carry quieter weight than Chat', () => {
   });
 
   test('the Tools screen lands on flat cool hairlines and brand-violet chrome', () => {
-    const src = readTerminal();
+    const src = readTerminal() + readSource(['src','components','tools','terminal-full.tsx']);
     expect(src).not.toMatch(/tokens\.glass\b|tokens\.glassBorder/);
     expect(src).not.toContain('accentWarm');
     // Resting borders — pane, banner, input card, result card — are hairlines.

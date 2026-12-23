@@ -1,3 +1,4 @@
+import { GatewayChecks } from '@/components/tools/gateway-checks';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -111,6 +112,7 @@ export default function GatewayDiagnosticsScreen() {
         scrolled={scrolled}
       />
       <ScrollView contentContainerStyle={styles.content} onScroll={onScroll} scrollEventThrottle={16}>
+        <GatewayChecks key={activeGateway?.id} />
         <Card variant="hero" padding={Spacing.three} style={styles.card}>
           <Text variant="body" color="secondary" style={styles.blurb}>
             What this build&apos;s JavaScript engine provides. Tests run in Node, where

@@ -17,7 +17,7 @@ test('terminal helper matches iOS and web expectations', () => {
 
 test('terminal Screen wires screenEdgesFor with hasDock:true', () => {
   const file = nodeFs.readFileSync(
-    [__dirname, '..', 'src/components/terminal/terminal-screen.tsx'].join(SEP),
+    [__dirname, '..', 'src/components/tools/tools-page.tsx'].join(SEP),
     'utf8',
   );
   expect(file).toMatch(/screenEdgesFor\(\{[^}]*platform:\s*Platform\.OS[^}]*hasDock:\s*true[^}]*\}\)/);

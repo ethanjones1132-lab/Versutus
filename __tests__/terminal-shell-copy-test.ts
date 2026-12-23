@@ -8,7 +8,7 @@ const nodeFs = jest.requireActual('fs') as {
 
 const readScreen = () =>
   nodeFs.readFileSync(
-    [__dirname, '..', 'src', 'components', 'terminal', 'terminal-screen.tsx'].join(SEP),
+    [__dirname, '..', 'src', 'components', 'tools', 'terminal-full.tsx'].join(SEP),
     'utf8',
   );
 

@@ -100,22 +100,10 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
   let left = false;
   let size: Size = { cols: 80, rows: 24 };
 
-  // Keystrokes typed while one send is on the wire go out together in the next,
-  // so fast typing never fills the input queue and order is kept.
-  let keys = '';
-  let waiting: ((sent: boolean) => void)[] = [];
-  let sending = false;
-
-  const dropKeys = () => {
-    keys = '';
-    for (const resolve of waiting.splice(0)) resolve(false);
-  };
-
   /** Let go of the stream. The caller says what state that leaves. */
   const detach = () => {
     const stream = session;
     session = null;
-    dropKeys();
     stream?.close();
   };
 
@@ -254,7 +242,7 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
 
   const open = (next: Size): Promise<void> => {
     size = next;
-    if (left) return Promise.resolve();
+    if (left || ending) return Promise.resolve();
     if (pending) return pending;
     // A live shell with an error is asked for again: drop its stream and rejoin.
     if (state.phase === 'live' && !state.error) return Promise.resolve();
@@ -265,47 +253,25 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
     return opening;
   };
 
-  const flush = async () => {
-    if (sending) return;
-    sending = true;
+  // The client serializes and bounds the input queue, including on failure.
+  const send = async (data: string): Promise<boolean> => {
+    const stream = session;
+    const { connected, url, token } = link.get();
+    if (left || ending || !connected || !stream || !data) return false;
     try {
-      while (session && keys) {
-        const stream = session;
-        const data = keys;
-        const callers = waiting.splice(0);
-        keys = '';
-        const { url, token } = link.get();
-        try {
-          await client.send(url, stream.sid, data, token);
-          for (const resolve of callers) resolve(true);
-        } catch (error) {
-          for (const resolve of callers) resolve(false);
-          if (session !== stream) continue;
-          dropKeys();
-          const message = messageOf(error);
-          // A 404 means the Gate no longer knows this shell. Any other failure
-          // (network blip, 500) leaves it alive.
-          if (message.includes('404')) {
-            detach();
-            sid = null;
-            comeBack = false;
-            set({ phase: 'failed', error: message });
-          } else {
-            set({ error: message });
-          }
-        }
-      }
-    } finally {
-      sending = false;
+      await client.send(url, stream.sid, data, token);
+      return true;
+    } catch (error) {
+      if (session !== stream) return false;
+      const message = messageOf(error);
+      if (message.includes('404')) {
+        detach();
+        sid = null;
+        comeBack = false;
+        set({ phase: 'failed', error: message });
+      } else set({ error: message });
+      return false;
     }
-  };
-
-  const send = (data: string): Promise<boolean> => {
-    if (left || ending || !link.get().connected || !session || !data) return Promise.resolve(false);
-    keys += data;
-    const sent = new Promise<boolean>((resolve) => waiting.push(resolve));
-    void flush();
-    return sent;
   };
 
   const resize = (cols: number, rows: number) => {
@@ -316,7 +282,7 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
   };
 
   const end = async () => {
-    if (left || ending || (!session && !sid && !pending)) return;
+    if (left || ending || (!session && !sid && !pending && !looking)) return;
     const { url, token, connected } = link.get();
     if (!connected) {
       set({ error: OFFLINE });
@@ -331,6 +297,8 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
     }
     ending = true;
     try {
+      if (looking) await looking;
+      if (left) return;
       if (stream) await stream.end();
       else if (sid) await client.close(url, sid, token);
     } catch (error) {
@@ -349,7 +317,6 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
     session = null;
     sid = null;
     comeBack = false;
-    dropKeys();
     set({ ...fresh(size), phase: 'none', error: undefined, endedNote: undefined });
   };
 

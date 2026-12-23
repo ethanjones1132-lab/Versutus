@@ -15,7 +15,7 @@ const readRootLand = () => readSource(['src', 'app', '(tabs)', 'index.tsx']);
 const readHome = () => readSource(['src', 'app', '(tabs)', 'home.tsx']);
 const readTabsLayout = () => readSource(['src', 'app', '(tabs)', '_layout.tsx']);
 const readChatScreen = () => readSource(['src', 'components', 'chat', 'chat-screen.tsx']);
-const readTerminal = () => readSource(['src', 'components', 'terminal', 'terminal-screen.tsx']);
+const readTerminal = () => readSource(['src', 'components', 'tools', 'tools-page.tsx']);
 const readDrawerContent = () => readSource(['src', 'components', 'nav', 'side-drawer-content.tsx']);
 
 /**

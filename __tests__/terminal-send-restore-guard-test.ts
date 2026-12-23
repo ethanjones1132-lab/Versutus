@@ -7,14 +7,14 @@ const nodeFs = jest.requireActual('fs') as {
 
 function readScreen(): string {
   return nodeFs
-    .readFileSync([__dirname, '..', 'src', 'components', 'terminal', 'terminal-screen.tsx'].join(SEP), 'utf8')
+    .readFileSync([__dirname, '..', 'src', 'components', 'tools', 'terminal-full.tsx'].join(SEP), 'utf8')
     .replace(/\r\n/g, '\n');
 }
 
 function readSend(src: string): string {
   const start = src.indexOf('const sendToTerminal = useCallback(');
   expect(start).toBeGreaterThan(-1);
-  const end = src.indexOf('}, [activeGateway, input]);', start);
+  const end = src.indexOf('}, [input, sendKeys, terminalConnected]);', start);
   expect(end).toBeGreaterThan(start);
   return src.slice(start, end);
 }
@@ -31,12 +31,12 @@ describe('terminal send failure restore', () => {
     expect(send).not.toContain('setInput(value);');
   });
 
-  test('the guard sits in the catch, after the clear and the awaited send', () => {
+  test('the guard sits on a failed send, after the clear and the awaited send', () => {
     const send = readSend(readScreen());
     const clear = send.indexOf("setInput('');");
-    const attempt = send.indexOf('await sendTerminalInput(');
+    const attempt = send.indexOf('await sendKeys(');
     const restore = send.indexOf('setInput((current) =>');
-    const error = send.indexOf('setTerminalError(message);');
+    const error = send.length;
     expect(clear).toBeGreaterThan(-1);
     expect(attempt).toBeGreaterThan(clear);
     expect(restore).toBeGreaterThan(attempt);

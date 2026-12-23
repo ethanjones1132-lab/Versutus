@@ -32,7 +32,7 @@ describe('terminal history chips overflow', () => {
 
   test('terminal-screen history row is a horizontal ScrollView', () => {
     const file = nodeFs.readFileSync(
-      [__dirname, '..', 'src', 'components', 'terminal', 'terminal-screen.tsx'].join(SEP),
+      [__dirname, '..', 'src', 'components', 'tools', 'terminal-full.tsx'].join(SEP),
       'utf8',
     );
     expect(file).toMatch(/<ScrollView[^>]*horizontal/);
@@ -43,7 +43,7 @@ describe('terminal history chips overflow', () => {
 
   test('history chip keeps maxWidth 160 in screen file', () => {
     const file = nodeFs.readFileSync(
-      [__dirname, '..', 'src', 'components', 'terminal', 'terminal-screen.tsx'].join(SEP),
+      [__dirname, '..', 'src', 'components', 'tools', 'terminal-full.tsx'].join(SEP),
       'utf8',
     );
     expect(file).toMatch(/historyChip:\s*\{\s*maxWidth:\s*160/);
@@ -53,7 +53,7 @@ describe('terminal history chips overflow', () => {
 describe('terminal history chips render the full stored history', () => {
   const readScreen = () =>
     nodeFs.readFileSync(
-      [__dirname, '..', 'src', 'components', 'terminal', 'terminal-screen.tsx'].join(SEP),
+      [__dirname, '..', 'src', 'components', 'tools', 'terminal-full.tsx'].join(SEP),
       'utf8',
     );
 
@@ -81,7 +81,7 @@ describe('terminal history chips render the full stored history', () => {
     const file = readScreen();
     expect(file).toMatch(/onSubmitEditing=\{\(\) => void sendToTerminal\(\)\}/);
     expect(file).toMatch(/<Button label="Send" size="sm" onPress=\{\(\) => void sendToTerminal\(\)\} \/>/);
-    expect(file).toMatch(/if \(!session \|\| !gateway \|\| !value\) return;/);
+    expect(file).toMatch(/if \(!terminalConnected \|\| !value\) return;/);
   });
 
   test('a tapped chip still writes the command into the input', () => {

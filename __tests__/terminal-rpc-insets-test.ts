@@ -38,7 +38,7 @@ test('custom base honoured on android and ios', () => {
 });
 
 test('terminal-screen RPC ScrollView uses rpc insets helper and handled taps', () => {
-  const src = nodeFs.readFileSync('src/components/terminal/terminal-screen.tsx', 'utf8');
+  const src = nodeFs.readFileSync('src/components/tools/gateway-checks.tsx', 'utf8');
   expect(src).toContain('terminalRpcContentPaddingBottom');
   expect(src).toContain('insets.bottom');
   // RPC ScrollView is the only ScrollView with commandContent/commandScroll — ensure it has handled taps

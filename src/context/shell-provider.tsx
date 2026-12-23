@@ -48,7 +48,8 @@ export function ShellProvider({ children }: { children?: ReactNode }) {
   const [entry, setEntry] = useState(() => createEntry(gatewayId, activeGateway?.token));
   // A disconnect is not a Gate switch: the same profile comes back. Swapped
   // while rendering, so no frame shows one Gate's shell under another.
-  if (gatewayId && (gatewayId !== entry.id || activeGateway?.token !== entry.credential)) setEntry(createEntry(gatewayId, activeGateway?.token));
+  if ((gatewayId === null && status === 'disconnected' && entry.id !== null) ||
+      (gatewayId && (gatewayId !== entry.id || activeGateway?.token !== entry.credential))) setEntry(createEntry(gatewayId, activeGateway?.token));
 
   useEffect(() => () => entry.store.leave(), [entry]);
 

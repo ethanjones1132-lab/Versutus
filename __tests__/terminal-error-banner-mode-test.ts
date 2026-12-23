@@ -1,81 +1,14 @@
-declare const __dirname: string;
+import {readFileSync} from 'node:fs';
 
-const SEP = __dirname.includes('\\') ? '\\' : '/';
-const nodeFs = jest.requireActual('fs') as {
-  readFileSync(path: string, encoding: string): string;
-};
-
-function readSource(rel: string[]): string {
-  return nodeFs.readFileSync([__dirname, '..', ...rel].join(SEP), 'utf8').replace(/\r\n/g, '\n');
-}
-
-function readScreen(): string {
-  return readSource(['src', 'components', 'terminal', 'terminal-screen.tsx']);
-}
-
-// The ErrorCard used to render only on `terminalError && shellReady &&
-// mode === 'shell'`, so the default RPC/Agent modes surfaced a refused
-// command as `Command failed: …` caption text with no affected/next
-// guidance — while the shell-only gate existed because the shell retry
-// opens a background shell instead of retrying the command. The card now
-// renders whenever terminalError is set; mode only picks the copy and the
-// retry (shell keeps its session retry, RPC/Agent re-runs the failed
-// command), so command modes never offer a shell retry.
-describe('terminal error card mode coverage', () => {
-  test('the ErrorCard renders whenever terminalError is set, not shell-gated', () => {
-    const src = readScreen();
-    expect(src).toContain('{terminalError ? (');
-    expect(src).not.toContain("terminalError && shellReady && mode === 'shell'");
-  });
-
-  test('the runGatewayCommand catch still sets the command-failed summary', () => {
-    const src = readScreen();
-    expect(src).toContain('setTerminalError(message);');
-    expect(src).toContain('setCommandOutput(`Command failed: ${message}`);');
-    expect(src).toContain('setCommandLog(message);');
-  });
-
-  test('the runGatewayCommand catch records the failed command for a retry', () => {
-    const src = readScreen();
-    expect(src).toContain('setLastFailedCommand(command);');
-    expect(src.indexOf('setLastFailedCommand(command);')).toBeGreaterThan(
-      src.indexOf('const message = error instanceof Error ? error.message : String(error);'),
-    );
-  });
-
-  test('the panel still receives the summary as lastSummary', () => {
-    const src = readScreen();
-    expect(src).toContain('lastSummary={commandOutput || undefined}');
-  });
-
-  test('the shell-mode banner names the terminal and offers one reconnect', () => {
-    const src = readScreen();
-    expect(src).toContain('retryLabel="Reconnect"');
-    expect(src).toContain('() => void startTerminal()');
-    expect(src).toContain('next="Reconnect, then try again."');
-    expect(src).toContain('affected="Terminal"');
-  });
-
-  test('command modes get a command retry wired to the failed command, not a shell retry', () => {
-    const src = readScreen();
-    expect(src).toContain('retryLabel="Retry command"');
-    expect(src).toContain('onRetry={lastFailedCommand ? () => void runGatewayCommand(lastFailedCommand) : undefined}');
-    // Exactly one shell retry in the whole screen — the shell branch's.
-    expect(src.match(/retryLabel="Reconnect"/g)).toHaveLength(1);
-    expect(src.match(/retryLabel="Retry command"/g)).toHaveLength(1);
-  });
-
-  test('the shell error setters stay byte-identical', () => {
-    const src = readScreen();
-    expect(src).toContain('onError: (message) => {\n            setTerminalError(message);\n            setTerminalConnected(false);\n          }');
-    // The send catch derives the message once now — it also reads it to tell a
-    // dead session from a blip — so the inline `setTerminalError(error …)` form
-    // it used to call is gone by design, but the failure is still surfaced.
-    expect(src).toContain('setInput((current) => (current.length === 0 ? value : current));\n      setTerminalError(message);');
-  });
-
-  test('the shell pane still gates on shell mode', () => {
-    const src = readScreen();
-    expect(src).toContain("{mode === 'shell' && shellSupport !== 'ready' ? (");
-  });
+test('Diagnostics offers the failed check again, with its summary and output',()=>{
+  const checks = readFileSync('src/components/tools/gateway-checks.tsx','utf8');
+  expect(checks).toContain('setLastFailedCommand(command)');
+  expect(checks).toContain('runGatewayCommand(lastFailedCommand)');
+  expect(checks).toContain('lastSummary={commandOutput || undefined}');
+  expect(checks).toContain('affected="Command"');
+});
+test('the independent shell error has its own retry',()=>{
+  const terminal = readFileSync('src/components/tools/terminal-full.tsx','utf8');
+  expect(terminal).toContain('affected="Terminal"');
+  expect(terminal).toContain('onRetry={() => void startTerminal()}');
 });

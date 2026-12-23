@@ -22,7 +22,7 @@ const PRIORITY = [
   // reads before the recognizer is touched.
   'src/components/chat/mic-disclosure-sheet.tsx',
   'src/lib/voice/mic-disclosure.ts',
-  'src/components/terminal/terminal-screen.tsx',
+  'src/components/tools/tools-page.tsx',
   'src/components/gateway/gateway-command-panel.tsx',
   'src/components/gateway/compact-gateway-list.tsx',
   'src/components/gateway/gateway-home-dashboard.tsx',

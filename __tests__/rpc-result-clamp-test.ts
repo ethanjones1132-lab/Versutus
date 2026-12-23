@@ -31,7 +31,7 @@ describe('RPC inline text result preview', () => {
   });
 
   test('the inline usage opts into the preview while the sheet keeps the full render', () => {
-    const screen = readSource('components/terminal/terminal-screen.tsx');
+    const screen = readSource('components/tools/gateway-checks.tsx');
     expect(screen).toMatch(/<CommandResultView log=\{item\} preview \/>/);
     // The existing "Raw" / Open full output affordance stays wired beside the
     // preview card so the full read lives in the sheet.

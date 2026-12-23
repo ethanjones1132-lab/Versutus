@@ -10,7 +10,7 @@ function readSource(rel: string[]): string {
 }
 
 function readScreen(): string {
-  return readSource(['src', 'components', 'terminal', 'terminal-screen.tsx']);
+  return readSource(['src', 'components', 'tools', 'gateway-checks.tsx']);
 }
 
 // With a saved gateway that is not connected, the RPC/Agent command list's
@@ -53,9 +53,9 @@ describe('terminal disconnected empty state', () => {
     expect(src).toContain('title="Choose a command above"');
     // The Reconnect action lives only in the disconnected branch — exactly
     // one Reconnect in the whole screen, so the connected branch renders
-    // none. ('Use Commands' is the shell-unavailable empty's own action.)
+    // none.
     expect(src.match(/actionLabel="Reconnect"/g)?.length).toBe(1);
-    expect(src).toContain('actionLabel="Use Commands"');
+    expect(src).not.toContain('actionLabel="Use Commands"');
   });
 
   // The connected-idle branch was a bare tertiary Text — less structure than
@@ -76,7 +76,7 @@ describe('terminal disconnected empty state', () => {
   });
 
   test('the no-gateway connect action stays and the Gateways door avoids Home', () => {
-    const src = readScreen();
+    const src = readSource(['src','components','tools','tools-page.tsx']);
     expect(src).toContain('onConnect={() => void retryAutoConnect()}');
     expect(src).toContain("onGateways={() => router.push('/gateway/setup')}");
     expect(src).not.toContain("router.replace('/home')");
