@@ -25,6 +25,7 @@ import {
   clearRecentBotShortcutsForGateway,
   createBotShortcutRecorder,
 } from '@/lib/gateway/shortcut-donation';
+import { clearToolButtonsForGateway } from '@/lib/tools/button-store';
 import { clearBotHomeForGateway } from '@/lib/gateway/bot-home-store';
 import { applyRecentBotShortcutsNative } from '@/lib/gateway/shortcut-donation-native';
 import {
@@ -1250,6 +1251,7 @@ async function clearRetiredGatewayStores(ids: readonly string[]): Promise<void> 
   await Promise.allSettled(ids.map((id) => clearCachedForGateway(id)));
   await Promise.allSettled(ids.map((id) => clearRecentBotShortcutsForGateway(id)));
   await Promise.allSettled(ids.map((id) => clearBotHomeForGateway(id)));
+  await Promise.allSettled(ids.map((id) => clearToolButtonsForGateway(id)));
 }
 
 /**
@@ -4904,16 +4906,22 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * RPC — today the CLI run submission and its SSE event stream. Undefined when
    * the adapter has no such transport, so callers can degrade instead of guess.
    */
+  // A multi-request operation cannot continue against the next PC.
+  const fetchGateId = activeGateway?.id;
+  const fetchToken = activeGateway?.token;
   const gatewayFetch = useCallback(
     async (path: string, init?: RequestInit) => {
       const client = clientRef.current;
       if (!client || statusRef.current !== 'connected') throw new Error('Gateway not connected');
+      if (!fetchGateId || fetchGateId !== activeGatewayRef.current?.id || fetchToken !== activeGatewayRef.current?.token) {
+        throw new Error('The connected PC changed.');
+      }
       if (!client.authorizedFetch) {
         throw new Error('This gateway does not expose direct routes.');
       }
       return client.authorizedFetch(path, init);
     },
-    [],
+    [fetchGateId, fetchToken],
   );
 
   const backends = useMemo(() => activeManifest?.backends ?? [], [activeManifest]);
@@ -5262,6 +5270,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       Promise.all([...removedIds].map((removedId) => clearCachedForGateway(removedId))),
       Promise.all([...removedIds].map((removedId) => clearRecentBotShortcutsForGateway(removedId))),
       Promise.all([...removedIds].map((removedId) => clearBotHomeForGateway(removedId))),
+      Promise.all([...removedIds].map((removedId) => clearToolButtonsForGateway(removedId))),
       Promise.all([...removedIds].map((removedId) => clearLastSeen(removedId))),
       (async () => {
         const load = await loadOfflineQueueFromStore();

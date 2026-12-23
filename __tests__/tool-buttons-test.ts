@@ -1,0 +1,63 @@
+import { looksDestructive, stopsTheGate, buttonLine, buttonIssue, type ToolButton } from '@/lib/tools/buttons';
+import { updateToolButtons, readToolButtons, clearToolButtonsForGateway } from '@/lib/tools/button-store';
+import { keyValueStorage as storage } from '@/lib/storage/key-value';
+jest.mock('@/lib/storage/key-value', () => {
+  const memory = new Map();
+  return {
+    keyValueStorage: {
+      getItem: async (k: string) => memory.get(k) ?? null,
+      setItem: async (k: string, v: string) => memory.set(k, v),
+      removeItem: async (k: string) => memory.delete(k),
+    },
+  };
+});
+const button: ToolButton = {
+  id: 'one',
+  name: 'Test',
+  kind: 'command',
+  command: 'npm test',
+  location: { root: 0, environmentId: 'dev', label: 'Here' },
+  symbol: 'terminal',
+  askFirst: false,
+  showLastLine: false,
+};
+test('risk defaults are conservative', () => {
+  for (const text of [
+    'rm -rf x',
+    'Remove-Item x',
+    'del x',
+    'git push --force',
+    'git push -f',
+    'git reset --hard',
+    'git clean -fd',
+    'taskkill',
+    'Stop-Process',
+    'shutdown',
+    'format C:',
+    'DROP TABLE',
+  ])
+    expect(looksDestructive(text)).toBe(true);
+  for (const text of ['npm test', 'git status', 'npm run format', 'git push'])
+    expect(looksDestructive(text)).toBe(false);
+  expect(stopsTheGate('node gate/cli.mjs service restart')).toBe(true);
+  expect(buttonIssue({ ...button, name: '' })).toBeTruthy();
+});
+test('unknown is never done', () => {
+  expect(buttonLine({ ...button, last: { runId: 'a', startedAt: 2, state: 'unknown' } }, 3, {})?.text).toBe(
+    'Not known',
+  );
+});
+test('serialized per Gate, preserves new kinds, refuses unreadable data', async () => {
+  const key = 'versutus:tool-buttons:a';
+  await storage.setItem(key, JSON.stringify([{ id: 'future', kind: 'future' }]));
+  const add = (id: string) => updateToolButtons('a', (list) => list.concat({ ...button, id }));
+  expect(await Promise.all([add('a'), add('b')])).toEqual([true, true]);
+  expect((await readToolButtons('a')).buttons.map((b) => b.id)).toEqual(['a', 'b']);
+  expect(await storage.getItem(key)).toContain('future');
+  expect((await readToolButtons('b')).buttons).toHaveLength(0);
+  await clearToolButtonsForGateway('a');
+  expect(await storage.getItem(key)).toBeNull();
+  await storage.setItem('versutus:tool-buttons:c', '{bad');
+  expect(await updateToolButtons('c', () => [button])).toBe(false);
+  expect(await storage.getItem('versutus:tool-buttons:c')).toBe('{bad');
+});
