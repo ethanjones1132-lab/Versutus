@@ -402,3 +402,14 @@ test('dragging the list holds the stage light still', async () => {
   await act(async () => renderer!.update(createElement(BotsScreen)));
   expect(getStageSignals().moving).toBe(false);
 });
+
+test('a list left shorter than where it was scrolled moves to its new end', async () => {
+  const list = () => root().findByType(FlatList);
+  const scrollToOffset = jest.fn();
+  list().instance.scrollToOffset = scrollToOffset;
+  await act(async () => list().props.onLayout({ nativeEvent: { layout: { height: 600 } } }));
+  await act(async () => list().props.onContentSizeChange(360, 1600));
+  await act(async () => list().props.onScroll({ nativeEvent: { contentOffset: { y: 800 } } }));
+  await act(async () => list().props.onContentSizeChange(360, 400));
+  expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+});

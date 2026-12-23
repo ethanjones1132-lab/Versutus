@@ -1,4 +1,4 @@
-import { memo, useCallback, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import { FlatList, Platform, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -8,6 +8,7 @@ import { Button, EmptyState, Icon, PressableScale, Skeleton, Text, TextField } f
 import { BACKEND_FILTER_SLOT_HEIGHT, BackendFilterRow } from '@/components/ui/backend-filter-row';
 import { Radius, Spacing } from '@/constants/tokens';
 import { useNow } from '@/hooks/use-now';
+import { useScrollClamp } from '@/hooks/use-scroll-clamp';
 import { useTokens } from '@/hooks/use-tokens';
 import type { BotState } from '@/lib/activity/bot-state';
 import {
@@ -184,6 +185,9 @@ function BotsPageImpl({
   // "12 min ago" has to keep up while the page is being looked at.
   const now = useNow(30_000, active);
   const stageHold = useStageHold(active);
+  const list = useRef<FlatList<PageItem>>(null);
+  const scrollTo = useCallback((offset: number) => list.current?.scrollToOffset({ offset, animated: false }), []);
+  const clamp = useScrollClamp({ scrollTo });
   // A client with no roster call answers `[]`, which must read as "cannot say"
   // and never as "no Bots" (see rosterEmptyView).
   const inventoryAvailable = useSyncExternalStore(
@@ -412,6 +416,14 @@ function BotsPageImpl({
   return (
     <FlatList<PageItem>
       {...stageHold}
+      ref={list}
+      onScroll={(event) => {
+        clamp.onScroll(event);
+        stageHold.onScroll();
+      }}
+      scrollEventThrottle={16}
+      onLayout={clamp.onLayout}
+      onContentSizeChange={clamp.onContentSizeChange}
       data={items}
       keyExtractor={(item) => item.key}
       renderItem={renderItem}

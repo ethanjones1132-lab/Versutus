@@ -77,7 +77,8 @@ function Tray({
   };
 
   const who = (item.botId && (nameOf(item.botId) ?? item.botId)) || 'An agent';
-  const line = `${who} is waiting on you${after > 0 ? `, ${after} more after` : ''}`;
+  // "on you" goes when others wait, so the line stays on one row.
+  const line = after > 0 ? `${who} is waiting, ${after} more after` : `${who} is waiting on you`;
   const options = item.kind === 'question' ? inlineOptions(item.question) : null;
   const key = item.kind === 'question' ? item.question.prompts[0]?.key : undefined;
   const card = item.kind === 'question' && (whole || !options);

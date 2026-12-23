@@ -12,6 +12,7 @@ import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useActivityDay } from '@/hooks/use-activity-day';
 import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
+import { useScrollClamp } from '@/hooks/use-scroll-clamp';
 import { useTokens } from '@/hooks/use-tokens';
 import { useStageHold } from '@/lib/stage/use-stage-hold';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
@@ -23,7 +24,8 @@ import { tabContentPaddingBottom } from '@/lib/motion/tab-insets';
 export default function ActivityScreen() {
   const router = useRouter();
   const tokens = useTokens();
-  const { status, requestRunFocus, selectSession, requestSurface, refreshPendingApprovals } = useGateway();
+  const { status, activeGateway, requestRunFocus, selectSession, requestSurface, refreshPendingApprovals } =
+    useGateway();
   const focused = useIsFocused();
   const day = useActivityDay(focused);
   const stageHold = useStageHold(focused);
@@ -68,11 +70,28 @@ export default function ActivityScreen() {
 
   // Where the page was left for All routines, to go back to.
   const scroll = useRef<ScrollView>(null);
-  const offset = useRef(0);
   const leftAt = useRef(0);
   const restoreTo = useRef<number | null>(null);
+  const scrollTo = useCallback((y: number) => scroll.current?.scrollTo({ y, animated: false }), []);
+  const headerFollows = useCallback(
+    (y: number) => onScroll({ nativeEvent: { contentOffset: { x: 0, y } } } as Parameters<typeof onScroll>[0]),
+    [onScroll],
+  );
+  const restoring = useCallback(() => (allRoutines ? null : restoreTo.current), [allRoutines]);
+  const clamp = useScrollClamp({ scrollTo, onMoved: headerFollows, wanted: restoring });
+  // Another Gate's day starts at the top; a place saved in the last one means nothing there.
+  const { toTop } = clamp;
+  const gateId = activeGateway?.id;
+  const shownGate = useRef(gateId);
+  useEffect(() => {
+    if (shownGate.current === gateId) return;
+    shownGate.current = gateId;
+    leftAt.current = 0;
+    restoreTo.current = null;
+    toTop();
+  }, [gateId, toTop]);
   const openRoutines = () => {
-    leftAt.current = offset.current;
+    leftAt.current = clamp.offset();
     restoreTo.current = null;
     scroll.current?.scrollTo({ y: 0, animated: false });
     setAllRoutines(true);
@@ -124,18 +143,16 @@ export default function ActivityScreen() {
           { paddingBottom: tabContentPaddingBottom({ platform: Platform.OS, insetBottom: insets.bottom }) },
         ]}
         onScroll={(event) => {
-          offset.current = event.nativeEvent.contentOffset.y;
+          clamp.onScroll(event);
           onScroll(event);
           stageHold.onScroll();
         }}
         onScrollEndDrag={stageHold.onScrollEndDrag}
         onMomentumScrollBegin={stageHold.onMomentumScrollBegin}
         onMomentumScrollEnd={stageHold.onMomentumScrollEnd}
-        // The page is laid out again in stages, so this is retried as it grows.
-        onContentSizeChange={() => {
-          if (restoreTo.current === null || allRoutines) return;
-          scroll.current?.scrollTo({ y: restoreTo.current, animated: false });
-        }}
+        // The page is laid out again in stages, so a restore is retried as it grows.
+        onLayout={clamp.onLayout}
+        onContentSizeChange={clamp.onContentSizeChange}
         onScrollBeginDrag={() => {
           restoreTo.current = null;
           stageHold.onScrollBeginDrag();

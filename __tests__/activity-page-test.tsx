@@ -34,7 +34,8 @@ jest.mock('@/lib/haptics', () => ({ haptics: { selection: () => Promise.resolve(
 jest.mock('@/components/ui', () => {
   const { createElement: make } = require('react');
   const known: Record<string, unknown> = {
-    AppHeader: ({ title, leading }: { title: string; leading: unknown }) => make('AppHeader', { title }, leading),
+    AppHeader: ({ title, leading, scrolled }: { title: string; leading: unknown; scrolled?: boolean }) =>
+      make('AppHeader', { title, scrolled }, leading),
   };
   return new Proxy(known, {
     get: (target, key) => (key in target ? target[key as string] : typeof key === 'string' && key !== '__esModule' ? key : undefined),
@@ -822,5 +823,58 @@ describe('a half-read day', () => {
     mockGateway.activityFeed.readActivity.mockResolvedValue(activity([], { backends: half }));
     await draw();
     expect(texts().join(' ')).not.toContain('quiet');
+  });
+});
+
+describe('a page that gets shorter', () => {
+  const scroll = () => root().findByType(ScrollView);
+  const scrolled = () => root().findByType('AppHeader' as never).props.scrolled;
+  const scrollTo = jest.fn();
+  const sized = (height: number) => act(async () => scroll().props.onContentSizeChange(360, height));
+  const scrolledTo = async (y: number) => {
+    await act(async () => scroll().props.onScroll({ nativeEvent: { contentOffset: { y } } }));
+  };
+  beforeEach(async () => {
+    scrollTo.mockClear();
+    mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([routine('soon')]));
+    await draw();
+    scroll().instance.scrollTo = scrollTo;
+    await act(async () => scroll().props.onLayout({ nativeEvent: { layout: { height: 600 } } }));
+    await sized(2000);
+    await scrolledTo(900);
+  });
+
+  test('moves to the new end with no scroll event, and the header follows', async () => {
+    expect(scrollTo).not.toHaveBeenCalled();
+    await sized(800);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 200, animated: false });
+    expect(scrolled()).toBe(true);
+    await sized(600);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
+    expect(scrolled()).toBe(false);
+  });
+
+  test('goes to the top for another Gate and forgets the place saved for All routines', async () => {
+    await press(/^All routines/);
+    mockGateway.activeGateway = { id: 'gw-b', name: 'Beta' };
+    await redraw();
+    scrollTo.mockClear();
+    await press('Back to Activity');
+    await sized(2000);
+    expect(scrollTo).not.toHaveBeenCalledWith({ y: 900, animated: false });
+    await scrolledTo(900);
+    mockGateway.activeGateway = { id: 'gw-a', name: 'Alpha' };
+    await redraw();
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
+    expect(scrolled()).toBe(false);
+  });
+
+  test('a restore goes as far as the growing page allows, then lands', async () => {
+    await press(/^All routines/);
+    await press('Back to Activity');
+    await sized(700);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 100, animated: false });
+    await sized(1800);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 900, animated: false });
   });
 });

@@ -79,7 +79,7 @@ test('says who is waiting, on what, and how many come after', async () => {
     open: false,
     items: waitingQueue([ask(), ask({ questionId: 'q2' }), ask({ questionId: 'q3' })], []),
   });
-  expect(texts()).toContain('Coder is waiting on you, 2 more after');
+  expect(texts()).toContain('Coder is waiting, 2 more after');
   expect(texts()).toContain('Run the tests before I commit?');
   expect(texts()).not.toContain('Run them');
 });
