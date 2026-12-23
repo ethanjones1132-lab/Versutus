@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile, chmod } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -94,4 +94,39 @@ test('a save needs the version it edited, so a change made meanwhile is never ov
   await assert.rejects(() => files.write('cc', 0, 'logo.png', { text: 'x', ifMatch: 'whatever' }), { code: 'not_text' });
   await assert.rejects(() => files.write('cc', 0, 'README.md', { text: 'x'.repeat(MAX_TEXT_BYTES + 1), ifMatch: 'x' }), { code: 'too_large' });
   await assert.rejects(() => files.write('cc', 0, 'README.md', { ifMatch: 'x' }), { code: 'invalid_body' });
+});
+
+test('ifMatch null falls back to exclusive creation where hard links are unsupported, keeping collisions', async (t) => {
+  const { root } = await fixture(t);
+  let linkCalls = 0;
+  const noHardLinks = async () => {
+    linkCalls += 1;
+    throw Object.assign(new Error('hard links are not supported on this volume'), { code: 'EPERM' });
+  };
+  const files = createWorkspaceFiles({
+    listEnvironments: async () => [{ id: 'cc', workspacePolicy: { roots: [root] } }],
+    linkImpl: noHardLinks,
+  });
+
+  const created = await files.write('cc', 0, 'src/fresh.txt', { text: 'first\n', ifMatch: null });
+  assert.equal(created.path, 'src/fresh.txt');
+  assert.equal(await readFile(join(root, 'src', 'fresh.txt'), 'utf8'), 'first\n');
+  assert.equal(linkCalls, 1, 'the hard link was attempted before the fallback');
+
+  await assert.rejects(
+    () => files.write('cc', 0, 'src/fresh.txt', { text: 'second\n', ifMatch: null }),
+    { code: 'conflict', status: 409 },
+  );
+  assert.equal(await readFile(join(root, 'src', 'fresh.txt'), 'utf8'), 'first\n');
+  const opened = await files.read('cc', 0, 'src/fresh.txt');
+  assert.equal((await files.write('cc', 0, 'src/fresh.txt', { text: 'edited\n', ifMatch: opened.etag })).path, 'src/fresh.txt');
+  assert.equal(await readFile(join(root, 'src', 'fresh.txt'), 'utf8'), 'edited\n');
+
+  const results = await Promise.all([
+    files.write('cc', 0, 'src/race.txt', { text: 'one', ifMatch: null }).then(() => 200, error => error.code),
+    files.write('cc', 0, 'src/race.txt', { text: 'two', ifMatch: null }).then(() => 200, error => error.code),
+  ]);
+  assert.deepEqual(results.sort(), [200, 'conflict']);
+  assert.ok(['one', 'two'].includes(await readFile(join(root, 'src', 'race.txt'), 'utf8')));
+  assert.deepEqual((await readdir(join(root, 'src'))).filter(entry => entry.endsWith('.tmp')), []);
 });

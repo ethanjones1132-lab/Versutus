@@ -24,6 +24,10 @@ export const MAX_TEXT_BYTES = 1024 * 1024;
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_ENTRIES = 2000;
 const SNIFF_BYTES = 8192;
+// Errors that mean this volume cannot create hard links (FAT/exFAT, SMB
+// shares, restricted containers), rather than a collision on the target.
+const NO_HARDLINK_CODES = new Set(['EPERM', 'EOPNOTSUPP', 'ENOTSUP', 'ENOSYS', 'EXDEV', 'EACCES']);
+const conflict = () => new FilesError('conflict', 'A file with that name already exists.', 409);
 
 export class FilesError extends Error {
   constructor(code, message, status) {
@@ -66,10 +70,45 @@ function looksBinary(bytes) {
 }
 
 /**
+ * Publish a complete new file without ever claiming an existing name.
+ *
+ * An exclusive hard link from a sibling tmp file is atomic on volumes that
+ * support it; where hard links are unsupported, an exclusive `wx` create gives
+ * the same collision answer (409) even when two saves arrive together.
+ */
+async function createExclusive(path, bytes, linkImpl) {
+  let tmp;
+  for (let attempt = 0; attempt < 3 && !tmp; attempt += 1) {
+    const candidate = join(dirname(path), '.' + randomUUID() + '.tmp');
+    try {
+      await writeFile(candidate, bytes, { flag: 'wx' });
+      tmp = candidate;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+  }
+  if (!tmp) throw new Error('Could not create a temporary file.');
+  try {
+    try {
+      await linkImpl(tmp, path);
+    } catch (error) {
+      if (error.code === 'EEXIST') throw conflict();
+      if (!NO_HARDLINK_CODES.has(error.code)) throw error;
+      await writeFile(path, bytes, { flag: 'wx' });
+    }
+  } catch (error) {
+    if (error.code === 'EEXIST') throw conflict();
+    throw error;
+  } finally {
+    await rm(tmp, { force: true }).catch(() => {});
+  }
+}
+
+/**
  * @param {object} options
  * @param {Function} options.listEnvironments  async () => environment records
  */
-export function createWorkspaceFiles({ listEnvironments, folders }) {
+export function createWorkspaceFiles({ listEnvironments, folders, linkImpl = link }) {
   async function rootsFor(environmentId) {
     if (typeof environmentId === 'string' && environmentId.startsWith('folder:')) {
       const path = await folders?.pathFor(environmentId.slice(7));
@@ -215,7 +254,7 @@ export function createWorkspaceFiles({ listEnvironments, folders }) {
       if (located.exists) {
         const info = await stat(located.real);
         if (!info.isFile()) throw new FilesError('not_a_file', 'That is a folder, not a file.', 400);
-        if (ifMatch === null) throw new FilesError('conflict', 'A file with that name already exists.', 409);
+        if (ifMatch === null) throw conflict();
         const current = await open(located.real, 'r').then(async (handle) => {
           try { return await handle.readFile(); } finally { await handle.close(); }
         });
@@ -228,17 +267,7 @@ export function createWorkspaceFiles({ listEnvironments, folders }) {
         throw notFound();
       }
       if (ifMatch === null) {
-        // Linking publishes a complete file only if the name is still free.
-        const tmp = join(dirname(located.real), '.' + randomUUID() + '.tmp');
-        try {
-          await writeFile(tmp, bytes, { flag: 'wx' });
-          await link(tmp, located.real);
-        } catch (error) {
-          if (error.code === 'EEXIST') throw new FilesError('conflict', 'A file with that name already exists.', 409);
-          throw error;
-        } finally {
-          await rm(tmp, { force: true }).catch(() => {});
-        }
+        await createExclusive(located.real, bytes, linkImpl);
       } else {
         await writeFileAtomic(located.real, bytes, { mode });
       }

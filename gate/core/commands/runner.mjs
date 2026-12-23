@@ -5,6 +5,7 @@ import { dirname } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { readJsonFile, writeFileAtomic } from '../atomic-file.mjs';
 import { createWindowsJob } from '../cli-environments/windows-job.mjs';
+import { createWindowsProcessTree } from './process-tree.mjs';
 import { shellCommand, stopsTheGate } from './shell-command.mjs';
 
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_:-]{1,128}$/.test(id);
@@ -55,7 +56,10 @@ function validRecord(row) {
     && (row.exitCode === null || Number.isInteger(row.exitCode));
 }
 
-export function createCommandRunner({ file, spawnImpl = spawn, now = Date.now, limits = {}, onFinished } = {}) {
+export function createCommandRunner({
+  file, spawnImpl = spawn, now = Date.now, limits = {}, onFinished,
+  platform = process.platform, treeFactory = createWindowsProcessTree,
+} = {}) {
   let rows;
   let saved;
   let expired;
@@ -117,6 +121,7 @@ export function createCommandRunner({ file, spawnImpl = spawn, now = Date.now, l
 
   async function finish(row, status, reason, exitCode = null) {
     if (row.status !== 'running') return present(row);
+    active.get(row)?.tree.forget();
     clearTimeout(active.get(row)?.timer);
     active.delete(row);
     Object.assign(row, { status, reason, exitCode, finishedAt: now() });
@@ -129,18 +134,36 @@ export function createCommandRunner({ file, spawnImpl = spawn, now = Date.now, l
   }
 
   async function stopRow(row, timeout = false) {
-    const job = active.get(row);
-    if (!job) return present(row);
-    // A close event during termination queues behind this operation.
-    await job.terminate();
+    const entry = active.get(row);
+    if (!entry) return present(row);
+    // A close event during termination queues behind this operation, and must
+    // never be mistaken for the command having succeeded.
+    entry.stopping = true;
+    try {
+      await entry.terminate();
+    } catch {
+      console.warn('The Gate could not terminate a command tree.');
+    }
     return timeout ? finish(row, 'failed', 'too_long') : finish(row, 'stopped');
   }
 
   function observe(row, child) {
     const job = createWindowsJob();
     job.add(child);
-    // Never pass a recycled pid to taskkill while waiting for pipe closure.
-    child.once('exit', () => job.remove(child));
+    const tree = treeFactory().track(child.pid);
+    const entry = {
+      timer: null,
+      stopping: false,
+      exitedAt: null,
+      tree,
+      async terminate() {
+        if (platform !== 'win32' && child.pid && spawnImpl === spawn) {
+          try { process.kill(-child.pid, 'SIGKILL'); return; } catch { /* fall back to the child */ }
+        }
+        await tree.terminate();
+        await job.terminate();
+      },
+    };
     const output = outputs.get(row);
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding('utf8');
@@ -149,19 +172,34 @@ export function createCommandRunner({ file, spawnImpl = spawn, now = Date.now, l
     const settle = action => enqueue(action).catch(() => {
       console.warn('The Gate could not save a command result.');
     });
-    child.once('error', () => settle(() => finish(row, 'failed', 'not_started')));
-    child.once('close', code => settle(() => finish(row, code === 0 ? 'done' : 'failed', 'exit', code)));
-    const timer = setTimeout(() => settle(() => stopRow(row, true)), limits.timeoutMs ?? 3600000);
-    timer.unref();
-    active.set(row, {
-      timer,
-      async terminate() {
-        if (process.platform !== 'win32' && child.pid && spawnImpl === spawn) {
-          try { process.kill(-child.pid, 'SIGKILL'); return; } catch { /* fall back to the child */ }
-        }
-        await job.terminate();
-      },
+    child.once('exit', () => {
+      // Never pass a recycled root pid to taskkill while waiting for pipe
+      // closure. The independent tree keeps tracking the descendants.
+      job.remove(child);
+      entry.exitedAt = now();
+      tree.onExit();
     });
+    child.once('error', () => {
+      tree.forget();
+      settle(() => finish(row, 'failed', 'not_started'));
+    });
+    child.once('close', code => {
+      tree.forget();
+      settle(() => {
+        if (entry.stopping) return;
+        // On Windows `close` reports the PowerShell exit code, even when a
+        // descendant that inherited the pipes is what kept the stream open.
+        // That is not proof that the work succeeded.
+        if (platform === 'win32' && entry.exitedAt !== null && code === 0
+            && (tree.hadDescendants || now() - entry.exitedAt > 100)) {
+          return finish(row, 'unknown');
+        }
+        return finish(row, code === 0 ? 'done' : 'failed', 'exit', code);
+      });
+    });
+    entry.timer = setTimeout(() => settle(() => stopRow(row, true)), limits.timeoutMs ?? 3600000);
+    entry.timer.unref();
+    active.set(row, entry);
   }
 
   async function start(owner, { runId, name, command, cwd }) {
@@ -206,7 +244,7 @@ export function createCommandRunner({ file, spawnImpl = spawn, now = Date.now, l
     try {
       const shell = shellCommand(command);
       const child = spawnImpl(shell.command, shell.args, {
-        cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
+        cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: platform !== 'win32',
       });
       observe(row, child);
     } catch {

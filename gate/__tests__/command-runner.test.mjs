@@ -8,7 +8,7 @@ import { PassThrough } from 'node:stream';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createCommandRunner } from '../core/commands/runner.mjs';
 
-async function fixture(t, limits) {
+async function fixture(t, limits, extra = {}) {
   const cwd = await mkdtemp(join(tmpdir(), 'buttons-'));
   const file = join(cwd, 'history.json');
   const children = [];
@@ -20,7 +20,7 @@ async function fixture(t, limits) {
     });
     children.push(child);
     return child;
-  } });
+  }, ...extra });
   t.after(async () => {
     await runner.close();
     await rm(cwd, { recursive: true, force: true });
@@ -152,4 +152,119 @@ test('a button named after its own command does not persist or push the command'
   children[0].emit('close', 0);
   await runner.list('one');
   assert.doesNotMatch(JSON.stringify(notices) + await readFile(file, 'utf8'), /echo private/);
+});
+
+test('exit before close keeps the tree alive for Stop and never reports success after it', async (t) => {
+  const trees = [];
+  const children = [];
+  const notices = [];
+  const runner = createCommandRunner({
+    file: join(await mkdtemp(join(tmpdir(), 'button-exit-')), 'history.json'),
+    platform: 'win32',
+    onFinished: event => notices.push(event),
+    treeFactory: () => {
+      const tree = {
+        exits: 0, terminates: 0, hadDescendants: true,
+        onExit() { this.exits += 1; }, forget() {},
+        async terminate() { this.terminates += 1; },
+      };
+      trees.push(tree);
+      return { track: () => tree };
+    },
+    spawnImpl() {
+      const child = Object.assign(new EventEmitter(), {
+        pid: 4242,
+        stdout: new PassThrough(), stderr: new PassThrough(),
+        kill() { this.killed = true; this.emit('close', 0); },
+      });
+      children.push(child);
+      return child;
+    },
+  });
+  t.after(() => runner.close());
+
+  await runner.start('one', { runId: 'stopped', name: 'Wait', command: 'secret', cwd: tmpdir() });
+  children[0].emit('exit', 0);
+  await wait(20);
+  assert.equal(trees[0].exits, 1, 'the exit event refreshes the tracked tree instead of dropping it');
+  assert.equal(trees[0].terminates, 0);
+  assert.equal((await runner.read('one', 'stopped')).run.status, 'running', ' pipes are still held');
+
+  assert.equal((await runner.stop('one', 'stopped')).status, 'stopped');
+  assert.equal(trees[0].terminates, 1, 'Stop terminates the tree after the root exited');
+  children[0].emit('close', 0);
+  await wait(20);
+  assert.equal((await runner.read('one', 'stopped')).run.status, 'stopped', 'no false success from the root’s 0');
+  assert.deepEqual(notices.map(event => event.state), ['stopped']);
+
+  await runner.start('one', { runId: 'natural', name: 'Wait', command: 'secret', cwd: tmpdir() });
+  children[1].emit('exit', 0);
+  children[1].emit('close', 0);
+  await wait(20);
+  assert.equal((await runner.read('one', 'natural')).run.status, 'unknown', 'a pipe-holding descendant is not proof of success');
+  assert.deepEqual(notices.map(event => event.state), ['stopped', 'unknown']);
+});
+
+test('Stop, timeout and revoke kill a PowerShell descendant that kept the pipes', { skip: process.platform !== 'win32' }, async (t) => {
+  const command = [
+    '$psi = New-Object System.Diagnostics.ProcessStartInfo',
+    "$psi.FileName = 'powershell.exe'",
+    "$psi.Arguments = '-NoProfile -NonInteractive -Command Start-Sleep 10'",
+    '$psi.UseShellExecute = $false',
+    '$p = [System.Diagnostics.Process]::Start($psi)',
+    'Write-Output $p.Id',
+    'exit 0',
+  ].join('\n');
+
+  for (const trigger of ['stop', 'timeout', 'revoke']) {
+    const cwd = await mkdtemp(join(tmpdir(), 'button-pipes-'));
+    const notices = [];
+    const runner = createCommandRunner({
+      file: join(cwd, 'history.json'),
+      limits: trigger === 'timeout' ? { timeoutMs: 1200 } : {},
+      onFinished: event => notices.push(event),
+    });
+    t.after(async () => {
+      await runner.close();
+      await rm(cwd, { recursive: true, force: true });
+    });
+
+    await runner.start('phone', { runId: trigger, name: 'Wait', command, cwd });
+    let pid;
+    for (let i = 0; i < 100 && !pid; i++) {
+      await wait(50);
+      const page = await runner.read('phone', trigger);
+      if (page.run.status !== 'running') break;
+      pid = Number(page.run.lastLine);
+    }
+    assert.ok(Number.isInteger(pid) && pid > 0, `${trigger}: descendant pid was reported`);
+    assert.equal((await runner.read('phone', trigger)).run.status, 'running', `${trigger}: pipes are held after PowerShell exited`);
+    process.kill(pid, 0);
+
+    if (trigger === 'stop') assert.equal((await runner.stop('phone', trigger)).status, 'stopped');
+    if (trigger === 'revoke') await runner.closeFor('phone');
+    if (trigger === 'timeout') {
+      for (let i = 0; i < 60; i++) {
+        if ((await runner.read('phone', trigger)).run.status !== 'running') break;
+        await wait(50);
+      }
+    }
+
+    let alive = true;
+    for (let i = 0; i < 60 && alive; i++) {
+      try { process.kill(pid, 0); } catch { alive = false; }
+      if (alive) await wait(50);
+    }
+    assert.equal(alive, false, `${trigger}: the descendant holding the pipes is gone`);
+    const final = (await runner.read('phone', trigger)).run;
+    if (trigger === 'timeout') {
+      assert.equal(final.status, 'failed');
+      assert.equal(final.reason, 'too_long');
+    } else {
+      assert.equal(final.status, 'stopped');
+    }
+    assert.ok(!notices.some(event => event.state === 'done'), `${trigger}: no false success notice`);
+    await wait(150);
+    assert.equal((await runner.read('phone', trigger)).run.status, final.status, `${trigger}: closing pipes do not rewrite the result`);
+  }
 });
