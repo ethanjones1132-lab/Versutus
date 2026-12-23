@@ -35,9 +35,9 @@ export function figureAnimationPlan({
 }: FigureAnimationInput): FigureAnimationPlan {
   const live = animated && animationActive && !reducedMotion && size >= 30;
   const thinking = live && mood === 'thinking';
-  const blinks = ['calm', 'bright', 'visor', 'iris', 'pixel', 'starry'].includes(face);
-  const usesGaze = !['monogram', 'visor', 'bare'].includes(face);
-  const usesCycle = face === 'visor' || face === 'starry';
+  const blinks = ['calm', 'bright', 'visor', 'iris', 'pixel'].includes(face);
+  const usesGaze = !['monogram', 'visor', 'iris', 'starry', 'bare'].includes(face);
+  const usesCycle = face === 'visor';
 
   return {
     live,

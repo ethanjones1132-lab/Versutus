@@ -19,19 +19,12 @@ describe('Bot figure motion budget', () => {
     });
   });
 
-  test('thinking enables gaze and only gives a scanner or starry face its cycle', () => {
+  test('thinking enables gaze and only gives a scanner its cycle', () => {
     expect(figureAnimationPlan({ ...activeIdle, mood: 'thinking', face: 'visor' })).toEqual({
       live: true,
       blink: true,
       pulse: true,
       gaze: false,
-      cycle: true,
-    });
-    expect(figureAnimationPlan({ ...activeIdle, mood: 'thinking', face: 'starry' })).toEqual({
-      live: true,
-      blink: true,
-      pulse: true,
-      gaze: true,
       cycle: true,
     });
     expect(figureAnimationPlan({ ...activeIdle, mood: 'thinking', face: 'bright' })).toEqual({
@@ -41,6 +34,13 @@ describe('Bot figure motion budget', () => {
       gaze: true,
       cycle: false,
     });
+  });
+
+  test('starry holds still, and iris never follows you', () => {
+    const idle = activeIdle;
+    expect(figureAnimationPlan({ ...idle, face: 'starry' })).toMatchObject({ blink: false, cycle: false });
+    expect(figureAnimationPlan({ ...idle, mood: 'thinking', face: 'starry' })).toMatchObject({ gaze: false, cycle: false });
+    expect(figureAnimationPlan({ ...idle, mood: 'thinking', face: 'iris' })).toMatchObject({ blink: true, gaze: false });
   });
 
   test('faces without lids or eyes schedule no invisible tracks', () => {

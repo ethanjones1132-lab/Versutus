@@ -303,3 +303,16 @@ export function stoneUniforms(frame: StoneFrame): number[] {
     frame.part === 'body' ? 1 : 0,
   ];
 }
+
+/** The same numbers by name, as Skia's `Shader` component takes them. */
+export function stoneUniformSet(frame: StoneFrame): Record<string, number | number[]> {
+  'worklet';
+  const flat = stoneUniforms(frame);
+  const named: Record<string, number | number[]> = {};
+  let at = 0;
+  for (const [name, count] of STONE_UNIFORM_LAYOUT) {
+    named[name] = count === 1 ? flat[at] : flat.slice(at, at + count);
+    at += count;
+  }
+  return named;
+}
