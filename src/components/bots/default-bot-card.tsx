@@ -21,7 +21,7 @@ import { LitCard, MoreButton, StateText } from './bot-card';
 const STONE = 104;
 
 const READY: BotState = { kind: 'ready' };
-const LAMP = { x: '18%', y: '-10%', reachX: '75%', reachY: '120%', strength: 0.95 };
+const LAMP = { x: 18, above: 10, reachX: 75, reachY: 120, strength: 0.95 };
 
 export type DefaultBotCardProps = {
   bot: PublicBot;

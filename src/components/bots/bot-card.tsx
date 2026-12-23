@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -8,7 +8,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Defs, Ellipse, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { Icon, PressableScale, Text } from '@/components/ui';
@@ -29,11 +29,23 @@ export const CARD_RADIUS = 26;
 const STONE = 78;
 const STONE_TOP = 20;
 
+const FLOOR_WIDTH = 116;
+const FLOOR_DEPTH = 22;
+
 const READY: BotState = { kind: 'ready' };
 
-/** Where the lamp hangs over a card and how far it reaches, as shares of the card. */
-type Lamp = { x: string; y: string; reachX: string; reachY: string; strength: number };
-const OVERHEAD: Lamp = { x: '50%', y: '-6%', reachX: '85%', reachY: '74%', strength: 0.78 };
+/** Where the lamp hangs over a card and how far it reaches, in percent of the card. */
+type Lamp = { x: number; above: number; reachX: number; reachY: number; strength: number };
+const OVERHEAD: Lamp = { x: 50, above: 6, reachX: 85, reachY: 74, strength: 0.78 };
+
+/**
+ * A gradient the phone's own renderer draws. An SVG one is painted in software
+ * on the main thread, which held a scroll up each time a card came into view.
+ */
+const glow = (gradient: string): ViewStyle =>
+  Platform.OS === 'web'
+    ? ({ backgroundImage: gradient } as ViewStyle)
+    : { experimental_backgroundImage: gradient };
 
 /** The lamp above a card and the pool of light its stone stands in. */
 export const CardLight = memo(function CardLight({
@@ -46,23 +58,30 @@ export const CardLight = memo(function CardLight({
   /** The stone's foot, from the top of the card; none where the stone throws its own light. */
   floorAt?: number;
 }) {
-  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const from = (alpha: number) => hexAlpha(tone.from, alpha);
+  const reachY = (lamp.reachY * 100) / (100 + lamp.above);
   return (
-    <Svg pointerEvents="none" width="100%" height="100%" style={StyleSheet.absoluteFill}>
-      <Defs>
-        <RadialGradient id={`lamp${id}`} cx={lamp.x} cy={lamp.y} rx={lamp.reachX} ry={lamp.reachY} fx={lamp.x} fy={lamp.y}>
-          <Stop offset="0" stopColor={tone.to} stopOpacity={lamp.strength} />
-          <Stop offset="1" stopColor={tone.to} stopOpacity={0} />
-        </RadialGradient>
-        <RadialGradient id={`floor${id}`} cx="50%" cy="50%" rx="50%" ry="50%" fx="50%" fy="50%">
-          <Stop offset="0" stopColor={tone.from} stopOpacity={0.62} />
-          <Stop offset="0.55" stopColor={tone.from} stopOpacity={0.14} />
-          <Stop offset="1" stopColor={tone.from} stopOpacity={0} />
-        </RadialGradient>
-      </Defs>
-      <Rect width="100%" height="100%" fill={`url(#lamp${id})`} />
-      {floorAt === undefined ? null : <Ellipse cx="50%" cy={floorAt} rx={58} ry={11} fill={`url(#floor${id})`} />}
-    </Svg>
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {/* The layer starts at the lamp, over the card: Android centres a light placed outside its own layer. */}
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { top: `${-lamp.above}%` },
+          glow(
+            `radial-gradient(${lamp.reachX}% ${reachY.toFixed(1)}% at ${lamp.x}% 0%, ${hexAlpha(tone.to, lamp.strength)} 0%, ${hexAlpha(tone.to, 0)} 100%)`,
+          ),
+        ]}
+      />
+      {floorAt === undefined ? null : (
+        <View
+          style={[
+            styles.floor,
+            { top: floorAt - FLOOR_DEPTH / 2 },
+            glow(`radial-gradient(50% 50% at 50% 50%, ${from(0.62)} 0%, ${from(0.14)} 55%, ${from(0)} 100%)`),
+          ]}
+        />
+      )}
+    </View>
   );
 });
 
@@ -253,6 +272,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.045)',
   },
+  floor: { position: 'absolute', left: '50%', marginLeft: -FLOOR_WIDTH / 2, width: FLOOR_WIDTH, height: FLOOR_DEPTH },
   working: { position: 'absolute', top: 0, left: 0, width: '45%', height: 2 },
   workingStill: { left: '27.5%' },
   more: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
