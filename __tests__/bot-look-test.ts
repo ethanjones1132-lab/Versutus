@@ -169,6 +169,21 @@ describe('a face reads on its stone', () => {
 });
 
 describe('the cast', () => {
+  test('never deals sparkle eyes, and moves no other face to avoid them', () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `bot-${i}`);
+    for (const id of ids) expect(naturalShape(id).face).not.toBe('starry');
+    // Teams of the size people have, each dealt with and without the change.
+    for (let from = 0; from + 11 <= ids.length; from += 7) {
+      const cast = fleetCast(new Map(ids.slice(from, from + 11).map((id, i) => [id, i])));
+      expect([...cast.values()].map((one) => one.face)).not.toContain('starry');
+    }
+    // What this team wore before sparkle eyes went: only ledger changes.
+    const before = { aria: 'visor', forge: 'iris', m0: 'joy', muse: 'serene', n0: 'monogram', scout: 'pixel', sentinel: 'calm' };
+    const cast = fleetCast(new Map([...Object.keys(before), 'ledger'].map((id, i) => [id, i])));
+    for (const [id, face] of Object.entries(before)) expect(cast.get(id)?.face).toBe(face);
+    expect(new Set([...cast.values()].map((one) => one.face)).size).toBe(cast.size);
+  });
+
   test('a Bot\'s natural form and face come from its id, the same every time', () => {
     expect(naturalShape('forge')).toEqual(naturalShape('forge'));
     expect(AVATAR_FORMS).toContain(naturalShape('forge').form);

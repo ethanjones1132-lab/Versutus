@@ -57,15 +57,28 @@ export type BotLook = {
 
 /**
  * The faces a Bot is given before anyone chooses: every face but Bare, which
- * is a choice to wear none.
+ * is a choice to wear none. Starry keeps its place in the deal so that no other
+ * Bot's face moves, but whoever draws it is given a plain one instead: sparkle
+ * eyes are only ever chosen.
  */
 const NATURAL_FACES: readonly AvatarFace[] = AVATAR_FACES.filter((face) => face !== 'bare');
+const PLAIN_FACES: readonly AvatarFace[] = NATURAL_FACES.filter((face) => face !== 'starry');
+
+const faceSlot = (botId: string): number => fnv1a(`face:${botId}`) % NATURAL_FACES.length;
+
+/** The first plain face from the Bot's own place on that nobody `worn` has. */
+function plainFace(botId: string, worn: ReadonlySet<AvatarFace>): AvatarFace {
+  const start = fnv1a(`plain:${botId}`) % PLAIN_FACES.length;
+  const inTurn = PLAIN_FACES.map((_, step) => PLAIN_FACES[(start + step) % PLAIN_FACES.length]);
+  return inTurn.find((face) => !worn.has(face)) ?? inTurn[0];
+}
 
 /** A Bot's own form and face, from its id — stable across launches and gateways. */
 export function naturalShape(botId: string): { form: AvatarForm; face: AvatarFace } {
+  const face = NATURAL_FACES[faceSlot(botId)];
   return {
     form: AVATAR_FORMS[fnv1a(`form:${botId}`) % AVATAR_FORMS.length],
-    face: NATURAL_FACES[fnv1a(`face:${botId}`) % NATURAL_FACES.length],
+    face: face === 'starry' ? plainFace(botId, new Set()) : face,
   };
 }
 
@@ -115,10 +128,14 @@ export function fleetCast(fleet: ReadonlyMap<string, number>): Cast {
   if (cached) return cached;
   const ids = [...fleet.keys()].sort();
   const forms = assignDistinct(ids, (id) => AVATAR_FORMS.indexOf(naturalShape(id).form), AVATAR_FORMS.length);
-  const faces = assignDistinct(ids, (id) => NATURAL_FACES.indexOf(naturalShape(id).face), NATURAL_FACES.length);
+  const faces = assignDistinct(ids, faceSlot, NATURAL_FACES.length);
+  const dealt = new Map(ids.map((id) => [id, NATURAL_FACES[faces.get(id) ?? 0]]));
+  const worn = new Set(dealt.values());
   const cast: Cast = new Map();
   for (const id of ids) {
-    cast.set(id, { form: AVATAR_FORMS[forms.get(id) ?? 0], face: NATURAL_FACES[faces.get(id) ?? 0] });
+    let face = dealt.get(id)!;
+    if (face === 'starry') worn.add((face = plainFace(id, worn)));
+    cast.set(id, { form: AVATAR_FORMS[forms.get(id) ?? 0], face });
   }
   castByFleet.set(fleet, cast);
   return cast;
