@@ -59,7 +59,7 @@ jest.mock('@/lib/notifications/routine-sync', () => ({ syncRoutineNotification: 
 import { createElement, type ElementType } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { CronSection } from '@/components/activity/cron-section';
-import { OnboardingScreen } from '@/components/onboarding/onboarding-screen';
+import { AddressForm } from '@/components/onboarding/address-form';
 
 const BUTTON = 'Button' as ElementType;
 const FIELD = 'TextField' as ElementType;
@@ -91,7 +91,7 @@ afterEach(async () => {
 test('Connect ignores same-frame duplicates and is available after settling', async () => {
   const first = deferred<{ kind: string }>();
   mockGateway.setupFromPcAddress.mockReturnValueOnce(first.promise).mockResolvedValue({ kind: 'unreachable' });
-  await act(async () => { renderer = create(createElement(OnboardingScreen)); });
+  await act(async () => { renderer = create(createElement(AddressForm)); });
   const address = renderer!.root.findAllByType(FIELD).find((item) => String(item.props.placeholder).endsWith('ts.net'));
   await act(async () => address?.props.onChangeText('my-pc.tailnet.ts.net'));
   await act(async () => {

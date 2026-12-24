@@ -89,7 +89,7 @@ import { createElement, type ElementType } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { Platform } from 'react-native';
 
-import { OnboardingScreen } from '@/components/onboarding/onboarding-screen';
+import { AddressForm } from '@/components/onboarding/address-form';
 
 const BUTTON = 'Button' as ElementType;
 const TEXT_FIELD = 'TextField' as ElementType;
@@ -118,7 +118,7 @@ async function settle(rounds = 6): Promise<void> {
 
 async function mount(): Promise<void> {
   await act(async () => {
-    renderer = create(createElement(OnboardingScreen));
+    renderer = create(createElement(AddressForm));
   });
   await settle();
 }
@@ -132,7 +132,7 @@ async function mount(): Promise<void> {
 async function commitPhase(phase: string): Promise<void> {
   mockGateway.connectionPhase = phase;
   await act(async () => {
-    renderer.update(createElement(OnboardingScreen));
+    renderer.update(createElement(AddressForm));
   });
   await settle();
 }

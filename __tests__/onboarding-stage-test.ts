@@ -17,7 +17,7 @@ function readSource(...parts: string[]): string {
     .replace(/\r\n/g, '\n');
 }
 
-const onboarding = readSource('src', 'components', 'onboarding', 'onboarding-screen.tsx');
+const onboarding = readSource('src', 'components', 'onboarding', 'address-form.tsx');
 const timeline = readSource('src', 'components', 'connection-timeline.tsx');
 const badge = readSource('src', 'components', 'connection-badge.tsx');
 

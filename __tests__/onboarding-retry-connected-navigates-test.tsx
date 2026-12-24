@@ -103,7 +103,7 @@ jest.mock('@/components/ui', () => ({
 import { createElement, type ElementType } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { OnboardingScreen } from '@/components/onboarding/onboarding-screen';
+import { AddressForm } from '@/components/onboarding/address-form';
 
 const BUTTON = 'Button' as ElementType;
 const ERROR_CARD = 'ErrorCard' as ElementType;
@@ -131,7 +131,7 @@ async function settle(rounds = 6): Promise<void> {
 
 async function mount(): Promise<void> {
   await act(async () => {
-    renderer = create(createElement(OnboardingScreen));
+    renderer = create(createElement(AddressForm));
   });
   await settle();
 }
@@ -153,7 +153,7 @@ async function unmount(): Promise<void> {
 async function commitPhase(phase: string): Promise<void> {
   mockGateway.connectionPhase = phase;
   await act(async () => {
-    renderer.update(createElement(OnboardingScreen));
+    renderer.update(createElement(AddressForm));
   });
   await settle();
 }

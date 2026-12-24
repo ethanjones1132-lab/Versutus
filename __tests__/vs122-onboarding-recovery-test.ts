@@ -5,7 +5,7 @@ const fs = jest.requireActual('fs') as { readFileSync(path: string, encoding: st
 const read = (...parts: string[]) =>
   fs.readFileSync([__dirname, '..', ...parts].join(SEP), 'utf8').replace(/\r\n/g, '\n');
 
-const onboarding = read('src', 'components', 'onboarding', 'onboarding-screen.tsx');
+const onboarding = read('src', 'components', 'onboarding', 'address-form.tsx');
 const provider = read('src', 'context', 'gateway-provider.tsx');
 const pairing = read('src', 'components', 'pairing-panel.tsx');
 

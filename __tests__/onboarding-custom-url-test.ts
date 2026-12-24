@@ -10,7 +10,7 @@ function readSource(rel: string[]): string {
 }
 
 function readScreen(): string {
-  return readSource(['src', 'components', 'onboarding', 'onboarding-screen.tsx']);
+  return readSource(['src', 'components', 'onboarding', 'address-form.tsx']);
 }
 
 function readValidator(): string {
