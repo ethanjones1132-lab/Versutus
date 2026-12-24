@@ -61,6 +61,11 @@ export function parseRelayLink(params: Record<string, string | undefined>): Rela
   return { relayUrl, gatePublicKey, pairingId, ...(code ? { pairingCode: code } : {}) };
 }
 
+/** The base URL a link's Gate is saved under once paired. */
+export function relayRoomUrl(link: RelayLink): string {
+  return relayBaseUrl(roomIdFor(base64UrlToBytes(link.gatePublicKey), base64UrlToBytes(link.pairingId)));
+}
+
 /** wss for anything but a local test relay, the same rule the Gate keeps. */
 export function normalizeRelayUrl(value: string | undefined): string | null {
   if (!value) return null;

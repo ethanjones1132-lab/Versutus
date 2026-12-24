@@ -264,6 +264,7 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       needsOnboarding: false,
       refreshGateways: settle,
       addGateway: async () => SHOWCASE_GATEWAY,
+      replaceGatewayRoute: async () => SHOWCASE_GATEWAY,
       gatewayRequest: async <T,>(method: string, params?: Record<string, unknown>) => {
         if (method === 'sessions.list') return { sessions: SHOWCASE_SESSIONS } as T;
         if (method === 'bots.get') {

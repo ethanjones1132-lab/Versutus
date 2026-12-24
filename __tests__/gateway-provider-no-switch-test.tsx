@@ -506,3 +506,47 @@ test('the empty chat sends an unchosen person to Gateways instead of dialling', 
   expect(screen).toContain("reconnectChoice({ gateways: gateways ?? [], activeId: null }).kind === 'choose'");
   expect(screen).toContain("onChoose={choosing ? () => router.push('/gateway/setup' as Href) : undefined}");
 });
+
+describe('the same PC paired again through the relay', () => {
+  const OLD = `https://${'a'.repeat(32)}.relay.versutus.invalid`;
+  const NEW = `https://${'b'.repeat(32)}.relay.versutus.invalid`;
+
+  test('keeps its id and name, takes the new route and key, and forgets the old one', async () => {
+    mockState.gateways = [pc('desk', { url: OLD, token: 'old', gateId: 'g1', kind: 'custom' }), LAPTOP];
+    mockState.reachable = new Set([OLD, NEW]);
+    await mount();
+    mockState.connected = [];
+
+    await act(async () => {
+      void gatewayApi()
+        .replaceGatewayRoute('desk', { url: NEW, token: 'new', hostName: 'ethanspc', gateId: 'g1' })
+        .then((next) => gatewayApi().connectGateway(next));
+    });
+    await settle(30);
+
+    expect(mockState.gateways.find((item) => item.id === 'desk')).toMatchObject({
+      name: 'desk',
+      url: NEW,
+      token: 'new',
+      hostName: 'ethanspc',
+      discoverySource: 'relay',
+    });
+    expect(mockState.gateways).toHaveLength(2);
+    // The chosen PC is attached again, not left on the old route.
+    expect(mockState.connected).toEqual(['desk']);
+    expect(gatewayApi().activeGateway?.url).toBe(NEW);
+    expect(mockForgetRelayGate).toHaveBeenCalledWith(OLD);
+  });
+
+  test('an add keeps what the PC told about itself', async () => {
+    mockState.gateways = [];
+    mockState.activeId = null;
+    await mount();
+
+    await act(async () => {
+      await gatewayApi().addGateway({ name: 'Ethanspc', url: NEW, token: 't', hostName: 'ethanspc', gateId: 'g1' });
+    });
+
+    expect(mockState.gateways[0]).toMatchObject({ hostName: 'ethanspc', gateId: 'g1' });
+  });
+});

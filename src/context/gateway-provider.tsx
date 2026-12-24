@@ -498,7 +498,14 @@ type GatewayContextValue = {
     sessionId?: string;
     agentId?: string;
     discoverySource?: GatewayProfile['discoverySource'];
+    hostName?: string;
+    gateId?: string;
   }) => Promise<GatewayProfile>;
+  /** A PC saved by relay, paired again: same entry, new route and key. */
+  replaceGatewayRoute: (
+    id: string,
+    route: Pick<GatewayProfile, 'url' | 'token' | 'kind' | 'hostName' | 'gateId'>,
+  ) => Promise<GatewayProfile>;
   gatewayRequest: <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
   /** Authenticated fetch for non-RPC gateway routes (CLI runs and their SSE stream). */
   gatewayFetch: (path: string, init?: RequestInit) => Promise<Response>;
@@ -4956,6 +4963,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         sessionId?: string;
         agentId?: string;
         discoverySource?: GatewayProfile['discoverySource'];
+        hostName?: string;
+        gateId?: string;
       },
       options: { awaitingPairingApproval?: boolean } = {},
     ) => {
@@ -4964,9 +4973,11 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         (item) => !item.parentId && gatewayIdentityKey(item.url) === gatewayIdentityKey(input.url),
       );
       const beacon = beaconFingerprintDecision(saved, observed);
-      const created = createGatewayProfile(
-        beacon.kind === 'changed' ? { ...input, tlsFingerprint: undefined } : input,
-      );
+      const created: GatewayProfile = {
+        ...createGatewayProfile(beacon.kind === 'changed' ? { ...input, tlsFingerprint: undefined } : input),
+        ...(input.hostName ? { hostName: input.hostName } : {}),
+        ...(input.gateId ? { gateId: input.gateId } : {}),
+      };
       // A gateway already saved under this URL is updated, never duplicated (profile-dedupe.ts).
       const { profile, gateways: next } = await addGatewayProfile(created);
       setGateways(next);
@@ -5358,6 +5369,50 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
     }
   }, [activeGateway]);
+
+  // A PC already saved by relay, paired again: the same entry takes the new
+  // room, key and token, so its chats and buttons stay with it.
+  const replaceGatewayRoute = useCallback(
+    async (id: string, route: Pick<GatewayProfile, 'url' | 'token' | 'kind' | 'hostName' | 'gateId'>) => {
+      const current = (await loadGateways()).find((item) => item.id === id);
+      if (!current) throw new Error('That PC is no longer saved.');
+      const updated: GatewayProfile = {
+        ...current,
+        url: route.url,
+        token: route.token,
+        kind: route.kind ?? current.kind,
+        hostName: route.hostName ?? current.hostName,
+        gateId: route.gateId ?? current.gateId,
+        discoverySource: 'relay',
+      };
+      const next = await upsertGateway(updated);
+      setGateways(next);
+      // The live client still dials the old room, and a connect for the chosen
+      // PC would keep it: let it go first.
+      if (activeGatewayRef.current?.id === id) {
+        clientGenerationRef.current += 1;
+        clientGenerationAbortRef.current.abort();
+        clientGenerationAbortRef.current = new AbortController();
+        cancelConnectedReads();
+        clientRef.current?.disconnect();
+        clientRef.current = null;
+        activeGatewayRef.current = updated;
+        setActiveGateway(updated);
+        applyStatus('disconnected');
+      }
+      const oldKey = relayHostKey(current.url);
+      if (oldKey && !next.some((item) => relayHostKey(item.url) === oldKey)) {
+        await forgetRelayGate(current.url).catch(() => undefined);
+      }
+      const nextSettings = await saveAppSettings({ onboardingComplete: true, manualSetupPending: false });
+      settingsRef.current = nextSettings;
+      setSettings(nextSettings);
+      explicitSetupPendingRef.current = false;
+      setNeedsOnboarding(false);
+      return updated;
+    },
+    [applyStatus, cancelConnectedReads],
+  );
 
   // The PC's name and Gate id, asked once for each client that connects. A
   // Gate too old to answer is not asked again until the next connection.
@@ -9835,6 +9890,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       needsOnboarding,
       refreshGateways,
       addGateway,
+      replaceGatewayRoute,
       deleteGateway,
       renameGateway,
       connectGateway,
@@ -9961,7 +10017,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       gateways, activeGateway, activeHello, status, authRefused, statusDetail, connectionPhase, probeMessage,
       lastError, clearLastError, deviceId, deviceIdState, deviceIdError, reloadDeviceId,
       pairingDetails, submitPairingCode, pendingGatewayAddressUpdate,
-      settings, isBootstrapped, needsOnboarding, refreshGateways, addGateway, deleteGateway, renameGateway,
+      settings, isBootstrapped, needsOnboarding, refreshGateways, addGateway, replaceGatewayRoute, deleteGateway, renameGateway,
       connectGateway, disconnectGateway, sendChatInput, stopStreaming, reloadHistory,
       cron, activityFeed, gatewayRequest, gatewayFetch, backends, activeManifest, selectedBackendId, selectBackend, selectedBotId, listBots, canReadBotSessions, readBotSessions, createBot, updateBot, hasBotManagement, hasGroupRooms, openBot, openDirectChat, clearBot, requestedSurface, requestSurface, clearRequestedSurface, requestedComposerFocus, requestComposerFocus, clearRequestedComposerFocus, requestedComposeRequest, requestComposeRequest, clearRequestedComposeRequest, requestedRunFocus, requestRunFocus, clearRequestedRunFocus, botJobs, routineJobs, routineRead, botGroups, runAgentCommand, setupFromPcAddress, acceptGatewayAddressUpdate, pendingGatewayAddressUpdate, retryAutoConnect, autoRetry,
       setAutoConnect, recentCommands, commandTranscripts, retryCommand, cancelCommand, capabilitySnapshot,

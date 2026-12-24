@@ -37,9 +37,14 @@ export type RelayProfile = {
   phoneName?: string;
 };
 
+/** Why the PC ended a pairing. */
+export type RelayEnd = 'codes' | 'cancelled' | 'expired';
+
 export type RelaySnapshot = {
   state: RelayState;
   code: string | null;
+  /** Set once, on the `closed` that follows the PC ending a pairing. */
+  ended?: RelayEnd;
   /**
    * How long it has been that way, for the words on screen. `connecting`: when
    * the socket was lost, or first began opening; redials do not restart it.
@@ -232,7 +237,7 @@ export class RelayClient {
       : state === 'waiting' || state === 'handshaking'
         ? this.pcSince
         : this.now();
-    this.snapshot = { state, code, sinceMs };
+    this.snapshot = { state, code, sinceMs, ...(this.ended ? { ended: this.ended } : {}) };
     for (const listener of [...this.listeners]) listener(this.snapshot);
   }
 
@@ -382,6 +387,7 @@ export class RelayClient {
   }
 
   private pendingCode: string | null = null;
+  private ended: RelayEnd | null = null;
 
   /** The PC's name and Gate id, once it has told them; an old Gate never does. */
   identity: { host?: string; gateId?: string } | null = null;
@@ -410,6 +416,16 @@ export class RelayClient {
           this.told(message);
           this.set('ready');
           this.flushWaiters();
+        }
+        // Removed on the PC: the same as never having been accepted.
+        if (message.state === 'revoked') {
+          this.set('refused');
+          this.dropChannel('your PC removed this phone');
+        }
+        // The pairing window closed under this phone; there is nothing to wait for.
+        if (message.state === 'ended' && (message.reason === 'codes' || message.reason === 'cancelled' || message.reason === 'expired')) {
+          this.ended = message.reason;
+          this.close();
         }
         return;
       case 'res': {

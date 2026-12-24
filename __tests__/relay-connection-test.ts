@@ -249,6 +249,24 @@ describe('RelayClient', () => {
     old.client.close();
   });
 
+  it('carries why the PC ended a pairing, and stops', async () => {
+    const { client, gate, states } = setup({ pairing: true });
+    client.connect();
+    await until(() => client.state === 'confirm', 'confirm');
+    gate.send({ t: 'pair', state: 'ended', reason: 'codes' });
+    await until(() => client.state === 'closed', 'closed');
+    expect(states[states.length - 1]).toMatchObject({ state: 'closed', ended: 'codes' });
+  });
+
+  it('reads a removed phone as refused and does not wait on', async () => {
+    const { client, gate } = setup({ pairing: true });
+    client.connect();
+    await until(() => client.state === 'confirm', 'confirm');
+    gate.send({ t: 'pair', state: 'revoked' });
+    await until(() => client.state === 'refused', 'refused');
+    client.close();
+  });
+
   it('streams a body as it arrives', async () => {
     const { client } = setup();
     const response = await client.fetch('https://x.relay.versutus.invalid/stream');
