@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -16,6 +16,7 @@ import { FontFamily, Spacing } from '@/constants/tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
 import { botStateLine, type BotState } from '@/lib/activity/bot-state';
+import { glow } from '@/lib/motion/glow';
 import { useFigureAnimationActive } from '@/lib/avatar/figure-motion-context';
 import type { BotCrestTone } from '@/lib/bot-avatar';
 import type { PublicBot } from '@/lib/gateway/bots';
@@ -38,14 +39,7 @@ const READY: BotState = { kind: 'ready' };
 type Lamp = { x: number; above: number; reachX: number; reachY: number; strength: number };
 const OVERHEAD: Lamp = { x: 50, above: 6, reachX: 85, reachY: 74, strength: 0.78 };
 
-/**
- * A gradient the phone's own renderer draws. An SVG one is painted in software
- * on the main thread, which held a scroll up each time a card came into view.
- */
-export const glow = (gradient: string): ViewStyle =>
-  Platform.OS === 'web'
-    ? ({ backgroundImage: gradient } as ViewStyle)
-    : { experimental_backgroundImage: gradient };
+export { glow };
 
 /** The lamp above a card and the pool of light its stone stands in. */
 export const CardLight = memo(function CardLight({

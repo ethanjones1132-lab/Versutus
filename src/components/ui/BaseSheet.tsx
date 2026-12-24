@@ -25,6 +25,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Motion, Palette, Radius } from '@/constants/tokens';
 import { sentenceCase } from '@/lib/copy/sentence-case';
 import { haptics } from '@/lib/haptics';
+import { glow } from '@/lib/motion/glow';
+import { hexAlpha } from '@/lib/stage/composer-light';
 import {
   sheetAnchoredEdgeMargin,
   sheetContentPaddingBottom,
@@ -61,6 +63,13 @@ interface BaseSheetProps {
   eyebrow?: string;
   onClose?: () => void;
   closeLabel?: string;
+  /**
+   * A colour the sheet is lit in from its top edge. A toned sheet centres its
+   * title and drops the eyebrow.
+   */
+  tone?: { from: string; to: string };
+  /** One line under a toned sheet's title. */
+  note?: string;
   children: ReactNode;
   position?: 'top' | 'bottom';
   zIndex?: number;
@@ -79,6 +88,8 @@ export function BaseSheet({
   eyebrow = 'ACTION',
   onClose,
   closeLabel,
+  tone,
+  note,
   children,
   position = 'bottom',
   glass = false,
@@ -237,6 +248,40 @@ export function BaseSheet({
     </View>
   );
 
+  // A toned sheet: the handle, a round close at the top right, and the title
+  // centred with its note. The same drag zone, so it still swipes away.
+  const tonedHeader = (
+    <View {...(onClose ? panResponder.panHandlers : null)} style={styles.grabZone}>
+      {onClose ? <View style={styles.grabHandle} /> : null}
+      <View style={styles.tonedHead}>
+        {title ? (
+          <Text variant="title" style={styles.tonedTitle}>
+            {title}
+          </Text>
+        ) : null}
+        {note ? (
+          <Text variant="callout" color="secondary" style={styles.note}>
+            {note}
+          </Text>
+        ) : null}
+      </View>
+      {onClose ? (
+        <PressableScale
+          onPress={async () => {
+            await haptics.light();
+            onClose();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={closeLabel || 'Close'}
+          style={styles.tonedClose}>
+          <View style={styles.close}>
+            <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} size={14} color="textSecondary" />
+          </View>
+        </PressableScale>
+      ) : null}
+    </View>
+  );
+
   return (
     <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       <View style={[styles.overlay, isBottom ? styles.overlayBottom : styles.overlayTop]}>
@@ -265,7 +310,21 @@ export function BaseSheet({
             animatedStyle,
           ]}>
           <GlassSurface variant="hero" glass={glass} padding={0} style={styles.sheetSurface}>
-            {onClose ? (
+            {tone ? (
+              <View
+                testID="sheet-light"
+                pointerEvents="none"
+                style={[
+                  styles.light,
+                  glow(
+                    `radial-gradient(74% 100% at 50% 0%, ${hexAlpha(tone.to, 0.85)} 0%, ${hexAlpha(tone.to, 0)} 100%)`,
+                  ),
+                ]}
+              />
+            ) : null}
+            {tone ? (
+              tonedHeader
+            ) : onClose ? (
               <View {...panResponder.panHandlers} style={styles.grabZone}>
                 <View style={styles.grabHandle} />
                 {header}
@@ -274,7 +333,7 @@ export function BaseSheet({
               header
             )}
 
-            {title ? (
+            {title && !tone ? (
               <Text variant="title" style={styles.title}>
                 {title}
               </Text>
@@ -372,6 +431,19 @@ const styles = StyleSheet.create({
     lineHeight: 32,
     paddingHorizontal: 16,
     paddingBottom: 12,
+  },
+  light: { position: 'absolute', top: 0, left: 0, right: 0, height: 180 },
+  tonedHead: { minHeight: 40, paddingTop: 14, paddingBottom: 12, paddingHorizontal: 58 },
+  tonedTitle: { textAlign: 'center', fontSize: 32, lineHeight: 36 },
+  note: { textAlign: 'center', marginTop: 4, fontSize: 15 },
+  tonedClose: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   content: {
     // Shrinks before the header does, so a long list scrolls inside the sheet

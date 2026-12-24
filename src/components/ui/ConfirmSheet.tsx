@@ -12,6 +12,8 @@ export type ConfirmSheetProps = {
   title: string;
   message: string;
   confirmLabel: string;
+  /** The sheet's eyebrow; an empty string leaves it off. */
+  eyebrow?: string;
   danger?: boolean;
   /**
    * Screen-reader busy state for the confirm Button while the confirmed
@@ -29,6 +31,7 @@ export function ConfirmSheet({
   title,
   message,
   confirmLabel,
+  eyebrow,
   danger = true,
   busy,
   onCancel,
@@ -41,7 +44,7 @@ export function ConfirmSheet({
   }, [visible]);
 
   return (
-    <BaseSheet visible={visible} title={title} onClose={onCancel} closeLabel="Cancel">
+    <BaseSheet visible={visible} eyebrow={eyebrow} title={title} onClose={onCancel} closeLabel="Cancel">
       <View style={styles.content}>
         <Text variant="caption" color="secondary">
           {message}
