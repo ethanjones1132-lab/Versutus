@@ -11,7 +11,7 @@ import type { ChatMessage } from '@/lib/gateway/types';
 /**
  * A fast turn must render in the order it happened.
  *
- * The bubble carries two kinds of content — the words (`text`) and one activity
+ * A message carries two kinds of content — the words (`text`) and one activity
  * block (thinking + tool cards). The block used to be painted above every word,
  * so a turn that wrote a sentence, called a tool, then answered showed the card
  * first and both sentences below it. The fix is a single recorded moment: the
@@ -21,7 +21,7 @@ import type { ChatMessage } from '@/lib/gateway/types';
  * These tests pin both halves of that: the reducer/batcher that records the
  * moment (a tool queued first anchors at 0, a tool queued after text anchors
  * after it — a batch used to apply text before tools regardless of arrival),
- * and the bubble that renders the split.
+ * and the reply that renders the split.
  */
 
 jest.mock('react-native-reanimated', () => {
@@ -37,8 +37,12 @@ jest.mock('@/lib/motion/presets', () => ({ entering: { rise: {} } }));
 jest.mock('expo-image', () => ({ Image: 'Image' }));
 jest.mock('@/components/chat/markdown/markdown-text', () => ({ MarkdownText: 'MarkdownText' }));
 jest.mock('@/components/chat/streaming-indicator', () => ({ StreamingIndicator: 'StreamingIndicator' }));
-jest.mock('@/components/chat/tool-call-card', () => ({ ToolCallCard: 'ToolCallCard' }));
+jest.mock('@/components/chat/turn-change-row', () => ({ TurnChangeRow: 'TurnChangeRow' }));
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/components/brand/versutus-mark', () => ({ VersutusMark: 'VersutusMark' }));
+jest.mock('@/hooks/use-crest-fleet', () => ({ useBotCrest: () => ({ tone: { from: '#DDA0E2', to: '#4E205E' } }) }));
 jest.mock('@/components/ui', () => ({
+  BaseSheet: 'Sheet',
   Badge: 'Badge',
   Icon: 'Icon',
   PressableScale: 'PressableScale',
@@ -48,18 +52,7 @@ jest.mock('@/lib/haptics', () => ({
   haptics: { light: jest.fn(async () => undefined), medium: jest.fn(async () => undefined) },
 }));
 
-import { MessageBubble } from '@/components/chat/message-bubble';
-
-const nodeFs = jest.requireActual('fs') as {
-  readFileSync(path: string, encoding: string): string;
-};
-const SEP = __dirname.includes('\\') ? '\\' : '/';
-
-function readBubbleSource(): string {
-  return nodeFs
-    .readFileSync([__dirname, '..', 'src', 'components', 'chat', 'message-bubble.tsx'].join(SEP), 'utf8')
-    .replace(/\r\n/g, '\n');
-}
+import { ReplyView } from '@/components/chat/reply/reply-view';
 
 type Harness = ReturnType<typeof makeHarness>;
 
@@ -162,12 +155,15 @@ describe('splitBodyAroundActivity', () => {
     });
   });
 
-  test('never cuts a line in two', () => {
-    const text = 'Let me check. All good.';
-    // The anchor is mid-line, so there is no honest place to put the block.
-    expect(splitBodyAroundActivity(text, 'Let me check.'.length)).toEqual({
-      before: '',
-      after: text,
+  test('cuts at the recorded moment even when the words ran on in one line', () => {
+    expect(splitBodyAroundActivity('Let me check. All good.', 'Let me check.'.length)).toEqual({
+      before: 'Let me check.',
+      after: ' All good.',
+    });
+    // Words, then work still running: they were written before it.
+    expect(splitBodyAroundActivity('Let me check.', 'Let me check.'.length)).toEqual({
+      before: 'Let me check.',
+      after: '',
     });
   });
 
@@ -179,7 +175,7 @@ describe('splitBodyAroundActivity', () => {
 
   test('an anchor at the start, past the end, or absent leaves the body whole', () => {
     const text = 'one\ntwo';
-    for (const anchor of [undefined, 0, -5, text.length, text.length + 10, Number.NaN]) {
+    for (const anchor of [undefined, 0, -5, text.length + 10, Number.NaN]) {
       expect(splitBodyAroundActivity(text, anchor)).toEqual({ before: '', after: text });
     }
     expect(splitBodyAroundActivity('', 4)).toEqual({ before: '', after: '' });
@@ -208,7 +204,7 @@ function flatten(node: unknown, out: TestNode[] = []): TestNode[] {
 function render(message: ChatMessage): ReactTestRenderer {
   let renderer!: ReactTestRenderer;
   act(() => {
-    renderer = create(createElement(MessageBubble, { message }));
+    renderer = create(createElement(ReplyView, { messages: [message] }));
   });
   return renderer;
 }
@@ -216,12 +212,12 @@ function render(message: ChatMessage): ReactTestRenderer {
 function activityLineAt(nodes: TestNode[]): number {
   return nodes.findIndex(
     (node) => node.type === 'PressableScale'
-      && String(node.props.accessibilityLabel).startsWith('Used 1 tool'),
+      && /^(1 command run|Ran a command)$/.test(String(node.props.accessibilityLabel)),
   );
 }
 
-describe('the bubble renders the words and the block in arrival order', () => {
-  test('text written before the tool call renders above the activity line', () => {
+describe('the reply renders the words and the thread in arrival order', () => {
+  test('text written before the tool call renders above the thread', () => {
     const before = 'Let me check.\n';
     const after = 'All good.';
     const renderer = render({
@@ -245,7 +241,7 @@ describe('the bubble renders the words and the block in arrival order', () => {
     expect(activityAt).toBeLessThan(markdown[1].index);
   });
 
-  test('a reply with no anchor keeps its whole body below the activity line', () => {
+  test('a reply with no anchor keeps its whole body below the thread', () => {
     const renderer = render({
       id: 'h-1',
       role: 'assistant',
@@ -261,23 +257,6 @@ describe('the bubble renders the words and the block in arrival order', () => {
     const activityAt = activityLineAt(nodes);
     expect(activityAt).toBeGreaterThan(-1);
     expect(markdown[0].index).toBeGreaterThan(activityAt);
-  });
-});
-
-describe('the bubble source wires the split', () => {
-  test('the split helper is imported and drives body and bodyBefore', () => {
-    const src = readBubbleSource();
-    expect(src).toMatch(/import \{ splitBodyAroundActivity \} from '@\/lib\/chat\/activity-anchor';/);
-  });
-
-  test('the before-part renders above the activity block and the body below it', () => {
-    const src = readBubbleSource();
-    const beforeAt = src.indexOf('text={bodyBefore}');
-    const activityAt = src.indexOf('{!isUser && hasActivity ? (');
-    const bodyAt = src.indexOf('text={body} streaming={!!message.streaming}');
-    expect(beforeAt).toBeGreaterThan(-1);
-    expect(activityAt).toBeGreaterThan(beforeAt);
-    expect(bodyAt).toBeGreaterThan(activityAt);
   });
 });
 

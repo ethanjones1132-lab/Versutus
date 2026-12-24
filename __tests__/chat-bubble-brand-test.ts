@@ -35,12 +35,13 @@ describe('message bubbles and streaming presence use the brand stage', () => {
   const bubble = readSource('src', 'components', 'chat', 'message-bubble.tsx');
   const streaming = readSource('src', 'components', 'chat', 'streaming-indicator.tsx');
 
-  test('the assistant reply is unboxed and the user bubble is soft grey', () => {
+  test('the assistant reply is unboxed and your bubble wears the Bot’s colour', () => {
     // No card shell, no avatar monogram: the answer is text on the stage.
     expect(bubble).not.toMatch(/<Card\b/);
     expect(bubble).not.toContain('styles.monogram');
-    // User fill is a neutral surface step — never the violet "selected" tint.
-    expect(bubble).toContain('{ backgroundColor: tokens.backgroundRaised }');
+    // Your fill is the Bot's colour from its crest (violet only in a direct
+    // chat), never the "selected" tint.
+    expect(bubble).toContain('const tone = botId ? crest.tone : BRAND_TONE;');
     expect(bubble).not.toContain('tokens.accentMuted');
     expect(bubble).not.toMatch(/borderColor: tokens\.accent\b/);
   });

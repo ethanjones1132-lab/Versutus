@@ -44,6 +44,27 @@ let run = 0;
 /** Whether a reply is being read right now, so the next one queues behind it. */
 let speaking = false;
 
+const listeners = new Set<() => void>();
+
+function setSpeaking(value: boolean): void {
+  if (speaking === value) return;
+  speaking = value;
+  listeners.forEach((listener) => listener());
+}
+
+/** Whether a reply is being read right now. */
+export function isSpeaking(): boolean {
+  return speaking;
+}
+
+/** Hear when reading starts or ends, so a Listen control can offer Stop. */
+export function subscribeSpeech(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /**
  * Whether a hands-free call owns audio. While set, `speakReply` answers `false`
  * exactly as a build with no engine does, so the transcript's speaker effect
@@ -86,7 +107,7 @@ function advance(engine: SpeechEngine, owner: number): boolean {
   if (owner !== run) return false;
   const next = pending.shift();
   if (next === undefined) {
-    speaking = false;
+    setSpeaking(false);
     return false;
   }
   // The voice travels with the chunk it belongs to, so a reply queued behind
@@ -99,7 +120,7 @@ function advance(engine: SpeechEngine, owner: number): boolean {
     // A platform that refused this chunk is not asked for the rest of it, and
     // the reply is not left half-queued behind the one that failed.
     pending = [];
-    speaking = false;
+    setSpeaking(false);
     return false;
   }
 }
@@ -165,7 +186,7 @@ export async function speakReply(text: string, voice: ReplyVoice = {}): Promise<
   const voiceSnapshot: ReplyVoice = { ...voice };
   pending.push(...chunks.map((chunk) => ({ text: chunk, voice: { ...voiceSnapshot } })));
   if (speaking) return true;
-  speaking = true;
+  setSpeaking(true);
   return advance(engine, run);
 }
 
@@ -177,7 +198,7 @@ export async function speakReply(text: string, voice: ReplyVoice = {}): Promise<
 export async function stopSpeech(): Promise<void> {
   pending = [];
   run += 1;
-  speaking = false;
+  setSpeaking(false);
   const engine = await loadSpeechEngine();
   if (!engine) return;
   try {

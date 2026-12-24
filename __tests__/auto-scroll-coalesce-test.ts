@@ -154,7 +154,7 @@ describe('the transcript auto-scroll coalescer', () => {
 describe('chat-screen routes transcript growth through the coalescer', () => {
   const screen = readSource('components/chat/chat-screen.tsx');
   const handler = screen.match(
-    /const handleContentSizeChange = useCallback\([\s\S]*?\n\s*\},?\n\s*\[isStreaming\],\n\s*\);/,
+    /const handleContentSizeChange = useCallback\([\s\S]*?\n\s*\},?\n\s*\[isStreaming[^\]]*\],\n\s*\);/,
   )?.[0];
 
   test('the content-size handler runs the pure reducer', () => {

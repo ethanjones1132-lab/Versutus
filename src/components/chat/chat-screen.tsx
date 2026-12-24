@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { type Href, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, FlatList, Platform, RefreshControl, StyleSheet, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { AppState, BackHandler, FlatList, Platform, RefreshControl, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
 
@@ -14,7 +14,7 @@ import { BotPanelSheet } from '@/components/chat/bot-panel-sheet';
 import { BotSheets, type BotSheetsHandle } from '@/components/bots/bot-sheets';
 import { ThreadWelcome } from '@/components/chat/thread-welcome';
 import { ChatComposer } from '@/components/chat/chat-composer';
-import { QuestionCard, QuestionDock } from '@/components/chat/question-card';
+import { QuestionSheet } from '@/components/chat/question-card';
 import { HandsfreeCallSheet } from '@/components/chat/handsfree-call-sheet';
 import { OpeningView, type InFrame } from '@/components/opening/opening-view';
 import { StoneTravel, type StonePlace } from '@/components/opening/stone-travel';
@@ -23,6 +23,7 @@ import { useOpeningBot } from '@/components/opening/use-opening-bot';
 import { WaitingTray } from '@/components/opening/waiting-tray';
 import { TabBar } from '@/components/nav/tab-bar';
 import { MarkdownImageProvider } from '@/components/chat/markdown/markdown-image';
+import { REPLY_GUTTER } from '@/components/chat/markdown/markdown-text';
 import { GroupRoomView } from '@/components/chat/group-room-view';
 import { loadWorkspaceImage } from '@/lib/files/client';
 import { RoutinesPane } from '@/components/chat/routines-pane';
@@ -37,7 +38,10 @@ import { SessionChangesSheet } from '@/components/chat/session-changes-sheet';
 import { ConfirmationSheet } from '@/components/chat/confirmation-sheet';
 import { MessageActionsSheet } from '@/components/chat/message-actions-sheet';
 import { MessageBubble } from '@/components/chat/message-bubble';
-import { TurnChangeRow } from '@/components/chat/turn-change-row';
+import { stopListening } from '@/components/chat/reply/reply-foot';
+import { SignalLost } from '@/components/chat/reply/signal-lost';
+import { BotFigureAt } from '@/components/chat/reply/reply-figure';
+import { ReplyView } from '@/components/chat/reply/reply-view';
 import { PairingSheet } from '@/components/chat/pairing-sheet';
 import { BotChatsSheet } from '@/components/chat/bot-chats-sheet';
 import { ThreadConfigSheet } from '@/components/chat/thread-config-sheet';
@@ -50,7 +54,7 @@ import { useBotRoster } from '@/context/bot-roster-provider';
 import { useChatSurface, useGateway } from '@/context/gateway-provider';
 import type { SessionChanges } from '@/lib/gateway/manifest-client';
 import { useHandsfreeVoice } from '@/context/handsfree-voice-provider';
-import { describeGatewayError, errorBannerButton, humanizeGatewayError, plainCause } from '@/lib/gateway/error-humanizer';
+import { describeGatewayError, errorBannerButton, humanizeGatewayError, plainCause, saysPcUnreachable } from '@/lib/gateway/error-humanizer';
 import { catalogueRows } from '@/lib/gateway/model-rows';
 import { useChatTitle } from '@/hooks/use-chat-title';
 import { useGatewayTurns } from '@/hooks/use-gateway-turns';
@@ -59,7 +63,10 @@ import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { getSlashCommandSuggestions } from '@/lib/gateway/slash-commands';
 import type { AgentQuestion, QuestionAnswer } from '@/lib/gateway/questions';
 import { formatDayDividerCached } from '@/lib/format';
-import { INITIAL_AUTO_SCROLL, nextAutoScroll, type AutoScrollState } from '@/lib/chat/auto-scroll';
+import { INITIAL_AUTO_SCROLL, jumpLabel, nextAutoScroll, type AutoScrollState } from '@/lib/chat/auto-scroll';
+import { JumpPill } from '@/components/chat/jump-pill';
+import { useSendRoom } from '@/hooks/use-send-room';
+import { isReplyMessage } from '@/lib/chat/reply-blocks';
 import { retryableUserMessage } from '@/lib/chat/retry';
 import { stableTranscriptItems, type TranscriptItem } from '@/lib/chat/transcript-items';
 import { haptics } from '@/lib/haptics';
@@ -230,6 +237,7 @@ import { chatTranscriptContentPaddingBottom } from '@/lib/motion/chat-transcript
 import { chatJumpBottom } from '@/lib/motion/chat-jump-inset';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 import { reconnectChoice } from '@/lib/gateway/reconnect-choice';
+import { isConnectionError } from '@/lib/gateway/errors';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 
 /** The order the sheet's one-tap Change walks. */
@@ -432,6 +440,14 @@ const NO_PENDING_APPROVALS: ApprovalRow[] = [];
 const NO_ACTIVITY_RUNS: ActivityRun[] = [];
 const noDecision = async (_id: string, _decision: 'approve' | 'deny'): Promise<void> => undefined;
 const QUESTION_REFRESH_INTERVAL_MS = 3_000;
+/** How far below the top of the list a sent message comes to rest. */
+const SENT_TOP = 8;
+
+/** Still being written, or cut off by the connection and not ended by the PC. */
+function cutBySignal(message: ChatMessage): boolean {
+  if (message.streaming) return true;
+  return Boolean(message.interrupted && message.interruptedReason && isConnectionError(message.interruptedReason));
+}
 
 export function ChatScreen() {
   const router = useRouter();
@@ -488,6 +504,11 @@ export function ChatScreen() {
     resumeThreadSession,
     pendingRunApproval,
     resolveRunApproval,
+    gateHoldsTurns,
+    waitingMessage,
+    lineUpMessage,
+    sendWaitingNow,
+    removeWaitingMessage,
     pendingQuestions = NO_PENDING_QUESTIONS,
     refreshPendingQuestions = noQuestionRefresh,
     answerQuestion = noQuestionAnswer,
@@ -1076,6 +1097,18 @@ export function ChatScreen() {
   const autoScrollRef = useRef<AutoScrollState>(INITIAL_AUTO_SCROLL);
   const autoScrollFrameRef = useRef<number | null>(null);
   const atTopRef = useRef(true);
+  // Your finger on the page always wins over following the reply.
+  const draggingRef = useRef(false);
+  // To the end by the heights the list has told us. Its own `scrollToEnd` adds up
+  // rows and a footer it may not have measured yet, and stops short of the room.
+  const endRef = useRef({ content: 0, viewport: 0 });
+  const scrollToLatestEnd = useCallback((animated: boolean) => {
+    const { content, viewport } = endRef.current;
+    if (!content || !viewport) listRef.current?.scrollToEnd({ animated });
+    else listRef.current?.scrollToOffset({ offset: Math.max(0, content - viewport), animated });
+  }, []);
+  const [unseenAnswer, setUnseenAnswer] = useState(false);
+  const wroteRef = useRef(false);
   const jumpVisibleRef = useRef(false);
   // Latest-commit mirror of `messages` so callbacks that need the list stay
   // referentially stable while a turn streams (see handleResumeMessage).
@@ -1281,6 +1314,27 @@ export function ChatScreen() {
     return { streaming, working, queued };
   }, [messages]);
   const isStreaming = isSending || transcriptAnswers.streaming;
+  const listPaddingBottom = chatTranscriptContentPaddingBottom({ platform: Platform.OS, insetBottom: insets.bottom });
+  const {
+    room,
+    anchor: anchorSent,
+    reset: resetRoom,
+    setRows,
+    measureRow,
+    onViewport,
+    onScrolled,
+    onContent,
+    takeGlide,
+  } = useSendRoom({ live: isStreaming, top: SENT_TOP, paddingBottom: listPaddingBottom, gap: Spacing.two });
+  const roomThreadRef = useRef<{ surface?: string; session?: string }>({});
+  // A reply that finished while you were reading further up is a new answer.
+  useEffect(() => {
+    if (isStreaming) wroteRef.current = true;
+    else if (wroteRef.current) {
+      wroteRef.current = false;
+      if (jumpVisibleRef.current) setUnseenAnswer(true);
+    }
+  }, [isStreaming]);
   // While a Bot is replying the room is a little brighter; it settles after.
   useEffect(() => {
     signalSpeaking(isStreaming);
@@ -1632,6 +1686,7 @@ export function ChatScreen() {
     setDraft('');
     setAttachments([]);
     pinnedRef.current = true;
+    anchorSent();
     signalSent();
     const outcome = await sendChatInput(text, { skills: skillsState.skills, attachments: files });
     // Photos are not words, so they cannot be parked: an outbox row carries the
@@ -1647,8 +1702,12 @@ export function ChatScreen() {
     // put this turn nowhere, so a send this screen refused must not also eat the
     // words the operator typed.
     if (!turnCarriedWords(outcome)) setDraft(text);
-    requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
-  }, [attachments, draft, sendChatInput, setDraft, skillsState.skills]);
+    // The send settles when the whole reply has: whoever has scrolled up to read
+    // by then stays where they are.
+    requestAnimationFrame(() => {
+      if (pinnedRef.current && !draggingRef.current) scrollToLatestEnd(true);
+    });
+  }, [anchorSent, attachments, draft, scrollToLatestEnd, sendChatInput, setDraft, skillsState.skills]);
 
   // ── From the opening into a conversation ──
   const stonePlaceRef = useRef<StonePlace | null>(null);
@@ -2212,6 +2271,52 @@ export function ChatScreen() {
     [sendChatInput, skillsState.skills],
   );
 
+  // "Ask again" is your earlier words sent as a new message.
+  const handleAskAgain = useCallback(
+    (asked: ChatMessage) => {
+      pinnedRef.current = true;
+      anchorSent();
+      void sendChatInput(asked.text.trim(), { skills: skillsState.skills, attachments: asked.attachments });
+      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+    },
+    [anchorSent, sendChatInput, skillsState.skills],
+  );
+
+  // Words written while a reply runs wait behind it. They leave the field only
+  // once they are kept somewhere.
+  const handleLineUp = useCallback(() => {
+    const words = draft.trim();
+    if (!words || !lineUpMessage) return;
+    if (attachments.length > 0) {
+      setAttachNotice('Photos wait until the reply ends');
+      return;
+    }
+    if (!lineUpMessage(words)) {
+      setAttachNotice(words.startsWith('/') ? 'Commands wait until the reply ends' : 'That could not wait. Your words are still here.');
+      return;
+    }
+    setAttachNotice(undefined);
+    setDraft('');
+  }, [attachments.length, draft, lineUpMessage]);
+  const waitingId = waitingMessage?.id;
+  const handleSendWaiting = useCallback(() => {
+    if (!waitingId) return;
+    pinnedRef.current = true;
+    anchorSent();
+    void sendWaitingNow(waitingId);
+  }, [anchorSent, sendWaitingNow, waitingId]);
+  const handleRemoveWaiting = useCallback(() => {
+    if (!waitingId) return;
+    const words = removeWaitingMessage(waitingId);
+    if (words && !draft.trim()) setDraft(words);
+  }, [draft, removeWaitingMessage, setDraft, waitingId]);
+  // One that goes by itself rises like any send, unless you are reading back.
+  const waitedRef = useRef(waitingId);
+  useEffect(() => {
+    if (waitedRef.current && !waitingId && pinnedRef.current) anchorSent();
+    waitedRef.current = waitingId;
+  }, [anchorSent, waitingId]);
+
   // "Send again" / "Retry" IS a send, and a send that arrives while a turn is
   // live is dropped by the provider's own `isSending` guard — the chip rendered,
   // the tap did nothing at all, and the operator was left with a button that
@@ -2245,22 +2350,40 @@ export function ChatScreen() {
     pinnedRef.current = distanceFromBottom < PIN_THRESHOLD_PX;
     atTopRef.current = contentOffset.y <= AT_TOP_PX;
     const shouldShowJump = distanceFromBottom > JUMP_PILL_THRESHOLD_PX;
+    onScrolled(contentOffset.y, contentSize.height);
+    if (!shouldShowJump) setUnseenAnswer(false);
     if (shouldShowJump !== jumpVisibleRef.current) {
       jumpVisibleRef.current = shouldShowJump;
       setJumpVisible(shouldShowJump);
     }
-  }, [onScroll]);
+  }, [onScroll, onScrolled]);
+  const handleScrollBeginDrag = useCallback(() => {
+    draggingRef.current = true;
+  }, []);
+  const handleScrollEndDrag = useCallback(() => {
+    draggingRef.current = false;
+  }, []);
+  const handleListLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      endRef.current.viewport = event.nativeEvent.layout.height;
+      onViewport(event.nativeEvent.layout.height);
+    },
+    [onViewport],
+  );
 
   const handleContentSizeChange = useCallback(
     (_contentWidth: number, contentHeight: number) => {
+      endRef.current.content = contentHeight;
+      onContent(contentHeight);
       const step = nextAutoScroll(autoScrollRef.current, {
         type: 'content-size',
         contentHeight,
-        pinned: pinnedRef.current,
-        animated: !isStreaming,
+        pinned: pinnedRef.current && !draggingRef.current,
+        // The scroll that carries a sent message up glides, reply or not.
+        animated: takeGlide() || !isStreaming,
       });
       autoScrollRef.current = step.state;
-      if (step.scroll) listRef.current?.scrollToEnd({ animated: step.scroll.animated });
+      if (step.scroll) scrollToLatestEnd(step.scroll.animated);
       // While a reply streams, this fires once per delta batch that adds a line.
       // Starting an animated scroll on each one restarted the glide dozens of
       // times a second and the pinned transcript visibly twitched, so a growing
@@ -2273,13 +2396,15 @@ export function ChatScreen() {
         autoScrollFrameRef.current = null;
         const frame = nextAutoScroll(autoScrollRef.current, { type: 'frame' });
         autoScrollRef.current = frame.state;
-        if (frame.scroll) listRef.current?.scrollToEnd({ animated: frame.scroll.animated });
+        if (frame.scroll && pinnedRef.current && !draggingRef.current) {
+          scrollToLatestEnd(frame.scroll.animated);
+        }
         if (frame.state.framePending && autoScrollFrameRef.current === null) {
           autoScrollFrameRef.current = requestAnimationFrame(autoScrollFrame);
         }
       });
     },
-    [isStreaming],
+    [isStreaming, onContent, scrollToLatestEnd, takeGlide],
   );
 
   const scrollToLatest = useCallback(() => {
@@ -2818,6 +2943,21 @@ export function ChatScreen() {
     setRefreshing(false);
   }, [hasMoreHistory, loadEarlierMessages, loadingEarlierHistory, reloadHistory]);
 
+  // What the header says in place of the model.
+  const asksYou =
+    Boolean(pendingRunApproval) ||
+    (Boolean(currentSessionId) &&
+      (Boolean(openQuestion) || pendingApprovals.some((approval) => approval.botId !== undefined && approval.botId === selectedBotId)));
+  const headerState = !threadSurface
+    ? undefined
+    : status !== 'connected'
+      ? 'Offline'
+      : asksYou
+        ? 'Waiting for you'
+        : isStreaming
+          ? 'Writing'
+          : undefined;
+
   // Day dividers are decided here, once per message-array change, instead of
   // inside renderItem — renderMessage then depends on the stable callback set
   // only and keeps one identity for the whole streamed turn.
@@ -2834,40 +2974,116 @@ export function ChatScreen() {
   useEffect(() => {
     transcriptItemsRef.current = transcriptItems;
   }, [transcriptItems]);
+  useEffect(() => {
+    setRows(transcriptItems);
+  }, [setRows, transcriptItems]);
   // A different thread is a new list. Its first reported height is not a
   // "shrink" of the previous thread's, so the coalescer's remembered height
   // must not decide whether the pinned transcript follows it to the bottom.
   useEffect(() => {
     autoScrollRef.current = INITIAL_AUTO_SCROLL;
   }, [spendSurfaceKey, currentSessionId]);
+  useEffect(() => {
+    // A chat that only now got its id is the same chat; its sent message stays put.
+    if (roomThreadRef.current.session !== undefined || roomThreadRef.current.surface !== spendSurfaceKey) {
+      resetRoom();
+      setUnseenAnswer(false);
+    }
+    roomThreadRef.current = { surface: spendSurfaceKey, session: currentSessionId };
+    // Another chat has no key to stop a reply this one was reading aloud.
+    stopListening();
+  }, [spendSurfaceKey, currentSessionId, resetRoom]);
 
+  // Each row on screen, so a held one can be lifted from where it sits.
+  const rowRefs = useRef(new Map<string, View>());
+  /** The question put away without an answer. */
+  const [awayQuestion, setAwayQuestion] = useState<string | undefined>();
+  const [actionAnchor, setActionAnchor] = useState<number | undefined>();
+  const handleHold = useCallback((message: ChatMessage) => {
+    setActionAnchor(undefined);
+    rowRefs.current.get(message.id)?.measureInWindow?.((_x, y) => setActionAnchor(y));
+    setActionMessage(message);
+  }, []);
+
+  // The Bot this chat is with, for its colour and name on what it draws.
+  const chatBotName = botSurfaceId ? activeBotRow?.displayName ?? botSurfaceId : undefined;
+  // While the signal is gone the newest reply says so under its own words.
+  const signalGone = status !== 'connected';
+  const phoneOffline = /phone is offline/i.test(`${statusDetail ?? ''} ${probeMessage ?? ''}`);
+  // A lost signal is said once: on the reply it cut, or with none to say it on,
+  // in the card. The card that would repeat it is put away for good.
+  const signalSaid = threadSurface && signalGone && transcriptItems.some(
+    (item) => item.latest && isReplyMessage(item.message) && item.messages.some(cutBySignal),
+  );
+  const unreachable = Boolean(lastError) && saysPcUnreachable(lastError!);
+  const saidOnReply = signalSaid && unreachable;
+  useEffect(() => {
+    if (saidOnReply) clearLastError();
+  }, [saidOnReply, clearLastError]);
   const renderMessage = useCallback(
     ({ item }: { item: TranscriptItem }) => {
       return (
-        <>
+        <View
+          testID={`row-${item.message.id}`}
+          ref={(node) => {
+            if (node) rowRefs.current.set(item.message.id, node);
+            else rowRefs.current.delete(item.message.id);
+          }}
+          onLayout={(event) => measureRow(item.message.id, event.nativeEvent.layout.height)}>
           {item.showDivider && item.label ? <DayDivider label={item.label} /> : null}
-          <MessageBubble
-            message={item.message}
-            onRetry={retryCommand}
-            onCancel={cancelCommand}
-            onResume={canResumeTurn ? handleResumeMessage : undefined}
-            onLongPress={setActionMessage}
-          />
-          {/* A finished assistant turn may have changed files on the PC. The row
-              reads only the turn's stored record (VS-094); a missing record
-              says so in one line rather than guessing a list. */}
-          {item.message.role === 'assistant' && !item.message.streaming && item.message.turnId ? (
-            <TurnChangeRow
-              turnId={item.message.turnId}
+          {isReplyMessage(item.message) ? (
+            <ReplyView
+              messages={item.messages}
+              botId={botSurfaceId}
+              botName={chatBotName}
+              pcName={gatewayLabel}
+              latest={item.latest}
+              asked={canResumeTurn ? item.asked : undefined}
+              onAskAgain={handleAskAgain}
+              onResume={canResumeTurn ? handleResumeMessage : undefined}
+              onLongPress={handleHold}
+              voice={botVoice}
+              callActive={handsfreeActive}
               sessionId={currentSessionId}
               backendId={selectedBackendId}
+              signal={
+                signalGone && item.latest && item.messages.some(cutBySignal) ? (
+                  <SignalLost
+                    botId={botSurfaceId}
+                    botName={chatBotName}
+                    pcName={gatewayLabel}
+                    // A turn id alone proves nothing: every send mints one.
+                    held={Boolean(item.messages[item.messages.length - 1].turnId) && (gateHoldsTurns?.() ?? false)}
+                    phoneOffline={phoneOffline}
+                    lit={composerTone.to}
+                    onSendAgain={canResumeTurn ? () => handleResumeMessage(item.messages[item.messages.length - 1]) : undefined}
+                  />
+                ) : undefined
+              }
             />
-          ) : null}
-        </>
+          ) : (
+            <MessageBubble
+              message={item.message}
+              botId={botSurfaceId}
+              botName={chatBotName}
+              pcName={gatewayLabel}
+              onRetry={retryCommand}
+              onCancel={cancelCommand}
+              onResume={canResumeTurn ? handleResumeMessage : undefined}
+              onLongPress={handleHold}
+            />
+          )}
+        </View>
       );
     },
-    [cancelCommand, canResumeTurn, currentSessionId, handleResumeMessage, retryCommand, selectedBackendId],
+    [botSurfaceId, botVoice, cancelCommand, canResumeTurn, chatBotName, currentSessionId, gatewayLabel, handleAskAgain, handleHold, handleResumeMessage, handsfreeActive, measureRow, retryCommand, selectedBackendId, signalGone, phoneOffline, gateHoldsTurns, composerTone],
   );
+
+  /** Your earlier words, where the held message is a reply. */
+  const heldAsked =
+    actionMessage?.role === 'assistant' && !actionMessage.command
+      ? transcriptItems.find((item) => item.message.id === actionMessage.id)?.asked
+      : undefined;
 
   if (!activeGateway) {
     // Several PCs and none chosen: nothing connects until one is picked.
@@ -2925,6 +3141,8 @@ export function ChatScreen() {
         botId={surface.kind === 'bot' ? surface.botId : undefined}
         onBotPress={surface.kind === 'bot' ? () => setBotPanelVisible(true) : undefined}
         botThinking={surface.kind === 'bot' && isStreaming}
+        stateLine={headerState}
+        onChatsPress={threadSurface ? handleHeaderSessionPress : undefined}
         titleHidden={surface.kind === 'opening'}
         crestHidden={travel !== undefined}
         spendNote={threadSurface && !spendRetry ? spendCopy : undefined}
@@ -2968,7 +3186,7 @@ export function ChatScreen() {
         <PairingRequiredBanner onShow={() => setDismissedPairingKey(null)} />
       ) : null}
 
-      {lastError ? (
+      {lastError && !saidOnReply ? (
         <LastErrorBanner
           // Each error is its own banner, and its own countdown. The 12 s
           // dismissal belongs to the error that armed it: a replacement that
@@ -3177,8 +3395,12 @@ export function ChatScreen() {
             style={styles.list}
             contentContainerStyle={[
               styles.messages,
-              { paddingBottom: chatTranscriptContentPaddingBottom({ platform: Platform.OS, insetBottom: insets.bottom }) },
+              { paddingBottom: listPaddingBottom },
             ]}
+            onLayout={handleListLayout}
+            ListFooterComponent={room > 0 ? <View testID="room-below" style={{ height: room }} /> : null}
+            onScrollBeginDrag={handleScrollBeginDrag}
+            onScrollEndDrag={handleScrollEndDrag}
             onScroll={handleScroll}
             scrollEventThrottle={16}
             removeClippedSubviews
@@ -3241,19 +3463,12 @@ export function ChatScreen() {
           <Animated.View
             entering={entering.fadeIn.duration(Motion.duration.fast)}
             style={[styles.jumpWrap, { bottom: chatJumpBottom({ platform: Platform.OS, insetBottom: insets.bottom }) }]}>
-            <PressableScale
+            <JumpPill
+              label={jumpLabel(isStreaming, unseenAnswer)}
+              botId={botSurfaceId}
+              lit={composerTone.from}
               onPress={scrollToLatest}
-              accessibilityRole="button"
-              accessibilityLabel="Scroll to latest message"
-              style={[
-                styles.jumpPill,
-                { backgroundColor: tokens.backgroundRaised, borderColor: tokens.border },
-              ]}>
-              <Icon name={{ ios: 'arrow.down', android: 'arrow_downward', web: 'arrow_downward' }} size={13} color="accent" />
-              <Text variant="micro" color="accent">
-                Latest
-              </Text>
-            </PressableScale>
+            />
           </Animated.View>
         ) : null}
       </View>
@@ -3275,15 +3490,31 @@ export function ChatScreen() {
           onDecline={declineQuestion}
           onDecide={decideWaiting}
         />
-      ) : openQuestion ? (
-        <QuestionDock>
-          <QuestionCard
-            key={openQuestion.questionId}
-            question={openQuestion}
-            onAnswer={(answer) => answerQuestion(openQuestion.questionId, answer)}
-            onDecline={() => declineQuestion(openQuestion.questionId)}
-          />
-        </QuestionDock>
+      ) : openQuestion && awayQuestion === openQuestion.questionId ? (
+        <PressableScale
+          onPress={() => setAwayQuestion(undefined)}
+          accessibilityRole="button"
+          accessibilityLabel="Show the question"
+          style={styles.askLine}>
+          <Text variant="callout" color="secondary" numberOfLines={1} style={styles.askLineText}>
+            {`${chatBotName ?? 'It'} is waiting for your answer`}
+          </Text>
+          <Text variant="callout" style={[styles.askLineKey, { color: composerTone.to }]}>
+            Answer
+          </Text>
+        </PressableScale>
+      ) : null}
+      {openQuestion && !onOpening ? (
+        <QuestionSheet
+          key={openQuestion.questionId}
+          visible={awayQuestion !== openQuestion.questionId}
+          question={openQuestion}
+          hero={botSurfaceId ? <BotFigureAt botId={botSurfaceId} size={96} /> : undefined}
+          tone={composerTone}
+          onAnswer={(answer) => answerQuestion(openQuestion.questionId, answer)}
+          onDecline={() => declineQuestion(openQuestion.questionId)}
+          onClose={() => setAwayQuestion(openQuestion.questionId)}
+        />
       ) : null}
       {attachNotice ? (
         <PressableScale
@@ -3299,9 +3530,15 @@ export function ChatScreen() {
         </PressableScale>
       ) : null}
       <ChatComposer
+        lossSaid={signalSaid || unreachable}
         draft={draft}
         onChangeText={setDraft}
         onSend={onOpening ? handleOpeningSend : handleSend}
+        onLineUp={threadSurface && typeof lineUpMessage === 'function' ? handleLineUp : undefined}
+        waiting={threadSurface ? waitingMessage?.text : undefined}
+        waitingSends={waitingMessage?.sends}
+        onSendWaiting={handleSendWaiting}
+        onRemoveWaiting={handleRemoveWaiting}
         onStop={stopStreaming}
         slashSuggestions={slashSuggestions}
         onSelectSlashSuggestion={setDraft}
@@ -3473,8 +3710,21 @@ export function ChatScreen() {
         visible={!!actionMessage}
         message={actionMessage}
         onClose={() => setActionMessage(null)}
+        anchorY={actionAnchor}
+        lit={composerTone.to}
+        voice={botVoice}
+        callActive={handsfreeActive}
+        onAskAgain={heldAsked && canResumeTurn ? () => handleAskAgain(heldAsked) : undefined}
+        onEdit={setDraft}
+        onSendAgain={
+          actionMessage?.role === 'user' && !actionMessage.command && canResumeTurn
+            ? () => handleAskAgain(actionMessage)
+            : undefined
+        }
         onRetry={retryCommand}
         onDelete={deleteLocalMessage}
+        // A reply is several stored messages; removing it removes them all.
+        alsoRemove={transcriptItems.find((item) => item.message.id === actionMessage?.id)?.messages.slice(1).map((message) => message.id)}
       />
 
       <BotChatsSheet
@@ -3542,6 +3792,9 @@ export function ChatScreen() {
 }
 
 const styles = StyleSheet.create({
+  askLine: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 30 },
+  askLineText: { flex: 1 },
+  askLineKey: { fontWeight: '600' },
   bannerWrap: {
     marginHorizontal: Spacing.four,
     marginBottom: Spacing.two,
@@ -3580,24 +3833,17 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
   },
   messages: {
-    paddingHorizontal: Spacing.three,
+    paddingHorizontal: REPLY_GUTTER,
     paddingBottom: Spacing.two,
     gap: Spacing.two,
     flexGrow: 1,
   },
   jumpWrap: {
     position: 'absolute',
-    right: Spacing.four,
-    bottom: Spacing.two,
-  },
-  jumpPill: {
-    flexDirection: 'row',
+    left: 0,
+    right: 0,
     alignItems: 'center',
-    gap: Spacing.one,
-    paddingHorizontal: Spacing.three - 4,
-    paddingVertical: Spacing.one + 2,
-    borderRadius: Radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
+    bottom: Spacing.two,
   },
   skeletonWrap: {
     flex: 1,

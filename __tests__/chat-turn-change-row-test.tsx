@@ -27,7 +27,7 @@ jest.mock('@/constants/tokens', () => ({
 }));
 
 jest.mock('@/hooks/use-tokens', () => ({
-  useTokens: () => ({ backgroundInset: '#111111' }),
+  useTokens: () => ({ backgroundInset: '#111111', accent: '#8B7CFF' }),
 }));
 
 import { createElement, type ComponentProps } from 'react';
@@ -160,7 +160,9 @@ describe('turn change row — a stored record', () => {
 
     const renderer = await renderRow({ turnId: 'turn-1', store });
 
-    expect(textNodes(renderer)).toContain('2 files changed \u00b7 +6 \u22121');
+    expect(textNodes(renderer)).toEqual(['2 files changed', '+6', '\u22121']);
+    // The row is still named with the whole summary.
+    expect(summaryButton(renderer).props.accessibilityLabel).toBe('2 files changed \u00b7 +6 \u22121');
   });
 
   test('expands to paths, status labels and diff counts only', async () => {
@@ -213,7 +215,8 @@ describe('turn change row — a stored record', () => {
     }));
 
     const renderer = await renderRow({ turnId: 'turn-1', store });
-    expect(textNodes(renderer)).toContain('1 file changed \u00b7 +1 \u22120 \u00b7 and 3 more');
+    expect(textNodes(renderer)).toEqual(['1 file changed', '+1', '\u22120', 'and 3 more']);
+    expect(summaryButton(renderer).props.accessibilityLabel).toBe('1 file changed \u00b7 +1 \u22120 \u00b7 and 3 more');
 
     await expand(renderer);
     // The summary still carries the count; the expanded list repeats it once
@@ -225,12 +228,12 @@ describe('turn change row — a stored record', () => {
 });
 
 describe('turn change row — honest absence', () => {
-  test('the store returning null prints the stable unavailable line', async () => {
+  test('with no record of the turn there is nothing to say', async () => {
     const store = createTurnChangeStore({ storage: memoryStorage(), now: () => 10_000 });
 
     const renderer = await renderRow({ turnId: 'turn-missing', store });
 
-    expect(textNodes(renderer)).toContain('Changes are unavailable for this turn');
+    expect(renderer.toJSON()).toBeNull();
   });
 
   test('an empty record renders no row at all', async () => {

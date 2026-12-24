@@ -424,6 +424,11 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       disconnectGateway: idle,
       sendChatInput,
       stopStreaming: async () => finishStream(threadKey),
+      // The showcase has nothing to line words up behind.
+      gateHoldsTurns: () => false,
+      lineUpMessage: () => false,
+      sendWaitingNow: async () => undefined,
+      removeWaitingMessage: () => undefined,
       reloadHistory: settle,
       setupFromPcAddress: async () => ({ kind: 'connected' }),
       retryAutoConnect: settle,

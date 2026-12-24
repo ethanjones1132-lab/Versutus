@@ -62,7 +62,7 @@ describe('textfield disabled state', () => {
     expect(readComposer()).toContain('editable={inputEditable}');
     // The composer gate picks up the hands-free call lock (a call owns the
     // microphone and its own auto-send), and nothing else.
-    expect(readComposer()).toContain('const inputEditable = !callActive && canSend && !isStreaming;');
+    expect(readComposer()).toContain('const inputEditable = !callActive && canSend && (!isStreaming || lining);');
     expect(readApprovalCard()).toContain('editable={!busy}');
     expect(readRuns()).toContain("editable={!starting && status === 'connected'}");
   });

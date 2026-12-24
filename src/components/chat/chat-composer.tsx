@@ -14,6 +14,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { CALL_GLYPH, ComposerBezel, LaunchRing, SendOrb } from '@/components/chat/composer-lens';
 import { ComposerKeyboardLift } from '@/components/layout/ComposerKeyboardLift';
+import { NextLine } from '@/components/chat/next-line';
 import { MicDisclosureSheet } from '@/components/chat/mic-disclosure-sheet';
 import { Badge, Card, Icon, PressableScale, Text, TextField, type IconName, type TextFieldHandle } from '@/components/ui';
 import { BARE_FIELD_ON_WEB } from '@/components/ui/bare-field';
@@ -35,7 +36,8 @@ import {
   HANDSFREE_MIC_LOCK_COPY,
   HANDSFREE_START_LABEL,
 } from '@/lib/voice/handsfree-call-copy';
-import { micControlState } from '@/lib/voice/mic-state';
+import { micControlState, reasonAlreadySaid } from '@/lib/voice/mic-state';
+import { readableInk } from '@/lib/stage/composer-light';
 import {
   acknowledgeSpeechRecognitionDisclosure,
   speechRecognitionDisclosureAcknowledged,
@@ -66,6 +68,17 @@ type ChatComposerProps = {
   /** One-tap command seeds shown in the dock's left slot while idle. */
   quickActions?: { label: string; draft: string; icon: IconName }[];
   isStreaming: boolean;
+  /**
+   * Present where a message can wait behind a running reply: the field stays
+   * open while it writes, and Send lines the words up.
+   */
+  onLineUp?: () => void;
+  /** The words waiting, drawn above the field with Send and remove. */
+  waiting?: string;
+  /** The waiting words are cleared to go, and go by themselves. */
+  waitingSends?: boolean;
+  onSendWaiting?: () => void;
+  onRemoveWaiting?: () => void;
   canSend: boolean;
   /** A message is on its way: the send button waits for it to leave. */
   sending?: boolean;
@@ -115,6 +128,8 @@ type ChatComposerProps = {
    * cursor, and the send orb is cut from them.
    */
   tone?: BotCrestTone;
+  /** The lost signal is already said on screen, so the mic does not say it again. */
+  lossSaid?: boolean;
 };
 
 export const ChatComposer = memo(function ChatComposer({
@@ -130,6 +145,11 @@ export const ChatComposer = memo(function ChatComposer({
   onBrowseCommands,
   quickActions = [],
   isStreaming,
+  onLineUp,
+  waiting,
+  waitingSends,
+  onSendWaiting,
+  onRemoveWaiting,
   canSend,
   sending = false,
   status,
@@ -145,6 +165,7 @@ export const ChatComposer = memo(function ChatComposer({
   recipientName,
   modelLabel,
   tone = BRAND_TONE,
+  lossSaid,
 }: ChatComposerProps) {
   const tokens = useTokens();
   const card = modelLabel !== undefined;
@@ -196,7 +217,11 @@ export const ChatComposer = memo(function ChatComposer({
     };
   }, []);
 
-  const copy = composerCopy({ canSend, isStreaming, status, queuedCount, recipient: recipientName });
+  // While a reply is written the button is Stop, until there are words that can
+  // wait behind it; Stop then moves to the line above.
+  const lining = isStreaming && Boolean(onLineUp) && !callActive;
+  const stops = isStreaming && !(lining && draft.trim().length > 0);
+  const copy = composerCopy({ canSend, isStreaming, status, queuedCount, recipient: recipientName, lining, stops });
   const dockUtilities = composerDockUtilities({ canBrowseCommands: Boolean(onBrowseCommands) });
   const micState = micControlState({
     available: micDevice.available,
@@ -228,12 +253,17 @@ export const ChatComposer = memo(function ChatComposer({
 
   const handleAction = async () => {
     setMenuOpen(false);
-    if (isStreaming) {
+    if (stops) {
       await haptics.warning();
       onStop();
       return;
     }
     await haptics.light();
+    // Lined up, nothing has left yet.
+    if (lining) {
+      onLineUp?.();
+      return;
+    }
     // The message leaves as light: a ring from the orb, a glint across the
     // glass — and the stage's swell rises from here (src/lib/stage/signals).
     setLaunches((n) => n + 1);
@@ -328,7 +358,7 @@ export const ChatComposer = memo(function ChatComposer({
   // cleared.
   const isActionDisabled = callActive || !canSend || (!isStreaming && (sending || !draft.trim()));
   // Input stays editable whenever the user can queue or send (including offline).
-  const inputEditable = !callActive && canSend && !isStreaming;
+  const inputEditable = !callActive && canSend && (!isStreaming || lining);
   const micDisabled = callActive || micState.kind !== 'live';
   const micLabel = callActive
     ? HANDSFREE_MIC_LOCK_COPY
@@ -649,6 +679,16 @@ export const ChatComposer = memo(function ChatComposer({
           </View>
         ) : null}
 
+        <NextLine
+          waiting={waiting}
+          running={isStreaming}
+          offline={waitingSends && status !== 'connected'}
+          lit={readableInk(tone.from)}
+          onSend={onSendWaiting}
+          onRemove={onRemoveWaiting}
+          onStop={lining && !stops ? onStop : undefined}
+        />
+
         <ComposerBezel
           tone={tone}
           focused={focused}
@@ -742,7 +782,7 @@ export const ChatComposer = memo(function ChatComposer({
               accessibilityLabel={copy.sendLabel}
               accessibilityState={{ disabled: isActionDisabled, busy: isStreaming || sending }}>
               <LaunchRing tone={tone} launches={launches} />
-              {isStreaming ? (
+              {stops ? (
                 <View style={[styles.sendOrb, styles.stopLift, { backgroundColor: tokens.textPrimary }]}>
                   <Icon name={{ ios: 'stop.fill', android: 'stop', web: 'stop' }} size={14} weight="semibold" color="textInverse" />
                 </View>
@@ -773,7 +813,7 @@ export const ChatComposer = memo(function ChatComposer({
         </Card>
         </ComposerBezel>
 
-        {!showSend && micState.kind !== 'hidden' && micDisabled ? (
+        {!showSend && micState.kind !== 'hidden' && micDisabled && !reasonAlreadySaid(micLabel, lossSaid) ? (
           // The mic says why it cannot be held, in the module's own words:
           // a dimmed control on its own is silence, and silence about a
           // microphone reads as a broken one. A live call states its own lock.

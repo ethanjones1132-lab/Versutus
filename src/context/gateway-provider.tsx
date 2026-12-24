@@ -715,6 +715,19 @@ type GatewayContextValue = {
     },
   ) => Promise<SendChatInputOutcome>;
   stopStreaming: () => Promise<void>;
+  /** Whether this gateway keeps a reply running, and keeps it, once the phone is gone. */
+  gateHoldsTurns: () => boolean;
+  /** The message lined up behind a reply in the chat in front. */
+  waitingMessage?: { id: string; text: string; sends?: boolean };
+  /**
+   * Line words up behind the running reply, adding to what already waits. False
+   * when they were not taken, so the caller keeps them.
+   */
+  lineUpMessage: (text: string) => boolean;
+  /** Send the waiting message now, stopping the reply first if one is running. */
+  sendWaitingNow: (id: string) => Promise<void>;
+  /** Take the waiting message back; returns its words. */
+  removeWaitingMessage: (id: string) => string | undefined;
   reloadHistory: () => Promise<void>;
   setupFromPcAddress: (pcAddress: string, token?: string) => Promise<PcAddressSetupResult>;
   pendingGatewayAddressUpdate?: { gatewayName: string; address: string } | null;
@@ -2206,7 +2219,16 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * the refusal left the process as an unhandled rejection and the queue silently
    * unsaved until the next write happened to land.
    */
+  /** The lined-up rows still waiting, mirrored for the screen. */
+  const [linedRows, setLinedRows] = useState<OfflineQueueItem[]>([]);
+  const publishLined = useCallback(() => {
+    const next = offlineQueueRef.current.filter((item) => item.lined && !item.lined.tried);
+    setLinedRows((current) =>
+      current.length === next.length && current.every((item, at) => item === next[at]) ? current : next,
+    );
+  }, []);
   const persistOfflineQueue = useCallback(() => {
+    publishLined();
     const attempt = async () => {
       // A refused read leaves an empty in-memory queue: persisting it would
       // delete the on-disk outbox, so the durable copy waits for a real read.
@@ -2235,7 +2257,27 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
     };
     void attempt();
-  }, [offlineQueueReadVersion]);
+  }, [offlineQueueReadVersion, publishLined]);
+  /**
+   * The reply a lined-up message waited on has ended. Well: it may go. Any
+   * other way: it stays until you send it.
+   */
+  const settleLined = useCallback(
+    (turnId: string, well: boolean, sessionId: string | undefined) => {
+      let changed = false;
+      offlineQueueRef.current = offlineQueueRef.current.map((item) => {
+        if (item.lined?.after !== turnId) return item;
+        changed = true;
+        return { ...item, sessionId: item.sessionId ?? sessionId, lined: { release: well } };
+      });
+      if (changed) persistOfflineQueue();
+    },
+    [persistOfflineQueue],
+  );
+  const settleLinedRef = useRef(settleLined);
+  useEffect(() => {
+    settleLinedRef.current = settleLined;
+  }, [settleLined]);
 
   /**
    * The roster's one durable writer, deliberately outside every updater: React
@@ -3235,7 +3277,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     const ids = new Set<string>(turnControllersRef.current.keys());
     for (const turnId of interruptedTurnIds(messagesRef.current)) ids.add(turnId);
     for (const row of offlineQueueRef.current) {
-      if (row.turnId) ids.add(row.turnId);
+      // A message still waiting has started no turn.
+      if (row.turnId && !(row.lined && !row.lined.tried)) ids.add(row.turnId);
     }
     return [...ids];
   }, []);
@@ -3373,6 +3416,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             if (!bubble || isStoppedTurn(bubble)) return prev;
             return finalizeStreamingMessage(prev, turnId);
           };
+          settleLinedRef.current(turnId, !controller.signal.aborted, sessionIdRef.current);
           writeReply(finalize, (next) => {
             // The turn's own evidence is live only now: write its change record
             // before the next mount can only ask the store. A refused save is
@@ -3391,6 +3435,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           turnAttemptsRef.current.delete(turnId);
         } catch (error) {
           batcher.flush();
+          settleLinedRef.current(turnId, false, sessionIdRef.current);
           if (!isUserAbort(error, controller.signal)) {
             // A restart of the Gate under the turn is an interruption with a
             // reason, not a failure — and never a finished half answer.
@@ -4935,6 +4980,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       setGateways(roster);
       offlineQueueRef.current = restoredQueueLoad.items;
       offlineQueueReadRef.current = restoredQueueLoad.read;
+      publishLined();
       activityRunsReadRef.current = restoredRunsLoad.read;
       setActivityRuns(restoredRunsLoad.runs);
       // One sweep at mount: a run-progress notice posted by a process that was
@@ -5583,6 +5629,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             if (removedIds.has(item.gatewayId)) flushingOwedRef.current.delete(item);
           }
         }
+        publishLined();
         await saveOfflineQueue(durableQueueRows(offlineQueueRef.current, flushingOwedRef.current ?? []));
       })(),
     ]);
@@ -5989,6 +6036,11 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               }
               sessionIdRef.current = sessionId;
               setCurrentSessionId(sessionId);
+              // What waits behind this reply belongs to the chat it just got.
+              offlineQueueRef.current = offlineQueueRef.current.map((item) =>
+                item.lined?.after === runId && !item.sessionId ? { ...item, sessionId } : item,
+              );
+              publishLined();
               // Pinning the client is not enough: connect copies stored onto
               // live before disconnect can rewrite it. Same persist as
               // createNewSession.
@@ -6059,6 +6111,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           setIsSending(false);
           isSendingRef.current = false;
         }
+        // What was lined up behind this reply may go, now that it ended well.
+        settleLinedRef.current(runId, !abortController.signal.aborted, turnSessionId);
         // Bot-to-bot handoff after a successful reply: deliver @mentions of
         // other bots on the roster. Failures here used to be swallowed — the
         // user believed the other bot received the handoff when it did not.
@@ -6091,6 +6145,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         return 'sent';
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        settleLinedRef.current(runId, false, turnSessionId);
         // Rejected speech belongs to call recovery, not to the message history
         // that a later typed turn could send back as its own authorized context.
         if (isHandsfreeCallSource(source) && !accepted && existingMessageId) {
@@ -6242,6 +6297,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       currentThread,
       isSending,
       persistGateway,
+      publishLined,
       rememberThreadSession,
     ],
   );
@@ -7520,6 +7576,15 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     setSessionSelector({ visible: false });
   }, []);
 
+  /** The Gate's answer to the last Stop, for a caller that must know it landed. */
+  /** The last turn Stop named to the PC, and whether the PC heard it. */
+  const lastStopRef = useRef<{ turnId: string; heard: Promise<boolean> } | undefined>(undefined);
+  const askToStop = useCallback((turnId: string) => {
+    const answer = Promise.resolve(clientRef.current?.cancelTurn?.(turnId));
+    // A client with no cancel of its own answers nothing: there is no one to tell.
+    lastStopRef.current = { turnId, heard: answer.then((told) => told !== false, () => false) };
+    return lastStopRef.current;
+  }, []);
   const stopStreaming = useCallback(async () => {
     setIsSending(false);
     isSendingRef.current = false;
@@ -7536,7 +7601,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // turn is cancelled server-side first. Fire-and-forget — an older Gate has
     // no cancel route and must not turn Stop into an error.
     const turnId = turnIdRef.current;
-    if (turnId) void clientRef.current?.cancelTurn?.(turnId)?.catch?.(() => undefined);
+    if (turnId) askToStop(turnId);
+    else lastStopRef.current = undefined;
 
     // A re-attached turn reads its journal on its own controller, so Stop has to
     // reach those as well — and the ladder must not re-attach what was just
@@ -7577,7 +7643,113 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
       return next;
     });
-  }, [stopTurnFollow]);
+  }, [askToStop, stopTurnFollow]);
+
+  const lineUpMessage = useCallback(
+    (text: string) => {
+      const words = text.trim();
+      const gatewayId = activeGatewayRef.current?.id;
+      // A command runs as it is typed or not at all; it is not parked as chat.
+      if (!words || !gatewayId || words.startsWith('/')) return false;
+      const after = isSendingRef.current ? (activeRunIdRef.current ?? undefined) : undefined;
+      const botId = selectedBotIdRef.current ?? undefined;
+      const sessionId = sessionIdRef.current;
+      const backendId = selectedBackendIdRef.current;
+      const waiting = offlineQueueRef.current.find(
+        (item) =>
+          item.lined &&
+          !item.lined.tried &&
+          item.gatewayId === gatewayId &&
+          item.botId === botId &&
+          item.sessionId === sessionId &&
+          item.backendId === backendId,
+      );
+      // New words make it a new turn: the old id must not replay without them.
+      const turnId = createTurnId();
+      const lined = after ? { release: false, after } : { release: !isSendingRef.current };
+      if (waiting) {
+        offlineQueueRef.current = offlineQueueRef.current.map((item) =>
+          item === waiting ? { ...item, text: `${item.text}\n${words}`, turnId, lined } : item,
+        );
+      } else {
+        offlineQueueRef.current.push({
+          id: `lined-${turnId}`,
+          text: words,
+          gatewayId,
+          createdAt: Date.now(),
+          turnId,
+          lined,
+          ...(botId ? { botId } : { direct: true }),
+          ...(sessionId ? { sessionId } : {}),
+          ...(backendId ? { backendId } : {}),
+        });
+      }
+      persistOfflineQueue();
+      return true;
+    },
+    [persistOfflineQueue],
+  );
+
+  const releaseWaiting = useCallback(
+    (id: string, release: boolean) => {
+      offlineQueueRef.current = offlineQueueRef.current.map((item) =>
+        item.id === id && item.lined ? { ...item, lined: { release } } : item,
+      );
+      persistOfflineQueue();
+    },
+    [persistOfflineQueue],
+  );
+
+  const sendWaitingNow = useCallback(
+    async (id: string) => {
+      let stop = lastStopRef.current;
+      if (isSendingRef.current) {
+        // Stopped is not "ended well": it goes on the PC's word that it stopped.
+        releaseWaiting(id, false);
+        await stopStreaming();
+        stop = lastStopRef.current;
+      } else if (stop && !(await stop.heard)) {
+        stop = askToStop(stop.turnId);
+      }
+      if (stop && !(await stop.heard)) {
+        setLastError('The reply may still be running on your PC. Your message is waiting.');
+        return;
+      }
+      releaseWaiting(id, true);
+    },
+    [askToStop, releaseWaiting, stopStreaming],
+  );
+
+  const removeWaitingMessage = useCallback(
+    (id: string) => {
+      const row = offlineQueueRef.current.find((item) => item.id === id && item.lined);
+      if (!row) return undefined;
+      offlineQueueRef.current = offlineQueueRef.current.filter((item) => item !== row);
+      persistOfflineQueue();
+      return row.text;
+    },
+    [persistOfflineQueue],
+  );
+
+  // Kept from the last client seen: it is asked for when there is none.
+  const holdsTurnsRef = useRef(false);
+  const gateHoldsTurns = useCallback(() => {
+    const client = clientRef.current;
+    if (client) holdsTurnsRef.current = Boolean(client.listTurns) && !client.turnsUnsupported;
+    return holdsTurnsRef.current;
+  }, []);
+
+  const activeGatewayId = activeGateway?.id;
+  const waitingMessage = useMemo(() => {
+    const row = linedRows.find(
+      (item) =>
+        item.gatewayId === activeGatewayId &&
+        item.botId === (selectedBotId ?? undefined) &&
+        item.sessionId === currentSessionId &&
+        item.backendId === selectedBackendId,
+    );
+    return row ? { id: row.id, text: row.text, sends: row.lined?.release } : undefined;
+  }, [activeGatewayId, currentSessionId, linedRows, selectedBackendId, selectedBotId]);
 
   const reloadHistory = useCallback(async () => {
     if (!activeGateway) return;
@@ -9707,11 +9879,25 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // effect, so a re-queued row would go straight back out — and keep going out
     // on a gateway that is refusing or gone. What releases them is a connection
     // that is not the one that gave up.
-    if (flushGaveUpOnRef.current === `${activeId}|${connectionSequenceRef.current}`) return;
+    // A lined-up row goes only once released, and only into its own chat.
+    const inFront = (item: OfflineQueueItem) =>
+      item.botId === (selectedBotIdRef.current ?? undefined) &&
+      item.sessionId === sessionIdRef.current &&
+      item.backendId === selectedBackendIdRef.current;
+    const here = (item: OfflineQueueItem) => item.gatewayId === activeId || !item.gatewayId;
+    const sendable = (item: OfflineQueueItem) => here(item) && (!item.lined || (item.lined.release && inFront(item)));
+
+    if (
+      flushGaveUpOnRef.current === `${activeId}|${connectionSequenceRef.current}` &&
+      // Your Send on a waiting message is a new reason to try.
+      !offlineQueueRef.current.some((item) => item.lined && !item.lined.tried && sendable(item))
+    ) {
+      return;
+    }
 
     // Only flush items destined for the active gateway.
-    const forActive = offlineQueueRef.current.filter((item) => item.gatewayId === activeId || !item.gatewayId);
-    const remainder = offlineQueueRef.current.filter((item) => item.gatewayId && item.gatewayId !== activeId);
+    const forActive = offlineQueueRef.current.filter(sendable);
+    const remainder = offlineQueueRef.current.filter((item) => !sendable(item));
     if (forActive.length === 0) return;
 
     flushingOfflineRef.current = true;
@@ -9727,9 +9913,14 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     flushingOwedRef.current = unsent;
     offlineQueueRef.current = remainder;
     persistOfflineQueue();
+    /** The lined-up row whose send left something on the thread. */
+    let attempted: OfflineQueueItem | undefined;
     void (async () => {
       try {
         for (const item of forActive) {
+          // The chat in front changed since the batch was taken: the row stays
+          // owed, and the put-back below returns it to the queue.
+          if (item.lined && !inFront(item)) continue;
           // The environment this line was typed in, restored before anything is
           // sent or started. A plain reconnect puts the same backend back on its
           // own, so this is a no-op there; the operator switching backends while
@@ -9737,14 +9928,17 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           // immutable, so the words would have run in an environment nobody
           // typed them in. Before the Bot open below, because selecting a
           // backend clears the Bot scope.
-          if (item.backendId !== undefined && item.backendId !== selectedBackendIdRef.current) {
+          if (!item.lined && item.backendId !== undefined && item.backendId !== selectedBackendIdRef.current) {
             selectBackend(item.backendId);
           }
           // A reply row names its Bot Chat; a run row carries the Bot the
           // composer held when the run was typed. Both open that Bot first, so
           // nothing is sent or started under whichever Bot is selected now.
+          // A lined-up row is already in its chat; opening would move off it.
           const botToOpen = item.botId ?? (isRunQueuedRow(item) ? item.run?.bot : undefined);
-          if (botToOpen) {
+          if (item.lined) {
+            // Already in its chat: opening its Bot would move off it.
+          } else if (botToOpen) {
             let opened = false;
             try {
               opened = await openBot(botToOpen);
@@ -9797,6 +9991,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               // comes back as a replay of it, so a retry is exactly-once.
               turnId: item.turnId,
             });
+            if (item.lined && outcome === 'failed') attempted = item;
             if (!queuedRowIsSent(outcome)) {
               // Not the Gate having this turn: the row stays owed — with its turn
               // id — and it ends the batch. The request may never have arrived
@@ -9823,6 +10018,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // last write of this flush and in no other: the next line typed while
         // offline wrote a durable copy without it.
         const stranded = forActive.filter((item) => unsent.has(item));
+        // Its bubble is on the thread now, so it leaves the waiting line.
+        const tried = attempted ? stranded.indexOf(attempted) : -1;
+        if (tried >= 0) stranded[tried] = { ...stranded[tried], lined: { release: true, tried: true } };
         if (stranded.length > 0) {
           offlineQueueRef.current = [...stranded, ...offlineQueueRef.current];
           const owed = new Set(stranded.map((item) => item.id));
@@ -9844,9 +10042,26 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // The flush owes nothing now, so the queue is the whole truth again and
         // every later write is the queue alone.
         flushingOwedRef.current = null;
+        // Released while this batch was out: nothing else would look again.
+        if (stranded.length === 0) publishLined();
       }
     })();
-  }, [isCommandRunning, isSending, openBot, persistOfflineQueue, requestSurface, selectBackend, sendChatInput, sendRunQueued, status]);
+  }, [
+    currentSessionId,
+    isCommandRunning,
+    isSending,
+    linedRows,
+    openBot,
+    persistOfflineQueue,
+    publishLined,
+    requestSurface,
+    selectBackend,
+    selectedBackendId,
+    selectedBotId,
+    sendChatInput,
+    sendRunQueued,
+    status,
+  ]);
 
   const createNewSession = useCallback(async (title?: string) => {
     const client = clientRef.current;
@@ -10053,6 +10268,11 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       disconnectGateway,
       sendChatInput,
       stopStreaming,
+      gateHoldsTurns,
+      waitingMessage,
+      lineUpMessage,
+      sendWaitingNow,
+      removeWaitingMessage,
       reloadHistory,
       gatewayRequest,
       gatewayFetch,
@@ -10177,6 +10397,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       pairingDetails, submitPairingCode, pendingGatewayAddressUpdate,
       settings, isBootstrapped, needsOnboarding, refreshGateways, addGateway, replaceGatewayRoute, deleteGateway, renameGateway,
       connectGateway, disconnectGateway, sendChatInput, stopStreaming, reloadHistory,
+      gateHoldsTurns, waitingMessage, lineUpMessage, sendWaitingNow, removeWaitingMessage,
       cron, activityFeed, gatewayRequest, gatewayFetch, backends, activeManifest, selectedBackendId, selectBackend, selectedBotId, listBots, canReadBotSessions, readBotSessions, createBot, updateBot, hasBotManagement, hasGroupRooms, openBot, openDirectChat, clearBot, requestedSurface, requestSurface, clearRequestedSurface, requestedComposerFocus, requestComposerFocus, clearRequestedComposerFocus, requestedComposeRequest, requestComposeRequest, clearRequestedComposeRequest, requestedRunFocus, requestRunFocus, clearRequestedRunFocus, botJobs, routineJobs, routineRead, botGroups, runAgentCommand, setupFromPcAddress, acceptGatewayAddressUpdate, pendingGatewayAddressUpdate, retryAutoConnect, autoRetry,
       setAutoConnect, recentCommands, commandTranscripts, retryCommand, cancelCommand, capabilitySnapshot,
       refreshCapabilities, pendingConfirmation, confirmPendingAction, cancelPendingConfirmation,

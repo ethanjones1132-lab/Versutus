@@ -11,6 +11,10 @@ export type ComposerCopyInput = {
    * to the plain prompt rather than wrapping the pill.
    */
   recipient?: string;
+  /** Words written now can wait behind the running reply. */
+  lining?: boolean;
+  /** The button is Stop: false once there are words to line up. */
+  stops?: boolean;
 };
 
 /** The longest recipient name the idle placeholder carries on one line. */
@@ -40,8 +44,9 @@ export function composerCopy(input: ComposerCopyInput): ComposerCopy {
       isStreaming: input.isStreaming,
       queuedCount: input.queuedCount,
       recipient: input.recipient,
+      lining: input.lining,
     }),
-    sendLabel: sendLabelCopy({ isStreaming: input.isStreaming, queues }),
+    sendLabel: input.lining && !input.stops ? 'Send next' : sendLabelCopy({ isStreaming: input.isStreaming, queues }),
   };
 }
 
@@ -51,11 +56,13 @@ function placeholderCopy(input: {
   isStreaming: boolean;
   queuedCount?: number;
   recipient?: string;
+  lining?: boolean;
 }): string {
+  if (input.lining) return 'Say what’s next';
   if (input.isStreaming && input.queuedCount && input.queuedCount > 0) {
     return input.queuedCount === 1 ? '1 queued — sends next' : `${input.queuedCount} queued — sends in order`;
   }
-  if (input.queues) return 'Message will queue';
+  if (input.queues) return 'Sends when you’re back';
   if (!input.canSend) return 'Connect a gateway to chat';
   const recipient = input.recipient?.trim();
   if (recipient && recipient.length <= RECIPIENT_MAX) return `Message ${recipient}`;

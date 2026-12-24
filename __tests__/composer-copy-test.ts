@@ -35,14 +35,14 @@ describe('composerCopy', () => {
     // Queue and offline copy still win: the operator must know it will wait.
     expect(
       composerCopy({ canSend: true, isStreaming: false, status: 'disconnected', recipient: 'Forge' }).placeholder,
-    ).toBe('Message will queue');
+    ).toBe('Sends when you’re back');
   });
 
   test('disconnected send says the turn will queue', () => {
     expect(
       composerCopy({ canSend: true, isStreaming: false, status: 'disconnected' }),
     ).toEqual({
-      placeholder: 'Message will queue',
+      placeholder: 'Sends when you’re back',
       sendLabel: 'Queue message',
     });
   });
@@ -51,7 +51,7 @@ describe('composerCopy', () => {
     '%s still queues, so the composer does not read as a live send',
     (status) => {
       const copy = composerCopy({ canSend: true, isStreaming: false, status });
-      expect(copy.placeholder).toBe('Message will queue');
+      expect(copy.placeholder).toBe('Sends when you’re back');
       expect(copy.sendLabel).toBe('Queue message');
     },
   );

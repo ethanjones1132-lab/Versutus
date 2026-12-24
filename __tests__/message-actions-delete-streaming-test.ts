@@ -31,7 +31,7 @@ test('delete-hidden-while-command-running: the Delete row is gated off a running
 
 test('delete-shown-when-settled: settled messages keep Delete exactly as today', () => {
   const src = sheetSrc();
-  expect(src).toContain('Delete from view');
+  expect(src).toContain('Remove from view');
   expect(src).toContain('onDelete(shown.id)');
 });
 
@@ -44,7 +44,6 @@ test('cancel-path-untouched: chat-screen still wires Cancel and Delete side by s
   expect(screen).toContain('onDelete={deleteLocalMessage}');
 });
 
-test('note-copy-untouched: the gateway-keeps-history note still tells the truth', () => {
-  const src = sheetSrc();
-  expect(src).toContain('Delete removes the message locally — the gateway keeps its history.');
+test('the key says what removing does: from view, nothing more', () => {
+  expect(sheetSrc()).toContain('accessibilityLabel="Remove from view"');
 });

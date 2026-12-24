@@ -15,6 +15,8 @@ export type MdInline = {
   link?: string;
   /** `![alt](src)`: the words stand in the text, the picture follows the block. */
   image?: { src: string; alt: string };
+  /** A live reply's newest words are drawn faint. */
+  alpha?: number;
 };
 
 export type MdAlign = 'left' | 'center' | 'right';
@@ -476,4 +478,50 @@ export function markdownBlocksForDisplay(text: string, streaming = false): MdBlo
     return text.length === 0 ? [] : [{ type: 'paragraph', spans: [{ text }] }];
   }
   return parseMarkdown(text);
+}
+
+/** How faint the last three words of a live reply are, newest first. */
+const TAIL_ALPHA = [0.2, 0.44, 0.72];
+
+/** The spans with their last three words drawn faint. Code is left as it is. */
+export function fadeTail(spans: MdInline[]): MdInline[] {
+  const out: MdInline[] = [];
+  let faded = 0;
+  for (let index = spans.length - 1; index >= 0; index -= 1) {
+    const span = spans[index];
+    let rest = span.text;
+    while (faded < TAIL_ALPHA.length && rest) {
+      const word = rest.match(/\S+\s*$/);
+      if (!word) break;
+      out.unshift(span.code ? { ...span, text: word[0] } : { ...span, text: word[0], alpha: TAIL_ALPHA[faded] });
+      rest = rest.slice(0, word.index);
+      faded += 1;
+    }
+    if (rest) out.unshift({ ...span, text: rest });
+  }
+  return out;
+}
+
+/**
+ * A live reply split at its last blank line outside code: what is whole, which
+ * need not be read again, and the block still being written. An open code
+ * block is closed so it reads as code while it arrives.
+ */
+export function splitLiveReply(text: string): { whole: string; tail: string } {
+  let at = 0;
+  let end = 0;
+  let open: string | null = null;
+  for (const line of text.split('\n')) {
+    const fence = line.match(FENCE);
+    if (open) {
+      if (isClosingFence(line, open[0], open.length)) open = null;
+    } else if (fence) {
+      open = fence[1];
+    } else if (!line.trim()) {
+      end = at;
+    }
+    at += line.length + 1;
+  }
+  const tail = text.slice(end);
+  return { whole: text.slice(0, end), tail: open ? `${tail}\n${open}` : tail };
 }

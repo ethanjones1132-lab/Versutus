@@ -41,7 +41,9 @@ const CHROME_FILES: [string[], string][] = [
   [['src', 'components', 'bots', 'bots-page.tsx'], 'roster'],
   [['src', 'components', 'chat', 'chat-header.tsx'], 'chat header'],
   [['src', 'components', 'chat', 'message-bubble.tsx'], 'message bubble'],
-  [['src', 'components', 'chat', 'tool-call-card.tsx'], 'tool call card'],
+  [['src', 'components', 'chat', 'reply', 'reply-view.tsx'], 'reply'],
+  [['src', 'components', 'chat', 'reply', 'work-thread.tsx'], 'work thread'],
+  [['src', 'components', 'chat', 'reply', 'steps-sheet.tsx'], 'steps sheet'],
 ];
 
 describe('Chat shell chrome resolves flat stage + brand violet', () => {
@@ -83,8 +85,8 @@ describe('Chat shell chrome resolves flat stage + brand violet', () => {
 
   it('the jump pill and attach notice sit on cool hairlines with brand accents', () => {
     const src = readSource('src', 'components', 'chat', 'chat-screen.tsx');
-    expect(src).toContain('{ backgroundColor: tokens.backgroundRaised, borderColor: tokens.border }');
-    expect(src).toContain('size={13} color="accent"');
+    // The pill took the design’s shape: its hairline is the Bot’s light.
+    expect(readSource('src', 'components', 'chat', 'jump-pill.tsx')).toContain('borderTopColor: hexAlpha(lit, 0.6)');
     expect(src).toContain('color="accent" style={styles.attachNoticeText}');
   });
 

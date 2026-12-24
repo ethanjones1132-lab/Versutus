@@ -85,12 +85,13 @@ describe('chat sheet interior behavior remains wired', () => {
     expect(confirmation).toContain('preview.applyCommand');
   });
 
-  it('overflow and message actions remain BaseSheet surfaces', () => {
+  // A held message is no longer a sheet: it lifts where it is, over a dim.
+  it('overflow remains a BaseSheet surface and message actions a modal one', () => {
     const overflow = readSource('chat-overflow-sheet.tsx');
     const message = readSource('message-actions-sheet.tsx');
     expect(overflow).toContain('<BaseSheet');
     expect(overflow).toContain('onStartRun');
-    expect(message).toContain('<BaseSheet');
+    expect(message).toContain('<Modal');
     expect(message).toContain('onDelete(shown.id)');
   });
 });
