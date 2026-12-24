@@ -181,7 +181,7 @@ describe('providers section when the profile list fails', () => {
 
     expect(findAll(ERROR_CARD)).toHaveLength(0);
     const empty = find(EMPTY_STATE).props as { title: string; actionLabel?: string };
-    expect(empty.title).toBe('No providers yet');
+    expect(empty.title).toBe('No provider yet');
     expect(empty.actionLabel).toBeUndefined();
     expect(findAddRow()).toBeUndefined();
   });

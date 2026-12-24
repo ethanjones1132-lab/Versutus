@@ -68,7 +68,7 @@ describe('the not-offered count and the list it expands to exclude undeclared gr
     const labels = () => renderer.root.findAllByType(TEXT).map(textOf);
 
     // The declared ratio still counts only the two declared groups.
-    expect(labels()).toContain('1/2 ready');
+    expect(labels()).toContain('1 of 2 ready');
     // Only `voice` is a counted group that is not offered; the two undeclared
     // groups must not inflate the number (a revert reads "Show 3 not offered").
     expect(labels()).toContain('Show 1 not offered');

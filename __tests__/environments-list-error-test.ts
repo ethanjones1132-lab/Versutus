@@ -76,9 +76,9 @@ describe('environments list names a refusal instead of an empty Gate', () => {
 
   test('a genuinely empty successful list still renders the EmptyState', () => {
     const src = readSection();
-    expect(src).toContain('title="No CLI environments yet"');
+    expect(src).toContain('title="No agent yet"');
     expect(src).toContain(
-      'description="Attach a CLI such as OpenCode, Codex or Claude Code to this Gate."',
+      'description="Connect Hermes, Codex, OpenCode or Claude Code."',
     );
     // Successful and empty only: a failed read never also claims an empty Gate.
     expect(src).toContain(

@@ -181,6 +181,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
+    // A wrapping row packs its lines to the top on web without this.
+    alignContent: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
     paddingHorizontal: 11,

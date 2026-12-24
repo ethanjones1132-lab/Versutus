@@ -39,7 +39,7 @@ export function GatewayCapabilities({
       <SectionHead title="What this Gate can do" />
       <View style={styles.summary}>
         <Text variant="caption" color="secondary">
-          {readyGroups.length}/{counted.length} ready
+          {`${readyGroups.length} of ${counted.length} ready`}
         </Text>
         <CapabilityFreshness checkedAt={checkedAt} status={snapStatus} />
       </View>
@@ -87,8 +87,8 @@ function CapabilityFreshness({ checkedAt, status }: { checkedAt: number; status:
   const now = useNow(60_000, true);
   const staleMinutes = Math.max(0, Math.floor((now - checkedAt) / 60000));
   return (
-    <Text variant="micro" color="tertiary">
-      {status} • {staleMinutes}m ago
+    <Text variant="caption" color="secondary">
+      {`· ${status === 'fresh' ? '' : `${status}, `}read ${staleMinutes === 0 ? 'just now' : `${staleMinutes}m ago`}`}
     </Text>
   );
 }
@@ -127,7 +127,7 @@ function CapabilityRow({ group }: { group: GatewayCapabilityGroup }) {
 }
 
 const styles = StyleSheet.create({
-  summary: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  summary: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 4 },
   row: { paddingHorizontal: 14 },
   toggleRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14 },
   toggle: { alignSelf: 'flex-start' },

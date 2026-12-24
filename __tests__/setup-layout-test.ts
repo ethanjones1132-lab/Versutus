@@ -45,10 +45,10 @@ test('colours come from the theme', () => {
 test('each page intro is grouped in a panel with the section it describes', () => {
   const src = sections();
   const panels = [
-    ['Model providers the Gate owns', 'ProvidersSection'],
-    ['CLI agents attached to this Gate', 'EnvironmentsSection'],
+    ['The Gate keeps the keys', 'ProvidersSection'],
+    ['Agents that run on this PC', 'EnvironmentsSection'],
     ['Instances of non-provider capability kinds', 'CapabilitiesSection'],
-    ['Push notifications from this Gate', 'NotificationsSection'],
+    ['Runs, approvals, replies and routines', 'NotificationsSection'],
   ] as const;
   for (const [intro, sectionName] of panels) {
     expect(src).toMatch(

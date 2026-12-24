@@ -212,8 +212,7 @@ export function NotificationsSection() {
             )}
           </View>
           <Text variant="caption" color="secondary">
-            Permission is asked
-            here — turning this on — never at launch.
+            Your phone asks for permission when you turn this on.
             {permission === 'denied' ? ' The OS currently reports notifications as denied.' : ''}
           </Text>
         </View>
@@ -243,7 +242,7 @@ export function NotificationsSection() {
                 />
               </View>
               <Text variant="caption" color="secondary">
-                Off means titles only — and the home-screen widget withholds the newest result too.
+                Off shows titles only. To hide results on the widget, use Privacy in Settings.
               </Text>
               <View style={styles.row}>
                 <Text variant="body">Home-screen widget updates</Text>
@@ -264,7 +263,7 @@ export function NotificationsSection() {
           <RowGroup>
             <View style={styles.block}>
               <Text variant="caption" color="secondary">
-                No tray notices between these times, in this device&apos;s timezone. Empty clears the window.
+                The Gate sends no notices between these times, in this phone’s time zone. Leave both empty for none.
               </Text>
               <View style={styles.timeRow}>
                 <View style={styles.timeField}>
@@ -299,7 +298,7 @@ export function NotificationsSection() {
               {quietError ? <Text color="secondary">{quietError}</Text> : null}
               <Button label={saving ? 'Saving…' : 'Save quiet hours'} onPress={saveQuietHours} disabled={saving || !synced} />
               <View style={styles.row}>
-                <Text variant="body">Approvals pierce quiet hours</Text>
+                <Text variant="body" style={styles.title}>Let approvals through</Text>
                 <Switch
                   value={prefs.quietHoursAllowApprovals}
                   onValueChange={(value) => void setPatch({ quietHoursAllowApprovals: value })}
@@ -311,8 +310,7 @@ export function NotificationsSection() {
                 />
               </View>
               <Text variant="caption" color="secondary">
-                An approval waits on you before a run may continue. With this on, only approvals ring during the window —
-                replies, runs and routines stay quiet. Off keeps quiet hours absolute.
+                An approval holds up a run until you answer, so it can still ring in quiet hours.
               </Text>
             </View>
           </RowGroup>

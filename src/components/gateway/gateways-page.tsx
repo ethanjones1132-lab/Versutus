@@ -190,7 +190,8 @@ export function GatewaysPage() {
         <GateLine view={view ?? DARK} pcName={activeGateway ? name : 'Your PC'} />
 
         <View style={styles.titleRow}>
-          {activeGateway ? <View style={styles.pencil} /> : null}
+          {/* A broken line's title is a sentence: it gets the whole width. */}
+          {activeGateway && !broken ? <View style={styles.pencil} /> : null}
           <View
             testID="gateways-title"
             accessible={isBootstrapped}
@@ -200,7 +201,7 @@ export function GatewaysPage() {
               {title}
             </Text>
           </View>
-          {activeGateway ? (
+          {activeGateway && !broken ? (
             <PressableScale
               testID="gateways-pencil"
               onPress={() => setSheet({ id: activeGateway.id, current: true })}
@@ -230,6 +231,16 @@ export function GatewaysPage() {
           </View>
         ) : null}
 
+        {activeGateway && broken ? (
+          <View style={styles.link}>
+            <QuietLink
+              testID="gateways-pencil"
+              label="Rename or remove"
+              color={tokens.accent}
+              onPress={() => setSheet({ id: activeGateway.id, current: true })}
+            />
+          </View>
+        ) : null}
         {broken && view?.route === 'tailscale' ? (
           <View style={styles.link}>
             <QuietLink

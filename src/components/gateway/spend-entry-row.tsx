@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Card, Icon, Text } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 /**
  * The way into P5's Spend screen, on the two surfaces the spec names: gateway
@@ -20,7 +21,9 @@ import { useGateway } from '@/context/gateway-provider';
  */
 export function SpendEntryRow() {
   const { status } = useGateway();
+  const { activeGateway } = useGateway();
   if (status !== 'connected') return null;
+  const name = gatewayName(activeGateway, '');
 
   return (
     <Link href="/gateway/spend" asChild>
@@ -33,8 +36,8 @@ export function SpendEntryRow() {
           </View>
           <View style={styles.title}>
             <Text variant="body">Spend</Text>
-            <Text variant="caption" color="secondary" numberOfLines={1}>
-              What this gateway has cost, per Bot
+            <Text variant="caption" color="secondary">
+              {`What ${name || 'this gateway'} has cost, per Bot`}
             </Text>
           </View>
           <Icon

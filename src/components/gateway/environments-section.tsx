@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EnvironmentCard } from '@/components/gateway/environment-card';
 import { EnvironmentRegistrationForm } from '@/components/gateway/environment-registration-form';
 import { EnvironmentRunLauncher } from '@/components/gateway/environment-run-launcher';
-import { SectionHead } from '@/components/tools/section-head';
 import { EmptyState, ErrorCard, RowGroup, RowGroupRow, Skeleton } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
@@ -150,8 +149,6 @@ export function EnvironmentsSection() {
         />
       ) : null}
 
-      <SectionHead title="CLI agents" />
-
       {!loaded && status === 'connected' ? (
         <>
           <Skeleton height={96} style={{ marginBottom: Spacing.three }} />
@@ -162,8 +159,8 @@ export function EnvironmentsSection() {
       {loaded && environments.length === 0 && !registering && !editing && status === 'connected' && !error ? (
         <EmptyState
           icon={{ ios: 'terminal', android: 'terminal', web: 'terminal' }}
-          title="No CLI environments yet"
-          description="Attach a CLI such as OpenCode, Codex or Claude Code to this Gate."
+          title="No agent yet"
+          description="Connect Hermes, Codex, OpenCode or Claude Code."
         />
       ) : null}
 

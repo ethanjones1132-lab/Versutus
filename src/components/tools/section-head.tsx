@@ -9,6 +9,7 @@ export function QuietLink({
   onPress,
   disabled,
   end,
+  testID,
 }: {
   label: string;
   color: string;
@@ -16,9 +17,11 @@ export function QuietLink({
   disabled?: boolean;
   /** Holds its words to the right of the target, for a link at a column's edge. */
   end?: boolean;
+  testID?: string;
 }) {
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled }}

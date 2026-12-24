@@ -325,7 +325,7 @@ test('a fresh install is told nothing false about its permission', async () => {
   // The card's own copy says permission is asked here, never at launch. Printing
   // "the OS currently reports notifications as denied" two lines under it, on a
   // phone nobody has ever asked, is the screen contradicting itself.
-  expect(screen()).toContain('Permission is asked here');
+  expect(screen()).toContain('Your phone asks for permission');
   expect(screen()).not.toContain('reports notifications as denied');
 });
 

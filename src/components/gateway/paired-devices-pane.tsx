@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
-import { SectionHead } from '@/components/tools/section-head';
 import { Button, ConfirmSheet, ErrorCard, RowGroup, RowGroupRow, Skeleton, Text } from '@/components/ui';
 import { useGateway } from '@/context/gateway-provider';
 import { useTokens } from '@/hooks/use-tokens';
@@ -102,7 +101,6 @@ export function PairedDevicesPane() {
 
   return (
     <>
-      <SectionHead title="Paired phones" />
       {!shown.loaded && !shown.failed ? (
         <>
           <Skeleton width="90%" height={44} />

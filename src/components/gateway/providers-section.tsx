@@ -4,7 +4,6 @@ import { OauthProgressSheet } from '@/components/gateway/oauth-progress-sheet';
 import { ProviderCard } from '@/components/gateway/provider-card';
 import { ProviderKeySheet } from '@/components/gateway/provider-key-sheet';
 import { ProviderRegistrationForm } from '@/components/gateway/provider-registration-form';
-import { SectionHead } from '@/components/tools/section-head';
 import { EmptyState, ErrorCard, RowGroup, RowGroupRow, Skeleton, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
@@ -312,8 +311,6 @@ export function ProvidersSection() {
       ) : null}
       {notice ? <Text variant="caption">{notice}</Text> : null}
 
-      <SectionHead title="Providers" />
-
       {!loaded && status === 'connected' ? (
         <>
           <Skeleton height={96} style={{ marginBottom: Spacing.three }} />
@@ -324,8 +321,8 @@ export function ProvidersSection() {
       {loaded && providers.length === 0 && !registering && status === 'connected' && !error ? (
         <EmptyState
           icon={{ ios: 'square.stack.3d.up', android: 'layers', web: 'layers' }}
-          title="No providers yet"
-          description="Register a provider to give this Gate a model catalog."
+          title="No provider yet"
+          description="Add one so your agents have a model to use."
         />
       ) : null}
 

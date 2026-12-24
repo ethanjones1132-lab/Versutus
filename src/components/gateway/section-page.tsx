@@ -221,24 +221,21 @@ function SectionBody({ section }: { section: Section }) {
     case 'models':
       return (
         <View style={styles.panel}>
-          <Intro>Model providers the Gate owns — it holds the key and the catalog.</Intro>
+          <Intro>The Gate keeps the keys. This phone never stores them.</Intro>
           <ProvidersSection />
         </View>
       );
     case 'agents':
       return (
         <View style={styles.panel}>
-          <Intro>CLI agents attached to this Gate. They never receive your provider keys.</Intro>
+          <Intro>Agents that run on this PC. They get a provider key only if you add one to them.</Intro>
           <EnvironmentsSection />
         </View>
       );
     case 'notifications':
       return (
         <View style={styles.panel}>
-          <Intro>
-            Push notifications from this Gate — runs, approvals, replies and routines, with the app backgrounded or
-            killed.
-          </Intro>
+          <Intro>Runs, approvals, replies and routines, even when Versutus is closed.</Intro>
           <NotificationsSection />
         </View>
       );

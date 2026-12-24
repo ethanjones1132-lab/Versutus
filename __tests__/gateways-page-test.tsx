@@ -321,6 +321,16 @@ describe('the PC is not answering', () => {
     await act(async () => release());
   });
 
+  test('the title has the whole width, and rename or remove is a link under Try again', async () => {
+    set({ status: 'disconnected' });
+    await draw();
+    expect(all('PressableScale').find((node) => node.props.testID === 'gateways-pencil')).toBeUndefined();
+    const link = root().find((node) => node.props.testID === 'gateways-pencil' && node.props.label === 'Rename or remove');
+    await act(async () => link.props.onPress());
+    expect(row('gateway-rename')).toBeDefined();
+    expect(byId('gateway-switch')).toBeUndefined();
+  });
+
   test('a short drop and reconnect changes no row', async () => {
     await draw();
     set({ status: 'reconnecting', activeGateway: { ...DESK, url: 'https://0123456789abcdef0123456789abcdef.relay.versutus.invalid' } });

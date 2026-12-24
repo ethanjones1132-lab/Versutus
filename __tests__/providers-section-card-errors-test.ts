@@ -78,7 +78,7 @@ describe('providers section card errors', () => {
     );
     const block = src.slice(emptyIdx, emptyIdx + 600);
     expect(block).toContain('<EmptyState');
-    expect(block).toContain('title="No providers yet"');
+    expect(block).toContain('title="No provider yet"');
   });
 
   test('register/handleRename stay untouched; saveKey still sends the key', () => {

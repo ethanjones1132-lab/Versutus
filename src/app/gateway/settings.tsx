@@ -7,6 +7,7 @@ import { DeviceIdRow } from '@/components/device-id-row';
 import { GateLine } from '@/components/gateway/gate-line';
 import { NotificationsSection } from '@/components/gateway/notifications-section';
 import { SpendEntryRow } from '@/components/gateway/spend-entry-row';
+import { SectionHead } from '@/components/tools/section-head';
 import { TransportSecurityCard } from '@/components/gateway/transport-security-card';
 import {
   AppHeader,
@@ -18,7 +19,6 @@ import {
   RowGroup,
   RowGroupRow,
   Screen,
-  SectionHeader,
   Skeleton,
   Text,
 } from '@/components/ui';
@@ -731,7 +731,7 @@ export default function GatewaySettingsScreen() {
         </View>
 
         <View style={styles.section}>
-          <SectionHeader title="Privacy" />
+          <SectionHead title="Privacy" />
           <RowGroup>
             <RowGroupRow
               title={APP_LOCK_LABEL}
@@ -776,7 +776,7 @@ export default function GatewaySettingsScreen() {
         </View>
 
         <View style={styles.section}>
-          <SectionHeader title="Voice" />
+          <SectionHead title="Voice" />
           <Card variant="stage" padding={Spacing.three} style={styles.card}>
             <Text variant="headline">Voice calls</Text>
             <Text variant="caption" color="secondary">
@@ -904,12 +904,12 @@ export default function GatewaySettingsScreen() {
         </View>
 
         <View style={styles.section}>
-          <SectionHeader title="Notifications" />
+          <SectionHead title="Notifications" />
           <NotificationsSection />
         </View>
 
         <View style={styles.section}>
-          <SectionHeader title="Approvals" />
+          <SectionHead title="Approvals" />
           <Card variant="stage" padding={Spacing.three} style={styles.card}>
             <View style={styles.cardTitleRow}>
               <Text variant="headline">Decision history</Text>
@@ -953,7 +953,7 @@ export default function GatewaySettingsScreen() {
 
         {activeGateway ? (
           <View style={styles.section}>
-            <SectionHeader title="This device" />
+            <SectionHead title="This device" />
             <TransportSecurityCard url={activeGateway.url} tlsFingerprint={activeGateway.tlsFingerprint} />
             <Card variant="stage" padding={Spacing.three} style={styles.card}>
               {deviceId ? (
@@ -978,7 +978,7 @@ export default function GatewaySettingsScreen() {
         ) : null}
 
         <View style={styles.section}>
-          <SectionHeader title="This build" />
+          <SectionHead title="This build" />
           <RowGroup>
             <Link href="/gateway/diagnostics" asChild>
               <RowGroupRow

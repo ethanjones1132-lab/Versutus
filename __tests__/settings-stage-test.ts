@@ -26,7 +26,7 @@ describe('gateway settings inherits the quiet violet stage', () => {
     expect(src).not.toContain('style={styles.eyebrow}');
     expect(src).not.toContain("textTransform: 'uppercase'");
     for (const title of ['Privacy', 'Voice', 'Notifications', 'Approvals', 'This device', 'This build']) {
-      expect(src).toContain(`<SectionHeader title="${title}" />`);
+      expect(src).toContain(`<SectionHead title="${title}" />`);
     }
     expect(src).toContain('<RowGroup>');
     expect(src).toContain('<RowGroupRow');
