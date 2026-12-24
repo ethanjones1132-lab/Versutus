@@ -33,6 +33,9 @@ jest.mock('@/lib/gateway/bot-home-store', () => ({ useBotHome: () => ({ defaultI
 jest.mock('@/lib/gateway/client', () => ({ createTurnId: () => 'new' }));
 jest.mock('expo-router', () => ({ useRouter: () => ({}) }));
 jest.mock('@/components/tools/button-key', () => ({ ButtonKey: 'Key', icons: {} }));
+jest.mock('@/components/tools/use-front-bot', () => ({
+  useFrontBot: () => ({ tone: { from: '#ffffff', to: '#000000' } }),
+}));
 jest.mock('@/components/ui', () => ({
   BaseSheet: 'Sheet',
   Button: 'Button',
@@ -105,4 +108,16 @@ test('an active Bot key offers Stop, and a workflow asks for input before launch
   await change(0, 'brief');
   await act(async () => button('Run').props.onPress());
   expect(mockTools.press).toHaveBeenCalledWith(mockTools.buttons[1], 'brief');
+});
+
+test('a Bot key and a workflow key carry the stone of the Bot that does the job', async () => {
+  const base = { name: 'Job', symbol: 'spark' as const, showLastLine: false, askFirst: false };
+  mockTools.buttons = [
+    { ...base, kind: 'workflow', workflowId: 'w', id: '1' },
+    { ...base, kind: 'command', command: 'ls', location: folder, id: '2' },
+  ];
+  await act(async () => {
+    view = create(<Deck edit={jest.fn()} output={jest.fn()} workflow={jest.fn()} />);
+  });
+  expect(all('Key').map((key) => key.props.stone)).toEqual([{ id: 'b', name: 'Bee' }, undefined]);
 });

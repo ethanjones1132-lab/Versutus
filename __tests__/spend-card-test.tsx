@@ -1,5 +1,6 @@
 import { createElement, type ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { StyleSheet } from 'react-native';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -27,16 +28,6 @@ jest.mock('react-native-reanimated', () => ({
 }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('@/hooks/use-app-foreground', () => ({ useAppForeground: () => mockForeground }));
-jest.mock('@/components/gateway/spend-chart-plot', () => {
-  const React = jest.requireActual<typeof import('react')>('react');
-  const Native = jest.requireActual<typeof import('react-native')>('react-native');
-  return {
-    SpendChartPlot: ({ buckets }: { buckets: unknown }) =>
-      React.createElement(Native.View, { testID: 'spend-bars', buckets } as unknown as React.ComponentProps<
-        typeof Native.View
-      >),
-  };
-});
 jest.mock('@/components/ui', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   const Native = jest.requireActual<typeof import('react-native')>('react-native');
@@ -58,7 +49,7 @@ import { SpendCard } from '@/components/tools/spend-card';
 // eslint-disable-next-line import/first
 import { formatCost, formatTokenCount } from '@/lib/format';
 // eslint-disable-next-line import/first
-import { SESSION_SPEND_LIST_LIMIT, totalUsage, type WeekBucket } from '@/lib/gateway/session-analytics';
+import { SESSION_SPEND_LIST_LIMIT, totalUsage } from '@/lib/gateway/session-analytics';
 
 const FIXED = new Date(2026, 11, 23, 12, 0, 0).getTime();
 
@@ -84,10 +75,13 @@ const painted = (renderer: ReactTestRenderer) => {
   };
   return text(renderer.toJSON());
 };
-const bars = (renderer: ReactTestRenderer): WeekBucket[] =>
-  renderer.root.findAll((node) => node.props.testID === 'spend-bars')[0].props.buckets as WeekBucket[];
-const pressCard = (renderer: ReactTestRenderer) =>
-  renderer.root.findAll((node) => node.props.accessibilityLabel === 'Open Spend')[0].props.onPress();
+const bars = (renderer: ReactTestRenderer) =>
+  renderer.root
+    .findAll((node) => typeof node.type === 'string' && node.props.testID === 'spend-bar')
+    .map((node) => StyleSheet.flatten(node.props.style) as { height: number; opacity: number });
+const card = (renderer: ReactTestRenderer) =>
+  renderer.root.findAll((node) => String(node.props.accessibilityLabel).startsWith('Open Spend'))[0];
+const pressCard = (renderer: ReactTestRenderer) => card(renderer).props.onPress();
 
 beforeEach(() => {
   mockGateway.id = 'gw-1';
@@ -131,10 +125,16 @@ describe('the Spend card', () => {
     expect(painted(renderer)).toContain(
       `${formatCost(spend.costUsd!)} · ${formatTokenCount(spend.tokens)} tokens`,
     );
-    expect(painted(renderer)).toContain('Costs shown are actual charges');
-    expect(painted(renderer)).toContain('Tokens per day');
+    const label = card(renderer).props.accessibilityLabel;
+    expect(label).toContain('Costs shown are actual charges');
+    expect(label).toContain('Tokens per day · Last 7 days · recent sessions');
+    expect(label).toContain('Across the 2 sessions in this read');
+    // The read reaches past the week, so the line needs no window of its own.
+    expect(painted(renderer)).not.toContain('newest');
+    // Seven bars: today at the full 42 in full colour, the others quiet stubs.
     expect(bars(renderer)).toHaveLength(7);
-    expect(bars(renderer).map((bucket) => bucket.tokens)).toEqual([0, 0, 0, 0, 0, 0, 150]);
+    expect(bars(renderer).map((bar) => bar.height)).toEqual([4, 4, 4, 4, 4, 4, 42]);
+    expect(bars(renderer).map((bar) => bar.opacity)).toEqual([0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 1]);
 
     await act(async () => {
       pressCard(renderer);
@@ -152,8 +152,29 @@ describe('the Spend card', () => {
     });
 
     expect(painted(renderer)).toContain('$0.75 · 150 tokens');
-    expect(painted(renderer)).toContain('Costs shown are estimated');
-    expect(painted(renderer)).not.toContain('Costs shown are actual charges');
+    expect(card(renderer).props.accessibilityLabel).toContain('Costs shown are estimated');
+    expect(card(renderer).props.accessibilityLabel).not.toContain('Costs shown are actual charges');
+    act(() => renderer.unmount());
+  });
+
+  it('says how much of the week a capped read reaches when it stops short of it', async () => {
+    mockGateway.request = jest.fn(async () => ({
+      object: 'list',
+      data: Array.from({ length: SESSION_SPEND_LIST_LIMIT }, (_, i) => ({
+        id: `s-${i}`,
+        input_tokens: 1,
+        output_tokens: 0,
+        last_active: FIXED / 1000,
+      })),
+    }));
+    jest.useFakeTimers();
+    jest.setSystemTime(FIXED);
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(createElement(SpendCard, { wanted: true }));
+      await flush();
+    });
+    expect(painted(renderer)).toContain(`newest ${SESSION_SPEND_LIST_LIMIT} sessions`);
     act(() => renderer.unmount());
   });
 

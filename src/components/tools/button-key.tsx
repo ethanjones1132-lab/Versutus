@@ -21,6 +21,7 @@ import { getStageSignals, subscribeStageSignals } from '@/lib/stage/signals';
 import { useAppForeground } from '@/hooks/use-app-foreground';
 import type { ToolButton, ToolSymbol, ButtonLine } from '@/lib/tools/buttons';
 import { KeyFace } from './key-face';
+import { PC_TONE } from '@/lib/tools/tones';
 
 const symbol = (ios: IconName['ios'], android: string): IconName => ({ ios, android, web: android });
 export const icons: Record<ToolSymbol, IconName> = {
@@ -90,6 +91,7 @@ export function ButtonKey({
   onEdit,
   owner,
   dim,
+  stone: given,
 }: {
   button: ToolButton;
   line: ButtonLine | null;
@@ -100,11 +102,12 @@ export function ButtonKey({
   onEdit?: () => void;
   owner: string;
   dim?: boolean;
+  /** The Bot that does the job, where the button itself does not name one. */
+  stone?: { id: string; name: string };
 }) {
-  const bot = b.kind === 'bot' ? b.botId : '';
-  const { tone } = useBotCrest(bot, owner);
-  const base = bot ? tone.to : '#363c50',
-    light = bot ? tone.from : '#ced6e8';
+  const stone = given ?? (b.kind === 'bot' && b.botId ? { id: b.botId, name: owner } : undefined);
+  const { tone } = useBotCrest(stone?.id ?? '', stone?.name);
+  const { from: light, to: base } = stone ? tone : PC_TONE;
   const reduced = useReducedMotion(),
     large = useWindowDimensions().fontScale >= 1.5;
   const [down, press] = useState(false);
@@ -140,12 +143,14 @@ export function ButtonKey({
       >
         <KeyFace base={base} light={light} />
         <View style={styles.top}>
-          {bot ? (
-            <BotAvatar botId={bot} name={owner} size={33} animated={false} />
+          <Icon name={icons[b.symbol] ?? icons.terminal} size={27} color="#ffffff" />
+          {editing ? (
+            <View style={styles.edit}>
+              <Text style={styles.editText}>Edit</Text>
+            </View>
           ) : (
-            <Icon name={icons[b.symbol] ?? icons.terminal} size={26} color="#ffffff" />
+            stone && <BotAvatar botId={stone.id} name={stone.name} size={34} animated={false} />
           )}
-          {editing && <Icon name={symbol('pencil', 'edit')} size={16} />}
         </View>
         <Text style={styles.name} numberOfLines={large ? undefined : 3}>
           {b.name || 'New button'}
@@ -166,12 +171,14 @@ const styles = StyleSheet.create({
     borderRadius: 25,
     minHeight: 112,
     overflow: 'hidden',
-    paddingTop: 11,
-    paddingHorizontal: 10,
+    paddingTop: 13,
+    paddingHorizontal: 12,
     paddingBottom: 11,
     flex: 1,
   },
-  top: { flex: 1, minHeight: 36, flexDirection: 'row', justifyContent: 'space-between' },
+  top: { flexGrow: 1, minHeight: 36, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  edit: { backgroundColor: '#ffffff', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 1 },
+  editText: { color: '#121118', fontFamily: FontFamily.sansSemiBold, fontSize: 13, lineHeight: 18 },
   name: { color: '#fff', fontFamily: FontFamily.sansSemiBold, fontSize: 14.5, lineHeight: 18 },
-  sub: { fontFamily: FontFamily.sans, fontSize: 12.5, lineHeight: 16, marginTop: 2 },
+  sub: { fontFamily: FontFamily.sans, fontSize: 13, lineHeight: 16, marginTop: 2 },
 });

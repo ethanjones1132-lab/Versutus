@@ -5,6 +5,9 @@ import { rowText, runStyle, type ScreenRun } from '@/lib/terminal/screen';
 import { useShell } from '@/context/shell-provider';
 import { ansiPlainText } from '@/lib/terminal/ansi';
 import { useTokens } from '@/hooks/use-tokens';
+import { hexAlpha } from '@/lib/stage/composer-light';
+import { Icon } from '@/components/ui/Icon';
+import { TopLight } from './top-light';
 export type Origin = { x:number; y:number; width:number; height:number };
 export function previewRows(lines: ScreenRun[][]) {
   return lines.filter(row => rowText(row).trim()).slice(-6);
@@ -12,7 +15,7 @@ export function previewRows(lines: ScreenRun[][]) {
 export function connectionLine(name:string, connected:boolean) {
   return (connected ? 'Connected to ' : 'Can’t reach ') + name;
 }
-export function TerminalCard({ onOpen, unavailable }: {onOpen:(from:Origin)=>void; unavailable?:string}) {
+export function TerminalCard({ onOpen, unavailable, tone }: {onOpen:(from:Origin)=>void; unavailable?:string; tone?:string}) {
   const ref = useRef<View>(null);
   const shell = useShell();
   const tokens = useTokens();
@@ -23,11 +26,12 @@ export function TerminalCard({ onOpen, unavailable }: {onOpen:(from:Origin)=>voi
     shell.phase === 'failed' ? 'Tap to reconnect' : 'Tap to open a shell');
   return <Pressable ref={ref} disabled={!!unavailable} accessibilityRole="button"
     accessibilityLabel={'Terminal, '+note} onPress={() => ref.current?.measureInWindow((x,y,width,height)=>onOpen({x,y,width,height}))}
-    style={({pressed})=>[styles.card,{borderTopColor:tokens.accent,opacity:pressed?.83:1}]}>
+    style={({pressed})=>[styles.card,{borderTopColor:hexAlpha(tone ?? tokens.accent,.5),opacity:pressed?.83:1}]}>
+    <TopLight color={tone ?? tokens.accentDeep} />
     <View style={styles.header}>
       <Text style={styles.title}>Terminal</Text>
-      <Text style={{color:'#b8bbca', flex:1}}>{note}</Text>
-      {!unavailable && <Text style={styles.title}>↗</Text>}
+      <Text style={styles.note}>{note}</Text>
+      {!unavailable && <Icon name={{ios:'arrow.up.left.and.arrow.down.right',android:'open_in_full',web:'open_in_full'}} size={19} color="textSecondary" />}
     </View>
     <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{height:121,justifyContent:'flex-end'}}>
       {lines.map((line,i)=><Text key={i} style={styles.line} numberOfLines={1} allowFontScaling={false}>
@@ -38,8 +42,9 @@ export function TerminalCard({ onOpen, unavailable }: {onOpen:(from:Origin)=>voi
   </Pressable>;
 }
 const styles = StyleSheet.create({
-  card:{backgroundColor:'#08080b',borderRadius:26,borderWidth:1,borderColor:'#ffffff18',paddingHorizontal:18,paddingBottom:16,overflow:'hidden',experimental_backgroundImage:'radial-gradient(90% 60% at 50% -14%, #302a48, #08080b00)'},
+  card:{backgroundColor:'#08080b',borderRadius:26,borderWidth:1,borderColor:'#ffffff18',paddingHorizontal:18,paddingBottom:16,overflow:'hidden'},
   header:{flexDirection:'row',alignItems:'center',minHeight:50,gap:10},
-  title:{fontFamily:FontFamily.monoBold,fontSize:15,color:'#fff'},
+  title:{fontFamily:FontFamily.sansSemiBold,fontSize:15,color:'#fff'},
+  note:{fontFamily:FontFamily.sans,fontSize:14,color:'#b4bac6',flex:1},
   line:{fontFamily:FontFamily.mono,fontSize:12.5,lineHeight:20,color:'#c9ceda'},
 });

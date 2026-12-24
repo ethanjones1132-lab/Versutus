@@ -1,0 +1,67 @@
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '@/components/ui';
+import { haptics } from '@/lib/haptics';
+
+/** A link that ends on its column's edge; its 44 dp target reaches past it. */
+export function QuietLink({
+  label,
+  color,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  color: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      hitSlop={{ right: 12 }}
+      onPress={async () => {
+        await haptics.selection();
+        onPress();
+      }}
+      style={[styles.link, disabled && { opacity: 0.45 }]}
+    >
+      <Text variant="callout" style={{ color }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** A serif heading with at most one link at the page's right edge. */
+export function SectionHead({
+  title,
+  link,
+}: {
+  title: string;
+  link?: { label: string; color: string; onPress: () => void };
+}) {
+  return (
+    <View style={styles.head}>
+      <Text variant="title" style={styles.title}>
+        {title}
+      </Text>
+      {link ? <QuietLink {...link} /> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: {
+    marginTop: 20,
+    minHeight: 44,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  title: { fontSize: 26, lineHeight: 30 },
+  link: { minHeight: 44, minWidth: 44, alignItems: 'flex-end', justifyContent: 'center' },
+});

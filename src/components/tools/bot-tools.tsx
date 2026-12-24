@@ -4,6 +4,9 @@ import { BotAvatar } from '@/components/chat/bot-avatar';
 import { Text } from '@/components/ui';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
+import { TopLight } from './top-light';
+import { useFrontBot } from './use-front-bot';
 
 const triangle = [
   [50, 32, 50],
@@ -22,6 +25,9 @@ export function BotTools({ council, workflows }: { council?: () => void; workflo
   const bots =
     roster.gatewayId === activeGateway?.id ? roster.bots.filter((b) => b.routable).slice(0, 3) : [];
   const stacked = useWindowDimensions().fontScale >= 1.5;
+  const { front, tone } = useFrontBot();
+  const second = bots.find((b) => b.id !== front?.id);
+  const other = useBotCrest(second?.id ?? front?.id ?? '', second?.displayName ?? front?.displayName);
   function tile(title: string, caption: string, open: () => void, sequence: boolean) {
     return (
       <Pressable
@@ -29,6 +35,7 @@ export function BotTools({ council, workflows }: { council?: () => void; workflo
         onPress={open}
         style={({ pressed }) => [styles.tile, !stacked && { flex: 1 }, pressed && styles.pressed]}
       >
+        <TopLight color={sequence && front ? other.tone.to : tone.to} strength={0.6} above={4} reachX={90} reachY={62} />
         <View
           style={styles.art}
           accessible={false}
@@ -95,6 +102,7 @@ export function BotTools({ council, workflows }: { council?: () => void; workflo
 const styles = StyleSheet.create({
   tile: {
     minWidth: 0,
+    overflow: 'hidden',
     borderRadius: 25,
     paddingHorizontal: 15,
     paddingBottom: 16,

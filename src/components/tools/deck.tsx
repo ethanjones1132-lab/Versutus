@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { View, Pressable, useWindowDimensions, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { BaseSheet, Button, Text, TextField } from '@/components/ui';
+import { BaseSheet, Button, Icon, Text, TextField } from '@/components/ui';
 import { useTools } from '@/context/tools-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useBotRoster } from '@/context/bot-roster-provider';
@@ -11,6 +11,8 @@ import { buttonLine, unsettled, type ToolButton } from '@/lib/tools/buttons';
 import { keyAction, columnsFor } from '@/lib/tools/key-actions';
 import type { Seed } from './button-sheet';
 import { ButtonKey } from './button-key';
+import { QuietLink, SectionHead } from './section-head';
+import { useFrontBot } from './use-front-bot';
 
 export function Deck({
   edit,
@@ -33,6 +35,7 @@ export function Deck({
   const bots = roster.gatewayId === g.activeGateway?.id ? roster.bots.filter((b) => b.routable) : [];
   const fullRead = roster.gatewayId === g.activeGateway?.id && roster.fullRead;
   const { defaultId } = useBotHome(g.activeGateway?.id);
+  const { tone } = useFrontBot();
   const { fontScale, width } = useWindowDimensions();
   const cols = columnsFor(fontScale);
   const size = Math.floor((width - 40 - (cols - 1) * 11) / cols);
@@ -80,37 +83,46 @@ export function Deck({
       tools.error('Couldn’t open that Bot’s conversation.');
     }
   }
-  const newButton = (wide = false) => (
+  // The new-button place takes what is left of the last row, or a low row of its own.
+  const span = cols - (buttons.length % cols);
+  const wide = span === cols;
+  const newButton = () => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="New button"
       onPress={() => edit()}
-      style={[styles.add, { width: wide ? '100%' : size, minHeight: wide ? 56 : 112 }]}
+      style={[styles.add, wide ? styles.addWide : { width: span * size + (span - 1) * 11, minHeight: 112 }]}
     >
-      <Text color="accent" style={{ fontSize: 22 }}>
-        ＋
+      <Icon name={{ ios: 'plus', android: 'add', web: 'add' }} size={22} color="textSecondary" />
+      <Text color="secondary" style={{ fontSize: 14.5 }}>
+        New button
       </Text>
-      <Text color="secondary">New button</Text>
     </Pressable>
   );
+  /** Whose stone a key carries: its Bot, or the Bot that opens its workflow. */
+  const stoneOf = (b: ToolButton, flow?: { steps: { botId?: string }[] }) => {
+    const id =
+      b.kind === 'bot' ? b.botId : b.kind === 'workflow' && flow ? (flow.steps[0]?.botId ?? frontBot?.id) : '';
+    if (!id) return undefined;
+    return { id, name: bots.find((item) => item.id === id)?.displayName ?? id };
+  };
   return (
     <View style={{ gap: 10 }}>
-      <View style={styles.heading}>
-        <Text variant="title" style={{ fontSize: 26 }}>
-          Your buttons
-        </Text>
-        {buttons.length > 0 && (
-          <Button
-            label={editing ? 'Done' : 'Edit'}
-            variant="ghost"
-            size="sm"
-            onPress={() => {
-              tools.disarm();
-              setEditing(!editing);
-            }}
-          />
-        )}
-      </View>
+      <SectionHead
+        title="Your buttons"
+        link={
+          buttons.length > 0
+            ? {
+                label: editing ? 'Done' : 'Edit',
+                color: tone.from,
+                onPress: () => {
+                  tools.disarm();
+                  setEditing(!editing);
+                },
+              }
+            : undefined
+        }
+      />
       {tools.unreadable ? (
         <Text color="statusDisconnected">Couldn’t read your buttons. Nothing was changed.</Text>
       ) : (
@@ -127,6 +139,7 @@ export function Deck({
                     <ButtonKey
                       button={b}
                       owner={bot?.displayName ?? flow?.name ?? 'PC'}
+                      stone={stoneOf(b, flow)}
                       line={line}
                       running={b.last?.state === 'running'}
                       armed={armedId === b.id}
@@ -148,7 +161,7 @@ export function Deck({
                   </View>
                 );
               })}
-              {(tools.canRunCommands || tools.canAsk) && newButton(buttons.length % cols === 0)}
+              {(tools.canRunCommands || tools.canAsk) && newButton()}
             </View>
             {!buttons.length && (tools.canRunCommands || (tools.canAsk && frontBot)) && (
               <View style={{ gap: 4 }}>
@@ -192,7 +205,7 @@ export function Deck({
                 <Text style={{ flex: 1 }} color="secondary">
                   {last.name} · {state(last).line?.text}
                 </Text>
-                <Button
+                <QuietLink
                   label={
                     last.kind === 'command'
                       ? 'See output'
@@ -200,8 +213,7 @@ export function Deck({
                         ? 'Check run'
                         : 'Read it'
                   }
-                  size="sm"
-                  variant="ghost"
+                  color={tone.from}
                   onPress={() =>
                     last.kind === 'bot' && last.last?.state === 'running'
                       ? output(last.last.runId)
@@ -253,25 +265,18 @@ function Suggestion({ name, job, onPress }: { name: string; job: string; onPress
   );
 }
 const styles = StyleSheet.create({
-  heading: {
-    marginTop: 20,
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 11, rowGap: 14 },
   add: {
-    borderColor: '#ffffff40',
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderRadius: 23,
+    borderColor: '#ffffff26',
+    borderWidth: 1.5,
+    borderRadius: 25,
+    alignSelf: 'flex-start',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    padding: 6,
   },
+  addWide: { width: '100%', minHeight: 56, borderRadius: 22, flexDirection: 'row' },
   result: {
     borderBottomColor: '#ffffff12',
     borderBottomWidth: 1,

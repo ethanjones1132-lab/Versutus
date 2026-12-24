@@ -17,6 +17,7 @@ import { CouncilPanel } from './council-panel';
 import { WorkflowList } from './workflow-list';
 import { FilesSection } from './files-section';
 import { SpendCard } from './spend-card';
+import { useFrontBot } from './use-front-bot';
 import { useGateway } from '@/context/gateway-provider';
 import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
 import { useTokens } from '@/hooks/use-tokens';
@@ -44,6 +45,7 @@ function Workbench() {
   const { activeGateway, status, settings, retryAutoConnect, capabilitySnapshot } = useGateway();
   const { setView, canRunCommands, canAsk, folders, workflows, error, ready, disarm } = useTools();
   const tokens = useTokens();
+  const { tone } = useFrontBot();
   const ambient = useAmbientParallaxScroll();
   const { scrolled, onScroll } = useHeaderScrolled(ambient.onScroll);
   const hold = useStageHold(focused);
@@ -132,6 +134,7 @@ function Workbench() {
         {!connected && <Button label="Reconnect" onPress={() => void retryAutoConnect()} />}
         <TerminalCard
           onOpen={setFrom}
+          tone={tone.from}
           unavailable={
             !connected
               ? connectionLine(name, false)
@@ -157,7 +160,7 @@ function Workbench() {
             measure({ cardTop: layout.y, cardHeight: layout.height })
           }
         >
-          <SpendCard wanted={focused && spendVisible} />
+          <SpendCard wanted={focused && spendVisible} tone={tone} />
         </View>
       </ScrollView>
       <TabBar active="tools" />

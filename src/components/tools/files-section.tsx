@@ -8,6 +8,8 @@ import { useRecentFiles } from '@/lib/files/recents';
 import type { FileLocation } from '@/lib/files/client';
 import { since } from '@/lib/tools/buttons';
 import { AddFolder } from './button-sheet';
+import { SectionHead } from './section-head';
+import { useFrontBot } from './use-front-bot';
 export function FilesSection() {
   const scope = useTools().scope;
   // A Gate switch remounts the whole section: the browser, the folder sheet, any
@@ -17,6 +19,7 @@ export function FilesSection() {
 function FilesBody() {
   const { gatewayFetch } = useGateway();
   const t = useTools();
+  const { tone } = useFrontBot();
   const [page, show] = useState<{ start?: FileLocation; newFile?: boolean }>();
   const [folders, manage] = useState(false),
     [remove, confirm] = useState<string>(),
@@ -26,30 +29,21 @@ function FilesBody() {
     t.connected ? (fail(''), show(options)) : fail(t.offline);
   return (
     <>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginTop: 20,
-          minHeight: 44,
-        }}
-      >
-        <Text variant="title" style={{ fontSize: 26 }}>
-          Files
-        </Text>
-        {t.supportsFolders && (
-          <Button
-            size="sm"
-            label="My folders"
-            variant="ghost"
-            onPress={() => {
-              fail('');
-              manage(true);
-            }}
-          />
-        )}
-      </View>
+      <SectionHead
+        title="Files"
+        link={
+          t.supportsFolders
+            ? {
+                label: 'My folders',
+                color: tone.from,
+                onPress: () => {
+                  fail('');
+                  manage(true);
+                },
+              }
+            : undefined
+        }
+      />
       {recent.error && <Text color="statusDisconnected">Couldn’t read recent files.</Text>}
       {recent.rows.slice(0, 3).map((f) => (
         <Pressable
@@ -78,7 +72,7 @@ function FilesBody() {
         />
       </View>
       {folders && (
-        <BaseSheet title="My folders" visible onClose={() => manage(false)}>
+        <BaseSheet title="My folders" tone={tone} visible onClose={() => manage(false)}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ gap: 12, paddingBottom: 20 }}
@@ -102,6 +96,7 @@ function FilesBody() {
           </ScrollView>
           <ConfirmSheet
             visible={!!remove}
+            eyebrow=""
             title="Remove from My folders?"
             message="Nothing on your PC will be deleted. Buttons that use this folder will need another one."
             confirmLabel="Remove"
