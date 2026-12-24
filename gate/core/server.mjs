@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
@@ -73,6 +74,7 @@ import { verifySignedAccessRequest, ReplayCache } from './signature.mjs';
 import { handlePublicRoute } from './routes/public.mjs';
 import { handlePairingPage } from './routes/pairing-page.mjs';
 import { createRelayService } from './relay/service.mjs';
+import { RELAY_MARK, RELAY_MARK_HEADER } from './relay/tunnel.mjs';
 import { loadGateIdentity } from './gate-identity.mjs';
 import { handleProviderRoute } from './routes/providers.mjs';
 import { describeAuthFailure } from './auth-failure.mjs';
@@ -1725,6 +1727,12 @@ export function voiceThreadModel(thread) {
   return parseQualifiedModel(named);
 }
 
+function isRelayMarked(value) {
+  const supplied = Buffer.from(typeof value === 'string' ? value : '');
+  const expected = Buffer.from(RELAY_MARK);
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
 /**
  * The Gate's own copy of every backend's session list, under the Gate home.
  *
@@ -3070,6 +3078,11 @@ export async function createGate(config = {}) {
 
   // Create HTTP server
   const server = createServer(async (req, res) => {
+    // Whether this came through the Gate's own relay tunnel. The mark is read
+    // once and removed, so nothing further on can pass it along.
+    const viaRelay = isRelayMarked(req.headers[RELAY_MARK_HEADER]);
+    delete req.headers[RELAY_MARK_HEADER];
+
     // This operator-only page has to reject remote and forwarded requests
     // before any middleware can consume their body.
     if (await servePairingPageBeforeMiddleware(req, res)) return;
@@ -3143,6 +3156,7 @@ export async function createGate(config = {}) {
         port: server.address()?.port ?? port,
         verifySignedAccessRequest,
         readJsonBody,
+        viaRelay,
       })) return;
 
       // Check if route exists before requiring authentication

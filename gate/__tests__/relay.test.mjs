@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 
@@ -15,8 +16,9 @@ import {
 } from '../core/relay/noise.mjs';
 import { qrMatrix, qrSvg } from '../core/relay/qr-encode.mjs';
 import { createInitiatorChannel, createResponderChannel, FRAME_TRANSPORT } from '../core/relay/channel.mjs';
-import { createTunnel, RELAY_HOST } from '../core/relay/tunnel.mjs';
+import { createTunnel, RELAY_HOST, RELAY_MARK, RELAY_MARK_HEADER } from '../core/relay/tunnel.mjs';
 import { createRelayService, normalizeRelayUrl, PAIRING_WINDOW_MS, pairingLink } from '../core/relay/service.mjs';
+import { buildSignedPayload, deriveDeviceId } from '../core/signature.mjs';
 import { createGate } from '../core/server.mjs';
 import { PairingStore } from '../core/pairing.mjs';
 import { parseRoute, MAX_FRAME_BYTES } from '../../relay/src/rules.mjs';
@@ -681,6 +683,7 @@ test('a relay pairing that is cancelled takes the code in its link with it', asy
   const cancelled = parseLink((await service.openPairing()).link);
   await service.cancelPairing();
   assert.equal(await store.verifyCode(cancelled.code), false);
+  assert.equal(await store.verifyCode(cancelled.code, { viaRelay: true }), false);
   assert.equal(await store.isWindowOpen(), false);
 
   // So must the third wrong code.
@@ -691,6 +694,7 @@ test('a relay pairing that is cancelled takes the code in its link with it', asy
   const wrong = real === '123456' ? '654321' : '123456';
   for (let attempt = 0; attempt < 3; attempt += 1) await service.confirmPairing(wrong);
   assert.equal(await store.verifyCode(guessed.code), false);
+  assert.equal(await store.verifyCode(guessed.code, { viaRelay: true }), false);
   assert.equal(await store.isWindowOpen(), false);
 
   // A window the operator opened since belongs to them, and stays.
@@ -897,4 +901,112 @@ test('a removal is forgotten after 30 days', async (t) => {
   assert.equal(fx.relay.rooms.get(target.roomId)?.gate, undefined);
   const saved = JSON.parse(await readFile(join(fx.dir, 'relay', 'pairings.json'), 'utf8'));
   assert.deepEqual(saved.revoked, []);
+});
+
+// ---------------------------------------------------------------- the relay's code stays on the relay
+
+test('the tunnel marks its own requests and drops any mark a phone sends', async (t) => {
+  const upstream = await upstreamServer();
+  t.after(() => upstream.server.close());
+  const out = collector();
+  const tunnel = createTunnel({ port: upstream.port, send: out.send });
+  tunnel.handle({
+    t: 'req', id: 'a', path: '/v1/thing',
+    headers: { [RELAY_MARK_HEADER]: 'guess', [RELAY_MARK_HEADER.toUpperCase()]: 'guess', 'X-Versutus-Relay-Mark': 'guess' },
+  });
+  await until(() => out.done('a'), { what: 'response' });
+  assert.equal(upstream.seen[0].headers[RELAY_MARK_HEADER], RELAY_MARK);
+  assert.ok(RELAY_MARK.length >= 32);
+});
+
+function signedAccessBody(code) {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const publicKeyB64Url = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
+  const deviceId = deriveDeviceId(publicKeyB64Url);
+  const fields = { deviceId, clientId: 'mobile', role: 'operator', scopes: [], signedAtMs: Date.now() };
+  return () => {
+    fields.signedAtMs += 1;
+    return {
+      device: { id: deviceId, publicKey: publicKeyB64Url, clientId: fields.clientId },
+      role: fields.role,
+      scopes: fields.scopes,
+      signedAtMs: fields.signedAtMs,
+      signature: sign(null, Buffer.from(buildSignedPayload(fields)), privateKey).toString('base64url'),
+      code,
+    };
+  };
+}
+
+test('the code in the relay link pairs through the relay and nowhere else', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'gate-relay-root-'));
+  const gateHome = await mkdtemp(join(tmpdir(), 'gate-relay-home-'));
+  const gate = await createGate({ root, gateHome, port: 0, relayUrl: '' });
+  const port = gate.port;
+  t.after(() => gate.close());
+  const store = new PairingStore(join(root, '.pairing.json'));
+  const relay = fakeRelay();
+  const service = createRelayService({
+    home: gateHome, relayUrl: 'https://relay.example.workers.dev', getPort: () => port,
+    pairing: store, WebSocketImpl: relay.RelaySocket, log: () => {},
+  });
+  await service.start();
+  t.after(() => service.stop());
+
+  const direct = async (body, headers = {}) => {
+    const response = await fetch(`http://127.0.0.1:${port}/.well-known/gateway/access`, {
+      method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  const target = parseLink((await service.openPairing()).link);
+  const attacker = signedAccessBody(target.code);
+  const guessing = { [RELAY_MARK_HEADER]: 'A'.repeat(RELAY_MARK.length) };
+  for (const headers of [{}, guessing, { [RELAY_MARK_HEADER]: 'short' }]) {
+    const answer = await direct(attacker(), headers);
+    const wrong = await direct({ ...attacker(), code: 'ZZZZ-ZZZZ' }, headers);
+    assert.equal(answer.status, 202, 'no token: it only waits for the operator');
+    assert.equal(answer.status, wrong.status);
+    assert.equal(answer.body.token, undefined);
+  }
+  assert.equal(await store.isWindowOpen(), false, 'the relay window grants no direct phone');
+  assert.equal(await store.activeCode(), null, 'and its code is not one to show for Wi-Fi');
+
+  // With a Wi-Fi window open the relay code is just another wrong code.
+  const wifi = await store.openWindow(60_000);
+  const refused = await direct(attacker());
+  const wrong = await direct({ ...attacker(), code: 'ZZZZ-ZZZZ' });
+  assert.equal(refused.status, 403);
+  assert.deepEqual(refused, wrong);
+
+  // Through the tunnel, after the six digits, the same code is good: the failed tries did not spend it.
+  const phone = await joined(service, relay, target);
+  assert.equal(await service.confirmPairing(shortAuthenticationCode(phone.handshakeHash)), true);
+  await until(() => said(phone, 'paired'), { what: 'paired' });
+  const owner = signedAccessBody(target.code);
+  phone.channel.sendMessage({
+    t: 'req', id: 'grant', method: 'POST', path: '/.well-known/gateway/access',
+    headers: { 'content-type': 'application/json', 'X-Versutus-Relay-Mark': 'nonsense' },
+    body: Buffer.from(JSON.stringify(owner())).toString('base64'),
+  });
+  await until(() => phone.messages.some((m) => m.id === 'grant' && m.t === 'end'), { what: 'grant' });
+  assert.equal(phone.messages.find((m) => m.id === 'grant' && m.t === 'res').status, 200);
+
+  // The Wi-Fi window the operator opened by hand is as it was.
+  assert.equal((await direct(signedAccessBody(wifi)())).status, 200);
+});
+
+test('a removal is not undone by a save that was already on its way', async (t) => {
+  const fx = await serviceFixture(t);
+  const { target, phone, keyPair } = await paired(fx);
+  phone.socket.close();
+  await settle();
+  // Each round: the phone connects, which saves its last-seen time, as Remove saves.
+  const back = fakePhone(fx.relay, { ...target, keyPair });
+  await until(() => back.handshakeHash, { what: 'handshake' });
+  await fx.service.revoke(target.roomId);
+  await until(() => said(back, 'revoked'), { what: 'told, however the two crossed' });
+  await settle();
+  const saved = JSON.parse(await readFile(join(fx.dir, 'relay', 'pairings.json'), 'utf8'));
+  assert.deepEqual(saved.pairings, []);
 });

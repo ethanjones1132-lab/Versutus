@@ -56,12 +56,12 @@ export class PairingStore {
   // follows replaces the file, so the corrupt state clears itself.
   async #read() {
     const first = await readJsonFile(this.path);
-    if (first.state === 'missing') return { pending: [], windowOpenUntilMs: 0, pairingCode: null };
+    if (first.state === 'missing') return this.#shape(null);
     if (first.state === 'corrupt') {
       await new Promise((resolve) => setTimeout(resolve, CORRUPT_RETRY_MS));
       const second = await readJsonFile(this.path);
       if (second.state === 'corrupt') {
-        return { pending: [], windowOpenUntilMs: 0, pairingCode: null, corrupt: second.error };
+        return { ...this.#shape(null), corrupt: second.error };
       }
       return this.#shape(second.value);
     }
@@ -79,6 +79,8 @@ export class PairingStore {
       pending: Array.isArray(parsed?.pending) ? parsed.pending : [],
       windowOpenUntilMs: typeof parsed?.windowOpenUntilMs === 'number' ? parsed.windowOpenUntilMs : 0,
       pairingCode: typeof parsed?.pairingCode === 'string' ? parsed.pairingCode : null,
+      relayWindowUntilMs: typeof parsed?.relayWindowUntilMs === 'number' ? parsed.relayWindowUntilMs : 0,
+      relayCode: typeof parsed?.relayCode === 'string' ? parsed.relayCode : null,
     };
   }
 
@@ -115,10 +117,20 @@ export class PairingStore {
     return Date.now() < state.windowOpenUntilMs ? state.pairingCode : null;
   }
 
-  verifyCode(code) {
+  /**
+   * Spend a code. The one in the relay's QR counts only for a request that
+   * came through this Gate's relay tunnel; anywhere else it is a wrong code,
+   * and is not used up.
+   */
+  verifyCode(code, { viaRelay = false } = {}) {
     return this.#serialize(async () => {
       const state = await this.#readForMutation();
       const supplied = normalizePairingCode(code);
+      if (viaRelay && state.relayCode && supplied === state.relayCode && Date.now() < state.relayWindowUntilMs) {
+        state.relayCode = null;
+        await this.#write(state);
+        return true;
+      }
       if (
         Date.now() >= state.windowOpenUntilMs
         || !state.pairingCode
@@ -130,9 +142,20 @@ export class PairingStore {
     });
   }
 
-  openWindow(durationMs) {
+  /**
+   * `relayOnly` mints the relay QR's code. It is kept apart from the Wi-Fi
+   * window: it opens nothing for a phone on the network, so `isWindowOpen` and
+   * `activeCode` do not see it, and neither window replaces the other.
+   */
+  openWindow(durationMs, { relayOnly = false } = {}) {
     return this.#serialize(async () => {
       const state = await this.#readForMutation();
+      if (relayOnly) {
+        state.relayWindowUntilMs = Date.now() + durationMs;
+        state.relayCode = mintPairingCode();
+        await this.#write(state);
+        return state.relayCode;
+      }
       state.windowOpenUntilMs = Date.now() + durationMs;
       state.pairingCode = mintPairingCode();
       await this.#write(state);
@@ -144,9 +167,14 @@ export class PairingStore {
   closeWindow(code) {
     return this.#serialize(async () => {
       const state = await this.#readForMutation();
-      if (!code || state.pairingCode !== normalizePairingCode(code)) return false;
-      state.windowOpenUntilMs = 0;
-      state.pairingCode = null;
+      if (!code) return false;
+      if (state.relayCode === normalizePairingCode(code)) {
+        state.relayWindowUntilMs = 0;
+        state.relayCode = null;
+      } else if (state.pairingCode === normalizePairingCode(code)) {
+        state.windowOpenUntilMs = 0;
+        state.pairingCode = null;
+      } else return false;
       await this.#write(state);
       return true;
     });

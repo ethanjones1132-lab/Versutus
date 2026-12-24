@@ -269,3 +269,31 @@ test('a mutation on a corrupt file quarantines it once, loudly', async () => {
   );
   assert.deepEqual(errors2, []);
 });
+
+test('a relay window has its own code: good only through the relay, never an open window', async () => {
+  const pairing = await store();
+  const code = await pairing.openWindow(60_000, { relayOnly: true });
+  assert.equal(await pairing.isWindowOpen(), false);
+  assert.equal(await pairing.activeCode(), null);
+  assert.equal(await pairing.verifyCode(code), false);
+  assert.equal(await pairing.verifyCode(code, { viaRelay: false }), false);
+  // A refused try does not spend it, and two relayed tries spend it once.
+  const results = await Promise.all([pairing.verifyCode(code, { viaRelay: true }), pairing.verifyCode(code, { viaRelay: true })]);
+  assert.deepEqual(results.sort(), [false, true]);
+});
+
+test('relay and Wi-Fi windows do not disturb each other, and each closes by its own code', async () => {
+  const pairing = await store();
+  const wifi = await pairing.openWindow(60_000);
+  const relay = await pairing.openWindow(60_000, { relayOnly: true });
+  assert.equal(await pairing.activeCode(), wifi);
+  assert.equal(await pairing.closeWindow(relay), true);
+  assert.equal(await pairing.verifyCode(relay, { viaRelay: true }), false);
+  assert.equal(await pairing.verifyCode(wifi), true);
+});
+
+test('an expired relay code is no good through the relay either', async () => {
+  const pairing = await store();
+  const code = await pairing.openWindow(0, { relayOnly: true });
+  assert.equal(await pairing.verifyCode(code, { viaRelay: true }), false);
+});

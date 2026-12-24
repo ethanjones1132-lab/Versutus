@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 
 /**
@@ -17,6 +18,9 @@ import { request as httpRequest } from 'node:http';
  * 127.0.0.1 socket with a loopback Host. So the replay names a non-loopback
  * Host and carries X-Forwarded-For, which those pages already refuse, and the
  * pairing page's paths are refused here before any replay.
+ *
+ * The replay also carries a mark that only this process knows, so the Gate can
+ * tell its own tunnel from anyone else naming the same headers.
  */
 
 /** Raw bytes per chunk frame: 32 KiB becomes about 43 KiB of base64, inside one Noise message. */
@@ -34,6 +38,10 @@ const DROPPED_REQUEST_HEADERS = new Set([
 /** The Host a relayed request is replayed with: not loopback, so loopback-only pages refuse it. */
 export const RELAY_HOST = 'versutus-relay.invalid';
 
+/** Set on every replayed request. The value is new each process and is never logged. */
+export const RELAY_MARK_HEADER = 'x-versutus-relay-mark';
+export const RELAY_MARK = randomBytes(32).toString('base64url');
+
 function cleanHeaders(headers = {}) {
   const out = {};
   for (const [name, value] of Object.entries(headers ?? {})) {
@@ -44,6 +52,8 @@ function cleanHeaders(headers = {}) {
   }
   out.host = RELAY_HOST;
   out['x-forwarded-for'] = 'versutus-relay';
+  // Over whatever the phone sent under this name: the names are lower-cased above.
+  out[RELAY_MARK_HEADER] = RELAY_MARK;
   return out;
 }
 

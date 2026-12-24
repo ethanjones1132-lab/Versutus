@@ -17,6 +17,7 @@ export async function handlePublicRoute({
   port,
   verifySignedAccessRequest,
   readJsonBody,
+  viaRelay = false,
 }) {
   // Health endpoint (unauthenticated). Also served under each provider
   // base path so a child profile whose baseUrl is /p/{id} can probe
@@ -101,7 +102,7 @@ export async function handlePublicRoute({
       return true;
     }
 
-    const codeVerified = await pairing.verifyCode(body.code);
+    const codeVerified = await pairing.verifyCode(body.code, { viaRelay });
     if (!codeVerified && await pairing.isWindowOpen()) {
       res.writeHead(403);
       res.end(JSON.stringify({ status: 'denied', reason: 'pairing code required' }));

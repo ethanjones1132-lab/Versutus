@@ -350,7 +350,7 @@ export function createRelayService({
       if (pending) await service.cancelPairing();
       const pairingId = randomBytes(16);
       const roomId = roomIdFor(identity.publicKey, pairingId);
-      const pairingCode = pairing ? await pairing.openWindow(PAIRING_WINDOW_MS) : null;
+      const pairingCode = pairing ? await pairing.openWindow(PAIRING_WINDOW_MS, { relayOnly: true }) : null;
       // A second Open may have got here first; only one window can be live.
       void endPairing('cancelled');
       const opened = {
