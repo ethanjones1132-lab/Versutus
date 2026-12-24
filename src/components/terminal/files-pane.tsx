@@ -73,8 +73,9 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
   const [newName, setNewName] = useState<string | null>(newFile?'':null);
   const guard = useDiscardGuard(!!open && open.file.kind === 'text' && open.draft !== null && open.draft !== open.file.text);
   const toList = () => setOpen(null);
-  useImperativeHandle(ref, () => ({ back: (close) => (open ? guard.leave(toList) : close()) }));
-  const toTools = onClose && <RoundBack label="Back to Tools" onPress={onClose} />;
+  // Offline there is no list to go back to, so Back leaves the page.
+  useImperativeHandle(ref, () => ({ back: (close) => (open && connected ? guard.leave(toList) : guard.leave(close)) }));
+  const toTools = onClose && <RoundBack label="Back to Tools" onPress={() => guard.leave(onClose)} />;
 
   useEffect(() => {
     if (!connected) return;
@@ -168,6 +169,7 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
       <View style={styles.page}>
         <Header title="Files" back={toTools} />
         <EmptyState icon={{ ios: 'folder', android: 'folder', web: 'folder' }} title="Connect to your PC to see its files" />
+        {guard.sheet}
       </View>
     );
   }

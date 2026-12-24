@@ -357,3 +357,38 @@ describe('the Files page', () => {
     act(() => renderer.unmount());
   });
 });
+
+describe('Files offline with an unsaved edit', () => {
+  it('asks before every way out, and keeps the edit until the connection returns', async () => {
+    const gate = fakeGate();
+    const handle: { current: import('@/components/terminal/files-pane').FilesPaneHandle | null } = { current: null };
+    const close = jest.fn();
+    const pane = (connected: boolean) =>
+      createElement(FilesPane, { gatewayFetch: gate.fetchGate, connected, ref: handle, onClose: close });
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(pane(true)); await flush(); });
+    await act(async () => { await flush(); });
+    const tap = async (label: string) => { await act(async () => { press(renderer, label); await flush(); }); };
+
+    await tap('notes.md');
+    await tap('Edit');
+    await act(async () => { renderer.root.findAll((n) => n.props.testID === 'Edit notes.md')[0].props.onChangeText('changed'); });
+    await act(async () => { renderer.update(pane(false)); });
+
+    for (const leave of [() => press(renderer, 'Back to Tools'), () => handle.current!.back(close)]) {
+      await act(async () => { leave(); });
+      expect(allText(renderer)).toContain('Discard changes?');
+      expect(close).not.toHaveBeenCalled();
+      await tap('Keep editing');
+    }
+
+    await act(async () => { renderer.update(pane(true)); await flush(); });
+    expect(renderer.root.findAll((n) => n.props.testID === 'Edit notes.md')[0].props.value).toBe('changed');
+
+    await act(async () => { renderer.update(pane(false)); });
+    await tap('Back to Tools');
+    await tap('Discard changes');
+    expect(close).toHaveBeenCalledTimes(1);
+    await act(async () => renderer.unmount());
+  });
+});
