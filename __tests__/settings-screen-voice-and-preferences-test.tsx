@@ -64,6 +64,7 @@ jest.mock('@/lib/storage/key-value', () => {
   };
 });
 
+jest.mock('@/components/gateway/gate-line', () => ({ GateLine: 'GateLine' }));
 jest.mock('@/context/gateway-provider', () => ({
   useGateway: () => mockGateway,
 }));
@@ -808,17 +809,7 @@ test('the screen names the connected PC, not a saved address', async () => {
   mockGateway.activeGateway = { kind: 'custom', name: 'Studio', url: 'http://gate.test' };
   mockGateway.settings.pcName = 'Ethanspc';
   await mount();
-  // The identity line rides in the header's `status` slot.
-  const header = renderer.root.findByType('AppHeader' as unknown as ElementType);
-  let identity!: ReactTestRenderer;
-  act(() => {
-    identity = create(header.props.status);
-  });
-  expect(stringsIn(identity.toJSON())).toContain('Studio');
-  expect(stringsIn(identity.toJSON())).not.toContain('Ethanspc');
-  act(() => identity.unmount());
-  const rows = renderer.root.findAll((node) => typeof node.props.subtitle === 'string');
-  expect(rows.map((node) => node.props.subtitle)).toContain('home.test');
-  expect(JSON.stringify(rows.map((node) => node.props))).not.toContain('Ethanspc');
+  expect(text()).toContain('Studio');
   expect(text()).not.toContain('Ethanspc');
+  expect(text()).not.toContain('home.test');
 });

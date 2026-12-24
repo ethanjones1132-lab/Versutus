@@ -210,8 +210,7 @@ export function GatewayHomeDashboard({
           <GlassCollapsible title="Troubleshooting">
             <Text color="secondary">
               - Hermes (or Gate) listening on the PC{'\n'}- API key matches API_SERVER_KEY (or Gate token)
-              {'\n'}- Phone and PC on the same Tailscale tailnet{'\n'}- Tailscale Serve / LAN URL reachable from
-              the phone{'\n'}- If Hermes reports running but nothing answers: restart the gateway on the PC
+              {'\n'}- This phone can reach the PC: through your relay, or on the same network{'\n'}- If Hermes reports running but nothing answers: restart the gateway on the PC
             </Text>
           </GlassCollapsible>
         ) : null}

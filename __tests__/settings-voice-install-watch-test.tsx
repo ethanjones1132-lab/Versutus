@@ -52,6 +52,7 @@ jest.mock('@/lib/storage/key-value', () => {
   };
 });
 
+jest.mock('@/components/gateway/gate-line', () => ({ GateLine: 'GateLine' }));
 jest.mock('@/context/gateway-provider', () => ({
   useGateway: () => mockGateway,
 }));

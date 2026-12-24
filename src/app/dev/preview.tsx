@@ -110,8 +110,8 @@ export default function DevPreviewScreen() {
               {scenario.lastError ? (
                 <GlassCollapsible title="Troubleshooting">
                   <Text color="secondary">
-                    • Hermes or Gate running on your PC{'\n'}• Tailscale connected on both devices{'\n'}• Gateway
-                    reachable over tailnet
+                    • Hermes or Gate running on your PC{'\n'}• This phone can reach the PC{'\n'}• Gateway token or
+                    pairing in place
                   </Text>
                   <Text variant="caption" color="tertiary">
                     {scenario.lastError}

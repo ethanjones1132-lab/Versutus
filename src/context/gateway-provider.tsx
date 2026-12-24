@@ -7521,14 +7521,14 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           return { kind: 'unreachable', message };
         }
         // A browser cannot tell an origin denial from an unreachable host, so
-        // the web copy names this page's origin instead of Tailscale; the
-        // probe classifier's "Check network/Tailscale" line is native-only.
+        // the web copy names this page's origin; the probe classifier's
+        // network line is native-only.
         const web = Platform.OS === 'web';
         const hint = web
           ? ''
           : categorizeProbeError(probeResult) || (probeResult?.error ? `${probeResult.error}. ` : '');
         setProbeMessage(
-          `${hint}${savedAddressUnreachableCopy({ web, origin: currentWebOrigin() })}`,
+          `${hint}${savedAddressUnreachableCopy({ web, origin: currentWebOrigin(), address: host })}`,
         );
         return { kind: 'unreachable' };
       }

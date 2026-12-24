@@ -1,3 +1,4 @@
+import { isTailnetAddress } from '@/lib/gateway/connection-diagnostics';
 import { PROBE_WAVE_CONCURRENCY } from '@/lib/gateway/reachability-wave';
 
 export type ProbeResult =
@@ -361,7 +362,9 @@ export function categorizeProbeError(result: ProbeResult | null): string {
     return 'Gateway not responding in time. It may be starting up or blocked.';
   }
   if (result.code === 'connect-failed' || err.includes('connect') || err.includes('failed')) {
-    return 'Could not reach the gateway host. Check network/Tailscale.';
+    return isTailnetAddress(result.url)
+      ? 'Could not reach the gateway host. Check network/Tailscale.'
+      : 'Could not reach the gateway host. Check your network.';
   }
   if (result.code === 'closed' || err.includes('close')) {
     return 'Connection closed before handshake. Gateway may be restarting.';

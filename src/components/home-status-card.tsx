@@ -105,7 +105,7 @@ function phaseMessage(phase: ConnectionPhase, probeMessage?: string, statusDetai
   if (statusDetail && phase !== 'idle') return statusDetail;
   switch (phase) {
     case 'searching':
-      return 'Looking for your gateway over Tailscale and local network…';
+      return 'Looking for your PC…';
     case 'connecting':
       return 'Connecting to your agent…';
     case 'connected':
@@ -113,11 +113,11 @@ function phaseMessage(phase: ConnectionPhase, probeMessage?: string, statusDetai
     case 'pairing':
       return 'Almost there — approve this device once on your PC.';
     case 'failed':
-      return 'Could not reach your gateway. Make sure it is running, then tap Retry. Check Tailscale or local network.';
+      return 'Could not reach your gateway. Make sure it is running, then tap Retry.';
     case 'onboarding':
       return 'Set up your PC to get started.';
     default:
-      return 'Versutus connects to Hermes, Gate, or OpenClaw on your PC over Tailscale — automatically when possible.';
+      return 'Versutus connects to Hermes, Gate, or OpenClaw on your PC, automatically when possible.';
   }
 }
 

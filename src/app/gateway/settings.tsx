@@ -4,10 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { DeviceIdRow } from '@/components/device-id-row';
+import { GateLine } from '@/components/gateway/gate-line';
 import { NotificationsSection } from '@/components/gateway/notifications-section';
 import { SpendEntryRow } from '@/components/gateway/spend-entry-row';
 import { TransportSecurityCard } from '@/components/gateway/transport-security-card';
-import { VersutusMark } from '@/components/brand/versutus-mark';
 import {
   AppHeader,
   Badge,
@@ -24,6 +24,7 @@ import {
 } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
+import { useGatewayLine } from '@/hooks/use-gateway-line';
 import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
 import { useTokens } from '@/hooks/use-tokens';
 import {
@@ -123,6 +124,67 @@ function voiceReadiness(
   // `engines`. The rows then read "unavailable" rather than crashing Settings.
   const status = capabilities.engines?.[id];
   return voiceEngineReadinessCopy(status?.state ?? 'unavailable', status?.reason);
+}
+
+/** The line with nothing on it: no PC chosen. */
+const DARK = { phoneCable: 'off', pcCable: 'off', pcLit: false } as const;
+
+/** The connection, first: one button to Gateways, the drawing left out of what is read. */
+function GatewayCard() {
+  const { activeGateway, gateways, isBootstrapped } = useGateway();
+  const view = useGatewayLine();
+  const tokens = useTokens();
+  const name = gatewayName(activeGateway);
+  // As the Gateways page: until the saved PCs are read, neither is known.
+  const none = !isBootstrapped
+    ? ''
+    : gateways.some((item) => !item.parentId)
+      ? 'Choose a PC'
+      : 'Add a PC';
+  const title = view ? name : none;
+  // Broken words already name the PC or the piece; the long help is on Gateways.
+  const state = view ? (view.tone === 'broken' ? view.title : view.body) : '';
+  const said = state.startsWith(name) ? state : [title, state].filter(Boolean).join(', ');
+  const dot =
+    view?.tone === 'ok'
+      ? tokens.statusConnected
+      : view?.tone === 'broken'
+        ? tokens.statusDisconnected
+        : tokens.statusConnecting;
+
+  return (
+    <Link href="/gateway/setup" asChild>
+      <PressableScale
+        testID="settings-gateway"
+        accessibilityRole="button"
+        accessibilityLabel={said ? `${said}. Opens Gateways.` : 'Opens Gateways.'}>
+        <Card variant="stage" padding={0} style={styles.gatewayCard}>
+          <View
+            testID="settings-gateway-art"
+            aria-hidden
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants">
+            <GateLine view={view ?? DARK} pcName={activeGateway ? name : 'Your PC'} size="card" moving={false} />
+          </View>
+          <View style={styles.gatewayRow}>
+            <Icon name={{ ios: 'desktopcomputer', android: 'computer', web: 'computer' }} size={20} color="accent" />
+            <View style={styles.gatewayWords}>
+              <Text variant="body">{title || ' '}</Text>
+              {view ? (
+                <View style={styles.gatewayState}>
+                  <View testID="settings-gateway-dot" style={[styles.statusDot, { backgroundColor: dot }]} />
+                  <Text variant="caption" color="secondary" style={styles.gatewayStateText}>
+                    {state}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Icon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={14} color="textTertiary" />
+          </View>
+        </Card>
+      </PressableScale>
+    </Link>
+  );
 }
 
 export default function GatewaySettingsScreen() {
@@ -632,7 +694,6 @@ export default function GatewaySettingsScreen() {
     setTimeout(() => setCopied(null), 2000);
   }, []);
 
-  const gateName = gatewayName(activeGateway, 'No gateway yet');
   // The Today line reads the same read state the rows do: an in-flight or
   // refused read measured nothing and may not print a measured zero.
   const voiceUsageReadState =
@@ -646,9 +707,7 @@ export default function GatewaySettingsScreen() {
 
   return (
     <Screen edges={['top', 'bottom']}>
-      {/* Settings opens like every page: the serif title in the lamp's light,
-          and the Gate it is talking to as its one status line — the mark, the
-          name, the connection. One title, owned by the shared header. */}
+      {/* Settings opens like every page: the serif title in the lamp's light. */}
       <AppHeader
         variant="page"
         title="Settings"
@@ -664,49 +723,10 @@ export default function GatewaySettingsScreen() {
           </PressableScale>
         }
         scrolled={scrolled}
-        status={
-          <View style={styles.identityStatus}>
-            <VersutusMark size={22} />
-            <Text variant="callout" numberOfLines={1} style={styles.identityName}>
-              {gateName}
-            </Text>
-            <View
-              style={[
-                styles.statusDot,
-                { backgroundColor: status === 'connected' ? tokens.statusConnected : tokens.textTertiary },
-              ]}
-            />
-            <Text variant="caption" color="secondary" numberOfLines={1} style={styles.identityDetail}>
-              {status === 'connected' ? 'Connected' : 'Not connected'}
-              {activeGateway?.kind ? ` · ${activeGateway.kind === 'hermes' ? 'Hermes Gate' : activeGateway.kind}` : ''}
-            </Text>
-          </View>
-        }
       />
       <ScrollView contentContainerStyle={styles.content} onScroll={onScroll} scrollEventThrottle={16}>
         <View style={styles.section}>
-          <SectionHeader title="Gateways" />
-          <RowGroup>
-            <Link href="/gateway/setup" asChild>
-              <RowGroupRow
-                title="Gateways"
-                subtitle="Connection status, setup, and saved gateways."
-                icon={{ ios: 'server.rack', android: 'dns', web: 'dns' }}
-                chevron
-              />
-            </Link>
-            {settings.tailscaleHost ? (
-              <Link href="/onboarding" asChild>
-                <RowGroupRow
-                  title="PC address"
-                  subtitle={settings.tailscaleHost}
-                  detail="Change address or key"
-                  icon={{ ios: 'desktopcomputer', android: 'computer', web: 'computer' }}
-                  chevron
-                />
-              </Link>
-            ) : null}
-          </RowGroup>
+          <GatewayCard />
           <SpendEntryRow />
         </View>
 
@@ -988,23 +1008,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  identityStatus: {
-    flex: 1,
+  gatewayCard: {
+    borderRadius: Radius.lg,
+    paddingTop: 6,
+    paddingBottom: Spacing.two,
+  },
+  gatewayRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
-    minWidth: 0,
+    gap: 13,
+    minHeight: 60,
+    paddingHorizontal: Spacing.three - 2,
+    paddingVertical: Spacing.two,
   },
-  identityName: {
-    flexShrink: 1,
-  },
-  identityDetail: {
-    flexShrink: 1,
-  },
+  gatewayWords: { flex: 1, gap: 2 },
+  gatewayState: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  gatewayStateText: { flexShrink: 1 },
   statusDot: {
     width: 7,
     height: 7,
     borderRadius: 4,
+    marginTop: 6,
   },
   section: {
     gap: Spacing.two,

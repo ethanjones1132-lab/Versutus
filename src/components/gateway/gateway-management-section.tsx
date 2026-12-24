@@ -73,7 +73,7 @@ export function GatewayManagementSection() {
           />
         </View>
         <Text variant="caption" color="secondary">
-          Versutus probes saved profiles, Tailscale, and local discovery when the app opens.
+          Versutus reconnects to the gateway you chose when the app opens.
         </Text>
       </Card>
 
@@ -94,7 +94,7 @@ export function GatewayManagementSection() {
       {discovery.status === 'unavailable' ? (
         <Card variant="inset" padding={Spacing.three} style={styles.card}>
           <Text color="secondary">
-            Local discovery needs a native build. Tailscale auto-connect still works.
+            Local discovery needs a native build. Saved gateways still connect.
           </Text>
         </Card>
       ) : discovery.gateways.length === 0 ? (

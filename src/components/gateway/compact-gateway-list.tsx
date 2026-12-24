@@ -7,6 +7,8 @@ import { Palette, Radius, Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
 import { CHIP_HIT_SLOP } from '@/lib/motion/chip-hit-slop';
 import { gatewayName } from '@/lib/gateway/gateway-name';
+import { isTailnetAddress } from '@/lib/gateway/connection-diagnostics';
+import { isRelayUrl } from '@/lib/relay/registry';
 import type { GatewayReachability, GatewayReachabilityState } from '@/lib/gateway/dashboard';
 import type { ConnectionStatus, GatewayProfile } from '@/lib/gateway/types';
 
@@ -79,15 +81,16 @@ function GatewayRow({
   // Default collapsed keeps the row slim; the full URL is one tap away when a
   // connection fails and the operator must read the address to debug it.
   const [urlExpanded, setUrlExpanded] = useState(false);
-  // The transport the row names, not a guess about the network: only a gateway
-  // discovered on Tailscale is Tailscale; any wss:// address is TLS whatever
-  // host it is on.
-  const secureLabel =
-    gateway.discoverySource === 'tailscale'
+  // The route the row names, from the address itself: Tailscale only for a
+  // Tailscale address, and any wss:// or https:// one is TLS whatever its host.
+  const source = gateway.discoverySource === 'tailscale' ? undefined : gateway.discoverySource;
+  const secureLabel = isRelayUrl(gateway.url)
+    ? 'Relay'
+    : isTailnetAddress(gateway.url)
       ? 'Tailscale'
-      : gateway.url.startsWith('wss://')
+      : /^(wss|https):/.test(gateway.url)
         ? 'TLS'
-        : gateway.discoverySource ?? 'Added manually';
+        : source ?? 'Added manually';
 
   return (
     <Card

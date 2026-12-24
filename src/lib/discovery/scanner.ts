@@ -25,7 +25,7 @@ export class GatewayDiscoveryScanner {
       status: 'unavailable',
       gateways: [],
       error:
-        'mDNS discovery is disabled in this build — add gateways by URL (Tailscale or LAN IP).',
+        'mDNS discovery is disabled in this build — add gateways by URL.',
       nativeAvailable: false,
     });
   }

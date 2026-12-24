@@ -27,7 +27,7 @@ export const PREVIEW_SCENARIOS: PreviewScenarioMeta[] = [
     label: 'Idle',
     status: 'disconnected',
     phase: 'idle',
-    statusDetail: 'Versutus connects to OpenClaw on your PC over Tailscale.',
+    statusDetail: 'Versutus connects to OpenClaw on your PC.',
     showPairing: false,
   },
   {
@@ -35,7 +35,7 @@ export const PREVIEW_SCENARIOS: PreviewScenarioMeta[] = [
     label: 'Searching',
     status: 'connecting',
     phase: 'searching',
-    statusDetail: 'Looking for your gateway over Tailscale and local network…',
+    statusDetail: 'Looking for your PC…',
     showPairing: false,
   },
   {
@@ -69,7 +69,7 @@ export const PREVIEW_SCENARIOS: PreviewScenarioMeta[] = [
     phase: 'failed',
     statusDetail: 'Could not reach your gateway.',
     showPairing: false,
-    lastError: 'Gateway unreachable — check Tailscale and OpenClaw on your PC.',
+    lastError: 'Gateway unreachable — check OpenClaw on your PC.',
   },
   {
     id: 'chat-streaming',
@@ -93,7 +93,7 @@ export const MOCK_CHAT_MESSAGES: ChatMessage[] = [
   {
     id: 'preview-assistant-1',
     role: 'assistant',
-    text: 'I can run shell commands, inspect gateway health, and help you debug Tailscale routing.',
+    text: 'I can run shell commands, inspect gateway health, and help you debug routing.',
     timestamp: Date.now() - 86_400_000 + 15_000,
   },
   {

@@ -1,3 +1,5 @@
+import { isTailnetAddress } from '@/lib/gateway/connection-diagnostics';
+
 // The web build runs on its own origin (Metro's dev port, or the static demo
 // server). That page is cross-origin to the Gate, so the browser blocks every
 // call — manifest, pairing, runs, SSE replay — before the Gate's router sees it
@@ -54,12 +56,15 @@ export function webUnreachableCopy(origin: unknown): string {
 }
 
 /**
- * The probe line a manual attempt leaves behind. The native wording points at
- * Tailscale, which cannot explain a denial that only exists in a browser.
+ * The probe line a manual attempt leaves behind. The native wording names
+ * Tailscale only when the typed address is a Tailscale one; a browser is told
+ * about its origin instead.
  */
 export function savedAddressUnreachableCopy(options: {
   web: boolean;
   origin?: unknown;
+  /** The address as typed (a host, no scheme). */
+  address?: string;
 }): string {
   if (options.web) {
     const exact = exactWebOrigin(options.origin);
@@ -67,5 +72,7 @@ export function savedAddressUnreachableCopy(options: {
       ? `Saved your address, but could not reach the gateway. Make sure it is running and allows ${exact}.`
       : 'Saved your address, but could not reach the gateway. Make sure it is running and allows this page’s origin.';
   }
-  return 'Saved your address, but could not reach the gateway. Make sure it is running and exposed over Tailscale or local network.';
+  return isTailnetAddress(`http://${options.address ?? ''}`)
+    ? 'Saved your address, but could not reach the gateway. Make sure it is running and exposed over Tailscale.'
+    : 'Saved your address, but could not reach the gateway. Make sure it is running and this phone can reach it.';
 }

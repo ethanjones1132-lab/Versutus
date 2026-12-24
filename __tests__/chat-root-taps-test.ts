@@ -113,7 +113,7 @@ describe('Every high-value action is ≤3 taps from the Chat root', () => {
 
   test('Settings exposes Gateway setup and status directly', () => {
     const settings = readGatewaySettings();
-    expect(settings).toContain('title="Gateways"');
+    expect(settings).toContain('<GatewayCard />');
     expect(settings).toContain('href="/gateway/setup"');
     expect(readLegacyHome()).toContain('<Redirect href="/chat" />');
   });

@@ -167,7 +167,7 @@ export function cleartextRefusalMessage(url: string): string | null {
   return (
     `Refusing cleartext transport to ${url}: ${host} is not on the trusted local network. ` +
     'Cleartext (http:/ws:) is allowed only to localhost, a private LAN address (RFC 1918), ' +
-    'a Tailscale/CGNAT address (100.64/10), an IPv6 ULA, or a *.ts.net name — ' +
+    'a CGNAT address (100.64/10), an IPv6 ULA, or a *.ts.net name — ' +
     'use https:/wss: for any other host.'
   );
 }
@@ -205,8 +205,8 @@ export function inspectGatewayTransport(url: string, observedFingerprint?: strin
       security: 'cleartext',
       label: trusted ? 'Cleartext transport' : 'Cleartext refused',
       detail: trusted
-        ? 'Cleartext is allowed to this trusted local host. Use HTTPS/Tailscale Serve off your own network.'
-        : 'Cleartext to a host off the trusted local network is refused. Use HTTPS/Tailscale Serve, or a localhost, private LAN, 100.64/10, IPv6 ULA or *.ts.net address.',
+        ? 'Cleartext is allowed to this trusted local host. Use HTTPS off your own network.'
+        : 'Cleartext to a host off the trusted local network is refused. Use HTTPS, or a localhost, private LAN, 100.64/10, IPv6 ULA or *.ts.net address.',
       isEncrypted: false,
     };
   }

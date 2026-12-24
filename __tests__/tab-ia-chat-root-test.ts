@@ -40,7 +40,7 @@ describe('Navigation — Chat root, our own tabs, side drawer', () => {
     expect(src).toContain("from 'expo-router'");
     expect(src).toContain('<Redirect href="/chat" />');
     const settings = readSource(['src', 'app', 'gateway', 'settings.tsx']);
-    expect(settings).toContain('title="Gateways"');
+    expect(settings).toContain('<GatewayCard />');
     expect(settings).toContain('href="/gateway/setup"');
     const setup = readSource(['src', 'app', 'gateway', 'setup.tsx']);
     expect(setup).toContain('<GatewaysPage');

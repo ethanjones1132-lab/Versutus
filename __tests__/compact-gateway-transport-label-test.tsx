@@ -112,3 +112,20 @@ test('a plain local gateway keeps its discovery label', async () => {
   expect(text).toContain('local');
   expect(text).not.toContain('TLS');
 });
+
+test('an https address is not called Tailscale for being saved that way', async () => {
+  const text = await renderRow(
+    gateway({ url: 'https://gateway.example.com', discoverySource: 'tailscale' }),
+  );
+  expect(text).not.toContain('Tailscale');
+  expect(text).not.toContain('tailscale');
+  expect(text).toContain('TLS');
+});
+
+test('a relay gateway is labelled Relay', async () => {
+  const text = await renderRow(
+    gateway({ url: 'https://0123456789abcdef0123456789abcdef.relay.versutus.invalid', discoverySource: 'relay' }),
+  );
+  expect(text).toContain('Relay');
+  expect(text).not.toContain('Tailscale');
+});

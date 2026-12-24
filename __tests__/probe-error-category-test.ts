@@ -57,7 +57,7 @@ describe('categorizeProbeError keeps the network wording for real connect failur
     const result = await probeGatewayUrl('http://gate:8642', 2000);
 
     expect(result).toMatchObject({ ok: false, code: 'connect-failed' });
-    expect(categorizeProbeError(result)).toBe('Could not reach the gateway host. Check network/Tailscale.');
+    expect(categorizeProbeError(result)).toBe('Could not reach the gateway host. Check your network.');
   });
 
   test('a timed-out probe still reads as a slow gateway', () => {

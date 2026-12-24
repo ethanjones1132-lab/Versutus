@@ -120,9 +120,9 @@ describe('unreachable copy', () => {
     expect(copy).not.toMatch(/tailscale/i);
   });
 
-  test('the native probe line is unchanged and may still name Tailscale', () => {
-    expect(savedAddressUnreachableCopy({ web: false })).toBe(
-      'Saved your address, but could not reach the gateway. Make sure it is running and exposed over Tailscale or local network.',
+  test('the native probe line names Tailscale for a Tailscale address', () => {
+    expect(savedAddressUnreachableCopy({ web: false, address: '100.82.1.5' })).toBe(
+      'Saved your address, but could not reach the gateway. Make sure it is running and exposed over Tailscale.',
     );
   });
 });

@@ -53,6 +53,7 @@ const mockGateway = {
   reloadDeviceId: jest.fn(),
   gatewayRequest: jest.fn(async () => ({ enabled: false, engines: {} })),
 };
+jest.mock('@/components/gateway/gate-line', () => ({ GateLine: 'GateLine' }));
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
 jest.mock('@/hooks/use-tokens', () => ({
   useTokens: () => ({

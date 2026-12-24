@@ -195,8 +195,8 @@ export default function AddGatewayScreen() {
           showsVerticalScrollIndicator={false}>
         <Card padding={Spacing.four} style={styles.sheet}>
           <Text color="secondary">
-            Usually you do not need this — Versutus connects automatically via Tailscale. Use manual add only for
-            custom URLs or tokens.
+            Usually you do not need this: pairing through the relay needs no address. Use manual add only for custom
+            URLs or tokens.
           </Text>
 
           <Field label="Name" value={name} onChangeText={setName} />

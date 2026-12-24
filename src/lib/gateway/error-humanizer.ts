@@ -328,7 +328,10 @@ export function humanizeGatewayError(
         ? `The phone could not look up your PC's address (${hostname}).`
         : "The phone could not look up your PC's address.",
       affected: 'gateway connection',
-      next: 'Stay on the tailnet and retry. If this keeps happening, reconnect using the PC\'s tailnet IP.',
+      // A bare transport string keeps the name only inside its own words.
+      next: /\.ts\.net\b/i.test(hostname ?? message)
+        ? 'Check that Tailscale is on, on this phone and the PC. If this keeps happening, connect using the PC’s Tailscale IP.'
+        : 'Check this phone’s network and retry. If this keeps happening, connect using the PC’s IP address.',
       action: 'reconnect',
     };
   }

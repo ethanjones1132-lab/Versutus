@@ -34,7 +34,7 @@ describe('Home is retired; Gateway status remains under Settings', () => {
   test('Gateway settings exposes the moved status surface and Settings entry', () => {
     const settings = readSource('src', 'app', 'gateway', 'settings.tsx');
     const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
-    expect(settings).toContain('title="Gateways"');
+    expect(settings).toContain('<GatewayCard />');
     expect(settings).toContain('href="/gateway/setup"');
     expect(setup).toContain('<GatewaysPage');
     expect(gatewayStatus()).toContain('<GatewayHomeDashboard');

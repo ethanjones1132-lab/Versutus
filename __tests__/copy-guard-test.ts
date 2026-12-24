@@ -194,7 +194,7 @@ test('the call surface’s words are pinned', () => {
     'Getting this chat ready…',
     'The PC has not approved this phone, so it will not open a call. Approve this phone on the PC, then start again.',
     'The PC voice engine is not ready. Install the voice models in Settings, then start again.',
-    'Calls need a secure connection to your computer. Use HTTPS or Tailscale. Then start again.',
+    'Calls need a secure connection to your computer. Use HTTPS. Then start again.',
     'The PC opened a call without an audio link, so this phone could not join it. Try again.',
     'The call ended before it finished opening. The connection dropped or you changed conversations. Start again from the conversation you want to call.',
   ]) {
@@ -238,7 +238,7 @@ test('the guard still catches the wording it replaced', () => {
     'What you said is back in the message box.',
     'The PC opened a call without an audio link, so this phone could not join it. Try again.',
     'The PC could not open a chat for this call. Try again from the conversation you want to call.',
-    'Calls need a secure connection to your computer. Use HTTPS or Tailscale. Then start again.',
+    'Calls need a secure connection to your computer. Use HTTPS. Then start again.',
     'Use a PC name, 100.x.x.x address, or LAN IP — optional :port (Gate is 8760).',
     'Enter your PC name or 100.x.x.x address.',
   ];

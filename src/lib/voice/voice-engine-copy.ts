@@ -21,10 +21,10 @@ export type VoiceEngineRow = {
 // rather than warn, so the one truthful sentence names the encrypted transport
 // the call can actually use instead of claiming the audio goes "nowhere else".
 export const LOCAL_DISCLOSURE =
-  'Your voice streams continuously from this phone to Versutus on your PC while the call is unmuted, over an encrypted link (Tailscale or HTTPS). Nothing is recorded. Speech is sent automatically as a chat message when you pause. End it here or from Android’s notification.';
+  'Your voice streams continuously from this phone to Versutus on your PC while the call is unmuted, over an encrypted link. Nothing is recorded. Speech is sent automatically as a chat message when you pause. End it here or from Android’s notification.';
 
 export const CODEX_DISCLOSURE =
-  "Your voice streams continuously from this phone through your PC to OpenAI while the call is unmuted, over an encrypted link (Tailscale or HTTPS). It uses your ChatGPT plan's voice allowance. Versutus records nothing. Speech is sent automatically as a chat message when you pause. End it here or from Android’s notification.";
+  "Your voice streams continuously from this phone through your PC to OpenAI while the call is unmuted, over an encrypted link. It uses your ChatGPT plan's voice allowance. Versutus records nothing. Speech is sent automatically as a chat message when you pause. End it here or from Android’s notification.";
 
 export const VOICE_ENGINE_ROWS: VoiceEngineRow[] = [
   {
