@@ -5,6 +5,7 @@ import {
   type RoutineFeed,
   type RoutineScope,
 } from '@/lib/gateway/activity-feed';
+import { parseUsageAlerts, type UsageAlerts } from '@/lib/usage/alerts';
 import { parseUsageReading, type UsageReading } from '@/lib/usage/types';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { VOICE_POLICY_REQUIRED } from '@/lib/gateway/chat-input-source';
@@ -675,6 +676,23 @@ export class ManifestClient implements PortalClient {
     const query = options?.fresh ? '?fresh=1' : '';
     const raw = await this.rootTransport.request<unknown>('GET', `/v1/usage${query}`);
     return parseUsageReading(raw);
+  }
+
+  /** The four bells. Anything else in the answer is dropped. */
+  async readUsageAlerts(): Promise<UsageAlerts> {
+    const raw = await this.rootTransport.request<unknown>('GET', '/v1/usage/alerts');
+    return parseUsageAlerts(raw);
+  }
+
+  /** Saves the four bells and keeps only those booleans from the answer. */
+  async saveUsageAlerts(alerts: UsageAlerts): Promise<UsageAlerts> {
+    const raw = await this.rootTransport.request<unknown>('PUT', '/v1/usage/alerts', {
+      nearlyOut: alerts.nearlyOut === true,
+      runsOutEarly: alerts.runsOutEarly === true,
+      refilled: alerts.refilled === true,
+      newWeek: alerts.newWeek === true,
+    });
+    return parseUsageAlerts(raw);
   }
 
   /**

@@ -42,7 +42,7 @@ const nativePlot = () => gatewayComponents('spend-chart-plot.native.tsx');
 const webPlot = () => gatewayComponents('spend-chart-plot.web.tsx');
 const defaultPlot = () => gatewayComponents('spend-chart-plot.tsx');
 const fallbackPlot = () => gatewayComponents('spend-chart-plot-fallback.tsx');
-const spendScreen = () => readSource('src', 'app', 'gateway', 'spend.tsx') + readSource('src','hooks','use-session-spend.ts');
+const spendScreen = () => readSource('src', 'app', 'usage', 'index.tsx') + readSource('src', 'hooks', 'use-gateway-spend.ts') + readSource('src', 'hooks', 'use-session-spend.ts');
 const sparkline = () => readSource('src', 'components', 'chat', 'session-analytics.tsx');
 
 /** Seven buckets, one per local day, with the tokens a case wants. */

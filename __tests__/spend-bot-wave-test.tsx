@@ -23,7 +23,10 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ canGoBack: () => true, back: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ canGoBack: () => true, back: jest.fn(), replace: jest.fn(), push: jest.fn(), navigate: jest.fn() }),
+  useNavigation: () => ({ dispatch: jest.fn() }),
+  useIsFocused: () => true,
+  useLocalSearchParams: () => ({}),
 }));
 
 // The screen's own primitives carry no behaviour under test here; the mocked
@@ -45,6 +48,9 @@ jest.mock('@/components/ui', () => ({
 jest.mock('@/components/gateway/spend-chart', () => ({ SpendChart: 'SpendChart' }));
 jest.mock('@/components/gateway/spend-session-table', () => ({ SpendSessionTable: 'SpendSessionTable' }));
 jest.mock('@/components/gateway/spend-per-bot-section', () => ({ SpendPerBotSection: 'SpendPerBotSection' }));
+jest.mock('@/components/usage/usage-plans', () => ({ UsagePlans: 'UsagePlans' }));
+jest.mock('@/components/usage/alerts-sheet', () => ({ AlertsSheet: 'AlertsSheet' }));
+jest.mock('@/components/usage/bots-used', () => ({ BotsUsed: 'BotsUsed' }));
 
 // tokens.ts only needs Easing for Motion curves; reanimated's native worklet
 // unpackers cannot load under jest-expo.
@@ -67,7 +73,7 @@ import { createElement, type ElementType } from 'react';
 import { ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import GatewaySpendScreen from '@/app/gateway/spend';
+import GatewaySpendScreen from '@/app/usage';
 import { loadBudgets, saveBudgets } from '@/lib/gateway/budgets';
 import type { BotSpendReport } from '@/lib/gateway/spend-report';
 import type { SessionUsageInput } from '@/lib/gateway/session-analytics';

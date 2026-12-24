@@ -1,0 +1,151 @@
+import { createElement } from 'react';
+import { act, create } from 'react-test-renderer';
+
+import { EffortStops } from '@/components/usage/effort-stops';
+import { PlanGlass } from '@/components/usage/plan-glass';
+import { UsagePlans } from '@/components/usage/usage-plans';
+import { effortLabel, effortStops, planLook, signInCommand } from '@/lib/usage/plan-look';
+import { planSentence } from '@/lib/usage/forecast';
+import type { UsagePlan } from '@/lib/usage/types';
+
+jest.mock('react-native-reanimated', () => ({
+  Easing: {
+    bezier: () => (value: number) => value,
+    elastic: () => (value: number) => value,
+  },
+}));
+
+jest.mock('react-native-svg', () => ({
+  __esModule: true,
+  default: 'Svg',
+  Defs: 'Defs',
+  LinearGradient: 'LinearGradient',
+  Rect: 'Rect',
+  Stop: 'Stop',
+  Path: 'Path',
+}));
+
+jest.mock('@/components/ui', () => ({ Text: 'Text' }));
+
+declare const __dirname: string;
+const SEP = __dirname.includes('\\') ? '\\' : '/';
+const nodeFs = jest.requireActual('fs') as {
+  readFileSync(path: string, encoding: string): string;
+};
+
+function readSource(...parts: string[]): string {
+  return nodeFs.readFileSync([__dirname, '..', ...parts].join(SEP), 'utf8').replace(/\r\n/g, '\n');
+}
+
+const WEEK: UsagePlan = {
+  id: 'chatgpt',
+  state: 'ok',
+  plan: 'Plus',
+  limits: [{
+    id: 'week',
+    name: 'Week',
+    percent: 89,
+    minutes: 10080,
+    startsAt: '2026-12-19T16:58:00.000Z',
+    resetsAt: '2026-12-26T16:58:00.000Z',
+    out: false,
+  }],
+};
+
+describe('plan colours and effort names', () => {
+  test('each plan has one colour, and effort names are the words people say', () => {
+    expect(planLook('chatgpt').lit).toBe('132 148 255');
+    expect(planLook('claude').lit).toBe('222 126 94');
+    expect(planLook('opencode-go').lit).toBe('224 220 208');
+    expect(effortLabel('low')).toBe('Low');
+    expect(effortLabel('extra_high')).toBe('Extra high');
+    expect(effortLabel('xhigh')).toBe('Extra high');
+    expect(effortLabel('MAX')).toBe('Max');
+    expect(effortLabel('ultra')).toBe('Ultra');
+    expect(effortLabel('thinking-hard')).toBe('Thinking hard');
+    expect(effortStops(undefined)).toEqual([]);
+    expect(effortStops(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'])).toHaveLength(8);
+  });
+
+  test('the sign-in commands are the ones the tools already tell people to run', () => {
+    expect(signInCommand('chatgpt')).toBe('codex login');
+    expect(signInCommand('claude')).toBe('claude auth login');
+    expect(signInCommand('opencode-go')).toBe('opencode auth login');
+  });
+});
+
+describe('a glass says the plan in one sentence', () => {
+  test('the glass reads the same sentence the forecast writes, including 89 percent of the week', () => {
+    const now = new Date(2026, 11, 24, 8, 0, 0, 0);
+    const sentence = planSentence(WEEK, now, 'en-US');
+    expect(sentence).toContain('ChatGPT, 89 percent of this week used');
+    expect(sentence).toMatch(/refills Saturday /);
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(createElement(PlanGlass, { plan: WEEK, now, locale: 'en-US', size: 'shelf' }));
+    });
+    expect(JSON.stringify(renderer.toJSON())).toContain(sentence);
+  });
+});
+
+describe('effort stops', () => {
+  test('no list draws nothing, and a list is one adjustable control', () => {
+    let empty!: ReturnType<typeof create>;
+    act(() => {
+      empty = create(createElement(EffortStops, { efforts: [], value: '', onChange: () => undefined }));
+    });
+    expect(empty.toJSON()).toBeNull();
+
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(createElement(EffortStops, {
+        efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        value: 'high',
+        onChange: () => undefined,
+      }));
+    });
+    const tree = JSON.stringify(renderer.toJSON());
+    expect(tree).toContain('High');
+    expect(tree).toContain('adjustable');
+    expect(tree).toContain('Extra high');
+    expect(tree).not.toContain('xhigh');
+  });
+});
+
+describe('plan list states', () => {
+  test('reading, none linked, signed out, stale, offline, and an old Gate each say so', () => {
+    const now = new Date(2026, 11, 24, 13, 0, 0, 0);
+    const signedOut: UsagePlan = { id: 'claude', state: 'signed-out', limits: [] };
+    const shared = { now, locale: 'en-US', pcName: 'Ethanspc', onOpenPlan: () => undefined };
+    const cases = [
+      { status: 'reading' as const, reading: null, stale: false, label: '', text: 'Reading your plans' },
+      { status: 'ready' as const, reading: { readAt: now.toISOString(), plans: [] }, stale: false, label: '', text: 'Add a plan' },
+      { status: 'ready' as const, reading: { readAt: now.toISOString(), plans: [signedOut] }, stale: false, label: '', text: 'Claude is signed out on your PC' },
+      { status: 'ready' as const, reading: { readAt: now.toISOString(), plans: [WEEK] }, stale: true, label: 'Read at 1:46 PM', text: 'Read at 1:46 PM' },
+      { status: 'offline' as const, reading: null, stale: true, label: '', text: 'Connect to your PC' },
+      { status: 'unsupported' as const, reading: null, stale: false, label: '', text: 'Update Versutus on your PC' },
+    ];
+    for (const item of cases) {
+      const { text, ...props } = item;
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(createElement(UsagePlans, { ...shared, ...props }));
+      });
+      expect(JSON.stringify(renderer.toJSON())).toContain(text);
+    }
+  });
+});
+
+describe('the pages', () => {
+  test('Spend redirects, and the glass fill rises by transform for 600 ms', () => {
+    const spend = readSource('src', 'app', 'gateway', 'spend.tsx');
+    expect(spend).toContain('<Redirect href="/usage" />');
+    const glass = readSource('src', 'components', 'usage', 'plan-glass.tsx');
+    expect(glass).toContain('translateY');
+    expect(glass).toContain('duration: 600');
+    expect(glass).not.toContain('Animated.createAnimatedComponent(Svg');
+    const page = readSource('src', 'app', 'usage', 'index.tsx');
+    expect(page).toContain('{...SCROLL_FADE}');
+    expect(page).toContain('title="Usage"');
+  });
+});

@@ -29,7 +29,7 @@ function readSource(...parts: string[]): string {
 }
 
 const table = () => readSource('src', 'components', 'gateway', 'spend-session-table.tsx');
-const spendScreen = () => readSource('src', 'app', 'gateway', 'spend.tsx') + readSource('src','hooks','use-session-spend.ts');
+const spendScreen = () => readSource('src', 'app', 'usage', 'index.tsx') + readSource('src', 'hooks', 'use-gateway-spend.ts') + readSource('src', 'hooks', 'use-session-spend.ts');
 
 // P5's last section: the per-session table, over the same 200-row catalogue
 // read the gateway total already folded. This suite pins the sort (biggest

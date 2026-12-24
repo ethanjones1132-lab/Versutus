@@ -20,7 +20,7 @@ import {
 import { abortAndClear } from '@/lib/gateway/abort';
 import { serverSideCancelForCommand } from '@/lib/gateway/cancel';
 import { saysPcUnreachable } from '@/lib/gateway/error-humanizer';
-import { isAuthRejection, isConnectionError, isUserAbort } from '@/lib/gateway/errors';
+import { GatewayHttpError, isAuthRejection, isConnectionError, isUserAbort } from '@/lib/gateway/errors';
 import { currentWebOrigin, savedAddressUnreachableCopy } from '@/lib/gateway/web-origin';
 import { keyValueStorage } from '@/lib/storage/key-value';
 import { captureTurnChange } from '@/lib/chat/turn-change-capture';
@@ -660,6 +660,10 @@ type GatewayContextValue = {
     readRoutines: (options?: { backendId?: string }) => Promise<RoutineFeed>;
     /** The Gate's journal of chat turns; null when this gateway keeps none. */
     readTurns: () => Promise<TurnMeta[] | null>;
+    /** Plan limits. A host with no route rejects 404, and the page says so. */
+    readUsage: (options?: { fresh?: boolean }) => Promise<import('@/lib/usage/types').UsageReading>;
+    readUsageAlerts: () => Promise<import('@/lib/usage/alerts').UsageAlerts>;
+    saveUsageAlerts: (alerts: import('@/lib/usage/alerts').UsageAlerts) => Promise<import('@/lib/usage/alerts').UsageAlerts>;
   };
   botGroups: {
     list: () => Promise<BotGroupRoom[]>;
@@ -8882,6 +8886,21 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         if (status === 404 || status === 405 || status === 501) return null;
         throw error;
       }
+    },
+    readUsage: (options?: { fresh?: boolean }) => {
+      const client = clientRef.current;
+      if (!client?.readUsage) return Promise.reject(new GatewayHttpError('Not Found', 404));
+      return client.readUsage(options);
+    },
+    readUsageAlerts: () => {
+      const client = clientRef.current;
+      if (!client?.readUsageAlerts) return Promise.reject(new GatewayHttpError('Not Found', 404));
+      return client.readUsageAlerts();
+    },
+    saveUsageAlerts: (alerts: import('@/lib/usage/alerts').UsageAlerts) => {
+      const client = clientRef.current;
+      if (!client?.saveUsageAlerts) return Promise.reject(new GatewayHttpError('Not Found', 404));
+      return client.saveUsageAlerts(alerts);
     },
   }), []);
 
