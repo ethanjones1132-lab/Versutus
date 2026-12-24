@@ -3,7 +3,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { TabBar } from '@/components/nav/tab-bar';
 import { FORM_GEOMETRY } from '@/lib/avatar/forms';
-import { TAB_BAR_HEIGHT, activityBadge, tabBarVisible } from '@/lib/nav/tab-bar';
+import { TAB_BAR_HEIGHT, TAB_LIGHT, activityBadge, tabBarVisible } from '@/lib/nav/tab-bar';
 
 const mockNavigate = jest.fn();
 let mockFocused = true;
@@ -122,4 +122,12 @@ test('the light travels from the tab you left', () => {
   mockTiming.mockClear();
   show({ active: 'activity' });
   expect(mockTiming).toHaveBeenCalledWith(2, expect.objectContaining({ duration: 500 }));
+});
+
+test('the light sits behind the tab and stays inside the bar', () => {
+  // The middle of the icon and its name, not the bar's foot.
+  expect(TAB_LIGHT.centre).toBeGreaterThan(20);
+  expect(TAB_LIGHT.centre).toBeLessThan(TAB_BAR_HEIGHT / 2 + 1);
+  // Nothing falls on the phone's own buttons below.
+  expect(TAB_LIGHT.centre + TAB_LIGHT.reach).toBeLessThanOrEqual(TAB_BAR_HEIGHT);
 });

@@ -11,7 +11,7 @@ import { AppHeader, ErrorCard, Icon, PressableScale, Screen } from '@/components
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useActivityDay } from '@/hooks/use-activity-day';
-import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { useScrollClamp } from '@/hooks/use-scroll-clamp';
 import { useTokens } from '@/hooks/use-tokens';
 import { useStageHold } from '@/lib/stage/use-stage-hold';
@@ -38,7 +38,7 @@ export default function ActivityScreen() {
   const [routinesReloadSignal, setRoutinesReloadSignal] = useState(0);
   const [allRoutines, setAllRoutines] = useState(false);
   const ambient = useAmbientParallaxScroll();
-  const { scrolled, onScroll } = useHeaderScrolled(ambient.onScroll);
+  const { onScroll } = ambient;
   const insets = useSafeAreaInsets();
   // Any run on Activity opens Runs *on that run*: the same door a run
   // notice uses, so Runs finds it, scrolls to it and lights its edge.
@@ -73,12 +73,12 @@ export default function ActivityScreen() {
   const leftAt = useRef(0);
   const restoreTo = useRef<number | null>(null);
   const scrollTo = useCallback((y: number) => scroll.current?.scrollTo({ y, animated: false }), []);
-  const headerFollows = useCallback(
+  const stageFollows = useCallback(
     (y: number) => onScroll({ nativeEvent: { contentOffset: { x: 0, y } } } as Parameters<typeof onScroll>[0]),
     [onScroll],
   );
   const restoring = useCallback(() => (allRoutines ? null : restoreTo.current), [allRoutines]);
-  const clamp = useScrollClamp({ scrollTo, onMoved: headerFollows, wanted: restoring });
+  const clamp = useScrollClamp({ scrollTo, onMoved: stageFollows, wanted: restoring });
   // Another Gate's day starts at the top; a place saved in the last one means nothing there.
   const { toTop } = clamp;
   const gateId = activeGateway?.id;
@@ -133,9 +133,9 @@ export default function ActivityScreen() {
             <DrawerMenuButton />
           )
         }
-        scrolled={scrolled}
       />
       <ScrollView
+        {...SCROLL_FADE}
         ref={scroll}
         style={styles.list}
         contentContainerStyle={[

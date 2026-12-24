@@ -233,6 +233,7 @@ import { chatTranscriptContentPaddingBottom } from '@/lib/motion/chat-transcript
 import { chatJumpBottom } from '@/lib/motion/chat-jump-inset';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 import { reconnectChoice } from '@/lib/gateway/reconnect-choice';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 
 /** The order the sheet's one-tap Change walks. */
 const CALL_ENGINE_ORDER: VoiceEnginePreference[] = ['auto', 'local', 'codex', 'phone'];
@@ -593,8 +594,6 @@ export function ChatScreen() {
   // Whether the transcript has scrolled under the chat header. The bar is flat
   // at its rest edge and gains a quiet surface only while something is passing
   // beneath it (spec §4: a scroll-edge surface, not decoration).
-  const [headerScrolled, setHeaderScrolled] = useState(false);
-  const headerScrolledRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
   const [surface, setSurface] = useState<ChatSurface>({ kind: 'opening' });
   const {
@@ -2255,11 +2254,6 @@ export function ChatScreen() {
     const distanceFromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
     pinnedRef.current = distanceFromBottom < PIN_THRESHOLD_PX;
     atTopRef.current = contentOffset.y <= AT_TOP_PX;
-    const scrolled = contentOffset.y > AT_TOP_PX;
-    if (scrolled !== headerScrolledRef.current) {
-      headerScrolledRef.current = scrolled;
-      setHeaderScrolled(scrolled);
-    }
     const shouldShowJump = distanceFromBottom > JUMP_PILL_THRESHOLD_PX;
     if (shouldShowJump !== jumpVisibleRef.current) {
       jumpVisibleRef.current = shouldShowJump;
@@ -2923,7 +2917,6 @@ export function ChatScreen() {
       <BotFigureAnimationProvider active={isFocused}>
       {travel ? <StoneTravel key={travel.key} botId={travel.botId} name={travel.name} from={travel.from} onArrived={endTravel} /> : null}
       <ChatHeader
-        scrolled={headerScrolled}
         gatewayName={gatewayLabel}
         statusDetail={status === 'connected' ? undefined : statusDetail || probeMessage}
         modelLabel={threadSurface ? modelLabel : undefined}
@@ -3187,6 +3180,7 @@ export function ChatScreen() {
       <View style={styles.listWrap}>
         <MarkdownImageProvider load={loadPicture}>
           <FlatList
+            {...SCROLL_FADE}
             ref={listRef}
             data={transcriptItems}
             keyExtractor={(item) => item.message.id}

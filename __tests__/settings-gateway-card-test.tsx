@@ -5,7 +5,6 @@ jest.mock('expo-router', () => ({
   Link: 'Link',
   useRouter: () => ({ canGoBack: () => true, back: jest.fn(), replace: jest.fn() }),
 }));
-jest.mock('@/hooks/use-header-scrolled', () => ({ useHeaderScrolled: () => ({ scrolled: false, onScroll: jest.fn() }) }));
 jest.mock('@/hooks/use-tokens', () => ({
   useTokens: () => ({ accent: '#a', statusConnected: 'green', statusConnecting: 'amber', statusDisconnected: 'red', textTertiary: 'grey' }),
 }));

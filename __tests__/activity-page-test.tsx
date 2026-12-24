@@ -34,8 +34,8 @@ jest.mock('@/lib/haptics', () => ({ haptics: { selection: () => Promise.resolve(
 jest.mock('@/components/ui', () => {
   const { createElement: make } = require('react');
   const known: Record<string, unknown> = {
-    AppHeader: ({ title, leading, scrolled }: { title: string; leading: unknown; scrolled?: boolean }) =>
-      make('AppHeader', { title, scrolled }, leading),
+    AppHeader: ({ title, leading }: { title: string; leading: unknown }) =>
+      make('AppHeader', { title }, leading),
   };
   return new Proxy(known, {
     get: (target, key) => (key in target ? target[key as string] : typeof key === 'string' && key !== '__esModule' ? key : undefined),
@@ -831,7 +831,6 @@ describe('a half-read day', () => {
 
 describe('a page that gets shorter', () => {
   const scroll = () => root().findByType(ScrollView);
-  const scrolled = () => root().findByType('AppHeader' as never).props.scrolled;
   const scrollTo = jest.fn();
   const sized = (height: number) => act(async () => scroll().props.onContentSizeChange(360, height));
   const scrolledTo = async (y: number) => {
@@ -847,14 +846,12 @@ describe('a page that gets shorter', () => {
     await scrolledTo(900);
   });
 
-  test('moves to the new end with no scroll event, and the header follows', async () => {
+  test('moves to the new end with no scroll event', async () => {
     expect(scrollTo).not.toHaveBeenCalled();
     await sized(800);
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 200, animated: false });
-    expect(scrolled()).toBe(true);
     await sized(600);
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
-    expect(scrolled()).toBe(false);
   });
 
   test('goes to the top for another Gate and forgets the place saved for All routines', async () => {
@@ -869,7 +866,6 @@ describe('a page that gets shorter', () => {
     mockGateway.activeGateway = { id: 'gw-a', name: 'Alpha' };
     await redraw();
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
-    expect(scrolled()).toBe(false);
   });
 
   test('a restore goes as far as the growing page allows, then lands', async () => {

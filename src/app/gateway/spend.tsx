@@ -9,7 +9,7 @@ import { SpendSessionTable } from '@/components/gateway/spend-session-table';
 import { AppHeader, Card, EmptyState, ErrorCard, Icon, PressableScale, Screen, Skeleton, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
-import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import {
   BUDGETS_UNREAD,
   loadBudgets,
@@ -128,7 +128,6 @@ const BUDGETS_UNREAD_COPY = 'The budget caps stored on this device could not be 
  */
 export default function GatewaySpendScreen() {
   const router = useRouter();
-  const { scrolled, onScroll } = useHeaderScrolled();
   const {
     status,
     listBots,
@@ -326,7 +325,6 @@ export default function GatewaySpendScreen() {
             <Icon name={{ ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={20} color="textSecondary" />
           </PressableScale>
         }
-        scrolled={scrolled}
         status={
           <Text variant="caption" color="secondary" style={styles.headingLine}>
             What this gateway&apos;s sessions have cost, folded from the session catalogue this
@@ -334,7 +332,7 @@ export default function GatewaySpendScreen() {
           </Text>
         }
       />
-      <ScrollView contentContainerStyle={styles.content} onScroll={onScroll} scrollEventThrottle={16}>
+      <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
         {state.loaded ? (
           <Card variant="hero" padding={Spacing.three} style={styles.card}>
             <Text variant="headline">{spendBasisCopy(basis)}</Text>

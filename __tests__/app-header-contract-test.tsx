@@ -45,7 +45,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Palette } from '@/constants/tokens';
 import { AppHeader, type AppHeaderProps } from '@/components/ui/AppHeader';
-import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
 
 declare const __dirname: string;
 
@@ -86,19 +85,8 @@ function rootStyle(renderer: ReactTestRenderer, testID: string) {
   const root = renderer.root.findAllByProps({ testID })[0];
   return StyleSheet.flatten(root.props.style) as unknown as {
     backgroundColor?: string;
-    borderBottomColor?: string;
+    borderBottomWidth?: number;
   };
-}
-
-/** A tiny screen: the header and the scroll view that drives its surface. */
-function ScrollingScreen({ title }: { title: string }) {
-  const { scrolled, onScroll } = useHeaderScrolled();
-  return (
-    <View>
-      <AppHeader variant="page" title={title} scrolled={scrolled} status={<RNText>Connected</RNText>} />
-      <ScrollView testID="scroll" onScroll={onScroll} />
-    </View>
-  );
 }
 
 describe('AppHeader contract', () => {
@@ -136,31 +124,12 @@ describe('AppHeader contract', () => {
     expect(renderer.root.findAllByProps({ accessibilityLabel: 'Open settings' }).length).toBeGreaterThan(0);
   });
 
-  test('flat at rest, smoked glass only while content is under it — and back at the top', () => {
-    let renderer!: ReactTestRenderer;
-    act(() => {
-      renderer = create(createElement(ScrollingScreen, { title: 'Home' }));
-    });
-
-    expect(rootStyle(renderer, 'app-header-page').backgroundColor).toBeUndefined();
-    expect(rootStyle(renderer, 'app-header-page').borderBottomColor).toBe('transparent');
-
-    act(() => {
-      renderer.root
-        .findAllByProps({ testID: 'scroll' })[0]
-        .props.onScroll({ nativeEvent: { contentOffset: { y: 40 } } });
-    });
-
-    expect(rootStyle(renderer, 'app-header-page').backgroundColor).toBe(Palette.stageGlass);
-    expect(rootStyle(renderer, 'app-header-page').borderBottomColor).toBe(Palette.border);
-
-    act(() => {
-      renderer.root
-        .findAllByProps({ testID: 'scroll' })[0]
-        .props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } });
-    });
-
-    expect(rootStyle(renderer, 'app-header-page').backgroundColor).toBeUndefined();
+  test('never paints a surface: a box under the status bar is a hard edge across the stage', () => {
+    for (const variant of ['page', 'thread', 'compact'] as const) {
+      const style = rootStyle(mount({ variant, title: 'Home' }), `app-header-${variant}`);
+      expect(style.backgroundColor).toBeUndefined();
+      expect(style.borderBottomWidth).toBeUndefined();
+    }
   });
 
   test('an empty or whitespace title draws no stray heading', () => {
@@ -187,8 +156,7 @@ describe('AppHeader contract', () => {
     const index = readSource('src', 'components', 'ui', 'index.ts');
     expect(index).toContain("export { AppHeader } from './AppHeader';");
     const source = readSource('src', 'components', 'ui', 'AppHeader.tsx');
-    expect(source).toContain('tokens.stageGlass');
-    expect(source).toContain('tokens.border');
+    expect(source).not.toContain('stageGlass');
     expect(source).not.toMatch(/#[0-9a-f]{3,8}/i);
   });
 });

@@ -6,7 +6,7 @@ import { RpcMethodsSection } from '@/components/gateway/rpc-methods-section';
 import { ToolsetsSection } from '@/components/gateway/toolsets-section';
 import { AppHeader, Icon, PressableScale, Screen, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
-import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 
 /**
  * Standalone route for the capability registry. The Gate setup hub renders
@@ -15,7 +15,6 @@ import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
  */
 export default function CapabilityEditorScreen() {
   const router = useRouter();
-  const { scrolled, onScroll } = useHeaderScrolled();
 
   return (
     <Screen>
@@ -35,9 +34,8 @@ export default function CapabilityEditorScreen() {
             />
           </PressableScale>
         }
-        scrolled={scrolled}
       />
-      <ScrollView contentContainerStyle={styles.content} onScroll={onScroll} scrollEventThrottle={16}>
+      <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
         <Text variant="caption" color="secondary">
           Create, edit, and delete Gate capability instances. Provider auth and CLI environments have dedicated screens.
         </Text>

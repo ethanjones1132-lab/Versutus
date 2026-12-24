@@ -41,6 +41,7 @@ import { switchGateway } from '@/lib/gateway/switch-gateway';
 import { stampAllLastSeen } from '@/lib/home/last-seen';
 import { isRelayUrl } from '@/lib/relay/registry';
 import { useStageHold } from '@/lib/stage/use-stage-hold';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 
 /** The line with nothing on it: no PC chosen. */
 const DARK = { phoneCable: 'off', pcCable: 'off', pcLit: false } as const;
@@ -168,6 +169,7 @@ export function GatewaysPage() {
       <PageTop title="Gateways" />
       <ScrollView
         testID="gateways-page"
+        {...SCROLL_FADE}
         {...hold}
         scrollEventThrottle={16}
         style={styles.scroll}

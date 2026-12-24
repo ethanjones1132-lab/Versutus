@@ -32,6 +32,7 @@ import type { ConnectionStatus } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
 import { gateLineFor } from '@/lib/home/greeting';
 import { TAB_ROSTER_BASE_PADDING, tabContentPaddingBottom } from '@/lib/motion/tab-insets';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 
 import { BotCard, NewBotCard } from './bot-card';
 import { DefaultBotCard } from './default-bot-card';
@@ -444,6 +445,7 @@ function BotsPageImpl({
 
   return (
     <FlatList<PageItem>
+      {...SCROLL_FADE}
       {...stageHold}
       ref={list}
       onScroll={(event) => {

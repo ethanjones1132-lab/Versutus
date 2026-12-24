@@ -34,12 +34,6 @@ export type AppHeaderProps = {
   onTrailingPress?: () => void;
   trailingIcon?: { ios: SFSymbol; android: string; web: string };
   trailingLabel?: string;
-  /**
-   * True once content has scrolled under the bar — the only state that paints
-   * a surface. At rest the header is flat on the stage, with the hairline
-   * already there (transparent) so gaining the surface never nudges the row.
-   */
-  scrolled?: boolean;
   /** Keeps the bar but omits the title (the roster's greeting owns the name). */
   titleHidden?: boolean;
   /** Horizontal inset so the title lines up with the screen's content. */
@@ -51,8 +45,8 @@ export type AppHeaderProps = {
 /**
  * The one header every route draws: `page` (serif title, status, controls),
  * `thread` (one row of identity) or `compact` (one row, no subtitle). It is
- * flat at rest and gains the smoked-glass surface only while content passes
- * beneath it, so the app has one title voice instead of a header per screen.
+ * always flat on the stage: the page's content fades out below it (SCROLL_FADE),
+ * so the app has one title voice instead of a header per screen.
  */
 export function AppHeader({
   variant = 'page',
@@ -64,7 +58,6 @@ export function AppHeader({
   onTrailingPress,
   trailingIcon = { ios: 'gearshape.fill' as const, android: 'settings', web: 'gearshape.fill' },
   trailingLabel = 'Open settings',
-  scrolled = false,
   titleHidden = false,
   inset,
   testID,
@@ -72,9 +65,6 @@ export function AppHeader({
 }: AppHeaderProps) {
   const tokens = useTokens();
   const hasTitle = !titleHidden && (title ?? '').trim().length > 0;
-  const surface = scrolled
-    ? { backgroundColor: tokens.stageGlass, borderBottomColor: tokens.border }
-    : null;
 
   const trailingControl =
     trailing ??
@@ -107,10 +97,8 @@ export function AppHeader({
       <View
         testID={testID ?? 'app-header-page'}
         style={[
-          styles.bar,
           styles.page,
           inset === undefined ? null : { paddingHorizontal: inset },
-          surface,
           style,
         ]}>
         {leading || trailingControl ? (
@@ -131,10 +119,8 @@ export function AppHeader({
     <View
       testID={testID ?? `app-header-${variant}`}
       style={[
-        styles.bar,
         styles.row,
         inset === undefined ? null : { paddingHorizontal: inset },
-        surface,
         style,
       ]}>
       {leading}
@@ -153,12 +139,6 @@ export function AppHeader({
 }
 
 const styles = StyleSheet.create({
-  // The hairline is always present (transparent at rest), so switching to the
-  // scrolled surface cannot move the row by half a pixel.
-  bar: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'transparent',
-  },
   page: {
     gap: Spacing.three,
     paddingTop: Spacing.two,

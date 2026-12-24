@@ -54,12 +54,6 @@ export type ChatHeaderProps = {
    * beneath it.
    */
   spendNote?: string;
-  /**
-   * True once the transcript has scrolled under the bar. Flat at its rest edge,
-   * a quiet glass surface while content passes beneath it — the bar tells you
-   * it is covering something instead of letting text collide with the title.
-   */
-  scrolled?: boolean;
   /** Starts a call, returns to the active call, or scrolls its banner into view. */
   onCallPress?: () => void;
   callMode?: 'start' | 'live-here' | 'live-elsewhere';
@@ -97,7 +91,6 @@ function ChatHeaderImpl({
   crestHidden = false,
   spendNote,
   botThinking = false,
-  scrolled = false,
   onCallPress,
   callMode = 'start',
   callLabel,
@@ -293,10 +286,7 @@ function ChatHeaderImpl({
   return (
     <View
       testID="chat-header"
-      style={[
-        styles.bar,
-        scrolled && { backgroundColor: tokens.stageGlass, borderBottomColor: tokens.border },
-      ]}>
+      style={styles.bar}>
       {leading}
       {titles}
       {callControl}
@@ -310,9 +300,7 @@ ChatHeader.displayName = 'ChatHeader';
 
 const styles = StyleSheet.create({
   // Flat on the stage: no card, no ring. The bar is told from the transcript
-  // by the space above the first message, not by a surface of its own. The
-  // hairline is always there (transparent at rest) so gaining the scroll
-  // surface never nudges the row by half a pixel.
+  // by the transcript fading out beneath it, not by a surface of its own.
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -321,8 +309,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.two,
     paddingTop: Spacing.one,
     paddingBottom: Spacing.one,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'transparent',
   },
   control: {
     width: 40,

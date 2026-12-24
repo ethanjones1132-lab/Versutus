@@ -6,7 +6,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { AppHeader, Badge, Button, Card, Icon, PressableScale, Screen, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
-import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import {
   clearFailures,
   loadFailures,
@@ -30,7 +30,6 @@ import {
  */
 export default function GatewayDiagnosticsScreen() {
   const router = useRouter();
-  const { scrolled, onScroll } = useHeaderScrolled();
   const { activeGateway } = useGateway();
   const [liveCheck, setLiveCheck] = useState<EnvironmentCheck | null>(null);
   const [running, setRunning] = useState(false);
@@ -109,9 +108,8 @@ export default function GatewayDiagnosticsScreen() {
             />
           </PressableScale>
         }
-        scrolled={scrolled}
       />
-      <ScrollView contentContainerStyle={styles.content} onScroll={onScroll} scrollEventThrottle={16}>
+      <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
         <GatewayChecks key={activeGateway?.id} />
         <Card variant="hero" padding={Spacing.three} style={styles.card}>
           <Text variant="body" color="secondary" style={styles.blurb}>

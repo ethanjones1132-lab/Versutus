@@ -13,6 +13,12 @@ export const TAB_HREF = {
 /** Above the phone's own bottom inset. */
 export const TAB_BAR_HEIGHT = 70;
 
+/**
+ * The light behind the tab you are in: centred on its icon and name, and gone
+ * before the bar's foot, so none of it falls on the phone's own buttons below.
+ */
+export const TAB_LIGHT = { centre: 32, reach: 38 } as const;
+
 /** Under this, a phone on its side has no room for a bar and a page. */
 const SHORTEST_WINDOW = 500;
 

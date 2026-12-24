@@ -8,7 +8,7 @@ import { AppHeader, Icon, PressableScale, Screen, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useGatewayReachability } from '@/hooks/use-gateway-reachability';
-import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { connectionErrorShown } from '@/lib/connection/stale-error';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { botTap } from '@/lib/fleet/bot-tap';
@@ -73,7 +73,6 @@ export default function FleetScreen() {
     connectGateway,
   } = useGateway();
   const reachability = useGatewayReachability({ gateways, activeGateway, status });
-  const { scrolled, onScroll } = useHeaderScrolled();
   const [rosterRead, setRosterRead] = useState(UNREPORTED_ROSTER);
   const rosterRequest = useMemo(
     () => ({ gatewayId: activeGateway?.id, status, listBots }),
@@ -363,7 +362,6 @@ export default function FleetScreen() {
             />
           </PressableScale>
         }
-        scrolled={scrolled}
         status={
           <Text variant="caption" color="secondary">
             The gateways this device knows, and the Bots on the one it is connected to. A saved
@@ -371,7 +369,7 @@ export default function FleetScreen() {
           </Text>
         }
       />
-      <ScrollView contentContainerStyle={styles.content} onScroll={onScroll} scrollEventThrottle={16}>
+      <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
         {noticeMessage ? (
           <Text variant="caption" color="statusDisconnected">
             {noticeMessage}

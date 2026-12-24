@@ -26,6 +26,7 @@ import { TabBar } from '@/components/nav/tab-bar';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { describeShellUnavailable, resolveShellSupport } from '@/lib/terminal/shell-support';
 import { gatewayName } from '@/lib/gateway/gateway-name';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 
 export function ToolsPage() {
   const { scope } = useTools();
@@ -118,6 +119,7 @@ function Workbench() {
         }
       />
       <ScrollView
+        {...SCROLL_FADE}
         {...hold}
         onLayout={(event) => measure({ height: event.nativeEvent.layout.height })}
         onScroll={(event) => {

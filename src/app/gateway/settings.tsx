@@ -25,7 +25,7 @@ import {
 import { Radius, Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useGatewayLine } from '@/hooks/use-gateway-line';
-import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { useTokens } from '@/hooks/use-tokens';
 import {
   APP_LOCK_LABEL,
@@ -202,7 +202,6 @@ export default function GatewaySettingsScreen() {
   } = useGateway();
   const tokens = useTokens();
   const router = useRouter();
-  const { scrolled, onScroll } = useHeaderScrolled();
   const [copied, setCopied] = useState<'id' | null>(null);
   const [appLock, setAppLock] = useState(false);
   const [appLockReason, setAppLockReason] = useState<AppLockUnavailableReason | null>(null);
@@ -724,9 +723,8 @@ export default function GatewaySettingsScreen() {
             <Icon name={{ ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={20} color="textSecondary" />
           </PressableScale>
         }
-        scrolled={scrolled}
       />
-      <ScrollView contentContainerStyle={styles.content} onScroll={onScroll} scrollEventThrottle={16}>
+      <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
         <View style={styles.section}>
           <GatewayCard />
           <SpendEntryRow />

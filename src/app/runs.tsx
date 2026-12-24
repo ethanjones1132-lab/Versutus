@@ -16,7 +16,7 @@ import { ScorecardsSection } from '@/components/activity/scorecards-section';
 import { AppHeader, Button, Card, EmptyState, ErrorCard, Icon, PressableScale, Screen, Text, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
-import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { useNow } from '@/hooks/use-now';
 import { useTokens } from '@/hooks/use-tokens';
 import { filterRunsByBot, type ScorecardFilter } from '@/lib/fleet/scorecard';
@@ -138,7 +138,6 @@ export default function RunsScreen() {
   // through untouched, so the destination opens exactly as the tab did before.
   const [scorecardFilter, setScorecardFilter] = useState<ScorecardFilter>(null);
   const ambient = useAmbientParallaxScroll();
-  const { scrolled, onScroll } = useHeaderScrolled(ambient.onScroll);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const now = useNow(60_000);
@@ -801,7 +800,6 @@ export default function RunsScreen() {
             <Icon name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} size={20} color="textPrimary" />
           </PressableScale>
         }
-        scrolled={scrolled}
         status={
           <>
             <PulsingDot
@@ -817,6 +815,7 @@ export default function RunsScreen() {
         }
       />
       <FlatList
+        {...SCROLL_FADE}
         ref={listRef}
         data={listData}
         onScrollToIndexFailed={(info) => {
@@ -829,7 +828,7 @@ export default function RunsScreen() {
           styles.listContent,
           { paddingBottom: tabContentPaddingBottom({ platform: Platform.OS, insetBottom: insets.bottom }) },
         ]}
-        onScroll={onScroll}
+        onScroll={ambient.onScroll}
         scrollEventThrottle={16}
         removeClippedSubviews
         initialNumToRender={12}

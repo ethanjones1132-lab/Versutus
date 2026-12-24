@@ -2,7 +2,7 @@ import { useIsFocused, useRouter, type Href } from 'expo-router';
 import { memo, useCallback, useEffect, useId } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
-import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { PressableScale, Text } from '@/components/ui';
 import { useBotRoster } from '@/context/bot-roster-provider';
@@ -14,7 +14,7 @@ import { FORM_GEOMETRY } from '@/lib/avatar/forms';
 import { resolveDefaultBot } from '@/lib/gateway/bot-home';
 import { useBotHome } from '@/lib/gateway/bot-home-store';
 import { haptics } from '@/lib/haptics';
-import { TABS, TAB_BAR_HEIGHT, TAB_HREF, activityBadge, tabBarVisible, type TabName } from '@/lib/nav/tab-bar';
+import { TABS, TAB_BAR_HEIGHT, TAB_HREF, TAB_LIGHT, activityBadge, tabBarVisible, type TabName } from '@/lib/nav/tab-bar';
 import { BRAND_TONE } from '@/lib/stage/lamp';
 
 const LABELS: Record<TabName, string> = { chat: 'Chat', bots: 'Bots', activity: 'Activity', tools: 'Tools' };
@@ -90,7 +90,6 @@ const Bar = memo(function Bar({ active, botId, waiting, width, onReselect }: Bar
 
   return (
     <View style={styles.bar} accessibilityRole="tablist">
-      <Veil color={tokens.background} />
       <Light index={TABS.indexOf(active)} step={width / TABS.length} color={tone.from} />
       {TABS.map((tab) => {
         const selected = tab === active;
@@ -145,30 +144,7 @@ function stroke(color: string, filled: boolean) {
   } as const;
 }
 
-/** Softens the edge where a page scrolls under the bar. */
-const Veil = memo(function Veil({ color }: { color: string }) {
-  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
-  return (
-    <View pointerEvents="none" style={styles.veil}>
-      <Svg width="100%" height="100%">
-        <Defs>
-          <LinearGradient id={`veil${id}`} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={color} stopOpacity={0} />
-            <Stop offset="1" stopColor={color} stopOpacity={0.9} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#veil${id})`} />
-      </Svg>
-    </View>
-  );
-});
-
-/** How far the light falls either side of the bar's own foot, so no edge cuts it. */
-const SPILL = 52;
-const AT = `${(100 * TAB_BAR_HEIGHT) / (TAB_BAR_HEIGHT + SPILL)}%`;
-const REACH = `${(100 * SPILL) / (TAB_BAR_HEIGHT + SPILL)}%`;
-
-/** The light under the tab you are in. It slides from the tab you were in. */
+/** The light behind the tab you are in. It slides from the tab you were in. */
 function Light({ index, step, color }: { index: number; step: number; color: string }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const focused = useIsFocused();
@@ -185,7 +161,15 @@ function Light({ index, step, color }: { index: number; step: number; color: str
     <Animated.View pointerEvents="none" style={[styles.light, { width: step }, place]}>
       <Svg width="100%" height="100%">
         <Defs>
-          <RadialGradient id={`beam${id}`} cx="50%" cy={AT} rx="48%" ry={REACH} fx="50%" fy={AT}>
+          <RadialGradient
+            id={`beam${id}`}
+            gradientUnits="userSpaceOnUse"
+            cx={step / 2}
+            cy={TAB_LIGHT.centre}
+            rx={step * 0.46}
+            ry={TAB_LIGHT.reach}
+            fx={step / 2}
+            fy={TAB_LIGHT.centre}>
             <Stop offset="0" stopColor={color} stopOpacity={0.3} />
             <Stop offset="1" stopColor={color} stopOpacity={0} />
           </RadialGradient>
@@ -219,22 +203,15 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     borderWidth: 2,
   },
-  veil: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: -22,
-    height: 22,
-  },
   light: {
     position: 'absolute',
     left: 0,
     top: 0,
-    bottom: -SPILL,
+    bottom: 0,
   },
   bead: {
     position: 'absolute',
-    bottom: SPILL,
+    bottom: 2,
     alignSelf: 'center',
     width: 34,
     height: 2.5,

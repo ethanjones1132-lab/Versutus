@@ -31,9 +31,6 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('@/hooks/use-tokens', () => ({ useTokens: () => ({}) }));
-jest.mock('@/hooks/use-header-scrolled', () => ({
-  useHeaderScrolled: () => ({ scrolled: false, onScroll: jest.fn() }),
-}));
 jest.mock('@/lib/motion/ambient-parallax', () => ({
   useAmbientParallaxScroll: () => ({ parallaxY: undefined, onScroll: jest.fn() }),
 }));

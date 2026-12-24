@@ -33,6 +33,7 @@ import { extractMentions, insertMention, mentionPicksAtCaret } from '@/lib/gatew
 import { chatTranscriptContentPaddingBottom } from '@/lib/motion/chat-transcript-insets';
 import { CHIP_HIT_SLOP } from '@/lib/motion/chip-hit-slop';
 import { groupMemberChipPinMaxWidth } from '@/lib/motion/group-member-chip-layout';
+import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 
 // Follow the tail while the operator stays near it; scrolling up pins the
 // room so a round's replies stop yanking the view back to the bottom
@@ -457,6 +458,7 @@ export function GroupRoomView({
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
       <FlatList
+        {...SCROLL_FADE}
         ref={scrollRef}
         data={entries}
         keyExtractor={(entry) => entry.id}
