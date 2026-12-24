@@ -1,16 +1,11 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import {
-  BaseSheet,
-  Button,
-  Card,
-  ConfirmSheet,
-  EmptyState,
-  Skeleton,
-  Text,
-  TextField,
-} from '@/components/ui';
+import { BaseSheet, Button, ConfirmSheet, EmptyState, Skeleton, Text, TextField } from '@/components/ui';
+import { FontFamily } from '@/constants/tokens';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
+import { useTokens } from '@/hooks/use-tokens';
+import { haptics } from '@/lib/haptics';
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { useGateway } from '@/context/gateway-provider';
 import { useTools } from '@/context/tools-provider';
@@ -20,6 +15,9 @@ import { inProgress, type WorkflowRun } from '@/lib/tools/workflow-runner';
 import { useToolBots } from './use-tool-bots';
 import { needsInput } from '@/lib/tools/pending-input';
 import { WorkflowBuilder } from './workflow-builder';
+import { StepSpine, type SpineStep } from './step-spine';
+import { QuietLink } from './section-head';
+import { BigButton, field, SHEET_PAD } from './tool-controls';
 
 export type WorkflowListProps = {
   runId?: string;
@@ -27,7 +25,14 @@ export type WorkflowListProps = {
   onMake: (workflowId: string) => void;
 };
 
-type ViewState = { kind: 'list' } | { kind: 'build'; workflow?: Workflow } | { kind: 'run'; runId: string };
+type ViewState =
+  | { kind: 'list' }
+  | { kind: 'open'; id: string }
+  | { kind: 'build'; workflow?: Workflow }
+  | { kind: 'run'; runId: string };
+
+/** The line under a workflow's name while it is being looked at or run. */
+const HANDOFF = 'Each Bot starts when the one before it finishes';
 
 export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
   const tools = useTools();
@@ -129,160 +134,241 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
     }
   }
 
+  const tokens = useTokens();
+  const opened = view.kind === 'open' ? workflows.find((w) => w.id === view.id) : undefined;
+  // A workflow that has gone leaves its open view for the list.
+  const kind = view.kind === 'open' && !opened ? 'list' : view.kind;
+
+  const botFor = (botId?: string) => {
+    const id = botId ?? front?.id;
+    const bot = bots?.find((item) => item.id === id);
+    return {
+      id: id ?? '',
+      name: bot?.displayName ?? (front && front.id === id ? front.displayName : 'Default Bot'),
+    };
+  };
+  // A sheet is lit by the Bot that starts its workflow; the list by the default Bot.
+  const shownSteps =
+    view.kind === 'open'
+      ? opened?.steps
+      : view.kind === 'build'
+        ? view.workflow?.steps
+        : view.kind === 'run'
+          ? selectedRun?.steps
+          : undefined;
+  const lead = botFor(shownSteps?.[0]?.botId);
+  const crest = useBotCrest(lead.id, lead.name);
+  const tone = lead.id ? crest.tone : { from: tokens.accent, to: tokens.accentDeep };
+
   const title =
     view.kind === 'build'
       ? view.workflow
         ? 'Edit workflow'
         : 'New workflow'
       : view.kind === 'run'
-        ? 'Workflow run'
-        : 'Workflows';
+        ? (selectedRun?.name ?? 'Workflow run')
+        : (opened?.name ?? 'Workflows');
+  const note =
+    kind === 'list'
+      ? 'Each Bot gets the answer from the step before it.'
+      : kind === 'build'
+        ? undefined
+        : HANDOFF;
 
-  return (
-    <BaseSheet visible title={title} eyebrow="TOOLS" onClose={onClose}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        {view.kind === 'build' ? (
+  function card(workflow: Workflow) {
+    const active = runs.find((r) => r.workflowId === workflow.id && inProgress(r));
+    const count = `${workflow.steps.length} ${workflow.steps.length === 1 ? 'step' : 'steps'}`;
+    const line = active
+      ? runCopy(active)
+      : workflow.runCount
+        ? `${count} · Run ${workflow.runCount} ${workflow.runCount === 1 ? 'time' : 'times'}`
+        : count;
+    return (
+      <Pressable
+        key={workflow.id}
+        accessibilityRole="button"
+        accessibilityLabel={`${workflow.name}, ${line}`}
+        onPress={async () => {
+          await haptics.selection();
+          go(active ? { kind: 'run', runId: active.runId } : { kind: 'open', id: workflow.id });
+        }}
+        style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      >
+        <View
+          style={styles.stones}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          {workflow.steps.slice(0, 4).map((step, i) => {
+            const bot = botFor(step.botId);
+            return (
+              <View key={step.id} style={i > 0 && styles.overlap}>
+                <BotAvatar botId={bot.id} name={bot.name} size={40} animated={false} />
+              </View>
+            );
+          })}
+        </View>
+        <View style={styles.grow}>
+          <Text style={styles.name}>{workflow.name}</Text>
+          <Text variant="caption" color={active ? 'accentWarm' : 'secondary'}>
+            {line}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  }
+
+  function openView(workflow: Workflow) {
+    return (
+      <>
+        {!online && <Text color="statusDisconnected">{tools.offline}</Text>}
+        {!supported && <Text color="secondary">Update the Gate to ask Bots independently.</Text>}
+        <StepSpine
+          steps={workflow.steps.map((step) => {
+            const bot = botFor(step.botId);
+            return { key: step.id, botId: bot.id, name: bot.name, job: step.prompt };
+          })}
+        />
+        <View style={styles.actions}>
+          <View style={styles.pair}>
+            <BigButton label="Edit" grow onPress={() => go({ kind: 'build', workflow })} />
+            <BigButton label="Make a button" grow onPress={() => onMake(workflow.id)} />
+          </View>
+          <BigButton
+            label="Run it"
+            tone={tone.from}
+            disabled={!online || !supported}
+            onPress={() => start(workflow)}
+          />
+        </View>
+      </>
+    );
+  }
+
+  function runView(run: WorkflowRun) {
+    const waiting = waitingOnYou(run);
+    const going = inProgress(run);
+    const failed = run.status === 'failed' || run.status === 'unknown';
+    // The error is said under its step; the status line does not say it twice.
+    const copy = runCopy(run);
+    const status = run.error && copy === run.error ? (run.status === 'stopped' ? 'Stopped' : 'Failed') : copy;
+    const steps: SpineStep[] = run.steps.map((step, index) => {
+      const turn = run.turns[index];
+      const bot = botFor(step.botId);
+      const active = going && index === run.at;
+      return {
+        key: step.id,
+        botId: bot.id,
+        name: bot.name,
+        job: applyWorkflowInput(step.prompt, run.input ?? ''),
+        answered: !!turn?.text,
+        attention: active && waiting,
+        children: (
           <>
-            <View style={styles.row}>
-              <Button label="Back" variant="ghost" onPress={() => go({ kind: 'list' })} />
-              {view.workflow && (
-                <Button label="Delete workflow" variant="ghost" onPress={() => setDeleting(view.workflow)} />
-              )}
-            </View>
-            <WorkflowBuilder
-              bots={bots ?? []}
-              workflows={workflows}
-              front={front}
-              initial={view.workflow}
-              onClose={() => go({ kind: 'list' })}
-              onSave={async (draft) => {
-                await owner.save(draft);
-                go({ kind: 'list' });
-              }}
-            />
-          </>
-        ) : view.kind === 'run' ? (
-          <>
-            <View style={styles.row}>
-              <Button label="Back" variant="ghost" onPress={() => go({ kind: 'list' })} />
-              {selectedRun && workflows.some((w) => w.id === selectedRun.workflowId) && (
-                <Button
-                  label="Make a button"
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => onMake(selectedRun.workflowId)}
+            {!!turn?.text && (
+              <Text selectable style={styles.answer}>
+                {turn.text}
+              </Text>
+            )}
+            {!turn?.text && active && (
+              <Text color={waiting ? 'accentWarm' : 'secondary'}>{waiting ? 'Waiting on you' : 'Working…'}</Text>
+            )}
+            {index === run.at && !!run.error && <Text color="statusDisconnected">{run.error}</Text>}
+            {!!turn?.sessionId && (
+              <View style={styles.link}>
+                <QuietLink
+                  label="Open the chat"
+                  color={tokens.textPrimary}
+                  disabled={!online}
+                  onPress={() => void openChat(turn.sessionId, step.botId)}
                 />
-              )}
-            </View>
-            {!selectedRun && !owner.ready ? (
-              <Skeleton height={44} />
-            ) : !selectedRun ? (
-              <Text color="secondary">This run is no longer on this phone.</Text>
-            ) : (
-              <>
-                <Text variant="title">{selectedRun.name}</Text>
-                <Text
-                  color={
-                    selectedRun.status === 'failed' || selectedRun.status === 'unknown'
-                      ? 'statusDisconnected'
-                      : 'secondary'
-                  }
-                >
-                  {runCopy(selectedRun)}
-                </Text>
-                <Text color="secondary">Each Bot gets the answer from the step before it.</Text>
-                {selectedRun.status === 'paused' && (
-                  <Button
-                    label="Continue"
-                    disabled={!online}
-                    onPress={() => void act(() => owner.resume(selectedRun.runId))}
-                  />
-                )}
-                {inProgress(selectedRun) && (
-                  <Button
-                    label="Stop"
-                    variant="destructive"
-                    disabled={!online}
-                    onPress={() => void act(() => owner.stop(selectedRun.runId))}
-                  />
-                )}
-                {waitingOnYou(selectedRun) && (
-                  <Button
-                    label="Answer in chat"
-                    disabled={!online}
-                    onPress={() =>
-                      void openChat(
-                        selectedRun.turns[selectedRun.at]?.sessionId,
-                        selectedRun.steps[selectedRun.at]?.botId,
-                      )
-                    }
-                  />
-                )}
-                {!!selectedRun.error && <Text color="statusDisconnected">{selectedRun.error}</Text>}
-                {selectedRun.steps.map((step, index) => {
-                  const turn = selectedRun.turns[index];
-                  const botId = step.botId ?? front?.id;
-                  const bot = bots?.find((item) => item.id === botId);
-                  const label =
-                    bot?.displayName ?? (front && front.id === botId ? front.displayName : 'Default Bot');
-                  const active = inProgress(selectedRun) && index === selectedRun.at;
-                  const stoppedHere =
-                    !inProgress(selectedRun) && selectedRun.status !== 'done' && index === selectedRun.at;
-                  return (
-                    <View key={step.id}>
-                      <Card>
-                        <View style={styles.row}>
-                          <BotAvatar
-                            botId={botId ?? ''}
-                            name={label}
-                            size={50}
-                            animated={false}
-                            attention={active && waitingOnYou(selectedRun)}
-                          />
-                          <View style={styles.grow}>
-                            <Text variant="headline">{`Step ${index + 1} · ${label}`}</Text>
-                            <Text color="secondary">
-                              {applyWorkflowInput(step.prompt, selectedRun.input ?? '')}
-                            </Text>
-                          </View>
-                        </View>
-                        {!!turn?.text && (
-                          <Text selectable style={styles.answer}>
-                            {turn.text}
-                          </Text>
-                        )}
-                        {!turn?.text && active && (
-                          <Text color={waitingOnYou(selectedRun) ? 'accentWarm' : 'secondary'}>
-                            {waitingOnYou(selectedRun) ? 'Waiting on you' : 'Working…'}
-                          </Text>
-                        )}
-                        {!!turn?.sessionId && (
-                          <Button
-                            label="Open the chat"
-                            size="sm"
-                            variant="ghost"
-                            disabled={!online}
-                            onPress={() => void openChat(turn.sessionId, step.botId)}
-                          />
-                        )}
-                        {stoppedHere && !!selectedRun.error && (
-                          <Text color="statusDisconnected">{selectedRun.error}</Text>
-                        )}
-                      </Card>
-                      {index < selectedRun.steps.length - 1 && (
-                        <View style={[styles.handoff, !!turn?.text && styles.handoffLit]} />
-                      )}
-                    </View>
-                  );
-                })}
-              </>
+              </View>
             )}
           </>
+        ),
+      };
+    });
+    const main = !going
+      ? undefined
+      : waiting
+        ? {
+            label: 'Answer in chat',
+            press: () => void openChat(run.turns[run.at]?.sessionId, run.steps[run.at]?.botId),
+          }
+        : run.status === 'paused'
+          ? { label: 'Continue', press: () => void act(() => owner.resume(run.runId)) }
+          : {
+              label:
+                run.status === 'waiting'
+                  ? 'Waiting for the Gate'
+                  : `${botFor(run.steps[run.at]?.botId).name} is working`,
+            };
+    return (
+      <>
+        <Text color={failed ? 'statusDisconnected' : 'secondary'} style={styles.status}>
+          {status}
+        </Text>
+        {!!run.error && run.at >= run.steps.length && <Text color="statusDisconnected">{run.error}</Text>}
+        <StepSpine steps={steps} />
+        <View style={styles.actions}>
+          {workflows.some((w) => w.id === run.workflowId) && (
+            <BigButton label="Make a button" onPress={() => onMake(run.workflowId)} />
+          )}
+          {main && (
+            <View style={styles.pair}>
+              <View style={styles.main}>
+                <BigButton
+                  label={main.label}
+                  tone={tone.from}
+                  disabled={!main.press || !online}
+                  onPress={() => main.press?.()}
+                />
+              </View>
+              <BigButton label="Stop" disabled={!online} onPress={() => void act(() => owner.stop(run.runId))} />
+            </View>
+          )}
+        </View>
+      </>
+    );
+  }
+
+  const back = () =>
+    go(view.kind === 'build' && view.workflow ? { kind: 'open', id: view.workflow.id } : { kind: 'list' });
+
+  return (
+    <BaseSheet visible title={title} note={note} tone={tone} onClose={onClose}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {kind !== 'list' && (
+          <View style={styles.back}>
+            <QuietLink label="Back" color={tokens.textSecondary} onPress={back} />
+          </View>
+        )}
+        {view.kind === 'build' ? (
+          <WorkflowBuilder
+            bots={bots ?? []}
+            workflows={workflows}
+            front={front}
+            initial={view.workflow}
+            onDelete={view.workflow ? () => setDeleting(view.workflow) : undefined}
+            onSave={async (draft) => {
+              await owner.save(draft);
+              go(view.workflow ? { kind: 'open', id: draft.id } : { kind: 'list' });
+            }}
+          />
+        ) : view.kind === 'run' ? (
+          !selectedRun && !owner.ready ? (
+            <Skeleton height={44} />
+          ) : !selectedRun ? (
+            <Text color="secondary">This run is no longer on this phone.</Text>
+          ) : (
+            runView(selectedRun)
+          )
+        ) : opened ? (
+          openView(opened)
         ) : (
           <>
-            <Text color="secondary">Each Bot gets the answer from the step before it.</Text>
             {front ? (
-              <Text color="secondary">{`Default Bot: ${front.displayName}`}</Text>
+              <Text variant="caption" color="secondary">{`Default Bot: ${front.displayName}`}</Text>
             ) : (
               bots && <Text color="secondary">Set up a default Bot first.</Text>
             )}
@@ -295,15 +381,10 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
                 <Button label="Retry" variant="ghost" onPress={retryBots} />
               </>
             )}
-            <Button
-              label="New workflow"
-              disabled={!online || !supported || !owner.ready}
-              onPress={() => go({ kind: 'build' })}
-            />
             {!owner.ready && !owner.error && (
               <>
-                <Skeleton height={54} />
-                <Skeleton height={54} />
+                <Skeleton height={64} />
+                <Skeleton height={64} />
               </>
             )}
             {owner.ready && !workflows.length && (
@@ -313,100 +394,46 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
                 description="Make a chain of steps and give each one a Bot. Each step reads the answer before it."
               />
             )}
-            {workflows.map((workflow) => {
-              const active = runs.find((r) => r.workflowId === workflow.id && inProgress(r));
-              return (
-                <Card key={workflow.id}>
-                  <Text variant="headline">{workflow.name}</Text>
-                  <Text color="secondary">{`${workflow.steps.length} ${workflow.steps.length === 1 ? 'step' : 'steps'}${workflow.runCount ? ` · Run ${workflow.runCount} ${workflow.runCount === 1 ? 'time' : 'times'}` : ''}`}</Text>
-                  {!!active && <Text color="accentWarm">{runCopy(active)}</Text>}
-                  <View style={styles.row}>
-                    {active ? (
-                      <Button
-                        label="Open run"
-                        size="sm"
-                        variant="secondary"
-                        onPress={() => go({ kind: 'run', runId: active.runId })}
-                      />
-                    ) : (
-                      <Button
-                        label="Run it"
-                        size="sm"
-                        disabled={!online || !supported}
-                        onPress={() => start(workflow)}
-                      />
-                    )}
-                    <Button
-                      label="Edit"
-                      size="sm"
-                      variant="secondary"
-                      onPress={() => go({ kind: 'build', workflow })}
-                    />
-                    <Button
-                      label="Make a button"
-                      size="sm"
-                      variant="ghost"
-                      onPress={() => onMake(workflow.id)}
-                    />
-                    <Button label="Delete" size="sm" variant="ghost" onPress={() => setDeleting(workflow)} />
-                  </View>
-                </Card>
-              );
-            })}
-            {!!runs.length && <Text variant="headline">Recent runs</Text>}
+            {workflows.map(card)}
+            <BigButton
+              label="New workflow"
+              tone={tone.from}
+              disabled={!online || !supported || !owner.ready}
+              onPress={() => go({ kind: 'build' })}
+            />
+            {!!runs.length && (
+              <Text variant="title" style={styles.heading}>
+                Recent runs
+              </Text>
+            )}
             {runs.map((run) => (
-              <Card key={run.runId}>
-                <View style={styles.row}>
-                  <Text variant="headline" style={styles.grow}>
-                    {run.name}
-                  </Text>
-                  <Button
-                    label="Open"
-                    size="sm"
-                    variant="ghost"
-                    onPress={() => go({ kind: 'run', runId: run.runId })}
-                  />
-                </View>
+              <Pressable
+                key={run.runId}
+                accessibilityRole="button"
+                accessibilityLabel={`${run.name}, ${runCopy(run)}`}
+                onPress={async () => {
+                  await haptics.selection();
+                  go({ kind: 'run', runId: run.runId });
+                }}
+                style={({ pressed }) => [styles.run, pressed && styles.pressed]}
+              >
+                <Text>{run.name}</Text>
                 <Text
+                  variant="caption"
                   color={
                     run.status === 'failed' || run.status === 'unknown' ? 'statusDisconnected' : 'secondary'
                   }
                 >
                   {runCopy(run)}
                 </Text>
-                {run.status === 'paused' && (
-                  <Button
-                    label="Continue"
-                    size="sm"
-                    disabled={!online}
-                    onPress={() => void act(() => owner.resume(run.runId))}
-                  />
-                )}
-                {inProgress(run) && run.status !== 'paused' && (
-                  <Button
-                    label="Stop"
-                    size="sm"
-                    variant="destructive"
-                    disabled={!online}
-                    onPress={() => void act(() => owner.stop(run.runId))}
-                  />
-                )}
-                {waitingOnYou(run) && (
-                  <Button
-                    label="Answer in chat"
-                    size="sm"
-                    disabled={!online}
-                    onPress={() => void openChat(run.turns[run.at]?.sessionId, run.steps[run.at]?.botId)}
-                  />
-                )}
-              </Card>
+              </Pressable>
             ))}
           </>
         )}
         {!!notice && <Text color="statusDisconnected">{notice}</Text>}
       </ScrollView>
       {inputFor && (
-        <BaseSheet visible title={inputFor.name} onClose={() => setInputFor(undefined)}>
+        <BaseSheet visible title={inputFor.name} tone={tone} onClose={() => setInputFor(undefined)}>
           <View style={styles.content}>
             <TextField
               value={input}
@@ -414,13 +441,20 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
               multiline
               placeholder="Input for this workflow"
               accessibilityLabel="Workflow input"
+              style={field}
             />
-            <Button label="Run" disabled={!input.trim() || !online} onPress={() => start(inputFor, input)} />
+            <BigButton
+              label="Run"
+              tone={tone.from}
+              disabled={!input.trim() || !online}
+              onPress={() => start(inputFor, input)}
+            />
           </View>
         </BaseSheet>
       )}
       <ConfirmSheet
         visible={!!deleting}
+        eyebrow=""
         title="Delete workflow?"
         message={deleting ? `${deleting.name} will be removed from this phone.` : ''}
         confirmLabel="Delete"
@@ -440,17 +474,30 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 18, paddingBottom: 48, gap: 14 },
-  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  grow: { flex: 1, minWidth: 120 },
-  answer: { marginTop: 12 },
-  handoff: {
-    width: 4,
-    height: 18,
-    borderRadius: 2,
-    backgroundColor: '#8A8F98',
-    opacity: 0.45,
-    marginLeft: 23,
+  content: { paddingHorizontal: SHEET_PAD, paddingBottom: 24, gap: 10 },
+  back: { alignSelf: 'flex-start', marginBottom: -4 },
+  status: { textAlign: 'center' },
+  actions: { marginTop: 14, gap: 10 },
+  pair: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  main: { flexGrow: 1, flexShrink: 1, minWidth: 180 },
+  card: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 14,
+    padding: 16,
+    borderRadius: 26,
+    backgroundColor: '#ffffff0b',
+    borderWidth: 1,
+    borderColor: '#ffffff12',
   },
-  handoffLit: { backgroundColor: '#62B6F2', opacity: 1 },
+  pressed: { opacity: 0.75 },
+  stones: { flexDirection: 'row' },
+  overlap: { marginLeft: -14 },
+  grow: { flex: 1, minWidth: 140 },
+  name: { fontFamily: FontFamily.sansSemiBold, fontSize: 16.5, lineHeight: 22 },
+  heading: { fontSize: 26, lineHeight: 30, marginTop: 10 },
+  run: { minHeight: 52, justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: '#ffffff12' },
+  answer: { marginTop: 8, fontSize: 15.5, lineHeight: 22 },
+  link: { alignSelf: 'flex-start' },
 });

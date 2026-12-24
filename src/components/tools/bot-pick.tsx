@@ -22,12 +22,15 @@ export function BotPick({
   onPress,
   multiple,
   disabled,
+  bleed = true,
 }: {
   bots: PickBot[];
   selected: string[];
   onPress: (id: string) => void;
   multiple?: boolean;
   disabled?: (id: string) => boolean;
+  /** Scroll out to the sheet's edges; off where the row sits inside a column. */
+  bleed?: boolean;
 }) {
   return (
     <ScrollView
@@ -35,8 +38,8 @@ export function BotPick({
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       accessibilityRole={multiple ? undefined : 'radiogroup'}
-      style={styles.row}
-      contentContainerStyle={styles.content}
+      style={[styles.row, bleed && styles.bleed]}
+      contentContainerStyle={[styles.content, bleed && styles.bleedContent]}
     >
       {bots.map((bot) => (
         <Tile
@@ -92,8 +95,10 @@ function Tile({
 }
 
 const styles = StyleSheet.create({
-  row: { flexGrow: 0, flexShrink: 0, marginHorizontal: -BLEED },
-  content: { gap: 8, paddingHorizontal: BLEED, paddingVertical: 2 },
+  row: { flexGrow: 0, flexShrink: 0 },
+  bleed: { marginHorizontal: -BLEED },
+  content: { gap: 8, paddingVertical: 2 },
+  bleedContent: { paddingHorizontal: BLEED },
   // Least sizes, so larger text grows the tile and the name still fits.
   tile: {
     minWidth: 76,

@@ -1,10 +1,15 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Button, Card, Chip, Text, TextField } from '@/components/ui';
-import { BotAvatar } from '@/components/chat/bot-avatar';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Icon, Text, TextField } from '@/components/ui';
+import type { IconName } from '@/components/ui/Icon';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
+import { haptics } from '@/lib/haptics';
 import { createMessageId } from '@/lib/gateway/messages';
 import { MAX_STEPS, type Workflow, type WorkflowStep } from '@/lib/gateway/workflow-model';
 import type { PublicBot } from '@/lib/gateway/bots';
+import { BotPick } from './bot-pick';
+import { StepSpine } from './step-spine';
+import { BigButton, field, FieldLabel } from './tool-controls';
 
 export type WorkflowBuilderProps = {
   bots: PublicBot[];
@@ -13,14 +18,17 @@ export type WorkflowBuilderProps = {
   /** The default Bot, named on steps that do not pin one. */
   front?: PublicBot;
   onSave: (workflow: Workflow) => void | Promise<unknown>;
-  onClose: () => void;
+  /** Offered for a saved workflow. */
+  onDelete?: () => void;
 };
+
+const icon = (ios: IconName['ios'], android: string): IconName => ({ ios, android, web: android });
 
 /**
  * The step editor. A view rather than a sheet: WorkflowList owns the sheet and
  * the navigation between the list, this editor and a run's details.
  */
-export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onClose }: WorkflowBuilderProps) {
+export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onDelete }: WorkflowBuilderProps) {
   const [id] = useState(() => initial?.id ?? createMessageId('workflow'));
   const [name, rename] = useState(initial?.name ?? '');
   const [steps, setSteps] = useState<WorkflowStep[]>(() =>
@@ -29,6 +37,11 @@ export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onClo
       : [{ id: createMessageId('step'), prompt: '' }],
   );
   const [error, fail] = useState('');
+  // The step whose move and remove controls show, and the one choosing its Bot.
+  const [editing, edit] = useState(steps[0].id);
+  const [picking, pick] = useState<string>();
+  const first = bots.find((b) => b.id === (steps[0]?.botId ?? front?.id));
+  const { tone } = useBotCrest(first?.id ?? front?.id ?? '', first?.displayName ?? front?.displayName);
 
   const trimmed = name.trim();
   const taken = workflows.some((w) => w.id !== id && w.name.trim().toLowerCase() === trimmed.toLowerCase());
@@ -81,109 +94,160 @@ export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onClo
     }
   }
 
+  const choices = [
+    {
+      id: '',
+      displayName: 'Default Bot',
+      stone: { id: front?.id ?? '', name: front?.displayName ?? 'Default Bot' },
+    },
+    ...bots,
+  ];
+
   return (
-    <View style={styles.stack}>
+    <View>
+      <FieldLabel>Name</FieldLabel>
       <TextField
         value={name}
         onChangeText={rename}
-        placeholder="Workflow name"
+        placeholder="Ship a change"
         accessibilityLabel="Workflow name"
+        style={field}
       />
       {!!issue && <Text color="statusDisconnected">{issue}</Text>}
-      <Text variant="headline">{`Steps (${steps.length}/${MAX_STEPS})`}</Text>
-      <Text color="secondary">
+      <Text variant="caption" color="secondary" style={styles.help}>
         Each Bot gets the answer from the step before it. Use {'{{input}}'} to ask for text before it starts.
       </Text>
-      {steps.map((step, index) => {
-        const bot = bots.find((item) => item.id === step.botId);
-        const label = bot?.displayName ?? front?.displayName ?? 'Default Bot';
-        return (
-          <View key={step.id}>
-            <Card>
-              <View style={styles.head}>
-                <BotAvatar botId={step.botId ?? front?.id ?? ''} name={label} size={44} animated={false} />
-                <Text variant="headline" style={styles.grow}>{`Step ${index + 1} · ${label}`}</Text>
-              </View>
-              {steps.length > 1 && (
-                <View style={styles.head}>
-                  <Button
-                    label="Up"
-                    size="sm"
-                    variant="ghost"
-                    disabled={index === 0}
-                    onPress={() => move(index, -1)}
-                  />
-                  <Button
-                    label="Down"
-                    size="sm"
-                    variant="ghost"
-                    disabled={index === steps.length - 1}
-                    onPress={() => move(index, 1)}
-                  />
-                  <Button
-                    label="Remove step"
-                    size="sm"
-                    variant="ghost"
-                    onPress={() => setSteps((list) => list.filter((_, i) => i !== index))}
-                  />
-                </View>
-              )}
+      <StepSpine
+        steps={steps.map((step, index) => {
+          const bot = bots.find((item) => item.id === step.botId);
+          const label = bot?.displayName ?? front?.displayName ?? 'Default Bot';
+          return {
+            key: step.id,
+            botId: step.botId ?? front?.id ?? '',
+            name: label,
+            stone: {
+              label: `Step ${index + 1} Bot: ${label}`,
+              expanded: picking === step.id,
+              onPress: () => {
+                edit(step.id);
+                pick(picking === step.id ? undefined : step.id);
+              },
+            },
+            job: (
               <TextField
                 value={step.prompt}
                 onChangeText={(text) => promptAt(index, text)}
+                onFocus={() => {
+                  edit(step.id);
+                  if (picking !== step.id) pick(undefined);
+                }}
                 placeholder="What should this Bot do?"
                 accessibilityLabel={`Step ${index + 1} job`}
                 multiline
+                style={[field, styles.job]}
               />
-              <View style={styles.wrap}>
-                <Chip
-                  label="Default Bot"
-                  selected={!step.botId}
-                  style={styles.chip}
-                  onPress={() => botAt(index, undefined)}
-                />
-                {bots.map((item) => (
-                  <Chip
-                    key={item.id}
-                    label={item.displayName}
-                    selected={step.botId === item.id}
-                    style={styles.chip}
-                    onPress={() => botAt(index, item.id)}
+            ),
+            children: (
+              <>
+                {picking === step.id && (
+                  <BotPick
+                    bots={choices}
+                    bleed={false}
+                    selected={[step.botId ?? '']}
+                    onPress={(botId) => {
+                      botAt(index, botId || undefined);
+                      pick(undefined);
+                    }}
                   />
-                ))}
-              </View>
-            </Card>
-            {index < steps.length - 1 && <View style={styles.handoff} />}
-          </View>
-        );
-      })}
-      <View style={styles.wrap}>
-        <Button
-          label="Add step"
-          variant="secondary"
+                )}
+                {editing === step.id && steps.length > 1 && (
+                  <View style={styles.tools}>
+                    <IconButton
+                      label="Move step up"
+                      name={icon('arrow.up', 'arrow_upward')}
+                      disabled={index === 0}
+                      onPress={() => move(index, -1)}
+                    />
+                    <IconButton
+                      label="Move step down"
+                      name={icon('arrow.down', 'arrow_downward')}
+                      disabled={index === steps.length - 1}
+                      onPress={() => move(index, 1)}
+                    />
+                    <IconButton
+                      label="Remove step"
+                      name={icon('trash', 'delete')}
+                      onPress={() => {
+                        const rest = steps.filter((_, i) => i !== index);
+                        setSteps(rest);
+                        edit(rest[Math.min(index, rest.length - 1)].id);
+                      }}
+                    />
+                  </View>
+                )}
+              </>
+            ),
+          };
+        })}
+      />
+      <View style={styles.actions}>
+        <BigButton
+          label="Add a step"
+          icon={icon('plus', 'add')}
           disabled={steps.length >= MAX_STEPS}
-          onPress={() => setSteps((list) => [...list, { id: createMessageId('step'), prompt: '' }])}
+          onPress={() => {
+            const added = { id: createMessageId('step'), prompt: '' };
+            setSteps((list) => [...list, added]);
+            edit(added.id);
+          }}
         />
-        <Button label="Cancel" variant="ghost" onPress={onClose} />
+        {!!error && <Text color="statusDisconnected">{error}</Text>}
+        <BigButton label="Save" tone={tone.from} disabled={invalid} onPress={submit} />
+        {onDelete && <BigButton label="Delete workflow" variant="danger" onPress={onDelete} />}
       </View>
-      {!!error && <Text color="statusDisconnected">{error}</Text>}
-      <Button label="Save" disabled={invalid} onPress={submit} />
     </View>
   );
 }
 
+function IconButton({
+  label,
+  name,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  name: IconName;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      onPress={async () => {
+        await haptics.selection();
+        onPress();
+      }}
+      style={[styles.iconButton, disabled && { opacity: 0.4 }]}
+    >
+      <Icon name={name} size={20} color="textSecondary" />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  stack: { gap: 14, paddingBottom: 28 },
-  head: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
-  grow: { flex: 1, minWidth: 120 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 44 },
-  handoff: {
-    width: 4,
-    height: 18,
-    borderRadius: 2,
-    backgroundColor: '#62B6F2',
-    opacity: 0.45,
-    marginLeft: 22,
+  help: { marginTop: 8, marginBottom: 16, marginHorizontal: 2 },
+  job: { marginTop: 4 },
+  tools: { flexDirection: 'row', gap: 8, marginTop: 6 },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: '#ffffff0f',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  actions: { marginTop: 18, gap: 10 },
 });
