@@ -20,11 +20,11 @@ function readOverflowSheet(): string {
 // unlike session delete, group disband, and provider remove, which all arm a
 // danger ConfirmSheet first. Arm one here and call onDisconnect only on
 // confirm.
-function extractRow(src: string, title: string): string {
-  const titleIdx = src.indexOf(`title="${title}"`);
-  expect(titleIdx).toBeGreaterThan(-1);
-  const start = src.lastIndexOf('<ListRow', titleIdx);
-  const end = src.indexOf('/>', titleIdx);
+function extractRow(src: string, label: string): string {
+  const labelIdx = src.indexOf(`label="${label}"`);
+  expect(labelIdx).toBeGreaterThan(-1);
+  const start = src.lastIndexOf('<', labelIdx);
+  const end = src.indexOf('/>', labelIdx);
   expect(start).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(-1);
   return src.slice(start, end + 2);
@@ -40,7 +40,7 @@ function extractConfirmSheet(src: string): string {
 
 describe('Chat overflow Disconnect gateway confirmation', () => {
   test('the Disconnect row arms the confirmation instead of disconnecting', () => {
-    const row = extractRow(readOverflowSheet(), 'Disconnect gateway');
+    const row = extractRow(readOverflowSheet(), 'Disconnect');
     expect(row).toContain('setDisconnectArmed(true)');
     expect(row).not.toContain('onDisconnect()');
   });
@@ -63,17 +63,10 @@ describe('Chat overflow Disconnect gateway confirmation', () => {
 
   test('sibling rows still fire their handler and close, with no confirm of their own', () => {
     const src = readOverflowSheet();
-    const siblings: Array<{ title: string; handler: string }> = [
-      { title: 'Edit agent', handler: 'onEditAgent();' },
-      { title: 'Run task', handler: 'onStartRun();' },
-      { title: 'Reload history', handler: 'onReloadHistory();' },
-      { title: 'New session', handler: 'onNewSession();' },
-    ];
-    for (const { title, handler } of siblings) {
-      const row = extractRow(src, title);
-      expect(row).toContain(handler);
-      expect(row).toContain('onClose();');
-      expect(row).not.toContain('setDisconnectArmed');
+    // `leave` runs the handler and then closes, once for every row and key.
+    expect(src).toMatch(/const leave = \(run: \(\) => void\) => \(\) => \{\s*run\(\);\s*onClose\(\);/);
+    for (const handler of ['onEditAgent', 'onStartRun', 'onReloadHistory', 'onNewSession']) {
+      expect(src).toContain(`onPress={leave(${handler})}`);
     }
     // Exactly one ConfirmSheet mounts in the overflow sheet.
     expect(src.match(/<ConfirmSheet/g)?.length).toBe(1);

@@ -137,7 +137,7 @@ describe('Thread-config section-header screen-reader state', () => {
     // `() => confirmDelete(item)`) is a flat destructive control with no
     // boolean state — it must NOT grow an accessibilityState prop.
     const stateCount = (src.match(/accessibilityState=/g) ?? []).length;
-    expect(stateCount).toBe(3);
+    expect(stateCount).toBe(4);
     const deleteBlock = src.match(
       /accessibilityLabel=\{`Delete session \$\{sessionListTitle\(item\.title\)\}`\}[\s\S]*?<\/PressableScale>/,
     )?.[0];

@@ -113,7 +113,7 @@ export function CommandHistorySection() {
   };
 
   return (
-    <View style={[styles.block, { backgroundColor: tokens.backgroundInset }]}>
+    <View style={styles.block}>
       {/* One disclosure row: the name, how many are held, and a chevron that
           turns — not a heading, a sentence and a button that repeats it. */}
       <PressableScale
@@ -123,7 +123,7 @@ export function CommandHistorySection() {
         }}
         accessibilityRole="button"
         accessibilityLabel={commandHistoryToggleLabel(open, commandTranscripts.length)}
-        accessibilityHint="Slash commands run in this session, newest first."
+        accessibilityHint="Slash commands run in this chat, newest first."
         accessibilityState={{ expanded: open }}
         style={styles.disclosure}>
         <View style={[styles.iconTile, { backgroundColor: tokens.backgroundRaised }]}>
@@ -132,7 +132,7 @@ export function CommandHistorySection() {
         <View style={styles.disclosureText}>
           <Text variant="body">Command history</Text>
           <Text variant="caption" color="secondary" numberOfLines={1}>
-            Slash commands run in this session, newest first.
+            Slash commands run in this chat, newest first.
           </Text>
         </View>
         {commandTranscripts.length > 0 ? (
@@ -161,7 +161,7 @@ export function CommandHistorySection() {
               <ListRow key={row.id} title={row.title} subtitle={row.subtitle} />
             ))}
             {windowCopy ? (
-              <Text variant="micro" color="tertiary">
+              <Text variant="caption" color="tertiary">
                 {windowCopy}
               </Text>
             ) : null}
@@ -210,11 +210,6 @@ export function CommandHistorySection() {
 const styles = StyleSheet.create({
   block: {
     gap: Spacing.two,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
-    marginBottom: Spacing.three,
-    borderRadius: Radius.lg,
-    overflow: 'hidden',
   },
   disclosure: {
     flexDirection: 'row',

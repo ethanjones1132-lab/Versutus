@@ -90,28 +90,15 @@ const overflowProps = {
   rowCount: 0,
 };
 
-declare const __dirname: string;
-const nodeFs = jest.requireActual('fs') as { readFileSync(path: string, encoding: string): string };
-const SEP = __dirname.includes('\\') ? '\\' : '/';
-
 describe('OVF-1 overflow title', () => {
-  test('the source title is a real ampersand, not an HTML entity', () => {
-    const src = nodeFs
-      .readFileSync([__dirname, '..', 'src', 'components', 'chat', 'chat-overflow-sheet.tsx'].join(SEP), 'utf8')
-      .replace(/\r\n/g, '\n');
-    expect(src).toContain('title="Session & connection"');
-    expect(src).not.toContain('&amp;');
-  });
-
-  test('the sheet title is Session & connection, not the HTML entity', async () => {
+  test('the sheet is named after the chat, and "This chat" before it has a name', async () => {
     let renderer!: ReactTestRenderer;
     await act(async () => {
       renderer = create(createElement(ChatOverflowSheet, { ...overflowProps, visible: true }));
     });
 
     const titles = renderer.root.findAllByType(BaseSheet).map((node) => node.props.title);
-    expect(titles).toContain('Session & connection');
-    expect(titles.join(' ')).not.toContain('&amp;');
+    expect(titles).toContain('This chat');
     renderer.unmount();
   });
 });

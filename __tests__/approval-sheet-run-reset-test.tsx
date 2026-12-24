@@ -105,6 +105,12 @@ describe('APR-1 approval sheet feedback', () => {
       );
     });
 
+    // The note sits behind "Add a note" until it is asked for.
+    const addNote = () =>
+      renderer.root.findAll((node) => node.props.accessibilityLabel === 'Add a note' && !!node.props.onPress)[0];
+    await act(async () => {
+      addNote().props.onPress();
+    });
     const field = renderer.root.findByType(TextInput);
     await act(async () => {
       field.props.onChangeText('safe, it only reads the repo');
@@ -123,6 +129,11 @@ describe('APR-1 approval sheet feedback', () => {
       );
     });
 
+    // The next request starts with no note open, and an empty one when opened.
+    expect(renderer.root.findAllByType(TextInput)).toHaveLength(0);
+    await act(async () => {
+      addNote().props.onPress();
+    });
     const nextField = renderer.root.findByType(TextInput);
     expect(nextField.props.value).toBe('');
 

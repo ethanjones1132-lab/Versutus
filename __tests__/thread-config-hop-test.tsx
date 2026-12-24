@@ -122,8 +122,6 @@ function collectText(root: ReactTestRenderer['root']): string {
 const sessions = [{ id: 'ses_1', title: 'Research' }];
 
 const baseProps = {
-  availableModes: ['sessions', 'models'] as ThreadConfigMode[],
-  onModeChange: () => undefined,
   onClose: () => undefined,
   sessions,
   sessionsLoaded: true,

@@ -61,7 +61,7 @@ describe('the picker renders the lock', () => {
     const sheet = readSource('components/chat/thread-config-sheet.tsx');
     expect(sheet).toContain('const locked = item.modelLock !== undefined;');
     expect(sheet).toContain('disabled={item.available === false || locked}');
-    expect(sheet).toContain('opacity: item.available === false || locked ? 0.6 : 1');
+    expect(sheet).toContain("color={item.available === false || locked ? 'tertiary' : 'primary'}");
     expect(sheet).toMatch(/modelLockNote\(item\.modelLock!\)/);
   });
 

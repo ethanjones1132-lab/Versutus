@@ -31,7 +31,7 @@ export function commandHistoryVisible(
 
 /** Honest empty note — an empty store reads as "none yet", never blank. */
 export function commandHistoryEmptyCopy(): string {
-  return 'No slash commands run in this session yet.';
+  return 'No slash commands run in this chat yet.';
 }
 
 /** Collapsed-by-default toggle label. Count only when entries are held. */

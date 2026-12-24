@@ -21,6 +21,24 @@ export function providerPrimaryAction(snapshot: ProviderSnapshot): CardAction {
   return { id: 'check', label: 'Check' };
 }
 
+/** The Gate's states in plain words; one it adds later reads as itself. */
+const STATE_WORDS: Record<string, string> = {
+  ready: 'Ready',
+  busy: 'Working',
+  stopped: 'Stopped',
+  disabled: 'Turned off',
+  not_installed: 'Not installed on this PC',
+  incompatible: 'This version isn’t supported',
+  degraded: 'Not working properly',
+  unavailable: 'Not available right now',
+};
+
+/** What to say about an agent's state; no state is not "ready". */
+export function environmentStateWord(state?: string): string {
+  if (!state) return 'Not checked yet';
+  return STATE_WORDS[state] ?? state.replaceAll('_', ' ');
+}
+
 /**
  * The Gate's environment states are ready | busy | stopped | disabled |
  * not_installed | incompatible | degraded. A live one offers Stop; a disabled

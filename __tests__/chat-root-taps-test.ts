@@ -62,8 +62,8 @@ describe('Every high-value action is ≤3 taps from the Chat root', () => {
       'onSessionsPress={threadSurface ? handleHeaderSessionPress : undefined}',
     );
     const overflow = readOverflow();
-    expect(overflow).toContain('title="Sessions"');
-    expect(overflow).toContain('onSessionsPress();');
+    expect(overflow).toContain('label="Chats"');
+    expect(overflow).toContain('onPress={leave(onSessionsPress)}');
   });
 
   test('pending approvals are one Activity drawer hop away, listed at its top', () => {
@@ -81,9 +81,9 @@ describe('Every high-value action is ≤3 taps from the Chat root', () => {
     // does hold, so the Chat root still opens settings in two taps.
     const overflow = readOverflow();
     expect(overflow).toContain('onSettingsPress?: () => void;');
-    expect(overflow).toContain('title="Settings"');
+    expect(overflow).toContain('label="Settings"');
     expect(overflow).toContain("ios: 'gearshape', android: 'settings', web: 'settings'");
-    expect(overflow).toContain('onSettingsPress();');
+    expect(overflow).toContain('leave(onSettingsPress)');
     expect(overflow).not.toContain('Palette.gold');
     // The header itself stays gear-free chrome.
     expect(readChatHeader()).not.toContain('gearshape');

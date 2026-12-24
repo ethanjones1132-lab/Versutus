@@ -116,11 +116,11 @@ export function SessionAnalytics({
       </View>
 
       <View style={styles.footer}>
-        <Text variant="micro" color="tertiary">
+        <Text variant="caption" color="tertiary">
           {spendWindowCopy(rowCount)}
         </Text>
         {footer ? (
-          <Text variant="micro" color="tertiary" numberOfLines={1} style={styles.footerRest}>
+          <Text variant="caption" color="tertiary" numberOfLines={1} style={styles.footerRest}>
             {footer}
           </Text>
         ) : null}

@@ -109,7 +109,9 @@ describe('the model sheet', () => {
     const sheet = source('src', 'components', 'chat', 'thread-config-sheet.tsx');
     expect(sheet).not.toContain("'Available'");
     expect(sheet).not.toContain('label="Current"');
-    expect(sheet.match(/<CurrentBar \/>/g)).toHaveLength(2);
+    // Chats keep the bar; the current model stands first with a tick instead.
+    expect(sheet.match(/<CurrentBar \/>/g)).toHaveLength(1);
+    expect(sheet).toContain('<Tick tone={tone} />');
   });
 });
 
@@ -124,8 +126,8 @@ describe('the segmented control', () => {
 describe('the session sheet', () => {
   test('the one row that ends something reads as danger; its neighbours do not', () => {
     const sheet = source('src', 'components', 'chat', 'chat-overflow-sheet.tsx');
-    expect(sheet.match(/tone="danger"/g)).toHaveLength(1);
-    const at = sheet.indexOf('tone="danger"');
-    expect(sheet.lastIndexOf('title=', at)).toBe(sheet.lastIndexOf('title="Disconnect gateway"', at));
+    expect(sheet.match(/color=\{tokens\.statusDisconnected\}/g)).toHaveLength(1);
+    const at = sheet.indexOf('color={tokens.statusDisconnected}');
+    expect(sheet.lastIndexOf('label=', at)).toBe(sheet.lastIndexOf('label="Disconnect"', at));
   });
 });

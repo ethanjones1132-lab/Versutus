@@ -59,7 +59,7 @@ test('the visible slice keeps only the most recent entries', () => {
 
 test('an empty store renders the honest empty note, never a blank sheet', () => {
   expect(commandHistoryEmptyCopy()).toBe(
-    'No slash commands run in this session yet.',
+    'No slash commands run in this chat yet.',
   );
   expect(commandHistoryNewestFirst([])).toEqual([]);
   expect(commandHistoryVisible([])).toEqual([]);

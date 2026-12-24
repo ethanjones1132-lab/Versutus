@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { Badge, BaseSheet, Button, Text } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
@@ -47,7 +47,30 @@ export function ConfirmationSheet({
       title={shown.title}
       onClose={onCancel}
       closeLabel="Dismiss"
-      position="bottom">
+      position="bottom"
+      footer={
+        <View style={styles.footer}>
+          <Button
+            label="Cancel"
+            variant="secondary"
+            onPress={async () => {
+              await haptics.light();
+              onCancel();
+            }}
+            style={styles.half}
+          />
+          <Button
+            label={confirmLabelForPreview(shown)}
+            onPress={async () => {
+              await (shown.risk === 'high' ? haptics.warning() : haptics.success());
+              onConfirm();
+            }}
+            style={styles.half}
+          />
+        </View>
+      }>
+      {/* The detail gives way so the two answers stay whole. */}
+      <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
       <Text color="secondary" style={styles.summary}>
         {shown.summary}
       </Text>
@@ -102,26 +125,7 @@ export function ConfirmationSheet({
       <Text variant="caption" color="tertiary" style={styles.note}>
         This action will be executed on the gateway. Use --confirm in chat for advanced bypass.
       </Text>
-
-      <View style={styles.footer}>
-        <Button
-          label="Cancel"
-          variant="secondary"
-          onPress={async () => {
-            await haptics.light();
-            onCancel();
-          }}
-          style={styles.footerButton}
-        />
-        <Button
-          label={confirmLabelForPreview(shown)}
-          onPress={async () => {
-            await (shown.risk === 'high' ? haptics.warning() : haptics.success());
-            onConfirm();
-          }}
-          style={styles.footerPrimary}
-        />
-      </View>
+      </ScrollView>
     </BaseSheet>
   );
 }
@@ -160,16 +164,17 @@ const styles = StyleSheet.create({
     marginTop: Spacing.two,
     opacity: 0.8,
   },
+  body: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
   footer: {
     flexDirection: 'row',
-    gap: Spacing.two,
-    paddingTop: Spacing.three,
-    marginTop: Spacing.two,
+    gap: 10,
   },
-  footerButton: {
+  half: {
     flex: 1,
-  },
-  footerPrimary: {
-    flex: 2,
+    minHeight: 54,
+    borderRadius: 27,
   },
 });

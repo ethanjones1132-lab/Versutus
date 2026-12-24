@@ -1,14 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
-import { BaseSheet, Button, Text, TextField } from '@/components/ui';
+import { VersutusMark } from '@/components/brand/versutus-mark';
+import { BotAvatar } from '@/components/chat/bot-avatar';
+import { BaseSheet, Button, PressableScale, Text, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
+import { useTokens } from '@/hooks/use-tokens';
 import { haptics } from '@/lib/haptics';
+import { hexAlpha, LIT_INK } from '@/lib/stage/composer-light';
 
 export function ApprovalSheet({
   visible,
   runId,
   prompt,
+  command,
+  bot,
   gatewayName,
   onApprove,
   onDeny,
@@ -16,116 +23,129 @@ export function ApprovalSheet({
   visible: boolean;
   runId?: string;
   prompt?: string;
+  /** The command to be run, when the request carries one. */
+  command?: string;
+  /** The Bot that asks. */
+  bot?: { id: string; name: string };
   gatewayName?: string;
   onApprove: (feedback?: string) => void;
   onDeny: (feedback?: string) => void;
 }) {
+  const tokens = useTokens();
+  const crest = useBotCrest(bot?.id ?? '', bot?.name);
+  const tone = bot ? crest.tone : undefined;
   const [feedback, setFeedback] = useState('');
-  const [heldRunId, setHeldRunId] = useState(runId);
-  if (runId && runId !== heldRunId) {
-    setHeldRunId(runId);
-    setFeedback('');
+  const [noting, setNoting] = useState(false);
+  // What was asked is kept through the exit, when the request is already gone.
+  const [held, setHeld] = useState({ runId, prompt, command });
+  if (runId && (runId !== held.runId || prompt !== held.prompt || command !== held.command)) {
+    if (runId !== held.runId) {
+      setFeedback('');
+      setNoting(false);
+    }
+    setHeld({ runId, prompt, command });
   }
 
   const open = visible && !!runId;
-  const shownRunId = runId ?? heldRunId;
+  // One request, one decision: a second tap lands before the sheet has left.
+  const decided = useRef(false);
+  useEffect(() => {
+    if (open) decided.current = false;
+  }, [open, runId]);
+
+  const shownRunId = runId ?? held.runId;
   if (!shownRunId) return null;
+  const shownCommand = runId ? command : held.command;
+  const request = shownCommand || (runId ? prompt : held.prompt) || 'The agent is requesting permission to proceed.';
+
+  const decide = async (act: (note?: string) => void, haptic?: () => Promise<unknown>) => {
+    if (decided.current) return;
+    decided.current = true;
+    await haptic?.();
+    act(feedback.trim() || undefined);
+  };
+
+  const who = bot?.name ?? 'Your agent';
 
   return (
     <BaseSheet
       visible={open}
-      title="Approve this agent action?"
-      onClose={() => onDeny(feedback.trim() || undefined)}
+      title={shownCommand ? `${who} wants to run this on your PC` : `${who} needs your OK`}
+      tone={tone}
+      hero={bot ? <BotAvatar botId={bot.id} name={bot.name} size={96} wake /> : <VersutusMark size={96} />}
+      onClose={() => void decide(onDeny)}
       closeLabel="Deny"
-      position="bottom">
+      footer={
+        <View style={styles.pair}>
+          <Button
+            label="Deny"
+            variant="secondary"
+            onPress={() => decide(onDeny, haptics.warning)}
+            style={styles.half}
+          />
+          <Button
+            label="Approve"
+            colors={tone ? { fill: tone.from, ink: LIT_INK } : undefined}
+            onPress={() => decide(onApprove, haptics.success)}
+            style={styles.half}
+          />
+        </View>
+      }>
       <ScrollView
+        style={styles.body}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}>
-        {gatewayName ? (
-          <Text variant="caption" color="tertiary" style={styles.meta}>
-            {gatewayName} · run {shownRunId.slice(0, 12)}…
-          </Text>
-        ) : null}
+        <View style={[styles.request, { backgroundColor: hexAlpha(tokens.background, 0.45) }]}>
+          <ScrollView style={styles.requestScroll} nestedScrollEnabled>
+            <Text variant="mono" selectable>
+              {request}
+            </Text>
+          </ScrollView>
+          {gatewayName ? (
+            <Text variant="caption" color="tertiary">
+              On {gatewayName} · run {shownRunId.slice(0, 12)}…
+            </Text>
+          ) : null}
+        </View>
 
-        <Text color="secondary" style={styles.summary}>
-          {prompt || 'The agent is requesting permission to proceed.'}
-        </Text>
-
-        <View style={styles.feedback}>
-          <Text variant="caption" color="tertiary">
-            Feedback (optional)
-          </Text>
+        {noting ? (
           <TextField
             value={feedback}
             onChangeText={setFeedback}
-            placeholder="Why this action is safe, or what to change…"
+            placeholder="Why this is safe, or what to change…"
             multiline
-            // Feedback is prose — keep the platform typing defaults; the kit's
-            // form defaults (none / no autocorrect) are for URLs and tokens.
+            // Prose — keep the platform typing defaults; the kit's form
+            // defaults (none / no autocorrect) are for URLs and tokens.
             autoCapitalize="sentences"
             autoCorrect={true}
             accessibilityLabel="Approval feedback"
             style={styles.input}
           />
-        </View>
-
-        <View style={styles.footer}>
-          <Button
-            label="Deny"
-            variant="secondary"
-            onPress={async () => {
-              await haptics.warning();
-              onDeny(feedback.trim() || undefined);
-            }}
-            style={styles.footerButton}
-          />
-          <Button
-            label="Approve"
-            onPress={async () => {
-              await haptics.success();
-              onApprove(feedback.trim() || undefined);
-            }}
-            style={styles.footerPrimary}
-          />
-        </View>
+        ) : (
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Add a note"
+            onPress={() => setNoting(true)}
+            style={styles.addNote}>
+            <Text variant="callout" color="secondary">
+              Add a note
+            </Text>
+          </PressableScale>
+        )}
       </ScrollView>
     </BaseSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    gap: Spacing.one,
-    paddingBottom: Spacing.two,
-  },
-  meta: {
-    marginTop: Spacing.one,
-  },
-  summary: {
-    marginTop: Spacing.two,
-    lineHeight: 20,
-  },
-  feedback: {
-    gap: Spacing.one,
-    marginTop: Spacing.three,
-  },
-  input: {
-    // The kit owns the chrome and typography; the sheet only pins the room
-    // the field gets so the bottom sheet stays compact and bounded.
-    minHeight: 64,
-    maxHeight: 120,
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: Spacing.two,
-    paddingTop: Spacing.three,
-    marginTop: Spacing.two,
-  },
-  footerButton: {
-    flex: 1,
-  },
-  footerPrimary: {
-    flex: 2,
-  },
+  // The request gives way so Deny and Approve stay whole.
+  body: { flexGrow: 0, flexShrink: 1 },
+  scroll: { gap: Spacing.two, paddingTop: Spacing.two },
+  request: { borderRadius: 18, paddingHorizontal: 16, paddingVertical: 15, gap: 8 },
+  requestScroll: { maxHeight: 180, flexGrow: 0 },
+  addNote: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  input: { minHeight: 64, maxHeight: 120 },
+  pair: { flexDirection: 'row', gap: 10 },
+  half: { flex: 1, minHeight: 54, borderRadius: 27 },
 });
