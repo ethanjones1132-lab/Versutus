@@ -1102,3 +1102,50 @@ test('a connected phone is listed as here, and leaving is when it was last seen'
   assert.equal(fx.service.listPairings()[0].lastSeenAt, new Date(clock).toISOString());
   await settle();
 });
+
+test('the tunnel\'s mark says which room a request came through', async (t) => {
+  const upstream = await upstreamServer();
+  t.after(() => upstream.server.close());
+  const out = collector();
+  const roomId = 'a'.repeat(64);
+  const tunnel = createTunnel({ port: upstream.port, send: out.send, roomId });
+  tunnel.handle({ t: 'req', id: 'a', path: '/v1/thing', headers: { [RELAY_MARK_HEADER]: `${RELAY_MARK}.${'b'.repeat(64)}` } });
+  await until(() => out.done('a'), { what: 'response' });
+  assert.equal(upstream.seen[0].headers[RELAY_MARK_HEADER], `${RELAY_MARK}.${roomId}`);
+});
+
+test('a pairing keeps the device that uses its room, written only when it changes', async (t) => {
+  const fx = await serviceFixture(t);
+  const { service, dir } = fx;
+  const { target, phone } = await paired(fx);
+  phone.request('r1', '/v1/status');
+  await until(() => phone.messages.some((m) => m.id === 'r1' && m.t === 'end'), { what: 'tunnelled response' });
+  assert.equal(fx.upstream.seen.at(-1).headers[RELAY_MARK_HEADER], `${RELAY_MARK}.${target.roomId}`);
+  assert.equal(service.deviceFor(target.roomId), null);
+
+  const file = join(dir, 'relay', 'pairings.json');
+  await service.noteDevice(target.roomId, 'phone-1');
+  assert.equal(service.deviceFor(target.roomId), 'phone-1');
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).pairings[0].deviceId, 'phone-1');
+  const written = await readFile(file, 'utf8');
+  const before = (await stat(file)).mtimeMs;
+  await settle();
+  await service.noteDevice(target.roomId, 'phone-1');
+  await service.noteDevice('f'.repeat(64), 'phone-9');
+  assert.equal((await stat(file)).mtimeMs, before);
+  assert.equal(await readFile(file, 'utf8'), written);
+  assert.ok(!('deviceId' in service.listPairings()[0]), 'the page is not told device ids');
+});
+
+test('removing an older pairing of a phone that paired again does not name the device', async (t) => {
+  let clock = Date.now();
+  const fx = await serviceFixture(t, { now: () => clock });
+  const { service } = fx;
+  const older = await paired(fx);
+  await service.noteDevice(older.target.roomId, 'phone-1');
+  clock += 1_000;
+  const newer = await paired(fx);
+  await service.noteDevice(newer.target.roomId, 'phone-1');
+  assert.equal(service.deviceFor(older.target.roomId), null);
+  assert.equal(service.deviceFor(newer.target.roomId), 'phone-1');
+});

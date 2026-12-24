@@ -292,7 +292,7 @@ export function createRelayService({
       // Removed while that was being written.
       const removed = revoked.find((entry) => entry.roomId === room.roomId);
       if (removed) return answerRevoked(room, removed, remoteStatic);
-      room.tunnel = createTunnel({ port: getPort(), send: (message) => room.channel.sendMessage(message) });
+      room.tunnel = createTunnel({ port: getPort(), roomId: room.roomId, send: (message) => room.channel.sendMessage(message) });
       // Tell the phone it may send: without this it cannot tell a Gate that
       // accepted it from one that silently dropped an unknown key.
       setImmediate(() => {
@@ -452,7 +452,7 @@ export function createRelayService({
       await savePairings();
       const room = rooms.get(entry.roomId);
       if (room?.channel?.established) {
-        room.tunnel = createTunnel({ port: getPort(), send: (message) => room.channel.sendMessage(message) });
+        room.tunnel = createTunnel({ port: getPort(), roomId: entry.roomId, send: (message) => room.channel.sendMessage(message) });
         try { room.channel.sendMessage({ t: 'pair', state: 'paired', ...gate }); } catch { /* the phone left; it pairs on reconnect */ }
       }
       return true;
@@ -468,6 +468,30 @@ export function createRelayService({
       return pairings.map(({ roomId, name, pairedAt, lastSeenAt }) => (
         { roomId, name, pairedAt, lastSeenAt, here: Boolean(rooms.get(roomId)?.tunnel) }
       ));
+    },
+
+    /**
+     * The Gate saw this device authenticate through this room. Written only
+     * when it is news.
+     */
+    async noteDevice(roomId, deviceId) {
+      const entry = pairings.find((existing) => existing.roomId === roomId);
+      if (!entry || entry.deviceId === deviceId) return;
+      entry.deviceId = deviceId;
+      await savePairings();
+    },
+
+    /**
+     * The device whose key goes when this pairing is removed. None when it is
+     * not known, or when the same device has paired again since: removing the
+     * old row must not cut the new one.
+     */
+    deviceFor(roomId) {
+      const entry = pairings.find((existing) => existing.roomId === roomId);
+      if (!entry?.deviceId) return null;
+      const newer = pairings.some((other) => other.deviceId === entry.deviceId
+        && Date.parse(other.pairedAt) > Date.parse(entry.pairedAt));
+      return newer ? null : entry.deviceId;
     },
 
     /**

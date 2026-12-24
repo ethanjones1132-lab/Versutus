@@ -153,6 +153,13 @@ export function createTerminalSessions({
       return sessions.get(sid) ?? null;
     },
 
+    /** One caller's shells, ended when its phone is removed. */
+    closeFor(owner) {
+      for (const session of [...sessions.values()]) {
+        if (session.owner === owner) session.close();
+      }
+    },
+
     /** Tear every session down — used when the Gate itself shuts down. */
     closeAll() {
       for (const session of [...sessions.values()]) session.close();

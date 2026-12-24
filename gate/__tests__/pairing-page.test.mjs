@@ -461,7 +461,7 @@ const phoneRow = (over = {}) => ({
   roomId: ROOM, name: 'Pixel', pairedAt: '2026-12-21T10:00:00.000Z', lastSeenAt: new Date(Date.now() - 5 * 60_000).toISOString(), here: false, ...over,
 });
 
-async function relayCall(state, relay, { method = 'GET', action = '', body = '', headers = {}, address, host } = {}) {
+async function relayCall(state, relay, { method = 'GET', action = '', body = '', headers = {}, address, host, removeDevice } = {}) {
   const res = response();
   const pathname = action ? `/pair/${action}` : '/pair';
   await handlePairingPage({
@@ -472,6 +472,7 @@ async function relayCall(state, relay, { method = 'GET', action = '', body = '',
     pairing: state.pairing,
     deviceTokens: state.deviceTokens,
     relay,
+    removeDevice,
     port: 8760,
     ...(host === undefined ? {} : { host }),
   });
@@ -663,6 +664,18 @@ test('Remove asks once more, and cross-site posts are refused', async (t) => {
   assert.deepEqual(relay.calls, []);
   assert.equal((await send('revoke', { roomId: ROOM })).statusCode, 303);
   assert.deepEqual(relay.calls, [['revoke', ROOM]]);
+});
+
+test('a phone whose key could not be taken stays listed, so Remove can be pressed again', async (t) => {
+  const { get, relay, token } = await relayPage(t);
+  relay.deviceFor = () => 'phone-1';
+  t.mock.method(console, 'error', () => {});
+  const res = await get({
+    method: 'POST', action: 'relay/revoke', body: `csrf=${token}&roomId=${ROOM}`,
+    removeDevice: async () => { throw new Error('EBUSY'); },
+  });
+  assert.equal(res.statusCode, 303);
+  assert.deepEqual(relay.calls, []);
 });
 
 test('the Wi-Fi part shows its own window and code, whatever the relay is doing', async (t) => {

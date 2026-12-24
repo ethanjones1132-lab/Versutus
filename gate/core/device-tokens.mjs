@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { copyFile } from 'node:fs/promises';
+import { copyFile, stat } from 'node:fs/promises';
 
 import { isTransientLockError, readJsonFile, writeFileAtomic } from './atomic-file.mjs';
 
@@ -22,6 +22,7 @@ const CORRUPT_RETRY_MS = 25;
  */
 export class DeviceTokenStore {
   #chain = Promise.resolve();
+  #seen = null;
 
   constructor(path) {
     this.path = path;
@@ -100,6 +101,26 @@ export class DeviceTokenStore {
       }
       return found;
     });
+  }
+
+  /**
+   * The devices whose key still works, or null when the file has not changed
+   * since the last call (or cannot be told apart from a damaged one).
+   */
+  async activeIfChanged() {
+    let stamp;
+    try {
+      const stats = await stat(this.path);
+      stamp = `${stats.mtimeMs}:${stats.size}:${stats.ino}`;
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      stamp = 'missing';
+    }
+    if (stamp === this.#seen) return null;
+    const { devices, corrupt } = await this.#readAll();
+    if (corrupt) return null;
+    this.#seen = stamp;
+    return new Set(devices.filter((entry) => !entry.revoked).map((entry) => entry.deviceId));
   }
 
   async list() {

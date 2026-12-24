@@ -20,7 +20,8 @@ import { request as httpRequest } from 'node:http';
  * pairing page's paths are refused here before any replay.
  *
  * The replay also carries a mark that only this process knows, so the Gate can
- * tell its own tunnel from anyone else naming the same headers.
+ * tell its own tunnel from anyone else naming the same headers. The mark ends
+ * with the room the request came through, which the phone cannot choose.
  */
 
 /** Raw bytes per chunk frame: 32 KiB becomes about 43 KiB of base64, inside one Noise message. */
@@ -42,7 +43,7 @@ export const RELAY_HOST = 'versutus-relay.invalid';
 export const RELAY_MARK_HEADER = 'x-versutus-relay-mark';
 export const RELAY_MARK = randomBytes(32).toString('base64url');
 
-function cleanHeaders(headers = {}) {
+function cleanHeaders(headers, mark) {
   const out = {};
   for (const [name, value] of Object.entries(headers ?? {})) {
     const key = String(name).toLowerCase();
@@ -53,7 +54,7 @@ function cleanHeaders(headers = {}) {
   out.host = RELAY_HOST;
   out['x-forwarded-for'] = 'versutus-relay';
   // Over whatever the phone sent under this name: the names are lower-cased above.
-  out[RELAY_MARK_HEADER] = RELAY_MARK;
+  out[RELAY_MARK_HEADER] = mark;
   return out;
 }
 
@@ -75,9 +76,10 @@ function isPairingPagePath(path) {
  * @param {object} options
  * @param {number} options.port               the Gate's own listening port
  * @param {Function} options.send             send one JSON frame back to the phone
+ * @param {string} [options.roomId]           the relay room this tunnel serves
  * @param {Function} [options.requestImpl]    node:http request, injectable for tests
  */
-export function createTunnel({ port, send, requestImpl = httpRequest }) {
+export function createTunnel({ port, send, roomId, requestImpl = httpRequest }) {
   const streams = new Map();
 
   function sendSafe(message) {
@@ -108,7 +110,7 @@ export function createTunnel({ port, send, requestImpl = httpRequest }) {
     // Every body is framed. node:http writes a GET's body bare, and the Gate
     // would read it as a second request, one with whatever Host the phone chose.
     const body = typeof message.body === 'string' ? Buffer.from(message.body, 'base64') : null;
-    const outgoing = cleanHeaders(headers);
+    const outgoing = cleanHeaders(headers, roomId ? `${RELAY_MARK}.${roomId}` : RELAY_MARK);
     if (body) outgoing['content-length'] = String(body.length);
     else if (message.streaming === true) outgoing['transfer-encoding'] = 'chunked';
     const upstream = requestImpl({

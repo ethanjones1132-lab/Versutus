@@ -134,7 +134,7 @@ function sameOrigin(req) {
  * Handle the loopback-only operator page before general middleware can read a
  * request body. The token is process-local and never shared with a device.
  */
-export async function handlePairingPage({ req, res, pathname, method, pairing, deviceTokens, relay = null, port, host = gateHostName(), serifPath = SERIF_PATH }) {
+export async function handlePairingPage({ req, res, pathname, method, pairing, deviceTokens, removeDevice, relay = null, port, host = gateHostName(), serifPath = SERIF_PATH }) {
   if (pathname !== '/pair' && !pathname.startsWith('/pair/')) return false;
 
   if (!isLoopback(req.socket?.remoteAddress)
@@ -219,7 +219,18 @@ export async function handlePairingPage({ req, res, pathname, method, pairing, d
         }
       }
     } else if (pathname === '/pair/relay/cancel') await relay.cancelPairing();
-    else if (pathname === '/pair/relay/revoke') await relay.revoke(form.get('roomId') ?? '');
+    else if (pathname === '/pair/relay/revoke') {
+      // Its key too, or it would still get in over Wi-Fi or Tailscale.
+      const roomId = form.get('roomId') ?? '';
+      const deviceId = relay.deviceFor?.(roomId);
+      try {
+        // The key first: if that fails the phone stays listed, to try again.
+        if (deviceId) await removeDevice(deviceId);
+        await relay.revoke(roomId);
+      } catch (error) {
+        console.error(`[gate] could not remove a phone: ${error.message}`);
+      }
+    }
   } else if (pathname === '/pair/open') {
     // Opening the window issues no grant here: it only times-stamps the store,
     // and the next phone's automatic grant is clamped in the public access

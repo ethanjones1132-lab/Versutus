@@ -46,6 +46,7 @@ import { decodeBackendRunHandle, scopeBackendRunResponse, backendRunArchiveKey }
 import { buildCliEnvironment } from './cli-environments/process-environment.mjs';
 import { TokenStore } from './tokens.mjs';
 import { PairingStore } from './pairing.mjs';
+import { createDeviceStreams } from './device-streams.mjs';
 import { DeviceTokenStore } from './device-tokens.mjs';
 import { PushTokenStore } from './push-tokens.mjs';
 import { createPushRpc } from './push-rpc.mjs';
@@ -1727,10 +1728,13 @@ export function voiceThreadModel(thread) {
   return parseQualifiedModel(named);
 }
 
-function isRelayMarked(value) {
-  const supplied = Buffer.from(typeof value === 'string' ? value : '');
+/** Whether the mark is the tunnel's own, and the relay room it names. */
+function readRelayMark(value) {
+  const [mark, roomId] = typeof value === 'string' ? value.split('.') : [''];
+  const supplied = Buffer.from(mark);
   const expected = Buffer.from(RELAY_MARK);
-  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+  const viaRelay = supplied.length === expected.length && timingSafeEqual(supplied, expected);
+  return { viaRelay, roomId: viaRelay ? roomId : undefined };
 }
 
 /**
@@ -2279,6 +2283,27 @@ export async function createGate(config = {}) {
   // rpcMethods — a method added after that first build would be dispatchable
   // but invisible until the next reload.
   const deviceTokens = new DeviceTokenStore(join(root, '.device-tokens.json'));
+  // Everything a removed phone has open ends here, however it was removed.
+  async function endDevice(deviceId) {
+    // A waiting shell would otherwise run on for a phone that is no longer
+    // allowed one, and an attached one would keep being sent to.
+    for (const { sid } of livePtySessions?.list(deviceId) ?? []) endPtyStream(sid);
+    livePtySessions?.closeFor(deviceId);
+    terminalSessions.closeFor?.(deviceId);
+    deviceStreams.endStreams(deviceId);
+    await commands.closeFor(deviceId);
+    await pushTokens.remove(deviceId);
+  }
+  const deviceStreams = createDeviceStreams({
+    deviceTokens,
+    hasShells: (deviceId) => Boolean(livePtySessions?.list(deviceId).length),
+    endDevice,
+  });
+  async function revokeDevice(deviceId) {
+    const revoked = await deviceTokens.revoke(deviceId);
+    if (revoked) await endDevice(deviceId);
+    return revoked;
+  }
   // A chat Session earns one notification per completed turn, and two replies
   // can read the same. The notifier keys a chat reply on the turn id this
   // seam attaches; a per-session sequence keeps it strictly per-turn, so a
@@ -2683,18 +2708,7 @@ export async function createGate(config = {}) {
         return null;
       },
       listDevices: () => deviceTokens.list(),
-      revokeDevice: async (deviceId) => {
-        const revoked = await deviceTokens.revoke(deviceId);
-        if (revoked) {
-          // A waiting shell would otherwise run on for a phone that is no
-          // longer allowed one, and an attached one would keep being sent to.
-          for (const { sid } of livePtySessions?.list(deviceId) ?? []) endPtyStream(sid);
-          livePtySessions?.closeFor(deviceId);
-          await commands.closeFor(deviceId);
-          await pushTokens.remove(deviceId);
-        }
-        return revoked;
-      },
+      revokeDevice,
       // The scopes whose Gate-held lists contain an id, and where a confirmed
       // miss retires the row: this file owns the index, so the RPC path reads
       // and writes it through the same key the REST routes use.
@@ -3071,6 +3085,7 @@ export async function createGate(config = {}) {
       method: req.method,
       pairing,
       deviceTokens,
+      removeDevice: revokeDevice,
       relay,
       port: server.address()?.port ?? port,
     });
@@ -3080,7 +3095,7 @@ export async function createGate(config = {}) {
   const server = createServer(async (req, res) => {
     // Whether this came through the Gate's own relay tunnel. The mark is read
     // once and removed, so nothing further on can pass it along.
-    const viaRelay = isRelayMarked(req.headers[RELAY_MARK_HEADER]);
+    const { viaRelay, roomId: relayRoom } = readRelayMark(req.headers[RELAY_MARK_HEADER]);
     delete req.headers[RELAY_MARK_HEADER];
 
     // This operator-only page has to reject remote and forwarded requests
@@ -3269,6 +3284,15 @@ export async function createGate(config = {}) {
           message: 'Bearer token required',
         }));
         return;
+      }
+
+      if (deviceGrant) {
+        deviceStreams.track(deviceGrant.deviceId, res);
+        // So that Remove on the pairing page can take this device's key too.
+        if (relayRoom) {
+          void relay?.noteDevice?.(relayRoom, deviceGrant.deviceId)
+            ?.catch((error) => console.error(`[gate] could not note a phone's device: ${error.message}`));
+        }
       }
 
       // Authenticated endpoints
@@ -4281,6 +4305,7 @@ export async function createGate(config = {}) {
           : { sid: session.sid, ...(wantsPty ? { mode: 'line', reason: 'pty_unavailable' } : {}) }));
         terminalStreams.add(res);
         if (pty) ptyStreams.set(session.sid, res);
+        if (pty && deviceGrant) deviceStreams.ownsShell(deviceGrant.deviceId);
         // TCP keepalive is what finds a half-open socket that never FINs
         // (locked phone, dropped Tailscale) — Node's HTTP server has no idle
         // timeout of its own, and our SSE keepalive writes are too small to
@@ -5977,6 +6002,7 @@ export async function createGate(config = {}) {
       // Kill any live shells before the listener goes away, or they outlive it,
       // and end their streams or `server.close()` waits on them forever.
       await commands.close();
+      deviceStreams.stop();
       terminalSessions.closeAll();
       livePtySessions?.closeAll();
       for (const stream of [...terminalStreams]) {
