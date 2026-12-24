@@ -95,16 +95,20 @@ Three alternating rounds on the A54, cool phone, build `b1e3251` against `cc8b97
 
 The miss is small and still open. The page scrolled is not the same page: the new Bots page draws more than the one before it.
 
-## Tools Workbench (2026-12-23)
+## Tools Workbench (2026-12-24)
 
 The bar: three alternating rounds against the build before the Workbench (b1e3251), on Tools, for idle, opening the drawer and scrolling. p95 may rise by at most 2 ms and the share of frames at 34 ms or longer may not rise.
 
-A54 over USB, 32 °C, real Gate through the relay, two buttons, none running. `7043ae7` is the build after. Values are p95, then the share of frames at 34 ms or longer.
+A54 over USB, 30 to 31 °C, real Gate through the relay, two buttons, none running. After is `7043ae7`. Values are p95, then the share of frames at 34 ms or longer.
 
 | round | idle before | idle after | drawer before | drawer after | scroll before | scroll after |
 |---|---|---|---|---|---|---|
-| 1 | 14 ms, 0% | 14 ms, 0% | 20 ms, 1.3% | 31 ms, 3.8% | 14 ms, 0% | 19 ms, 0% |
-| 2 | 16 ms, 0% | not counted | 20 ms, 1.3% | 18 ms, 0.4% | 14 ms, 0% | 14 ms, 0% |
-| 3 | 18 ms, 0% | not counted | 21 ms, 1.1% | not counted | 14 ms, 0% | not counted |
+| 1 | 14 ms, 0% | 22 ms, 0% | 21 ms, 0.3% | 22 ms, 0.7% | 14 ms, 0% | 16 ms, 0% |
+| 2 | 16 ms, 0% | 24 ms, 0% | 20 ms, 0.3% | 21 ms, 1.2% | 14 ms, 0% | 17 ms, 0.1% |
+| 3 | 17 ms, 0% | 24 ms, 0% | 21 ms, 0.5% | 18 ms, 0.4% | 13 ms, 0% | 15 ms, 0% |
 
-Not settled. Round 1 is over the bar for drawer and scroll, round 2 is inside it. In round 2 the idle run recorded a single frame, cause unknown. Round 3 after was cut short because the phone was picked up. Three clean rounds are still needed, and the page has not been timed with twelve buttons or with one running. The page scrolled is not the same page: the new one is longer, so it draws nearly twice as many frames in the same swipes.
+Result: a small miss. Drawer p95 is inside the bar, with a few more long frames in two of the three rounds. Scroll is 2, 3 and 2 ms up. Idle is over.
+
+Idle was sampled again, four six-second windows after each start in alternating order. After: 12 to 25 ms, median about 20 (11 windows). Before: 13 to 18 ms, median 17 (8 windows; one start of the old build drew no frames and is left out). The gap does not fade as the page settles. The median GPU time per frame is 6 to 7 ms against 4 to 5. It is the same at the top and the bottom of the page, so the button faces and their shadows alone do not explain it. The cause is not found.
+
+Not timed: twelve buttons, or one running. The scrolled page is not the same page: the new one is longer and draws about 1.7 times as many frames in the same swipes.
