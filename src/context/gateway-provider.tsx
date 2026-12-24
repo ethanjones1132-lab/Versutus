@@ -2013,6 +2013,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   /** Which auto-connect cycle may still act; moved on when the choice it was
    * working from is taken away. */
   const autoConnectRunRef = useRef(0);
+  /** The PC the person pressed Connect for, which stands in for the setting being on. */
+  const connectAskedRef = useRef<string | null>(null);
   const pendingActiveGatewayPinRef = useRef<{
     connectionIntent: number;
     gatewayId: string;
@@ -7856,8 +7858,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     await runAutoConnect(freshSettings, freshGateways, idToUse);
   }, [activeGateway?.id, runAutoConnect]);
 
-  /** The PC the person pressed Connect for, which stands in for the setting being on. */
-  const connectAskedRef = useRef<string | null>(null);
   const retryAutoConnect = useCallback(async () => {
     connectAskedRef.current = activeGatewayRef.current?.id ?? null;
     // Human-initiated: whatever streak of failures piled up is forgiven,
