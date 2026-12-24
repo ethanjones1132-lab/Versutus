@@ -44,7 +44,10 @@ jest.mock('@/components/tools/use-front-bot', () => ({
 }));
 jest.mock('@/components/ui', () => ({
   // The footer is the sheet's to place; here it follows the content.
-  BaseSheet: ({ children, footer }: { children: unknown; footer?: unknown }) => [children, footer],
+  BaseSheet: ({ children, footer, ...props }: { children: unknown; footer?: unknown }) => {
+    mockSheet = props as typeof mockSheet;
+    return [children, footer];
+  },
   Button: 'Button',
   Icon: 'Icon',
   Text: 'Text',
@@ -53,6 +56,7 @@ jest.mock('@/components/ui', () => ({
   ConfirmSheet: 'Confirm',
 }));
 let view: ReactTestRenderer;
+let mockSheet: { onClose: () => void; holdsDraft?: boolean };
 const all = (name: string) => view.root.findAllByType(name as ElementType);
 const big = (label: string) => view.root.findAllByType(BigButton).find((item) => item.props.label === label)!;
 const change = (index: number, text: string) =>
@@ -185,4 +189,35 @@ test('the symbol follows the kind until one is picked, and a saved button keeps 
   await act(async () => view.root.findAllByType(ChoiceChip).find((c) => c.props.label === 'bolt')!.props.onPress());
   await turn('command');
   expect(selected()).toBe('bolt');
+});
+
+test('leaving a changed button asks first; an unchanged one just closes', async () => {
+  const close = jest.fn();
+  await act(async () => {
+    view = create(<ButtonSheet initial={{ kind: 'command', command: 'ls', location: folder }} onClose={close} />);
+  });
+  act(() => mockSheet.onClose());
+  expect(close).toHaveBeenCalledTimes(1);
+  await change(0, 'List');
+  expect(mockSheet.holdsDraft).toBe(true);
+  act(() => mockSheet.onClose());
+  expect(close).toHaveBeenCalledTimes(1);
+  const ask = () => all('Confirm').find((c) => c.props.title === 'Discard changes?')!;
+  expect(ask().props).toMatchObject({ visible: true, confirmLabel: 'Discard', cancelLabel: 'Keep editing' });
+  act(() => ask().props.onCancel());
+  expect(all('Field')[0].props.value).toBe('List');
+  act(() => mockSheet.onClose());
+  act(() => ask().props.onConfirm());
+  expect(close).toHaveBeenCalledTimes(2);
+});
+
+test('the name placeholder follows the kind', async () => {
+  await act(async () => {
+    view = create(<ButtonSheet onClose={jest.fn()} />);
+  });
+  const placeholders = ['command', 'bot', 'workflow'].map((kind) => {
+    act(() => view.root.findByType(Segments).props.onSelect(kind));
+    return all('Field')[0].props.placeholder;
+  });
+  expect(placeholders).toEqual(['Run tests', 'Morning catch-up', 'Ship a change']);
 });

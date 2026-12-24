@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useState, useRef, type Ref } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { visibleEntries, noteRecentFile, forgetRecentFile } from '@/lib/files/recents';
 import type {RunFolder} from '@/lib/terminal/typed-command';
+import { useDiscardGuard } from '@/components/tools/use-discard-guard';
 import { CodeBlock } from '@/components/chat/markdown/code-block';
 import { Button, Chip, EmptyState, ErrorCard, ListRow, Text, TextField } from '@/components/ui';
 import { FontFamily, Spacing } from '@/constants/tokens';
@@ -32,8 +33,16 @@ type OpenFile = { location: FileLocation; file: FileRead; draft: string | null; 
  * names the version it edited, so a file the agent changed meanwhile is never
  * overwritten; the phone offers to reload it instead.
  */
-export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FOLDERS}:{
-  gatewayFetch:GatewayFetch;connected:boolean;scope?:string;start?:FileLocation;newFile?:boolean;mine?:RunFolder[]
+export type FilesPaneHandle = {
+  /** Android Back: the editor goes to the list; the list runs `close`. */
+  back: (close: () => void) => void;
+  /** Leave altogether. Both ask first about unsaved changes. */
+  close: (close: () => void) => void;
+};
+
+export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FOLDERS,ref}:{
+  gatewayFetch:GatewayFetch;connected:boolean;scope?:string;start?:FileLocation;newFile?:boolean;mine?:RunFolder[];
+  ref?:Ref<FilesPaneHandle>
 }) {
   const [environments, setEnvironments] = useState<WorkspaceEnvironment[] | null>(null);
   const [filter,search]=useState('');
@@ -57,6 +66,12 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [newName, setNewName] = useState<string | null>(newFile?'':null);
+  const guard = useDiscardGuard(!!open && open.file.kind === 'text' && open.draft !== null && open.draft !== open.file.text);
+  const toList = () => setOpen(null);
+  useImperativeHandle(ref, () => ({
+    back: (close) => (open ? guard.leave(toList) : close()),
+    close: (close) => guard.leave(close),
+  }));
 
   useEffect(() => {
     if (!connected) return;
@@ -164,7 +179,7 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
     return (
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.row}>
-          <Button label="Back" variant="ghost" size="sm" onPress={() => setOpen(null)} />
+          <Button label="Back" variant="ghost" size="sm" onPress={() => guard.leave(toList)} />
           <Text variant="headline" numberOfLines={1} style={styles.grow}>{file.path}</Text>
         </View>
         {file.kind === 'binary' ? <Text color="secondary">{`This file isn't text (${formatSize(file.size)}), so it can't be shown here.`}</Text> : null}
@@ -206,6 +221,7 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
           </>
         ) : null}
         {error ? <ErrorCard title="Couldn't save" cause={error} /> : null}
+        {guard.sheet}
       </ScrollView>
     );
   }

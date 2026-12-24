@@ -12,6 +12,8 @@ export type ConfirmSheetProps = {
   title: string;
   message: string;
   confirmLabel: string;
+  /** What the way out is called. */
+  cancelLabel?: string;
   /** The sheet's eyebrow; an empty string leaves it off. */
   eyebrow?: string;
   danger?: boolean;
@@ -31,6 +33,7 @@ export function ConfirmSheet({
   title,
   message,
   confirmLabel,
+  cancelLabel = 'Cancel',
   eyebrow,
   danger = true,
   busy,
@@ -44,17 +47,18 @@ export function ConfirmSheet({
   }, [visible]);
 
   return (
-    <BaseSheet visible={visible} eyebrow={eyebrow} title={title} onClose={onCancel} closeLabel="Cancel">
-      <View style={styles.content}>
+    <BaseSheet visible={visible} eyebrow={eyebrow} title={title} onClose={onCancel} closeLabel={cancelLabel}>
+      <View testID="confirm-body" style={styles.content}>
         <Text variant="caption" color="secondary">
           {message}
         </Text>
         <View style={styles.actions}>
-          <Button label="Cancel" variant="ghost" onPress={onCancel} />
+          <Button label={cancelLabel} variant="ghost" style={styles.action} onPress={onCancel} />
           <Button
             label={confirmLabel}
             variant={danger ? 'destructive' : 'secondary'}
             busy={busy}
+            style={styles.action}
             onPress={() => {
               void haptics.success();
               onConfirm();
@@ -67,11 +71,12 @@ export function ConfirmSheet({
 }
 
 const styles = StyleSheet.create({
-  content: { gap: Spacing.two },
+  // With the sheet's own 8, the words and buttons sit under the title.
+  content: { gap: Spacing.two, paddingHorizontal: 8 },
   actions: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
     gap: Spacing.two,
     marginTop: Spacing.two,
   },
+  action: { flex: 1 },
 });

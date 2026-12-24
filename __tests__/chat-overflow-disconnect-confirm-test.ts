@@ -84,7 +84,7 @@ describe('Chat overflow Disconnect gateway confirmation', () => {
     expect(src).toContain('danger?: boolean;');
     expect(src).toContain('onCancel: () => void;');
     expect(src).toContain('onConfirm: () => void;');
-    expect(src).toContain('<Button label="Cancel"');
+    expect(src).toContain('<Button label={cancelLabel}');
     expect(src).toContain('label={confirmLabel}');
   });
 

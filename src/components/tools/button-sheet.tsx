@@ -22,6 +22,7 @@ import { useGateway } from '@/context/gateway-provider';
 import { PC_TONE } from '@/lib/tools/tones';
 import { ButtonKey, icons } from './button-key';
 import { BotPick } from './bot-pick';
+import { useDiscardGuard } from './use-discard-guard';
 import { BigButton, ChipRow, ChoiceChip, field, fieldLines, FieldLabel, Segments, SHEET_PAD } from './tool-controls';
 
 export type Seed =
@@ -108,6 +109,7 @@ function Toggle({
     </View>
   );
 }
+const NAME_HINT = { command: 'Run tests', bot: 'Morning catch-up', workflow: 'Ship a change' };
 export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton; onClose: () => void }) {
   const tools = useTools();
   const bots = useBotRoster().bots.filter((b) => b.routable);
@@ -139,6 +141,9 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
   const [error, fail] = useState(''),
     [busy, wait] = useState(false),
     [removing, remove] = useState(false);
+  const fields = JSON.stringify([kind, name, command, selected, prompt, botId, workflowId, pickedSymbol, override, showLastLine]);
+  const [opened] = useState(fields);
+  const guard = useDiscardGuard(fields !== opened);
   const askFirst = kind === 'command' ? shouldConfirm(command, override) : (override ?? false);
   const common = {
     id,
@@ -216,7 +221,8 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
     <BaseSheet
       visible
       tone={tone}
-      onClose={onClose}
+      holdsDraft={fields !== opened}
+      onClose={() => guard.leave(onClose)}
       footer={
         <BigButton
           label={old ? 'Save' : 'Add to your buttons'}
@@ -236,7 +242,7 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
         <TextField
           value={name}
           accessibilityLabel="Button name"
-          placeholder="Run tests"
+          placeholder={NAME_HINT[kind]}
           onChangeText={(v) => rename(v.slice(0, NAME_MAX))}
           style={field}
         />
@@ -391,6 +397,7 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
           />
         )}
       </ScrollView>
+      {guard.sheet}
     </BaseSheet>
   );
 }

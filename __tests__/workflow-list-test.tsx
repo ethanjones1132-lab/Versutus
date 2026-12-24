@@ -433,3 +433,24 @@ test('a run being stopped says so and keeps Stop', async () => {
   expect(view.root.findAll((node) => node.props.label === 'Stop').length).toBeGreaterThan(0);
   act(() => view.unmount());
 });
+
+test('leaving a changed workflow asks before Back or close', async () => {
+  setup();
+  const onClose = jest.fn();
+  const view = await render({ onClose });
+  const ask = () => view.root.findAll((n) => String(n.type) === 'ConfirmSheet' && n.props.title === 'Discard changes?' && n.props.visible);
+  const newWorkflow = () => view.root.findAll((n) => n.props.label === 'New workflow' && n.props.onPress)[0];
+  await act(async () => { newWorkflow().props.onPress(); });
+  await press(view, 'Back');
+  expect(ask()).toHaveLength(0);
+  await act(async () => { newWorkflow().props.onPress(); });
+  await act(async () => { view.root.findAll((n) => String(n.type) === 'TextField')[0].props.onChangeText('Draft'); });
+  await press(view, 'Back');
+  expect(ask()).toHaveLength(1);
+  await act(async () => { ask()[0].props.onCancel(); });
+  await act(async () => { sheet(view).onClose(); });
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => { ask()[0].props.onConfirm(); });
+  expect(onClose).toHaveBeenCalled();
+  act(() => view.unmount());
+});

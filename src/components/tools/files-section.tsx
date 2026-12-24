@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal, ScrollView, View, Pressable } from 'react-native';
 import { BaseSheet, Button, ConfirmSheet, Icon, Screen, Text } from '@/components/ui';
-import { FilesPane } from '@/components/terminal/files-pane';
+import { FilesPane, type FilesPaneHandle } from '@/components/terminal/files-pane';
 import { useGateway } from '@/context/gateway-provider';
 import { useTools } from '@/context/tools-provider';
 import { useRecentFiles } from '@/lib/files/recents';
@@ -25,6 +25,8 @@ function FilesBody() {
   const [folders, manage] = useState(false),
     [remove, confirm] = useState<string>(),
     [error, fail] = useState('');
+  const pane = useRef<FilesPaneHandle>(null);
+  const done = () => show(undefined);
   const recent = useRecentFiles(t.scope);
   const open = (options: { start?: FileLocation; newFile?: boolean }) =>
     t.connected ? (fail(''), show(options)) : fail(t.offline);
@@ -110,10 +112,11 @@ function FilesBody() {
         </BaseSheet>
       )}
       {page && (
-        <Modal visible onRequestClose={() => show(undefined)}>
+        <Modal visible onRequestClose={() => (pane.current ? pane.current.back(done) : done())}>
           <Screen>
-            <Button label="Back to Tools" variant="ghost" onPress={() => show(undefined)} />
+            <Button label="Back to Tools" variant="ghost" onPress={() => (pane.current ? pane.current.close(done) : done())} />
             <FilesPane
+              ref={pane}
               key={t.scope}
               gatewayFetch={gatewayFetch}
               connected={t.connected}

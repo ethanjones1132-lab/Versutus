@@ -83,6 +83,8 @@ interface BaseSheetProps {
   note?: string;
   /** A toned sheet's round button at the top left, the twin of its close. */
   onBack?: () => void;
+  /** Something unsaved is inside: a swipe settles back and leaves `onClose` to ask. */
+  holdsDraft?: boolean;
   /** Held under the content, always whole. */
   footer?: ReactNode;
   children: ReactNode;
@@ -106,6 +108,7 @@ export function BaseSheet({
   tone,
   note,
   onBack,
+  holdsDraft = false,
   footer,
   children,
   position = 'bottom',
@@ -220,14 +223,15 @@ export function BaseSheet({
             return;
           }
           void haptics.light();
-          flyOut();
+          if (holdsDraft) settleBack();
+          else flyOut();
           onClose?.();
         },
         // The gesture was taken away mid-drag (a parent claimed it): settle,
         // never leave the sheet parked under a finger that is gone.
         onPanResponderTerminate: () => settleBack(),
       }),
-    [flyOut, hiddenOffset, onClose, position, settleBack, translateY],
+    [flyOut, hiddenOffset, holdsDraft, onClose, position, settleBack, translateY],
   );
 
   if (!mounted) return null;
@@ -332,7 +336,7 @@ export function BaseSheet({
   );
 
   return (
-    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={mounted} transparent animationType="none" onRequestClose={onBack ?? onClose} statusBarTranslucent>
       <View style={[styles.overlay, isBottom ? styles.overlayBottom : styles.overlayTop]}>
         <Pressable style={styles.backdrop} onPress={handleBackdrop} accessibilityLabel="Dismiss sheet" />
         <Animated.View

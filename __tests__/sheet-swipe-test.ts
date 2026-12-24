@@ -244,7 +244,7 @@ describe('BaseSheet carries the gesture, and carries no numbers of its own', () 
     expect(src).toContain('accessibilityLabel="Dismiss sheet"');
     // The close haptic, still Light, now via the wrapper that cannot reject.
     expect(src).toContain('haptics.light()');
-    expect(src).toContain('onRequestClose={onClose}');
+    expect(src).toContain('onRequestClose={onBack ?? onClose}');
     expect(src).toContain('if (!mounted) return null;');
   });
 

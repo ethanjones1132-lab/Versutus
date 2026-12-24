@@ -16,6 +16,7 @@ import { useToolBots } from './use-tool-bots';
 import { needsInput } from '@/lib/tools/pending-input';
 import { WorkflowBuilder } from './workflow-builder';
 import { StepSpine, type SpineStep } from './step-spine';
+import { useDiscardGuard } from './use-discard-guard';
 import { QuietLink } from './section-head';
 import { BigButton, fieldLines, SHEET_PAD } from './tool-controls';
 
@@ -52,6 +53,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
   const [input, setInput] = useState('');
   const [deleting, setDeleting] = useState<Workflow>();
   const [notice, setNotice] = useState('');
+  const [draftChanged, setDraftChanged] = useState(false);
   // From the tap until the run opens, so a second tap cannot start it twice.
   const [starting, setStarting] = useState(false);
   const beginning = useRef(false);
@@ -359,8 +361,12 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
       />
     ) : undefined;
 
+  const unsaved = view.kind === 'build' && draftChanged;
+  const guard = useDiscardGuard(unsaved);
   const back = () =>
-    go(view.kind === 'build' && view.workflow ? { kind: 'open', id: view.workflow.id } : { kind: 'list' });
+    guard.leave(() =>
+      go(view.kind === 'build' && view.workflow ? { kind: 'open', id: view.workflow.id } : { kind: 'list' }),
+    );
 
   return (
     <BaseSheet
@@ -368,7 +374,8 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
       title={title}
       note={note}
       tone={tone}
-      onClose={onClose}
+      holdsDraft={unsaved}
+      onClose={() => guard.leave(onClose)}
       onBack={kind === 'list' ? undefined : back}
       footer={footer || undefined}
     >
@@ -378,6 +385,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
             workflows={workflows}
             front={front}
             initial={view.workflow}
+            onDirty={setDraftChanged}
             onDelete={view.workflow ? () => setDeleting(view.workflow) : undefined}
             onSave={async (draft) => {
               await owner.save(draft);
@@ -498,6 +506,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
             });
         }}
       />
+      {guard.sheet}
     </BaseSheet>
   );
 }

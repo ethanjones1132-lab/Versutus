@@ -27,6 +27,10 @@ jest.mock('@/components/ui', () => {
   const Native = jest.requireActual<typeof import('react-native')>('react-native');
   const text = (value: unknown) => React.createElement(Native.Text, null, value as ReactNode);
   return {
+    ConfirmSheet: ({ visible, title, onConfirm, onCancel }: { visible: boolean; title: string; onConfirm: () => void; onCancel: () => void }) =>
+      visible ? React.createElement(Native.View, null, text(title),
+        React.createElement(Native.Pressable, { accessibilityLabel: 'Discard changes', onPress: onConfirm }),
+        React.createElement(Native.Pressable, { accessibilityLabel: 'Keep editing', onPress: onCancel })) : null,
     Text: ({ children }: { children: ReactNode }) => text(children),
     Button: ({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) =>
       React.createElement(Native.Pressable, { accessibilityLabel: label, onPress, disabled }, text(label)),
@@ -285,5 +289,41 @@ describe('Files in the Workbench', () => {
     expect(allText(renderer)).toContain('That file is no longer there.');
     expect((await readRecentFiles('gw-a')).map((row) => row.name)).not.toContain('gone.md');
     act(() => renderer.unmount());
+  });
+});
+
+describe('leaving the editor', () => {
+  it('asks before Back or closing drops a change, and Back returns to the list first', async () => {
+    const gate = fakeGate();
+    const handle: { current: import('@/components/terminal/files-pane').FilesPaneHandle | null } = { current: null };
+    const close = jest.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(createElement(FilesPane, { gatewayFetch: gate.fetchGate, connected: true, ref: handle }));
+      await flush();
+    });
+    await act(async () => { await flush(); });
+    const tap = async (label: string) => { await act(async () => { press(renderer, label); await flush(); }); };
+    const type = async (text: string) => {
+      await act(async () => { renderer.root.findAll((n) => n.props.testID === 'Edit notes.md')[0].props.onChangeText(text); });
+    };
+
+    await tap('notes.md');
+    await act(async () => { handle.current!.back(close); });
+    expect(close).not.toHaveBeenCalled();
+    expect(allText(renderer)).toContain('src');
+
+    await tap('notes.md');
+    await tap('Edit');
+    await type('changed');
+    for (const leave of [() => press(renderer, 'Back'), () => handle.current!.back(close), () => handle.current!.close(close)]) {
+      await act(async () => { leave(); });
+      expect(allText(renderer)).toContain('Discard changes?');
+      await tap('Keep editing');
+    }
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => { handle.current!.close(close); });
+    await tap('Discard changes');
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View, ScrollView } from 'react-native';
 import { Icon, Text, TextField } from '@/components/ui';
 import type { IconName } from '@/components/ui/Icon';
@@ -19,6 +19,8 @@ export type WorkflowBuilderProps = {
   /** The default Bot, named on steps that do not pin one. */
   front?: PublicBot;
   onSave: (workflow: Workflow) => void | Promise<unknown>;
+  /** Told whether anything differs from what the editor opened with. */
+  onDirty?: (dirty: boolean) => void;
   /** Offered for a saved workflow. */
   onDelete?: () => void;
 };
@@ -29,7 +31,7 @@ const icon = (ios: IconName['ios'], android: string): IconName => ({ ios, androi
  * The step editor. A view rather than a sheet: WorkflowList owns the sheet and
  * the navigation between the list, this editor and a run's details.
  */
-export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onDelete }: WorkflowBuilderProps) {
+export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onDelete, onDirty }: WorkflowBuilderProps) {
   const [id] = useState(() => initial?.id ?? createMessageId('workflow'));
   const [name, rename] = useState(initial?.name ?? '');
   const [steps, setSteps] = useState<WorkflowStep[]>(() =>
@@ -43,6 +45,10 @@ export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onDel
   const [picking, pick] = useState<string>();
   const first = bots.find((b) => b.id === (steps[0]?.botId ?? front?.id));
   const { tone } = useBotCrest(first?.id ?? front?.id ?? '', first?.displayName ?? front?.displayName);
+
+  const fields = JSON.stringify([name, steps.map((step) => [step.prompt, step.botId ?? null])]);
+  const [opened] = useState(fields);
+  useEffect(() => onDirty?.(fields !== opened), [fields, opened, onDirty]);
 
   const trimmed = name.trim();
   const taken = workflows.some((w) => w.id !== id && w.name.trim().toLowerCase() === trimmed.toLowerCase());

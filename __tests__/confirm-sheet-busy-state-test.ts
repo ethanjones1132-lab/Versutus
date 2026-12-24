@@ -45,7 +45,7 @@ describe('confirm sheet busy state', () => {
 
   test('the Cancel Button stays byte-identical', () => {
     const src = readConfirmSheet();
-    expect(src).toContain('<Button label="Cancel" variant="ghost" onPress={onCancel} />');
+    expect(src).toContain('<Button label={cancelLabel} variant="ghost" style={styles.action} onPress={onCancel} />');
   });
 
   test('the confirm Button keeps its variant and haptics wiring', () => {
