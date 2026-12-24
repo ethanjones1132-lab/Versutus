@@ -109,6 +109,16 @@ export const updateToolButtons = (id: string, change: (buttons: ToolButton[]) =>
       return false;
     }
   });
+/** Button settings only: what each one last did stays with the old key. */
+export const carryToolButtons = (from: string, to: string) =>
+  serial(async () => {
+    if ((await storage.getItem(key(to))) !== null) return;
+    const { buttons, future } = await load(from);
+    const rows = [...buttons, ...(future as { last?: unknown }[])].map((row) => ({ ...row, last: undefined }));
+    if (!rows.length) return;
+    await storage.setItem(key(to), JSON.stringify(rows));
+    publish(to, { ready: true, unreadable: false, buttons: (await load(to)).buttons });
+  });
 export const clearToolButtonsForGateway = (id: string) =>
   serial(async () => {
     await storage.removeItem(key(id));

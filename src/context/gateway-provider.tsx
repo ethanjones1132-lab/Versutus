@@ -25,6 +25,7 @@ import {
   clearRecentBotShortcutsForGateway,
   createBotShortcutRecorder,
 } from '@/lib/gateway/shortcut-donation';
+import { carryDefinitions } from '@/lib/tools/carry-definitions';
 import { clearToolButtonsForGateway } from '@/lib/tools/button-store';
 import { clearBotHomeForGateway } from '@/lib/gateway/bot-home-store';
 import { applyRecentBotShortcutsNative } from '@/lib/gateway/shortcut-donation-native';
@@ -4080,7 +4081,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               void requestGatewayAccess({
                 baseUrl: gateway.url,
                 identity: identityForClient,
-              }).then((result) => {
+              }).then(async (result) => {
                 if (!isCurrent()) return;
                 if (result.status === 'pending-approval') {
                   setPairingDetails({
@@ -4092,7 +4093,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
                   applyConnectionPhase('pairing');
                 } else if (result.status === 'granted' && result.token) {
                   const repaired = { ...gateway, token: result.token };
+                  await carryDefinitions(gateway, repaired);
                   void persistGateway(repaired);
+                  if (!isCurrent()) return;
                   setPairingDetails(null);
                   setPairingRecovery(null);
                   void connectGatewayRef.current(repaired);
@@ -7367,6 +7370,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           address: probeResult.url,
         };
       }
+      /** The key came from the Gate's pairing, not from the keyboard. */
+      let paired = false;
       // Pairing is only for a phone with no key: a typed key goes straight to
       // the connect, and no anonymous identity read may run ahead of it.
       const wantsPairing = !(token ?? '').trim();
@@ -7412,7 +7417,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           applyConnectionPhase('pairing');
           return { kind: 'pending-approval' };
         }
-        if (access.status === 'granted') token = access.token;
+        if (access.status === 'granted') {
+          token = access.token;
+          paired = true;
+        }
       }
       const gateway = await resolveGatewayForUrl(
         probeResult.url,
@@ -7429,6 +7437,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         autoRetryTimerRef.current = null;
         setAutoRetry(null);
       }
+      if (paired) await carryDefinitions(gateways.find((item) => item.id === gateway.id), gateway);
       await connectGateway(gateway);
       const tlsChange = tlsFingerprintChangeRef.current;
       if (tlsChange) return { kind: 'tls-fingerprint-change', gatewayName: tlsChange.gateway.name };
@@ -7521,6 +7530,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
         if (result.status === 'granted' && result.token) {
           const repaired = { ...pairingRecovery.gateway, token: result.token };
+          await carryDefinitions(pairingRecovery.gateway, repaired);
           await persistGateway(repaired);
           if (cancelled) return;
           void forgetPendingPairing();
@@ -9546,6 +9556,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     });
     if (result.status === 'granted' && result.token) {
       const repaired = { ...recovery.gateway, token: result.token };
+      await carryDefinitions(recovery.gateway, repaired);
       await persistGateway(repaired);
       void forgetPendingPairing();
       setPairingDetails(null);
