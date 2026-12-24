@@ -32,6 +32,7 @@ jest.mock('react-native/Libraries/Lists/FlatList', () => {
   return { __esModule: true, default: List };
 });
 jest.mock('@/components/chat/reply/reply-figure', () => ({ BotFigureAt: 'BotFigureAt' }));
+jest.mock('@/components/chat/bot-chats-sheet', () => ({ BotChatsSheet: 'BotChatsSheet' }));
 
 import { createElement, type ElementType, type ReactNode } from 'react';
 

@@ -3,6 +3,7 @@
 
 jest.mock('@/components/chat/reply/reply-view', () => ({ ReplyView: 'ReplyView' }));
 jest.mock('@/components/chat/reply/reply-figure', () => ({ BotFigureAt: 'BotFigureAt' }));
+jest.mock('@/components/chat/bot-chats-sheet', () => ({ BotChatsSheet: 'BotChatsSheet' }));
 
 import { createElement, type ElementType, type ReactNode } from 'react';
 
