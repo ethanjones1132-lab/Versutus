@@ -38,6 +38,22 @@ async function listen(id: string, text: string, voice: ReplyVoice | undefined) {
   if (!(await speakReply(text, voice ?? {}))) listening = undefined;
 }
 
+/** Whether this device can read aloud, and whether it is reading this reply. */
+export function useListen(id: string, text: string, voice?: ReplyVoice) {
+  const [canSpeak, setCanSpeak] = useState(false);
+  const reading = useSyncExternalStore(subscribe, () => listening === id && isSpeaking(), () => false);
+  useEffect(() => {
+    let live = true;
+    void speechAvailable().then((available) => {
+      if (live) setCanSpeak(available);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return { canSpeak, reading, toggle: () => void (reading ? stopSpeech() : listen(id, text, voice)) };
+}
+
 const ICONS = {
   copy: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' },
   copied: { ios: 'checkmark', android: 'check', web: 'check' },
@@ -70,18 +86,8 @@ function Keys({ id, text, voice, callActive, onAskAgain }: {
   onAskAgain?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const [canSpeak, setCanSpeak] = useState(false);
-  const reading = useSyncExternalStore(subscribe, () => listening === id && isSpeaking(), () => false);
+  const { canSpeak, reading, toggle } = useListen(id, text, voice);
 
-  useEffect(() => {
-    let live = true;
-    void speechAvailable().then((available) => {
-      if (live) setCanSpeak(available);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
   useEffect(() => {
     if (!copied) return undefined;
     const timer = setTimeout(() => setCopied(false), 1600);
@@ -105,7 +111,7 @@ function Keys({ id, text, voice, callActive, onAskAgain }: {
         <Key
           label={reading ? 'Stop reading' : 'Listen'}
           icon={reading ? ICONS.stop : ICONS.listen}
-          onPress={() => void (reading ? stopSpeech() : listen(id, text, voice))}
+          onPress={toggle}
         />
       ) : null}
       {onAskAgain ? <Key label="Ask again" icon={ICONS.again} onPress={onAskAgain} /> : null}

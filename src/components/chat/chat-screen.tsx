@@ -498,6 +498,10 @@ export function ChatScreen() {
     resumeThreadSession,
     pendingRunApproval,
     resolveRunApproval,
+    waitingMessage,
+    lineUpMessage,
+    sendWaitingNow,
+    removeWaitingMessage,
     pendingQuestions = NO_PENDING_QUESTIONS,
     refreshPendingQuestions = noQuestionRefresh,
     answerQuestion = noQuestionAnswer,
@@ -2283,6 +2287,41 @@ export function ChatScreen() {
     [anchorSent, sendChatInput, skillsState.skills],
   );
 
+  // Words written while a reply runs wait behind it. They leave the field only
+  // once they are kept somewhere.
+  const handleLineUp = useCallback(() => {
+    const words = draft.trim();
+    if (!words || !lineUpMessage) return;
+    if (attachments.length > 0) {
+      setAttachNotice('Photos wait until the reply ends');
+      return;
+    }
+    if (!lineUpMessage(words)) {
+      setAttachNotice(words.startsWith('/') ? 'Commands wait until the reply ends' : 'That could not wait. Your words are still here.');
+      return;
+    }
+    setAttachNotice(undefined);
+    setDraft('');
+  }, [attachments.length, draft, lineUpMessage]);
+  const waitingId = waitingMessage?.id;
+  const handleSendWaiting = useCallback(() => {
+    if (!waitingId) return;
+    pinnedRef.current = true;
+    anchorSent();
+    void sendWaitingNow(waitingId);
+  }, [anchorSent, sendWaitingNow, waitingId]);
+  const handleRemoveWaiting = useCallback(() => {
+    if (!waitingId) return;
+    const words = removeWaitingMessage(waitingId);
+    if (words && !draft.trim()) setDraft(words);
+  }, [draft, removeWaitingMessage, setDraft, waitingId]);
+  // One that goes by itself rises like any send, unless you are reading back.
+  const waitedRef = useRef(waitingId);
+  useEffect(() => {
+    if (waitedRef.current && !waitingId && pinnedRef.current) anchorSent();
+    waitedRef.current = waitingId;
+  }, [anchorSent, waitingId]);
+
   // "Send again" / "Retry" IS a send, and a send that arrives while a turn is
   // live is dropped by the provider's own `isSending` guard — the chip rendered,
   // the tap did nothing at all, and the operator was left with a button that
@@ -2913,6 +2952,21 @@ export function ChatScreen() {
   // `renderItem` a new object only for the bubble it changed. The ref mirrors
   // the last folded list for that carry, the same way `messagesRef` mirrors the
   // messages (the memo itself stays pure).
+  // What the header says in place of the model.
+  const asksYou =
+    Boolean(pendingRunApproval) ||
+    (Boolean(currentSessionId) &&
+      (Boolean(openQuestion) || pendingApprovals.some((approval) => approval.botId !== undefined && approval.botId === selectedBotId)));
+  const headerState = !threadSurface
+    ? undefined
+    : status !== 'connected'
+      ? 'Offline'
+      : asksYou
+        ? 'Waiting for you'
+        : isStreaming
+          ? 'Writing'
+          : undefined;
+
   const transcriptItemsRef = useRef<TranscriptItem[]>([]);
   const transcriptItems = useMemo<TranscriptItem[]>(
     () => stableTranscriptItems(transcriptMessages, formatDayDividerCached, transcriptItemsRef.current),
@@ -2941,6 +2995,15 @@ export function ChatScreen() {
     stopListening();
   }, [spendSurfaceKey, currentSessionId, resetRoom]);
 
+  // Each row on screen, so a held one can be lifted from where it sits.
+  const rowRefs = useRef(new Map<string, View>());
+  const [actionAnchor, setActionAnchor] = useState<number | undefined>();
+  const handleHold = useCallback((message: ChatMessage) => {
+    setActionAnchor(undefined);
+    rowRefs.current.get(message.id)?.measureInWindow?.((_x, y) => setActionAnchor(y));
+    setActionMessage(message);
+  }, []);
+
   // The Bot this chat is with, for its colour and name on what it draws.
   const chatBotName = botSurfaceId ? activeBotRow?.displayName ?? botSurfaceId : undefined;
   const renderMessage = useCallback(
@@ -2948,6 +3011,10 @@ export function ChatScreen() {
       return (
         <View
           testID={`row-${item.message.id}`}
+          ref={(node) => {
+            if (node) rowRefs.current.set(item.message.id, node);
+            else rowRefs.current.delete(item.message.id);
+          }}
           onLayout={(event) => measureRow(item.message.id, event.nativeEvent.layout.height)}>
           {item.showDivider && item.label ? <DayDivider label={item.label} /> : null}
           {isReplyMessage(item.message) ? (
@@ -2960,7 +3027,7 @@ export function ChatScreen() {
               asked={canResumeTurn ? item.asked : undefined}
               onAskAgain={handleAskAgain}
               onResume={canResumeTurn ? handleResumeMessage : undefined}
-              onLongPress={setActionMessage}
+              onLongPress={handleHold}
               voice={botVoice}
               callActive={handsfreeActive}
               sessionId={currentSessionId}
@@ -2975,14 +3042,20 @@ export function ChatScreen() {
               onRetry={retryCommand}
               onCancel={cancelCommand}
               onResume={canResumeTurn ? handleResumeMessage : undefined}
-              onLongPress={setActionMessage}
+              onLongPress={handleHold}
             />
           )}
         </View>
       );
     },
-    [botSurfaceId, botVoice, cancelCommand, canResumeTurn, chatBotName, currentSessionId, gatewayLabel, handleAskAgain, handleResumeMessage, handsfreeActive, measureRow, retryCommand, selectedBackendId],
+    [botSurfaceId, botVoice, cancelCommand, canResumeTurn, chatBotName, currentSessionId, gatewayLabel, handleAskAgain, handleHold, handleResumeMessage, handsfreeActive, measureRow, retryCommand, selectedBackendId],
   );
+
+  /** Your earlier words, where the held message is a reply. */
+  const heldAsked =
+    actionMessage?.role === 'assistant' && !actionMessage.command
+      ? transcriptItems.find((item) => item.message.id === actionMessage.id)?.asked
+      : undefined;
 
   if (!activeGateway) {
     // Several PCs and none chosen: nothing connects until one is picked.
@@ -3040,6 +3113,8 @@ export function ChatScreen() {
         botId={surface.kind === 'bot' ? surface.botId : undefined}
         onBotPress={surface.kind === 'bot' ? () => setBotPanelVisible(true) : undefined}
         botThinking={surface.kind === 'bot' && isStreaming}
+        stateLine={headerState}
+        onChatsPress={threadSurface ? handleHeaderSessionPress : undefined}
         titleHidden={surface.kind === 'opening'}
         crestHidden={travel !== undefined}
         spendNote={threadSurface && !spendRetry ? spendCopy : undefined}
@@ -3414,6 +3489,10 @@ export function ChatScreen() {
         draft={draft}
         onChangeText={setDraft}
         onSend={onOpening ? handleOpeningSend : handleSend}
+        onLineUp={threadSurface && typeof lineUpMessage === 'function' ? handleLineUp : undefined}
+        waiting={threadSurface ? waitingMessage?.text : undefined}
+        onSendWaiting={handleSendWaiting}
+        onRemoveWaiting={handleRemoveWaiting}
         onStop={stopStreaming}
         slashSuggestions={slashSuggestions}
         onSelectSlashSuggestion={setDraft}
@@ -3579,6 +3658,17 @@ export function ChatScreen() {
         visible={!!actionMessage}
         message={actionMessage}
         onClose={() => setActionMessage(null)}
+        anchorY={actionAnchor}
+        lit={composerTone.to}
+        voice={botVoice}
+        callActive={handsfreeActive}
+        onAskAgain={heldAsked && canResumeTurn ? () => handleAskAgain(heldAsked) : undefined}
+        onEdit={setDraft}
+        onSendAgain={
+          actionMessage?.role === 'user' && !actionMessage.command && canResumeTurn
+            ? () => handleAskAgain(actionMessage)
+            : undefined
+        }
         onRetry={retryCommand}
         onDelete={deleteLocalMessage}
         // A reply is several stored messages; removing it removes them all.

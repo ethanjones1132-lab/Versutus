@@ -80,6 +80,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { ChatOverflowSheet } from '@/components/chat/chat-overflow-sheet';
 import { BotDetailSheet } from '@/components/chat/bot-detail-sheet';
 import { MessageActionsSheet } from '@/components/chat/message-actions-sheet';
+import { Modal } from 'react-native';
 import { BaseSheet } from '@/components/ui';
 
 const overflowProps = {
@@ -139,7 +140,7 @@ describe('V-4 remaining chat sheet wrappers keep BaseSheet on close', () => {
         }),
       );
     });
-    const sheets = renderer.root.findAllByType(BaseSheet);
+    const sheets = renderer.root.findAllByType(Modal);
     expect(sheets.length).toBeGreaterThan(0);
     expect(sheets.some((node) => node.props.visible === false)).toBe(true);
     renderer.unmount();

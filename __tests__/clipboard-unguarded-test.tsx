@@ -121,6 +121,7 @@ import { CommandHistorySection } from '@/components/chat/command-history-section
 import { CodeBlock } from '@/components/chat/markdown/code-block';
 import { MessageActionsSheet } from '@/components/chat/message-actions-sheet';
 import { Button, ListRow } from '@/components/ui';
+import { SheetKey } from '@/components/ui/SheetKey';
 
 const BUTTON = Button as unknown as ElementType;
 const LIST_ROW = ListRow as unknown as ElementType;
@@ -214,7 +215,7 @@ describe('CLIP-1 clipboard writes', () => {
           }),
         );
       });
-      const copyText = renderer.root.findAllByType(LIST_ROW).find((node) => node.props.title === 'Copy text');
+      const copyText = renderer.root.findAllByType(SheetKey).find((node) => node.props.label === 'Copy');
       expect(copyText).toBeDefined();
       await act(async () => {
         copyText?.props.onPress();

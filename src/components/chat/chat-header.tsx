@@ -3,7 +3,7 @@ import { Animated, StyleSheet, View } from 'react-native';
 
 import { BotAvatar, GroupAvatar } from '@/components/chat/bot-avatar';
 import { Icon, PressableScale, Text } from '@/components/ui';
-import { Radius, Spacing } from '@/constants/tokens';
+import { FontFamily, Radius, Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
 import { chatHeaderSubtitle, chatHeaderTitle } from '@/lib/motion/chat-header-layout';
 import { handsfreeCallClock } from '@/lib/voice/handsfree-call-copy';
@@ -39,6 +39,10 @@ export type ChatHeaderProps = {
   botId?: string;
   /** Opens the Bot's own panel (voice, skills, tools, routines) from its name. */
   onBotPress?: () => void;
+  /** What is happening ("Writing"), shown in place of the model. */
+  stateLine?: string;
+  /** Opens this Bot's chats. */
+  onChatsPress?: () => void;
   /** The Bot is working on a reply: its figure looks up and away, lit round. */
   botThinking?: boolean;
   /**
@@ -91,6 +95,8 @@ function ChatHeaderImpl({
   crestHidden = false,
   spendNote,
   botThinking = false,
+  stateLine,
+  onChatsPress,
   onCallPress,
   callMode = 'start',
   callLabel,
@@ -100,7 +106,8 @@ function ChatHeaderImpl({
   const tokens = useTokens();
   const title = chatHeaderTitle({ gatewayName, backendLabel, groupName });
   const showModel = Boolean(modelLabel && onModelPress);
-  const subtitle = chatHeaderSubtitle({
+  // What is happening takes the model's line while it happens.
+  const subtitle = stateLine ?? chatHeaderSubtitle({
     gatewayName,
     modelLabel,
     modelPress: showModel,
@@ -168,7 +175,7 @@ function ChatHeaderImpl({
   const crest = groupName && groupMemberIds?.length ? (
     <GroupAvatar memberIds={groupMemberIds} size={30} />
   ) : botId ? (
-    <BotAvatar botId={botId} name={backendLabel} size={30} mood={botThinking ? 'thinking' : 'idle'} />
+    <BotAvatar botId={botId} name={backendLabel} size={38} mood={botThinking ? 'thinking' : 'idle'} />
   ) : null;
 
   const titles = titleHidden ? (
@@ -213,15 +220,8 @@ function ChatHeaderImpl({
             <Text variant="caption" color="secondary" numberOfLines={1} style={styles.subtitle}>
               {subtitle}
             </Text>
-            {showModel ? (
-              <Icon
-                name={{ ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }}
-                size={12}
-                color={tokens.textTertiary}
-              />
-            ) : null}
           </PressableScale>
-          {spendNote ? (
+          {spendNote && !stateLine ? (
             <>
               <View style={[styles.spendDot, { backgroundColor: tokens.textTertiary }]} />
               <Text variant="caption" color="tertiary" numberOfLines={1} style={styles.spend}>
@@ -247,6 +247,17 @@ function ChatHeaderImpl({
         size={20}
         color="textPrimary"
       />
+    </PressableScale>
+  ) : null;
+
+  const chats = onChatsPress ? (
+    <PressableScale
+      onPress={onChatsPress}
+      hitSlop={10}
+      accessibilityRole="button"
+      accessibilityLabel="Chats"
+      style={styles.control}>
+      <Icon name={{ ios: 'bubble.left.and.bubble.right', android: 'forum', web: 'forum' }} size={20} color="textPrimary" />
     </PressableScale>
   ) : null;
 
@@ -290,6 +301,7 @@ function ChatHeaderImpl({
       {leading}
       {titles}
       {callControl}
+      {chats}
       {overflow}
     </View>
   );
@@ -399,7 +411,9 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   name: {
-    fontSize: 17,
-    lineHeight: 22,
+    fontFamily: FontFamily.serif,
+    fontWeight: '400',
+    fontSize: 25,
+    lineHeight: 29,
   },
 });
