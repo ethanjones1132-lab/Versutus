@@ -227,3 +227,33 @@ test('an answered round leads with Sum it up until the question or picks change,
   expect(findAll(TEXT_FIELD)[0].props.value).toBe('Compare notes.');
   expect(actions()).toEqual([]);
 });
+
+test('a Council closed just after Ask and reopened still shows the same live round', async () => {
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => { open = resolve; });
+  mockFetch.mockImplementation((async (path: string, init?: RequestInit) => {
+    if (path === '/v1/sessions') await gate;
+    const bot = init?.body && JSON.parse(String(init.body)).bot;
+    if (path.startsWith('/v1/turns/')) return { ok: false, status: 404 };
+    return { ok: true, json: async () => ({ id: 's-' + bot, turnId: path.split('/').pop(), status: 'running' }) };
+  }) as unknown as Parameters<typeof mockFetch.mockImplementation>[0]);
+  await readyToCompare();
+  await press('Ask 3 Bots');
+  await act(async () => renderer.unmount());
+  await mount();
+  await flush(2500);
+  expect(said().filter((s) => s === 'Thinking…')).toHaveLength(3);
+  expect(said()).not.toContain('The Gate could not find this answer.');
+  await act(async () => { open(); });
+  await flush();
+  expect(said()).not.toContain('The Gate could not find this answer.');
+});
+
+test('one failed save does not block the saves that follow', async () => {
+  await readyToCompare();
+  jest.mocked(jest.requireMock('@/lib/storage/key-value').keyValueStorage.setItem).mockRejectedValueOnce(new Error('disk full'));
+  await press('Ask 3 Bots');
+  expect(said()).toContain('disk full');
+  await press('Ask 3 Bots');
+  expect(said().filter((s) => s === 'Thinking…')).toHaveLength(3);
+});

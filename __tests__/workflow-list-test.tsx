@@ -411,3 +411,25 @@ test('a turn with no conversation says so while connected, and the list names no
   expect(words(view)).not.toContain('Default Bot:');
   await act(async () => view.unmount());
 });
+
+test('a run being stopped says so and keeps Stop', async () => {
+  const run = {
+    runId: 'r1', workflowId: 'w1', name: 'Ship a change', steps: workflows[0].steps, at: 0, at_: 0,
+    status: 'stopping', turns: [{ turnId: 't', createdAt: 1 }],
+  };
+  const { owner } = setup(makeOwner({ runs: [run] }));
+  let view = await render({ runId: 'r1' });
+  expect(words(view)).toContain('Stopping…');
+  expect(words(view)).not.toContain('Stopped');
+  const stop = () => view.root.findAll((node) => node.props.label === 'Stop')[0];
+  expect(stop().props.disabled).toBeFalsy();
+  await act(async () => { stop().props.onPress(); });
+  expect(owner.stop).toHaveBeenCalledWith('r1');
+  act(() => view.unmount());
+
+  setup(makeOwner({ runs: [{ ...run, error: 'Couldn’t stop it. Try again.' }] }));
+  view = await render({ runId: 'r1' });
+  expect(words(view)).toContain('Couldn’t stop it. Try again.');
+  expect(view.root.findAll((node) => node.props.label === 'Stop').length).toBeGreaterThan(0);
+  act(() => view.unmount());
+});

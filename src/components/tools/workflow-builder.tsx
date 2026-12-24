@@ -117,7 +117,7 @@ export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onDel
       />
       {!!issue && <Text color="statusDisconnected">{issue}</Text>}
       <Text variant="caption" color="secondary" style={styles.help}>
-        Each Bot gets the answer from the step before it. Use {'{{input}}'} to ask for text before it starts.
+        Each Bot gets the answer from the step before it. Use {'{{input}}'} to ask for text before it starts. A Bot that asks a question in its answer passes it on.
       </Text>
       <StepSpine
         steps={steps.map((step, index) => {

@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { EmptyState, ErrorCard, Icon, PressableScale, Skeleton, Text, TextField, Button } from '@/components/ui';
@@ -8,7 +8,7 @@ import { SheetFooter } from '@/components/ui/SheetFooter';
 import { FontFamily, Palette } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
-import { canAskBots } from '@/lib/gateway/ask-bot';
+import { canAskBots, type GateFetch } from '@/lib/gateway/ask-bot';
 import { COUNCIL_OFFLINE_COPY, councilPromptIssue, councilRoomLedger, sweepPendingRooms } from '@/lib/gateway/council';
 import { createCouncil, isPending, type CouncilAsk, type CouncilRound } from '@/lib/gateway/council-round';
 import { useStageHold } from '@/lib/stage/use-stage-hold';
@@ -32,7 +32,39 @@ export const COUNCIL_NOTE = 'One question, every Bot’s answer side by side';
 
 /** The picks the person made, per Gate, for as long as the app is open. */
 const madePicks = new Map<string, string[]>();
-export const forgetCouncilPicks = () => madePicks.clear();
+
+/**
+ * One Council per Gate and device, outside the panel: closed just after Ask and
+ * opened again, it is the same round with the same requests still on their way.
+ */
+function keptCouncil(scope: string) {
+  let kept = councils.get(scope);
+  if (!kept) {
+    const listeners = new Set<(round: CouncilRound) => void>();
+    const gate: { fetch: GateFetch; freshSessions?: boolean } = { fetch: () => Promise.reject(new Error('Gateway not connected')) };
+    const council = createCouncil({
+      scope, storage,
+      fetch: (path, init) => gate.fetch(path, init),
+      get freshSessions() { return gate.freshSessions; },
+      changed: round => listeners.forEach(listener => listener(round)),
+    });
+    councils.set(scope, kept = {
+      council, listeners,
+      link: (fetch, freshSessions) => Object.assign(gate, { fetch, freshSessions }),
+    });
+  }
+  return kept;
+}
+const councils = new Map<string, {
+  council: ReturnType<typeof createCouncil>;
+  /** The mounted panel's way to the Gate, for this and later requests. */
+  link: (fetch: GateFetch, freshSessions?: boolean) => void;
+  listeners: Set<(round: CouncilRound) => void>;
+}>();
+export const forgetCouncilPicks = () => {
+  madePicks.clear();
+  councils.clear();
+};
 
 export function CouncilPanel(props: Props) {
   const scope = useDeviceScope();
@@ -52,9 +84,15 @@ function Panel({ scope, onClose, framed }: Props & { scope?: string }) {
   const [notice, tell] = useState('');
   const [copied, mark] = useState('');
   const freshSessions = activeManifest?.capabilities?.freshSessions;
-  const council = useMemo(() => createCouncil({
-    scope: scope ?? '', storage, fetch: gatewayFetch, freshSessions, changed: setRound,
-  }), [scope, gatewayFetch, freshSessions]);
+  const { council, link, listeners } = useMemo(() => keptCouncil(scope ?? ''), [scope]);
+  // Before the effects below, so a check never goes out on a closed panel's link.
+  useLayoutEffect(() => {
+    link(gatewayFetch, freshSessions);
+  }, [link, gatewayFetch, freshSessions]);
+  useEffect(() => {
+    listeners.add(setRound);
+    return () => { listeners.delete(setRound); };
+  }, [listeners]);
   const slots = round ? [...round.asks, ...(round.summary ? [round.summary] : [])] : [];
   const pending = slots.some(isPending);
   const supported = canAskBots(activeManifest);

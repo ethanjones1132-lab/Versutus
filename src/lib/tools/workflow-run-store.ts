@@ -5,10 +5,10 @@ import {
   workflowsStorageKey,
   type Workflow,
 } from '@/lib/gateway/workflows';
-import type { WorkflowRun } from './workflow-runner';
+import { inProgress, type WorkflowRun } from './workflow-runner';
 
 const key = (scope: string) => 'versutus:workflow-runs:' + scope;
-const states = ['running', 'waiting', 'paused', 'done', 'failed', 'stopped', 'unknown'];
+const states = ['running', 'waiting', 'paused', 'stopping', 'done', 'failed', 'stopped', 'unknown'];
 
 export async function loadRuns(scope: string): Promise<WorkflowRun[]> {
   const raw = await workflowStorage.getItem(key(scope));
@@ -40,8 +40,37 @@ export async function loadRuns(scope: string): Promise<WorkflowRun[]> {
   return parsed;
 }
 
+// Android cannot read back a row much over a megabyte or two.
+const MAX_BYTES = 1024 * 1024;
+const WHOLE_RUNS = 5;
+const OLD_ANSWER_CHARS = 2000;
+
+/** Runs are newest first. A run in progress is never cut or dropped. */
+function fitting(runs: WorkflowRun[]) {
+  let finished = 0;
+  const kept = runs.map((run) => {
+    if (inProgress(run) || ++finished <= WHOLE_RUNS) return run;
+    return {
+      ...run,
+      turns: run.turns.map((turn) =>
+        turn.text && turn.text.length > OLD_ANSWER_CHARS + 1
+          ? { ...turn, text: turn.text.slice(0, OLD_ANSWER_CHARS) + '…' }
+          : turn,
+      ),
+    };
+  });
+  const bytes = (run: WorkflowRun) => new TextEncoder().encode(JSON.stringify(run)).length + 1;
+  let size = kept.reduce((total, run) => total + bytes(run), 1);
+  for (let i = kept.length - 1; i >= 0 && size > MAX_BYTES; i--) {
+    if (inProgress(kept[i])) continue;
+    size -= bytes(kept[i]);
+    kept.splice(i, 1);
+  }
+  return kept;
+}
+
 export function saveRuns(scope: string, runs: WorkflowRun[]) {
-  return workflowStorage.setItem(key(scope), JSON.stringify(runs));
+  return workflowStorage.setItem(key(scope), JSON.stringify(fitting(runs)));
 }
 
 // The first credential to open the old profile claims its unscoped definitions.

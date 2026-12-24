@@ -66,6 +66,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
     const turn = run.turns[run.at];
     return (
       inProgress(run) &&
+      run.status !== 'stopping' &&
       !!turn &&
       (needsInput(gateway, turn) || gateway.pendingApprovals.some((a) => a.runId === run.runId))
     );
@@ -73,6 +74,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
 
   function runCopy(run: WorkflowRun): string {
     if (inProgress(run)) {
+      if (run.status === 'stopping') return run.error || 'Stopping…';
       if (waitingOnYou(run)) return 'Waiting on you';
       if (run.status === 'paused') return `Paused after step ${run.at + 1}`;
       if (run.status === 'waiting') return 'Waiting for the Gate';
@@ -252,7 +254,9 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
     const failed = run.status === 'failed' || run.status === 'unknown';
     // The error is said under its step; the status line does not say it twice.
     const copy = runCopy(run);
-    const status = run.error && copy === run.error ? (run.status === 'stopped' ? 'Stopped' : 'Failed') : copy;
+    const status = run.error && copy === run.error
+      ? (run.status === 'stopped' ? 'Stopped' : run.status === 'stopping' ? 'Stopping…' : 'Failed')
+      : copy;
     const steps: SpineStep[] = run.steps.map((step, index) => {
       const turn = run.turns[index];
       const bot = botFor(step.botId);
@@ -319,7 +323,9 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
           ? { label: 'Continue', press: () => void act(() => owner.resume(run.runId)) }
           : {
               label:
-                run.status === 'waiting'
+                run.status === 'stopping'
+                  ? 'Stopping…'
+                  : run.status === 'waiting'
                   ? 'Waiting for the Gate'
                   : `${botFor(run.steps[run.at]?.botId).name} is working`,
             };

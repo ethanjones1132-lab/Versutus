@@ -174,6 +174,8 @@ function useToolState() {
           const state =
             run.status === 'stopped'
               ? 'failed'
+              : run.status === 'stopping'
+                ? 'running'
               : run.status === 'running' || run.status === 'waiting'
                 ? waiting
                   ? 'waiting'

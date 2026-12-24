@@ -16,7 +16,7 @@ export type WorkflowRun = {
   steps: WorkflowStep[];
   input?: string;
   at: number;
-  status: 'running' | 'waiting' | 'paused' | 'done' | 'failed' | 'stopped' | 'unknown';
+  status: 'running' | 'waiting' | 'paused' | 'stopping' | 'done' | 'failed' | 'stopped' | 'unknown';
   turns: StepTurn[];
   stepEndedAt?: number;
   error?: string;
@@ -40,8 +40,9 @@ type Dependencies = {
   completed?: (run: WorkflowRun) => Promise<void>;
 };
 
-export const inProgress = (run: WorkflowRun) => ['running', 'waiting', 'paused'].includes(run.status);
+export const inProgress = (run: WorkflowRun) => ['running', 'waiting', 'paused', 'stopping'].includes(run.status);
 const hour = 3600000;
+const COULD_NOT_STOP = 'Couldn’t stop it. Try again.';
 
 export function createWorkflowRunner(deps: Dependencies) {
   const now = deps.now ?? Date.now;
@@ -49,6 +50,9 @@ export function createWorkflowRunner(deps: Dependencies) {
   const foreground = deps.foreground ?? (() => true);
   const listeners = new Set<() => void>();
   const checking = new Set<string>();
+  /** Turns whose request has not come back, and runs whose cancel has not. */
+  const sending = new Set<string>();
+  const settling = new Set<string>();
   let runs = deps.initial;
   let tail = Promise.resolve();
   const get = (id: string) => runs.find((r) => r.runId === id);
@@ -58,35 +62,71 @@ export function createWorkflowRunner(deps: Dependencies) {
     // Keep active work and a bounded history of recent completed runs.
     runs = runs.filter((r, i) => i < 40 || inProgress(r));
     const snapshot = runs;
-    tail = tail.then(async () => {
+    const saved = tail.then(async () => {
       await deps.persist(snapshot);
       listeners.forEach((notify) => notify());
     });
-    return tail;
+    // The next save still runs; this one's failure is its own caller's.
+    tail = saved.catch(() => undefined);
+    return saved;
   }
   function end(run: WorkflowRun, status: WorkflowRun['status'], error: string) {
     return save({ ...run, status, error, stepEndedAt: now() });
+  }
+  /** Stopped, but only once the Bot's turn is known not to be running. */
+  async function settle(run: WorkflowRun, answer: AskResult) {
+    const turn = run.turns[run.at];
+    const text = answer.state === 'answered' && answer.text?.trim() ? answer.text : turn.text;
+    await end(
+      { ...run, turns: [...run.turns.slice(0, run.at), { ...turn, prepared: false, sessionId: answer.sessionId ?? turn.sessionId, text }] },
+      'stopped',
+      `Stopped at step ${run.at + 1}.`,
+    );
+  }
+  async function cancelTurn(run: WorkflowRun) {
+    const { runId } = run;
+    const { turnId } = run.turns[run.at];
+    if (settling.has(runId)) return;
+    settling.add(runId);
+    try {
+      try {
+        await deps.cancel(turnId);
+      } catch {
+        if (get(runId) === run) await save({ ...run, error: COULD_NOT_STOP });
+        return;
+      }
+      // The Gate answers a cancel it could not apply the same way, so ask.
+      const answer = await deps.read(turnId).catch(() => null);
+      if (!answer || get(runId) !== run) return;
+      if (answer.state === 'running') await save({ ...run, error: COULD_NOT_STOP });
+      else await settle(run, answer);
+    } finally {
+      settling.delete(runId);
+    }
   }
   async function send(run: WorkflowRun) {
     const { runId, at, steps, turns } = run;
     const step = steps[at];
     const turn = turns[at];
     if (!online() || !foreground() || get(runId) !== run) return;
+    // Stop pressed while the request was on its way is finished here.
+    const stoppedMeanwhile = async () => {
+      const current = get(runId);
+      if (current?.status === 'stopping' && current.turns[current.at].turnId === turn.turnId) await cancelTurn(current);
+    };
     try {
+      sending.add(turn.turnId);
       const result = await deps.send({
         botId: step.botId!,
         title: run.name + ' · Step ' + (at + 1),
         turnId: turn.turnId,
         text: stepMessage(step, run.input, turns[at - 1]?.text),
-      });
-      if (get(runId) !== run) {
-        if (get(runId)?.status === 'stopped') await deps.cancel(turn.turnId);
-        return;
-      }
+      }).finally(() => sending.delete(turn.turnId));
+      if (get(runId) !== run) return await stoppedMeanwhile();
       const accepted = { ...turn, prepared: false, sessionId: result.sessionId };
       await save({ ...run, status: 'running', turns: [...turns.slice(0, at), accepted] });
     } catch (e) {
-      if (get(runId) !== run) return;
+      if (get(runId) !== run) return await stoppedMeanwhile();
       if (e instanceof AskUnconfirmed || !online()) {
         await save({
           ...run,
@@ -155,8 +195,15 @@ export function createWorkflowRunner(deps: Dependencies) {
     checking.add(runId);
     try {
       const turn = turns[at];
+      // Being stopped: only look. Nothing is sent and nothing follows.
+      if (run.status === 'stopping' && (sending.has(turn.turnId) || settling.has(runId))) return;
       const answer = await deps.read(turn.turnId).catch(() => null);
       if (get(runId) !== run || !online() || !foreground()) return;
+      if (run.status === 'stopping') {
+        if (answer && answer.state !== 'running') await settle(run, answer);
+        else if (answer && !run.error) await save({ ...run, error: COULD_NOT_STOP });
+        return;
+      }
       if (!answer) {
         if (run.status !== 'waiting') await save({ ...run, status: 'waiting' });
         return;
@@ -230,8 +277,11 @@ export function createWorkflowRunner(deps: Dependencies) {
   async function stop(id: string) {
     const run = get(id);
     if (!run || !inProgress(run)) return;
-    await end(run, 'stopped', `Stopped at step ${run.at + 1}.`);
-    if (run.status !== 'paused') await deps.cancel(run.turns[run.at].turnId);
+    // A paused run has no turn going.
+    if (run.status === 'paused') return end(run, 'stopped', `Stopped at step ${run.at + 1}.`);
+    const stopping: WorkflowRun = { ...run, status: 'stopping', error: undefined };
+    await save(stopping);
+    if (get(id) === stopping && !sending.has(run.turns[run.at].turnId)) await cancelTurn(stopping);
   }
   return {
     start,

@@ -19,7 +19,10 @@ function setup() {
   });
   const answers = new Map<string, AskResult>();
   let foreground = true;
-  const cancel = jest.fn(async () => {});
+  // As the Gate does: the turn reads as cancelled once the cancel returns.
+  const cancel = jest.fn(async (id: string) => {
+    answers.set(id, { state: 'failed', error: 'Cancelled' });
+  });
   const open = () =>
     createWorkflowRunner({
       initial: JSON.parse(JSON.stringify(saved)),

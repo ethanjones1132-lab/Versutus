@@ -128,3 +128,8 @@ test('editing keeps the workflow id, allows removing a step and reports a failed
   expect(said(view)).toContain('Could not read saved workflows.');
   await act(async () => view.unmount());
 });
+
+test('the help line says a question in an answer is passed on', () => {
+  const source = jest.requireActual<typeof import('node:fs')>('node:fs').readFileSync('src/components/tools/workflow-builder.tsx', 'utf8');
+  expect(source).toContain('A Bot that asks a question in its answer passes it on.');
+});

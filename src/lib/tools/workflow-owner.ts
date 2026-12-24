@@ -113,7 +113,10 @@ export function createWorkflowOwner({ scope, gatewayId, fetch, listBots, foregro
       };
       const finish = () => {
         const run = snapshot.runs.find((r) => r.runId === id);
-        if (online && snapshot.ready && run && inProgress(run) && run.status !== 'paused') return;
+        // A Stop that is still on its way is waited for, unless it failed or
+        // this chat was the one that asked and has nothing more to say.
+        const settled = run?.status === 'paused' || (run?.status === 'stopping' && (signal.aborted || !!run.error));
+        if (online && snapshot.ready && run && inProgress(run) && !settled) return;
         unsubscribe();
         signal.removeEventListener('abort', cancel);
         if (signal.aborted) {

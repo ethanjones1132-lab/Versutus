@@ -43,7 +43,8 @@ type Options = {
   changed?: (round: CouncilRound) => void;
 };
 
-export function createCouncil({ scope, storage, fetch, freshSessions, changed }: Options) {
+export function createCouncil(options: Options) {
+  const { scope, storage, fetch, changed } = options;
   const key = 'versutus:council-round:' + scope;
   let round: CouncilRound | null = null;
   let ready = false;
@@ -51,13 +52,17 @@ export function createCouncil({ scope, storage, fetch, freshSessions, changed }:
   const busy = new Set<string>();
   function save(value: CouncilRound) {
     round = value;
-    writes = writes.then(async () => {
+    const saved = writes.then(async () => {
       await storage.setItem(key, JSON.stringify(value));
       changed?.(value);
     });
-    return writes;
+    // The next save still runs; this one's failure is its own caller's.
+    writes = saved.catch(() => undefined);
+    return saved;
   }
   async function load() {
+    // Asks in flight are matched by identity, so a loaded round is never read over.
+    if (ready) return round;
     const raw = await storage.getItem(key);
     round = raw === null ? null : parse(raw);
     ready = true;
@@ -72,7 +77,7 @@ export function createCouncil({ scope, storage, fetch, freshSessions, changed }:
     if (!round || !all(round).includes(ask)) return;
     busy.add(ask.turnId);
     try {
-      const result = await startAsk(fetch, { ...ask, text, title, freshSessions });
+      const result = await startAsk(fetch, { ...ask, text, title, freshSessions: options.freshSessions });
       if (!round || !all(round).includes(ask)) {
         await cancelAsk(fetch, ask.turnId);
         return;
@@ -86,6 +91,18 @@ export function createCouncil({ scope, storage, fetch, freshSessions, changed }:
       busy.delete(ask.turnId);
     }
   }
+  /** Nothing is sent that was not written down first. */
+  async function prepare(value: CouncilRound, asks: CouncilAsk[]) {
+    const previous = round;
+    asks.forEach(ask => busy.add(ask.turnId));
+    try {
+      await save(value);
+    } catch (error) {
+      if (round === value) round = previous;
+      asks.forEach(ask => busy.delete(ask.turnId));
+      throw error;
+    }
+  }
   async function startRound(question: string, bots: CouncilTarget[]) {
     if (!ready) throw new Error('Could not read the previous Council.');
     if (round && all(round).some(isPending)) return;
@@ -93,8 +110,7 @@ export function createCouncil({ scope, storage, fetch, freshSessions, changed }:
       throw new Error('Choose two or three Bots and enter a question.');
     }
     const asks = bots.map(makeAsk);
-    asks.forEach(ask => busy.add(ask.turnId));
-    await save({ id: createMessageId('round'), question, startedAt: Date.now(), asks });
+    await prepare({ id: createMessageId('round'), question, startedAt: Date.now(), asks }, asks);
     await Promise.all(asks.map(ask => send(ask, question, 'Council · ' + question)));
   }
   async function checkRound() {
@@ -134,8 +150,7 @@ export function createCouncil({ scope, storage, fetch, freshSessions, changed }:
     const summary = makeAsk(bot);
     const text = ['Sum up the answers to this question:', round.question,
       ...answers.map(a => a.label + ':\n' + a.text)].join('\n\n');
-    busy.add(summary.turnId);
-    await save({ ...round, summary });
+    await prepare({ ...round, summary }, [summary]);
     await send(summary, text, 'Council · Summary');
   }
   return { load, current: () => round, startRound, checkRound, stopRound, sumUp };
