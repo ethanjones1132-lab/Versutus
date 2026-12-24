@@ -19,6 +19,17 @@ export * from '@/lib/gateway/workflow-model';
 /** What a workflow is stored under, per gateway. */
 export const WORKFLOWS_STORAGE_PREFIX = 'versutus:workflows:';
 
+const workflowRevisions = new Map<string, number>();
+
+/** How many times this PC's phone workflows have been saved in this process. */
+export function workflowRevision(gatewayId: string): number {
+  return workflowRevisions.get(gatewayId) ?? 0;
+}
+
+function noteWorkflowChange(gatewayId: string): void {
+  workflowRevisions.set(gatewayId, workflowRevision(gatewayId) + 1);
+}
+
 export function workflowsStorageKey(gatewayId: string): string {
   return `${WORKFLOWS_STORAGE_PREFIX}${gatewayId}`;
 }
@@ -74,4 +85,5 @@ export async function readWorkflowsForWrite(gatewayId: string): Promise<Workflow
  */
 export async function saveWorkflows(gatewayId: string, workflows: Workflow[]): Promise<void> {
   await workflowStorage.setItem(workflowsStorageKey(gatewayId), JSON.stringify(workflows));
+  noteWorkflowChange(gatewayId);
 }

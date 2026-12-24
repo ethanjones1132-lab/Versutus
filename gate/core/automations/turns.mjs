@@ -4,6 +4,7 @@ import { runBackendTurn } from '../voice/turn-runner.mjs';
 export const AUTOMATION_CALLER_ID = 'gate:automations';
 
 const OPEN_CHAT_MS = 30_000;
+const CANCEL_WAIT_MS = 1_000;
 const OPEN_CHAT_FAILURE = 'The Bot did not open a thread for this step.';
 
 /**
@@ -154,7 +155,24 @@ export function createAutomationTurns({
     }
     controller.abort();
     const job = pendingTurns.get(turnId);
-    if (job) await job.catch(() => {});
+    if (!job) return;
+    // The abort is the ask. A Bot that ignores it must not hold the routine's
+    // lane: wait at most a second for a clean ending, then let the runner's
+    // grace decide.
+    let timer = null;
+    let settled = false;
+    await new Promise((resolve) => {
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimer(timer);
+        timer = null;
+        resolve();
+      };
+      timer = setTimer(finish, CANCEL_WAIT_MS);
+      timer?.unref?.();
+      job.then(finish, finish);
+    });
   }
 
   return { start, read, cancel };

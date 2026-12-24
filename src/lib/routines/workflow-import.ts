@@ -77,6 +77,41 @@ export async function importNewWorkflows(input: {
   return confirmedClientIds(rows);
 }
 
+export type ImportStamp = { gatewayId: string; revision: number };
+
+/**
+ * Copy phone workflows once per PC connection, and again only when one of
+ * them has changed. A later read with the same stamp does not touch storage.
+ */
+export async function importChangedWorkflows(input: {
+  gatewayId: string;
+  revision: number;
+  stamp: ImportStamp | null;
+  load: () => Promise<Workflow[]>;
+  store: TextStore;
+  send: (drafts: RoutineDraft[]) => Promise<ImportRow[]>;
+}): Promise<{ stamp: ImportStamp; loaded: boolean; movedIds: string[] | null }> {
+  if (
+    input.stamp
+    && input.stamp.gatewayId === input.gatewayId
+    && input.stamp.revision === input.revision
+  ) {
+    return { stamp: input.stamp, loaded: false, movedIds: null };
+  }
+  const workflows = await input.load();
+  await importAndRemember({
+    workflows,
+    store: input.store,
+    gatewayId: input.gatewayId,
+    send: input.send,
+  });
+  return {
+    stamp: { gatewayId: input.gatewayId, revision: input.revision },
+    loaded: true,
+    movedIds: await readMovedIds(input.store, input.gatewayId),
+  };
+}
+
 /** Mark moved ids only after each confirm. A failed send marks nothing. */
 export async function importAndRemember(input: {
   workflows: readonly Workflow[];

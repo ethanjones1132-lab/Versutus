@@ -542,6 +542,164 @@ test('a chat that never opens does not hold up another routine', async (t) => {
   }
 });
 
+test('a chat that is slow to open inside a check does not hold the other routines', async (t) => {
+  const store = await tempStore(t);
+  const slow = await routine(store, ['First', 'Open the next chat']);
+  const other = await routine(store, ['Keep going']);
+  const turns = fakeTurns();
+  let releaseStart = () => {};
+  const gate = new Promise((resolve) => { releaseStart = resolve; });
+  const realStart = turns.start.bind(turns);
+  let openedSlow = false;
+  turns.start = async (request) => {
+    if (request.text.startsWith('Open the next chat')) {
+      openedSlow = true;
+      await gate;
+    }
+    return realStart(request);
+  };
+  const timers = [];
+  const runner = createAutomationRunner({
+    store,
+    turns,
+    checkMs: 1_000,
+    setTimer(fn, ms) {
+      const handle = { fn, ms, cleared: false };
+      timers.push(handle);
+      return handle;
+    },
+    clearTimer(handle) { handle.cleared = true; },
+  });
+  const slowRun = await runner.run(slow.id);
+  const otherRun = await runner.run(other.id);
+  answer(turns, slowRun.steps[0].turnId, 'Filed.');
+  runner.start();
+  assert.equal(timers.length, 1);
+  const first = timers[0];
+  const tick = Promise.resolve(first.fn());
+  const started = Date.now();
+  while (!openedSlow && Date.now() - started < 2_000) {
+    await new Promise((done) => setTimeout(done, 10));
+  }
+  assert.equal(openedSlow, true);
+  assert.ok(timers.length >= 2, 'the next check waited for the chat to open');
+  answer(turns, otherRun.steps[0].turnId, 'Done.');
+  const second = Promise.resolve(timers[1].fn());
+  const deadline = Date.now() + 2_000;
+  let moved = null;
+  while (Date.now() < deadline) {
+    moved = await store.getRun(otherRun.id);
+    if (moved.status === 'done') break;
+    await new Promise((done) => setTimeout(done, 10));
+  }
+  assert.equal(moved.status, 'done', 'the other routine did not move while a chat was opening');
+  assert.equal((await store.getRun(slowRun.id)).status, 'running');
+  releaseStart();
+  await tick;
+  await second;
+});
+
+test('a timed-out step that is retried and fails again is not cancelled at once on the next retry', async (t) => {
+  const store = await tempStore(t);
+  const created = await routine(store, ['File what arrived', 'Summarise it']);
+  const turns = fakeTurns();
+  let clock = 0;
+  const runner = createAutomationRunner({
+    store,
+    turns,
+    now: () => clock,
+    stepTimeoutMs: 1_000,
+  });
+  const run = await runner.run(created.id);
+  answer(turns, run.steps[0].turnId, 'Filed.');
+  await runner.pauseRun(run.id);
+  await runner.check();
+  assert.equal((await store.getRun(run.id)).status, 'paused');
+
+  const restarted = createAutomationRunner({
+    store,
+    turns,
+    now: () => clock,
+    stepTimeoutMs: 1_000,
+  });
+  const resumed = await restarted.resumeRun(run.id);
+  assert.equal(resumed.status, 'running');
+  const stepTurn = resumed.steps[1].turnId;
+  const row = turns.rows.get(stepTurn);
+  row.stick = true;
+  clock = 1_000;
+  await restarted.check();
+  clock = 6_000;
+  await restarted.check();
+  assert.equal((await store.getRun(run.id)).error, COULD_NOT_STOP);
+  turns.rows.delete(stepTurn);
+  await restarted.check();
+  assert.equal((await store.getRun(run.id)).status, 'failed');
+
+  const again = await restarted.retryRun(run.id);
+  assert.equal(again.status, 'running');
+  assert.notEqual(again.steps[1].turnId, stepTurn);
+  await restarted.check();
+  const live = await store.getRun(run.id);
+  assert.equal(live.status, 'running');
+  assert.equal(live.error, undefined);
+  assert.equal(
+    turns.calls.filter((call) => call.op === 'cancel' && call.turnId === again.steps[1].turnId).length,
+    0,
+  );
+});
+
+test('retry and resume refuse while another result of that routine is open', async (t) => {
+  const store = await tempStore(t);
+  const created = await routine(store, ['File what arrived', 'Summarise it']);
+  const turns = fakeTurns();
+  const runner = createAutomationRunner({ store, turns });
+  const first = await runner.run(created.id);
+  turns.rows.get(first.steps[0].turnId).state = 'failed';
+  turns.rows.get(first.steps[0].turnId).error = 'disk full';
+  await runner.check();
+  assert.equal((await store.getRun(first.id)).status, 'failed');
+
+  const second = await runner.run(created.id);
+  await assert.rejects(
+    () => runner.retryRun(first.id),
+    (error) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.runId, second.id);
+      assert.equal(error.message, 'This routine is already running.');
+      return true;
+    },
+  );
+  assert.equal((await store.getRun(first.id)).status, 'failed');
+  assert.equal(turns.calls.filter((call) => call.op === 'start').length, 2);
+
+  answer(turns, second.steps[0].turnId, 'Filed.');
+  await runner.pauseRun(second.id);
+  await runner.check();
+  assert.equal((await store.getRun(second.id)).status, 'paused');
+  const paused = await store.getRun(second.id);
+  await store.saveRun({
+    ...paused,
+    id: 'run-other-open',
+    status: 'running',
+    at: 1,
+    endedAt: null,
+    steps: paused.steps.map((step, index) => (
+      index === 1 ? { ...step, status: 'running', turnId: 'turn-other' } : step
+    )),
+  });
+  await assert.rejects(
+    () => runner.resumeRun(paused.id),
+    (error) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.runId, 'run-other-open');
+      assert.equal(error.message, 'This routine is already running.');
+      return true;
+    },
+  );
+  assert.equal((await store.getRun(paused.id)).status, 'paused');
+});
+
 test('the running step keeps the text so far', async (t) => {
   const store = await tempStore(t);
   const created = await routine(store, ['File what arrived']);

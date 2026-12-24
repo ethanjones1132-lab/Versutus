@@ -12,7 +12,7 @@ import { useGateway } from '@/context/gateway-provider';
 import { useAppForeground } from '@/hooks/use-app-foreground';
 import type { RoutineScope } from '@/lib/gateway/activity-feed';
 import { gatewayName } from '@/lib/gateway/gateway-name';
-import { loadWorkflows, workflowStorage } from '@/lib/gateway/workflows';
+import { loadWorkflows, workflowRevision, workflowStorage } from '@/lib/gateway/workflows';
 import {
   createAutomationClient,
   transportFromFetch,
@@ -35,7 +35,7 @@ import {
   type HeldBoard,
   type RoutineItem,
 } from '@/lib/routines/routine-list';
-import { importAndRemember, readMovedIds } from '@/lib/routines/workflow-import';
+import { importChangedWorkflows, type ImportStamp } from '@/lib/routines/workflow-import';
 
 export type RoutinesValue = {
   state: HeldBoard['state'];
@@ -101,6 +101,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
   const gatewayIdRef = useRef<string | null>(null);
   const foregroundRef = useRef(foreground);
   const movedFor = useRef<string | null>(null);
+  const importStamp = useRef<ImportStamp | null>(null);
   const mounted = useRef(true);
   const gatewayId = activeGateway?.id ?? null;
   const connected = status === 'connected' && gatewayId !== null;
@@ -129,6 +130,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     const id = gatewayIdRef.current;
     const line = live.current.offline;
     if (!live.current.connected || !id) {
+      importStamp.current = null;
       if (!mounted.current) return;
       setBoard((prev) => disconnectedBoard(prev, id, line));
       if (movedFor.current !== id) {
@@ -164,19 +166,17 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     setBoard((prev) => settleBoard(prev, started, current, outcome, line));
     if (!outcome.ok || outcome.board.state !== 'ready') return;
     try {
-      const already = await readMovedIds(workflowStorage, id);
-      if (gatewayIdRef.current !== id || tokenRef.current !== token) return;
-      setMoved({ gatewayId: id, ids: already });
-      const workflows = await loadWorkflows(id);
-      if (gatewayIdRef.current !== id) return;
-      await importAndRemember({
-        workflows,
-        store: workflowStorage,
+      const imported = await importChangedWorkflows({
         gatewayId: id,
+        revision: workflowRevision(id),
+        stamp: importStamp.current,
+        load: () => loadWorkflows(id),
+        store: workflowStorage,
         send: (drafts) => bound.importMany(drafts),
       });
-      const confirmed = await readMovedIds(workflowStorage, id);
-      if (gatewayIdRef.current === id) setMoved({ gatewayId: id, ids: confirmed });
+      if (gatewayIdRef.current !== id || tokenRef.current !== token) return;
+      importStamp.current = imported.stamp;
+      if (imported.movedIds) setMoved({ gatewayId: id, ids: imported.movedIds });
     } catch {
       // The next read tries again. A workflow is marked only after the PC confirms it.
     }

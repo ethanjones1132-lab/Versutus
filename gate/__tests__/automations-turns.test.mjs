@@ -155,6 +155,56 @@ test('cancel asks the Bot to stop and the turn stays running until that ask land
   assert.notEqual(ended.state, 'running');
 });
 
+test('cancel returns once the abort is sent when the Bot ignores it', async (t) => {
+  const { journal, approvals, questions } = await harness(t);
+  let signal = null;
+  let release = () => {};
+  const backend = {
+    async createSession() {
+      return { id: 'sess-stuck', title: 'Step' };
+    },
+  };
+  const timers = [];
+  const turns = createAutomationTurns({
+    journal,
+    approvals,
+    questions,
+    resolveBackend: async () => ({ backend, backendId: 'hermes-1', botId: 'ada' }),
+    runTurn(_backend, _sessionId, _input, options) {
+      signal = options.signal;
+      return new Promise((resolve) => {
+        release = () => resolve({ hasContent: true, text: 'late' });
+      });
+    },
+    setTimer(fn, ms) {
+      const handle = { fn, ms, cleared: false };
+      timers.push(handle);
+      return handle;
+    },
+    clearTimer(handle) { handle.cleared = true; },
+  });
+  await turns.start({ title: 'Step', text: 'Keep going', turnId: 'turn-stuck' });
+  await until(() => signal);
+  let settled = false;
+  const pending = turns.cancel('turn-stuck').then(() => { settled = true; });
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(signal.aborted, true);
+  assert.equal(settled, false);
+  const wait = timers.find((item) => item.ms === 1_000 && !item.cleared);
+  assert.ok(wait, 'cancel did not limit the wait to 1 second');
+  wait.fn();
+  await pending;
+  assert.equal(settled, true);
+  assert.equal((await turns.read('turn-stuck')).state, 'running');
+  release();
+  const ended = await until(async () => {
+    const row = await turns.read('turn-stuck');
+    return row.state === 'running' ? null : row;
+  });
+  assert.equal(ended.cancelled, true);
+  assert.equal(ended.state, 'failed');
+});
+
 test('a chat that does not open within 30 seconds fails and a late open is not used', async (t) => {
   const { journal, approvals, questions } = await harness(t);
   let sent = false;

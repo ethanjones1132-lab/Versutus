@@ -3,6 +3,7 @@ import type { Workflow } from '@/lib/gateway/workflow-model';
 import {
   MOVED_LIST_COPY,
   importAndRemember,
+  importChangedWorkflows,
   listedWorkflows,
   phoneRunInProgress,
   readMovedIds,
@@ -82,6 +83,66 @@ describe('moving a phone workflow', () => {
       },
     });
     expect(again).toEqual([]);
+  });
+
+  it('reads phone workflows once per PC connection and again only when one changes', async () => {
+    const store = memoryStore();
+    const loads: number[] = [];
+    const sends: number[] = [];
+    const load = async () => {
+      loads.push(1);
+      return [workflow];
+    };
+    const send = async () => {
+      sends.push(1);
+      return [{ clientId: 'phone-1', status: 'created' as const, id: 'routine-1' }];
+    };
+    const first = await importChangedWorkflows({
+      gatewayId: 'pc-a',
+      revision: 0,
+      stamp: null,
+      load,
+      store,
+      send,
+    });
+    expect(first.loaded).toBe(true);
+    expect(loads).toHaveLength(1);
+    expect(first.movedIds).toEqual(['phone-1']);
+    const again = await importChangedWorkflows({
+      gatewayId: 'pc-a',
+      revision: 0,
+      stamp: first.stamp,
+      load,
+      store,
+      send,
+    });
+    expect(again.loaded).toBe(false);
+    expect(loads).toHaveLength(1);
+    expect(sends).toHaveLength(1);
+    expect(again.movedIds).toBeNull();
+    const changed = await importChangedWorkflows({
+      gatewayId: 'pc-a',
+      revision: 1,
+      stamp: again.stamp,
+      load,
+      store,
+      send: async () => [],
+    });
+    expect(changed.loaded).toBe(true);
+    expect(loads).toHaveLength(2);
+    const otherPc = await importChangedWorkflows({
+      gatewayId: 'pc-b',
+      revision: 1,
+      stamp: changed.stamp,
+      load: async () => {
+        loads.push(1);
+        return [];
+      },
+      store,
+      send: async () => [],
+    });
+    expect(otherPc.loaded).toBe(true);
+    expect(otherPc.stamp).toEqual({ gatewayId: 'pc-b', revision: 1 });
   });
 
   it('marks nothing when the send fails', async () => {

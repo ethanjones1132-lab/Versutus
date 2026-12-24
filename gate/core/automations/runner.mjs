@@ -38,6 +38,7 @@ export function createAutomationRunner({
   const grace = new Map();
   const slots = new Map();
   const lanes = new Map();
+  const checking = new Set();
   let timer = null;
   let stopped = false;
 
@@ -90,14 +91,18 @@ export function createAutomationRunner({
     return { promise, resolve, done: false };
   }
 
+  function clearWatch(runId) {
+    clocks.delete(runId);
+    endings.delete(runId);
+    grace.delete(runId);
+  }
+
   function release(run) {
+    if (TERMINAL.has(run.status)) clearWatch(run.id);
     const slot = slots.get(run.id);
     if (!slot || slot.done || !TERMINAL.has(run.status)) return;
     slot.done = true;
     slots.delete(run.id);
-    clocks.delete(run.id);
-    endings.delete(run.id);
-    grace.delete(run.id);
     slot.resolve(run);
   }
 
@@ -129,6 +134,7 @@ export function createAutomationRunner({
   }
 
   function armStep(run) {
+    clearWatch(run.id);
     const step = run.steps[run.at];
     step.status = 'running';
     step.turnId = newId();
@@ -439,10 +445,20 @@ export function createAutomationRunner({
 
   async function checkAll() {
     const runs = await store.listRuns();
-    await Promise.all(runs.filter((run) => ACTIVE.has(run.status)).map((run) => lane(run.id, async () => {
-      const fresh = await store.getRun(run.id);
-      if (fresh && ACTIVE.has(fresh.status)) await checkOne(fresh);
-    })));
+    const jobs = [];
+    for (const run of runs) {
+      if (!ACTIVE.has(run.status) || checking.has(run.id)) continue;
+      checking.add(run.id);
+      jobs.push(lane(run.id, async () => {
+        try {
+          const fresh = await store.getRun(run.id);
+          if (fresh && ACTIVE.has(fresh.status)) await checkOne(fresh);
+        } finally {
+          checking.delete(run.id);
+        }
+      }));
+    }
+    await Promise.all(jobs);
   }
 
   async function recoverUnlocked() {
@@ -467,9 +483,23 @@ export function createAutomationRunner({
     return store.getRun(id);
   }
 
+  function alreadyRunning(open) {
+    const error = fail('This routine is already running.', 409);
+    error.runId = open.id;
+    return error;
+  }
+
+  async function otherOpen(run) {
+    if (!run.routineId) return null;
+    const rows = await store.listRuns({ routineId: run.routineId });
+    return rows.find((item) => item.id !== run.id && OPEN.has(item.status)) ?? null;
+  }
+
   async function resumeUnlocked(id) {
     const run = await loadRun(id);
     if (run.status !== 'paused') return run;
+    const other = await otherOpen(run);
+    if (other) throw alreadyRunning(other);
     if (run.at >= run.steps.length - 1 && run.steps[run.at]?.status === 'done') {
       run.status = 'done';
       run.endedAt = iso();
@@ -510,6 +540,8 @@ export function createAutomationRunner({
   async function retryUnlocked(id) {
     const run = await loadRun(id);
     if (!RETRYABLE.has(run.status)) return run;
+    const other = await otherOpen(run);
+    if (other) throw alreadyRunning(other);
     run.status = 'running';
     run.endedAt = null;
     delete run.error;
@@ -549,7 +581,9 @@ export function createAutomationRunner({
   function arm() {
     if (stopped) return;
     timer = setTimer(() => {
-      checkAll().catch(() => {}).finally(arm);
+      timer = null;
+      arm();
+      checkAll().catch(() => {});
     }, checkMs);
     timer?.unref?.();
   }
