@@ -12,7 +12,7 @@ import { keyAction, columnsFor } from '@/lib/tools/key-actions';
 import type { Seed } from './button-sheet';
 import { ButtonKey } from './button-key';
 import { QuietLink, SectionHead } from './section-head';
-import { BigButton, field, SHEET_PAD } from './tool-controls';
+import { BigButton, fieldLines, SHEET_PAD } from './tool-controls';
 import { useFrontBot } from './use-front-bot';
 
 export function Deck({
@@ -246,7 +246,7 @@ export function Deck({
               placeholder="Input for this workflow"
               accessibilityLabel="Workflow input"
               multiline
-              style={field}
+              style={fieldLines}
             />
             <BigButton
               label={armedId === inputButton.id ? 'Tap to run' : 'Run'}

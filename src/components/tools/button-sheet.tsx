@@ -22,7 +22,7 @@ import { useGateway } from '@/context/gateway-provider';
 import { PC_TONE } from '@/lib/tools/tones';
 import { ButtonKey, icons } from './button-key';
 import { BotPick } from './bot-pick';
-import { BigButton, ChipRow, ChoiceChip, field, FieldLabel, Segments, SHEET_PAD } from './tool-controls';
+import { BigButton, ChipRow, ChoiceChip, field, fieldLines, FieldLabel, Segments, SHEET_PAD } from './tool-controls';
 
 export type Seed =
   | { kind: 'command'; command: string; name?: string; location?: RunLocation }
@@ -213,8 +213,21 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
     }
   }
   return (
-    <BaseSheet visible tone={tone} onClose={onClose}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.stack}>
+    <BaseSheet
+      visible
+      tone={tone}
+      onClose={onClose}
+      footer={
+        <BigButton
+          label={old ? 'Save' : 'Add to your buttons'}
+          tone={tone.from}
+          busy={busy}
+          disabled={!exists || !!issue || unsettled(old?.last)}
+          onPress={() => void save(() => tools.save(draft))}
+        />
+      }
+    >
+      <ScrollView keyboardShouldPersistTaps="handled" style={styles.scroll} contentContainerStyle={styles.stack}>
         <View style={styles.preview}>
           <ButtonKey button={draft} owner={owner} stone={stone} line={null} />
         </View>
@@ -238,7 +251,7 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
               autoCorrect={false}
               autoCapitalize="none"
               multiline
-              style={[field, styles.mono]}
+              style={[fieldLines, styles.mono]}
             />
             {stopsTheGate(command) && (
               <Text color="statusDisconnected">
@@ -287,7 +300,7 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
               accessibilityLabel="The job"
               placeholder="Sort my inbox and tell me who needs a reply"
               multiline
-              style={field}
+              style={fieldLines}
             />
             <FieldLabel>Who does it</FieldLabel>
             <BotPick bots={bots} selected={[botId]} onPress={bot} />
@@ -338,16 +351,8 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
         )}
         {!!error && <Text color="statusDisconnected">{error}</Text>}
         {unsettled(old?.last) && <Text color="secondary">Stop this run before changing the job.</Text>}
-        <View style={styles.actions}>
-          <BigButton
-            label={old ? 'Save' : 'Add to your buttons'}
-            tone={tone.from}
-            busy={busy}
-            disabled={!exists || !!issue || unsettled(old?.last)}
-            onPress={() => void save(() => tools.save(draft))}
-          />
-          {old && (
-            <>
+        {old && (
+          <View style={styles.actions}>
               <View style={[styles.pair, large && styles.stacked]}>
                 <BigButton
                   label="Move earlier"
@@ -368,9 +373,8 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
                 disabled={busy || unsettled(old.last)}
                 onPress={() => remove(true)}
               />
-            </>
-          )}
-        </View>
+          </View>
+        )}
         {old && (
           <ConfirmSheet
             visible={removing}
@@ -391,9 +395,10 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
   );
 }
 const styles = StyleSheet.create({
-  stack: { paddingHorizontal: SHEET_PAD, paddingBottom: 20 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  stack: { paddingHorizontal: SHEET_PAD, paddingBottom: 8 },
   preview: { width: 122, alignSelf: 'center', marginBottom: 20 },
-  mono: { fontFamily: FontFamily.mono },
+  mono: { fontFamily: FontFamily.monoRegular },
   path: { marginTop: 6, marginHorizontal: 2 },
   row: { flexDirection: 'row', minHeight: 52, alignItems: 'center', gap: 12, marginTop: 12 },
   actions: { marginTop: 16, gap: 10 },

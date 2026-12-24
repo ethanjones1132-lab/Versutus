@@ -9,6 +9,7 @@ import type { FileLocation } from '@/lib/files/client';
 import { since } from '@/lib/tools/buttons';
 import { AddFolder } from './button-sheet';
 import { SectionHead } from './section-head';
+import { SHEET_PAD } from './tool-controls';
 import { useFrontBot } from './use-front-bot';
 export function FilesSection() {
   const scope = useTools().scope;
@@ -75,7 +76,7 @@ function FilesBody() {
         <BaseSheet title="My folders" tone={tone} visible onClose={() => manage(false)}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ gap: 12, paddingBottom: 20 }}
+            contentContainerStyle={{ gap: 12, paddingHorizontal: SHEET_PAD, paddingBottom: 20 }}
           >
             <Text color="secondary">
               Only your tools use these folders. Adding one gives no Bot access to it.

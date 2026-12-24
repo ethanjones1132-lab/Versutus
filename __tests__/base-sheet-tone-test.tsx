@@ -1,6 +1,8 @@
 import { type ElementType } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { BaseSheet } from '@/components/ui/BaseSheet';
+import { Text } from '@/components/ui/Text';
+import { edgeSheetFrame } from '@/lib/motion/sheet-height';
 
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
@@ -54,4 +56,33 @@ test('a sheet without a tone keeps its eyebrow and has no light', async () => {
   });
   expect(words()).toEqual(['Action', 'Rename']);
   expect(view.root.findAll((n) => n.props.testID === 'sheet-light')).toHaveLength(0);
+});
+
+test('a toned sheet can go back and holds its footer under the content', async () => {
+  const back = jest.fn();
+  await act(async () => {
+    view = create(
+      <BaseSheet visible title="Ship" tone={{ from: '#ffffff', to: '#880000' }} onClose={() => {}} onBack={back} footer={<Text>Run it</Text>}>
+        <Text>Steps</Text>
+      </BaseSheet>,
+    );
+  });
+  expect(words()).toEqual(['Ship', 'Steps', 'Run it']);
+  const buttons = view.root.findAllByType('Press' as ElementType);
+  expect(buttons.map((b) => b.props.accessibilityLabel)).toEqual(['Back', 'Close']);
+  await act(async () => buttons[0].props.onPress());
+  expect(back).toHaveBeenCalled();
+});
+
+test('the edge sheet spans the window up to the column and stands on the keyboard', () => {
+  expect(edgeSheetFrame({ windowWidth: 390, windowHeight: 844, insetTop: 24 })).toEqual({
+    width: 390,
+    marginBottom: 0,
+    maxHeight: 812,
+  });
+  expect(edgeSheetFrame({ windowWidth: 1200, windowHeight: 844, keyboardHeight: 300 })).toEqual({
+    width: 560,
+    marginBottom: 300,
+    maxHeight: 536,
+  });
 });

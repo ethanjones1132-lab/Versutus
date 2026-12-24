@@ -160,6 +160,7 @@ export const FontFamily = {
   sans: 'InstrumentSans_500Medium',
   sansSemiBold: 'InstrumentSans_600SemiBold',
   sansBold: 'InstrumentSans_700Bold',
+  monoRegular: 'JetBrainsMono_400Regular',
   mono: 'JetBrainsMono_500Medium',
   monoBold: 'JetBrainsMono_700Bold',
 } as const;

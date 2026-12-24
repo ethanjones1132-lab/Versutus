@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View, type TextStyle } from 'react-native';
 import { Icon, Text } from '@/components/ui';
 import type { IconName } from '@/components/ui/Icon';
 import { FontFamily } from '@/constants/tokens';
 import { haptics } from '@/lib/haptics';
 import { hexAlpha } from '@/lib/stage/composer-light';
 
-/** What a Tools sheet's own content adds to the frame's padding: 18 in all. */
-export const SHEET_PAD = 10;
+/** How far a Tools sheet's content keeps from the sheet's edges. */
+export const SHEET_PAD = 18;
 const BLEED = 18;
 const INK = '#121118';
 
@@ -171,6 +171,16 @@ export const field = {
   backgroundColor: '#ffffff0f',
   minHeight: 48,
   paddingVertical: 12,
+} as const;
+
+/** A field of several lines: two to start with, growing to about six. */
+export const fieldLines = {
+  ...field,
+  minHeight: 76,
+  maxHeight: 156,
+  textAlignVertical: 'top',
+  // A browser's text box does not grow with its words unless it is told to.
+  ...(Platform.OS === 'web' ? ({ fieldSizing: 'content' } as TextStyle) : null),
 } as const;
 
 const styles = StyleSheet.create({

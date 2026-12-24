@@ -17,7 +17,7 @@ import { needsInput } from '@/lib/tools/pending-input';
 import { WorkflowBuilder } from './workflow-builder';
 import { StepSpine, type SpineStep } from './step-spine';
 import { QuietLink } from './section-head';
-import { BigButton, field, SHEET_PAD } from './tool-controls';
+import { BigButton, fieldLines, SHEET_PAD } from './tool-controls';
 
 export type WorkflowListProps = {
   runId?: string;
@@ -441,7 +441,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
               multiline
               placeholder="Input for this workflow"
               accessibilityLabel="Workflow input"
-              style={field}
+              style={fieldLines}
             />
             <BigButton
               label="Run"

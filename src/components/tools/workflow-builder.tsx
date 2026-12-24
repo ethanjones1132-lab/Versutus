@@ -9,7 +9,7 @@ import { MAX_STEPS, type Workflow, type WorkflowStep } from '@/lib/gateway/workf
 import type { PublicBot } from '@/lib/gateway/bots';
 import { BotPick } from './bot-pick';
 import { StepSpine } from './step-spine';
-import { BigButton, field, FieldLabel } from './tool-controls';
+import { BigButton, field, fieldLines, FieldLabel } from './tool-controls';
 
 export type WorkflowBuilderProps = {
   bots: PublicBot[];
@@ -144,7 +144,7 @@ export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onDel
                 placeholder="What should this Bot do?"
                 accessibilityLabel={`Step ${index + 1} job`}
                 multiline
-                style={[field, styles.job]}
+                style={[fieldLines, styles.job]}
               />
             ),
             children: (

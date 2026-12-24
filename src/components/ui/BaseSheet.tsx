@@ -19,6 +19,7 @@ import Animated, {
 import { GlassSurface } from './GlassSurface';
 import { Icon } from './Icon';
 import { PressableScale } from './PressableScale';
+import { SheetFooter } from './SheetFooter';
 import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -28,6 +29,7 @@ import { haptics } from '@/lib/haptics';
 import { glow } from '@/lib/motion/glow';
 import { hexAlpha } from '@/lib/stage/composer-light';
 import {
+  edgeSheetFrame,
   sheetAnchoredEdgeMargin,
   sheetContentPaddingBottom,
   sheetMaxHeight,
@@ -70,6 +72,10 @@ interface BaseSheetProps {
   tone?: { from: string; to: string };
   /** One line under a toned sheet's title. */
   note?: string;
+  /** A toned sheet's round button at the top left, the twin of its close. */
+  onBack?: () => void;
+  /** Held under the content, always whole. */
+  footer?: ReactNode;
   children: ReactNode;
   position?: 'top' | 'bottom';
   zIndex?: number;
@@ -90,6 +96,8 @@ export function BaseSheet({
   closeLabel,
   tone,
   note,
+  onBack,
+  footer,
   children,
   position = 'bottom',
   glass = false,
@@ -113,6 +121,11 @@ export function BaseSheet({
     keyboardHeight,
   });
   const maxWidth = sheetMaxWidth({ windowWidth });
+  // A toned sheet reaches the window's edges instead of floating inside them.
+  const edge =
+    tone && position === 'bottom'
+      ? edgeSheetFrame({ windowWidth, windowHeight, insetTop: insets.top, keyboardHeight })
+      : undefined;
   const hiddenOffset = position === 'bottom' ? 400 : -400;
   const translateY = useSharedValue(hiddenOffset);
   const [mounted, setMounted] = useState(visible);
@@ -265,6 +278,24 @@ export function BaseSheet({
           </Text>
         ) : null}
       </View>
+      {onBack ? (
+        <PressableScale
+          onPress={async () => {
+            await haptics.light();
+            onBack();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          style={styles.tonedBack}>
+          <View style={styles.close}>
+            <Icon
+              name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }}
+              size={18}
+              color="textSecondary"
+            />
+          </View>
+        </PressableScale>
+      ) : null}
       {onClose ? (
         <PressableScale
           onPress={async () => {
@@ -303,13 +334,15 @@ export function BaseSheet({
           style={[
             isBottom ? styles.bottom : styles.top,
             {
-              maxHeight,
-              width: maxWidth,
+              maxHeight: edge?.maxHeight ?? maxHeight,
+              width: edge?.width ?? maxWidth,
               alignSelf: 'center',
               // Clear the system bars on the anchored edge; the opposite edge
               // is already handled by maxHeight. Bottom sheets also lift by IME
               // height minus that inset, so a field in the sheet stays on-screen.
-              marginBottom: isBottom
+              marginBottom: edge
+                ? edge.marginBottom
+                : isBottom
                 ? sheetAnchoredEdgeMargin({
                     position: 'bottom',
                     inset: insets.bottom,
@@ -322,7 +355,11 @@ export function BaseSheet({
             },
             animatedStyle,
           ]}>
-          <GlassSurface variant="hero" glass={glass} padding={0} style={styles.sheetSurface}>
+          <GlassSurface
+            variant="hero"
+            glass={glass}
+            padding={0}
+            style={edge ? [styles.sheetSurface, styles.edgeSurface] : styles.sheetSurface}>
             {tone ? (
               <View
                 testID="sheet-light"
@@ -346,6 +383,7 @@ export function BaseSheet({
             <View
               style={[
                 styles.content,
+                tone && styles.tonedContent,
                 {
                   paddingBottom: sheetContentPaddingBottom({
                     position,
@@ -355,6 +393,7 @@ export function BaseSheet({
                 },
               ]}>
               {children}
+              {footer ? <SheetFooter>{footer}</SheetFooter> : null}
             </View>
           </GlassSurface>
         </Animated.View>
@@ -391,6 +430,12 @@ const styles = StyleSheet.create({
     // Never taller than the sheet: the header stays put and the content area
     // below it is what gives way.
     flexShrink: 1,
+  },
+  // Rounded at the top only; the other three edges are the window's.
+  edgeSurface: {
+    borderRadius: 0,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
   },
   header: {
     flexShrink: 0,
@@ -437,9 +482,20 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   light: { position: 'absolute', top: 0, left: 0, right: 0, height: 180 },
-  tonedHead: { minHeight: 40, paddingTop: 14, paddingBottom: 12, paddingHorizontal: 58 },
-  tonedTitle: { textAlign: 'center', fontSize: 32, lineHeight: 36 },
-  note: { textAlign: 'center', marginTop: 4, fontSize: 15 },
+  tonedHead: { minHeight: 40, paddingTop: 14, paddingBottom: 12 },
+  // The title keeps clear of the round buttons; the note sits under them and
+  // has the sheet's width, so it holds one line.
+  tonedTitle: { textAlign: 'center', fontSize: 32, lineHeight: 36, paddingHorizontal: 58 },
+  note: { textAlign: 'center', marginTop: 4, fontSize: 15, paddingHorizontal: 18 },
+  tonedBack: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   tonedClose: {
     position: 'absolute',
     top: 8,
@@ -456,4 +512,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingBottom: 8,
   },
+  // A toned sheet's content pads itself, so sideways rows reach the edges.
+  tonedContent: { paddingHorizontal: 0 },
 });

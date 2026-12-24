@@ -43,7 +43,8 @@ jest.mock('@/components/tools/use-front-bot', () => ({
   useFrontBot: () => ({ tone: { from: '#ffffff', to: '#000000' } }),
 }));
 jest.mock('@/components/ui', () => ({
-  BaseSheet: 'Sheet',
+  // The footer is the sheet's to place; here it follows the content.
+  BaseSheet: ({ children, footer }: { children: unknown; footer?: unknown }) => [children, footer],
   Button: 'Button',
   Icon: 'Icon',
   Text: 'Text',

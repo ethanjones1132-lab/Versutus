@@ -147,3 +147,21 @@ export function sheetMaxWidth(input: { windowWidth: number }): number {
   if (!Number.isFinite(windowWidth) || windowWidth <= 0) return COLUMN_MAX;
   return Math.min(COLUMN_MAX, Math.max(0, Math.round(windowWidth - inset)));
 }
+
+/**
+ * A sheet that reaches the window's sides and bottom: as wide as the window up
+ * to the column, standing on the bottom edge (or on the keyboard), and short of
+ * the top inset. Its content, not its margin, clears the bottom system bar.
+ */
+export function edgeSheetFrame(input: {
+  windowWidth: number;
+  windowHeight: number;
+  insetTop?: number;
+  keyboardHeight?: number;
+}): { width: number; maxHeight: number; marginBottom: number } {
+  const { windowWidth, windowHeight, insetTop = 0, keyboardHeight = 0 } = input;
+  const width = Number.isFinite(windowWidth) && windowWidth > 0 ? Math.min(COLUMN_MAX, windowWidth) : COLUMN_MAX;
+  const marginBottom = Number.isFinite(keyboardHeight) && keyboardHeight > 0 ? keyboardHeight : 0;
+  const room = Math.round(windowHeight - Math.max(0, insetTop) - SHEET_MARGIN.top.outer - marginBottom);
+  return { width, marginBottom, maxHeight: room > 0 ? room : 240 };
+}

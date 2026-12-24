@@ -16,7 +16,7 @@ import { useDeviceScope } from '@/lib/tools/use-device-scope';
 import { needsInput } from '@/lib/tools/pending-input';
 import { BotPick } from './bot-pick';
 import { QuietLink } from './section-head';
-import { BigButton, field, FieldLabel, SHEET_PAD } from './tool-controls';
+import { BigButton, fieldLines, FieldLabel, SHEET_PAD } from './tool-controls';
 import { TopLight } from './top-light';
 import { useToolBots } from './use-tool-bots';
 
@@ -155,7 +155,7 @@ function Panel({ scope, onClose, framed }: Props & { scope?: string }) {
           : <ErrorCard cause={error} onRetry={retry} />)}
         <FieldLabel>Your question</FieldLabel>
         <TextField multiline accessibilityLabel="Your question" placeholder="Ask each Bot the same question"
-          value={question} onChangeText={edit} editable={!pending} style={field} />
+          value={question} onChangeText={edit} editable={!pending} style={fieldLines} />
         {issue && <Text>{issue}</Text>}
         <View style={styles.action}>
           {pending ? <BigButton label="Stop" onPress={() => run(council.stopRound)} />
