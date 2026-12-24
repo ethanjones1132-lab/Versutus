@@ -10,8 +10,10 @@ export function normalizePcAddress(input: string): string {
 }
 
 export function friendlyPcName(input: string): string {
-  const normalized = normalizePcAddress(input);
-  if (!normalized) return 'My PC';
+  const normalized = normalizePcAddress(input).replace(/^([^:]+):\d+$/, '$1');
+  // A piece of an IP address names nothing. The generated name is replaced by
+  // the PC's own once its Gate reports it.
+  if (!normalized || normalized.includes(':') || /^[\d.]+$/.test(normalized)) return 'My PC';
   const short = normalized.split('.')[0];
   return short.charAt(0).toUpperCase() + short.slice(1);
 }
