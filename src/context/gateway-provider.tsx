@@ -191,6 +191,7 @@ import {
   ACTIVITY_EVENT_CAP,
   advanceRunEventSequence,
   executeRun,
+  type ApprovalAsk,
   finishRunTranscript,
   isTerminalRunStatus,
   outcomeToActivityStatus,
@@ -204,6 +205,8 @@ import {
   type RunEventSequenceMark,
   type RunTranscriptPage,
 } from '@/lib/gateway/runs';
+import { ALL_CHATS_READ_TIMEOUT_MS, allChatsStore } from '@/lib/gateway/all-chats-store';
+import type { ApprovalDetail } from '@/lib/gateway/approval-detail';
 import { routineJobsFromList } from '@/lib/gateway/routines';
 import type { ActivityFeed, RoutineFeed, RoutineScope } from '@/lib/gateway/activity-feed';
 import { beginFleetRoutineRead, fleetRoutineRead, type FleetRoutineRead } from '@/lib/fleet/routine-read';
@@ -747,8 +750,9 @@ type GatewayContextValue = {
   pendingConfirmation: GatewayActionPreview | null;
   confirmPendingAction: () => void;
   cancelPendingConfirmation: () => void;
-  pendingRunApproval: { runId: string; prompt: string } | null;
-  resolveRunApproval: (approved: boolean, feedback?: string) => void;
+  pendingRunApproval: ({ runId: string; prompt: string; detail?: ApprovalDetail } & ApprovalAsk) | null;
+  /** `leave` closes a refused request without sending anything more. */
+  resolveRunApproval: (approved: boolean, feedback?: string, leave?: boolean) => void;
   /** D1: the Gate's pending CLI-environment approvals, with their class. */
   pendingApprovals: ApprovalRow[];
   /** Read phase; unavailable means no live Gate answered, not that the inbox is empty. */
@@ -865,7 +869,21 @@ type GatewayContextValue = {
   /** Create a fresh session on the gateway and make it current. */
   createNewSession: (title?: string) => Promise<void>;
   /** Delete a session on the gateway (when the adapter supports it). */
-  deleteSessionById: (sessionId: string) => Promise<void>;
+  /**
+   * With `scope`, deletes that chat where it lives, which need not be the Bot
+   * or backend on screen; `gatewayId` refuses a chat listed under another PC.
+   */
+  deleteSessionById: (
+    sessionId: string,
+    scope?: { backendId: string; botId?: string; gatewayId: string },
+  ) => Promise<{ ok: boolean; reason?: string }>;
+  /** One Bot's or backend's newest chats; the app's scope does not move. */
+  readScopedSessions: (gatewayId: string, scope: { backendId: string; botId?: string }) => Promise<HermesSession[]>;
+  /** The page this device remembers for that scope. */
+  rememberedSessions: (
+    gatewayId: string,
+    scope: { backendId: string; botId?: string },
+  ) => Promise<HermesSession[] | undefined>;
   /** Remove a message from the local view (not propagated to the gateway). */
   deleteLocalMessage: (id: string) => void;
   /** Whether an earlier page of this session's history is likely available. */
@@ -1801,7 +1819,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   // from the time the sheet was raised, so it must not be written twice.
   const confirmationResendRef = useRef(false);
   const [recentCommands, setRecentCommands] = useState<string[]>([]);
-  const [pendingRunApproval, setPendingRunApproval] = useState<{ runId: string; prompt: string } | null>(null);
+  const [pendingRunApproval, setPendingRunApproval] = useState<GatewayContextValue['pendingRunApproval']>(null);
   const [pendingApprovals, setPendingApprovals] = useState<ApprovalRow[]>([]);
   const [pendingApprovalsState, setPendingApprovalsState] = useState<'loading' | 'ready' | 'failed' | 'unavailable'>('loading');
   const [pendingApprovalsError, setPendingApprovalsError] = useState<string | null>(null);
@@ -1922,7 +1940,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   // is following any more. A per-render cleanup could not do this — the windows
   // are meant to survive re-renders — so it hangs off mount/unmount alone.
   useEffect(() => clearRunProgressThrottles, []);
-  const runApprovalResolverRef = useRef<((approved: boolean, feedback?: string) => void) | null>(null);
+  const runApprovalResolverRef = useRef<((approved: boolean, feedback?: string, leave?: boolean) => void) | null>(null);
   /**
    * The run whose approval is on screen, by id. The state is the five screens'
    * copy; this is the driver's, and it is what tells a driver that has unwound
@@ -1931,7 +1949,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * the card would only make it vanish.
    */
   const pendingRunApprovalIdRef = useRef<string | null>(null);
-  const setRunApproval = useCallback((next: { runId: string; prompt: string } | null) => {
+  const setRunApproval = useCallback((next: GatewayContextValue['pendingRunApproval']) => {
     pendingRunApprovalIdRef.current = next?.runId ?? null;
     setPendingRunApproval(next);
   }, []);
@@ -6254,8 +6272,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     [activeGateway, persistGateway],
   );
 
-  const resolveRunApproval = useCallback((approved: boolean, feedback?: string) => {
-    runApprovalResolverRef.current?.(approved, feedback);
+  const resolveRunApproval = useCallback((approved: boolean, feedback?: string, leave?: boolean) => {
+    runApprovalResolverRef.current?.(approved, feedback, leave);
     runApprovalResolverRef.current = null;
     setRunApproval(null);
   }, [setRunApproval]);
@@ -6629,7 +6647,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               timestamp: event.timestamp,
             });
           },
-          onApprovalRequired: async (runId, _prompt, approvalClass) => {
+          onApprovalRequired: async (runId, _prompt, approvalClass, detail, ask) => {
             // D1 policy: the class comes from the Gate, never the run prompt.
             // Only a read-only class for an opted-in Bot is auto-approved;
             // anything else — including an absent/unknown class — asks.
@@ -6637,7 +6655,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             const policyBotId = selectedBotIdRef.current ?? undefined;
             const gatewayId = activeGatewayRef.current?.id ?? '';
             const policies = await loadApprovalPolicies();
-            if (approvalPolicyDecision({ policies, gatewayId, botId: policyBotId, cls }).decision === 'approve') {
+            // A refused answer goes back to the person: the policy would only
+            // send the same words again.
+            if (!ask?.refusal && approvalPolicyDecision({ policies, gatewayId, botId: policyBotId, cls }).decision === 'approve') {
               void recordApprovalDecision({
                 approvalId: runId,
                 runId,
@@ -6652,10 +6672,12 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               return { approved: true };
             }
             patchRun(trackedId.current, { status: 'waiting-approval' });
-            setRunApproval({ runId, prompt });
-            void notifyApprovalRequired(prompt, runId, activeGatewayRef.current?.id ?? '');
-            onApprovalWaiting?.();
-            return new Promise<{ approved: boolean; feedback?: string }>((resolve) => {
+            setRunApproval({ runId, prompt, detail, ...ask });
+            if (!ask?.refusal) {
+              void notifyApprovalRequired(prompt, runId, activeGatewayRef.current?.id ?? '', ask?.requestKey);
+              onApprovalWaiting?.();
+            }
+            return new Promise<{ approved: boolean; feedback?: string; leave?: boolean }>((resolve) => {
               const onAbort = () => {
                 runApprovalResolverRef.current = null;
                 // The run is being stopped, so the card must stop claiming it is
@@ -6664,10 +6686,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
                 setPendingRunApproval(null);
                 resolve({ approved: false });
               };
-              runApprovalResolverRef.current = (approved: boolean, feedback?: string) => {
-                patchRun(trackedId.current, { status: 'running', approved });
+              runApprovalResolverRef.current = (approved: boolean, feedback?: string, leave?: boolean) => {
+                patchRun(trackedId.current, leave ? {} : { status: 'running', approved });
                 abortController.signal.removeEventListener('abort', onAbort);
-                resolve({ approved, feedback });
+                resolve({ approved, feedback, ...(leave ? { leave } : {}) });
               };
               abortController.signal.addEventListener('abort', onAbort, { once: true });
             });
@@ -9899,17 +9921,63 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     createNewSessionRef.current = createNewSession;
   }, [createNewSession]);
 
-  const deleteSessionById = useCallback(
-    async (sessionId: string) => {
+  const readScopedSessions = useCallback(
+    async (gatewayId: string, scope: { backendId: string; botId?: string }) => {
       const client = clientRef.current;
+      const gateway = activeGatewayRef.current;
+      if (!client || gateway?.id !== gatewayId) throw new Error('Not connected');
+      const sessions = client.listScopedSessions
+        ? await client.listScopedSessions(scope, SESSION_LIST_PAGE_SIZE, ALL_CHATS_READ_TIMEOUT_MS)
+        : await client.getSessions(SESSION_LIST_PAGE_SIZE);
+      // A switch during the read: these rows belong to the PC left behind.
+      if (clientRef.current !== client || activeGatewayRef.current?.id !== gatewayId) {
+        throw new Error('The gateway changed');
+      }
+      const cacheId = scopeCacheId(gateway, scope.botId, scope.backendId);
+      if (cacheId) void writeCached('sessions', cacheId, 'page1', sessions).catch(() => undefined);
+      return sessions;
+    },
+    [],
+  );
+
+  const rememberedSessions = useCallback(
+    async (gatewayId: string, scope: { backendId: string; botId?: string }) => {
+      const gateway = activeGatewayRef.current;
+      if (gateway?.id !== gatewayId) return undefined;
+      const cacheId = scopeCacheId(gateway, scope.botId, scope.backendId);
+      if (!cacheId) return undefined;
+      return (await readCached<HermesSession[]>('sessions', cacheId, 'page1'))?.value;
+    },
+    [],
+  );
+
+  const deleteSessionById = useCallback(
+    async (sessionId: string, scope?: { backendId: string; botId?: string; gatewayId: string }) => {
+      const client = clientRef.current;
+      if (scope && activeGatewayRef.current?.id !== scope.gatewayId) {
+        return { ok: false, reason: 'That chat is on another PC.' };
+      }
       if (!client?.deleteSession) {
         // Silent no-op before: the row stayed listed and nothing was said
         // (OPEN-2).
-        setLastError('Not connected — the thread could not be deleted.');
-        return;
+        const reason = 'Not connected — the chat could not be deleted.';
+        setLastError(reason);
+        return { ok: false, reason };
       }
+      // The same id under another Bot or backend is another chat.
+      const onScreen = !scope || (scope.botId
+        ? scope.botId === selectedBotIdRef.current
+        : !selectedBotIdRef.current
+          && (!scope.backendId || !selectedBackendIdRef.current || scope.backendId === selectedBackendIdRef.current));
       try {
-        await client.deleteSession(sessionId);
+        if (scope) await client.deleteSession(sessionId, scope);
+        else await client.deleteSession(sessionId);
+        if (activeGatewayRef.current) {
+          allChatsStore.drop(activeGatewayRef.current.id, sessionId, scope ?? {
+            backendId: selectedBackendIdRef.current ?? '',
+            botId: selectedBotIdRef.current,
+          });
+        }
         // The thread's device-local transcript would outlive its row and merge
         // back into a later paint. Best-effort: the delete already landed on
         // the Gate, so a storage refusal must not turn it into a failure.
@@ -9917,6 +9985,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           const sessionKey = activeGateway.sessionKey ?? sessionId;
           await removeTranscriptsForSession(activeGateway.id, sessionKey, sessionId).catch(() => undefined);
         }
+        if (!onScreen) return { ok: true };
         setSessionListState((previous) => ({
           ...previous,
           sessions: previous.sessions.filter((session) => session.id !== sessionId),
@@ -9932,8 +10001,11 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           });
           if (activeGateway) void reloadHistoryFor(activeGateway);
         }
+        return { ok: true };
       } catch (error) {
-        setLastError(error instanceof Error ? error.message : String(error));
+        const reason = error instanceof Error ? error.message : String(error);
+        setLastError(reason);
+        return { ok: false, reason };
       }
     },
     [activeGateway, reloadHistoryFor],
@@ -10122,6 +10194,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       adoptThreadSession,
       resumeThreadSession,
       createNewSession,
+      readScopedSessions,
+      rememberedSessions,
       deleteSessionById,
       deleteLocalMessage,
       hasMoreHistory,
@@ -10145,7 +10219,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       selectModel, modelCatalog, modelCatalogError, modelCatalogLoaded, sessionSelector, clearDeviceModelLock,
       openSessionSelector, closeSessionSelector, selectSession, sessionListState, currentSessionId,
       sessionListHasOlder, loadingOlderSessions, loadOlderSessions,
-      historyLoading, createNewSession, deleteSessionById, deleteLocalMessage,
+      historyLoading, createNewSession, deleteSessionById, readScopedSessions, rememberedSessions, deleteLocalMessage,
       prepareCallSession, adoptThreadSession, resumeThreadSession,
       tlsFingerprintChange,
       dynamicCommands,

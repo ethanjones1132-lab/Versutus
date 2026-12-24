@@ -48,10 +48,12 @@ export function approvalDecisionFor(actionIdentifier: string): ApprovalDecision 
  * settled, for another gateway's run, or a half-shaped payload is never a
  * match — an action must not decide a run this app is not driving.
  */
-export function isApprovalActionFor(data: unknown, runId: string): boolean {
+export function isApprovalActionFor(data: unknown, runId: string, requestKey?: string): boolean {
   if (!data || typeof data !== 'object' || runId.length === 0) return false;
   const payload = data as Record<string, unknown>;
   if (payload.kind !== APPROVAL_NOTICE_DATA_KIND) return false;
+  // One run can ask twice: a notice for an earlier request decides nothing.
+  if (requestKey !== undefined && payload.requestKey !== requestKey) return false;
   return typeof payload.runId === 'string' && payload.runId.length > 0 && payload.runId === runId;
 }
 
@@ -88,8 +90,9 @@ export function approvalRefusalReason(
   status: ConnectionStatus,
   data: unknown,
   pendingRunId: string | null,
+  requestKey?: string,
 ): ApprovalRefusalReason | null {
-  if (!isApprovalActionFor(data, pendingRunId ?? '')) return 'no-longer-waiting';
+  if (!isApprovalActionFor(data, pendingRunId ?? '', requestKey)) return 'no-longer-waiting';
   return decisionCanReachGateway(status) ? null : 'unreachable';
 }
 

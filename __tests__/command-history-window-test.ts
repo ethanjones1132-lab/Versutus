@@ -59,7 +59,7 @@ test('the section renders the window copy under the list when the cap binds', ()
   expect(src).toContain('commandHistoryWindowCopy');
   expect(src).toContain('commandHistoryWindowCopy(commandTranscripts.length)');
   // Micro copy under the rows, inside the open-and-non-empty branch.
-  expect(src).toMatch(/variant="micro"[^>]*>[\s\S]*?\{windowCopy\}/);
+  expect(src).toMatch(/variant="caption"[^>]*>[\s\S]*?\{windowCopy\}/);
   const rowsIdx = src.indexOf('<ListRow');
   const copyIdx = src.indexOf('{windowCopy}');
   expect(rowsIdx).toBeGreaterThan(-1);
@@ -69,7 +69,7 @@ test('the section renders the window copy under the list when the cap binds', ()
 
 test('the empty note is byte-identical and ordering is untouched', () => {
   expect(commandHistoryEmptyCopy()).toBe(
-    'No slash commands run in this session yet.',
+    'No slash commands run in this chat yet.',
   );
   const older = entry({ id: 'cmd-1', createdAt: 100 });
   const newer = entry({ id: 'cmd-2', createdAt: 200 });

@@ -58,8 +58,9 @@ describe('Thread-config picker-card screen-reader state', () => {
     // plain view).
     const roles = src.match(/accessibilityRole="button"/g) ?? [];
     // Session card, session-delete button, session Pin, session Rename,
-    // model card, section header, model-lock Clear (2026-09-16).
-    expect(roles.length).toBe(7);
+    // model card, section header, model-lock Clear (2026-09-16), and Look for
+    // new models, which is the sheet’s own row rather than a kit Button.
+    expect(roles.length).toBe(9);
   });
 
   test('both picker labels stay byte-identical', () => {
@@ -90,11 +91,11 @@ describe('Thread-config picker-card screen-reader state', () => {
     expect(src).toContain('accessibilityLabel={`Delete session ${sessionListTitle(item.title)}`}');
   });
 
-  test('exactly three accessibilityState props exist in the file', () => {
+  test('exactly four accessibilityState props exist in the file', () => {
     const src = readThreadConfigSource();
     // Session card + model card (this item) + the section-header expanded
     // state (iter-145). The session-delete button must not grow one.
     const states = src.match(/accessibilityState=/g) ?? [];
-    expect(states.length).toBe(3);
+    expect(states.length).toBe(4);
   });
 });

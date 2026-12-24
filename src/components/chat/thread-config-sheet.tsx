@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FlatList, Keyboard, SectionList, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
 
-import { Badge, BaseSheet, Button, ConfirmSheet, EmptyState, Icon, ListRow, PressableScale, SegmentedControl, Text, TextField } from '@/components/ui';
+import { BackendLogo } from '@/components/brand/backend-logo';
+import { Badge, BaseSheet, Button, ConfirmSheet, EmptyState, Icon, PressableScale, Text, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
 import { sessionBotChatBadge } from '@/lib/gateway/bots';
+import { useSessionLabels } from '@/hooks/use-session-labels';
+import { environmentStateWord } from '@/lib/gateway/entity-actions';
 import { modelLockNote, type ModelTurnLock } from '@/lib/gateway/run-failures';
 import { formatCost, formatRelativeTime, formatTokenCount } from '@/lib/format';
 import {
@@ -19,23 +22,23 @@ import {
 } from '@/lib/gateway/model-selection';
 import { filterSessions, sessionCreateTitle, sessionListTitle, sessionListWindowCopy } from '@/lib/gateway/session-list';
 import {
-  applySessionLabel,
-  loadSessionLabels,
   orderSessionsByLabel,
-  saveSessionLabels,
   sessionLabelKey,
   sessionLabelTitle,
   type SessionLabel,
 } from '@/lib/gateway/session-labels';
 import { openSessionByIdFailureText } from '@/lib/gateway/session-open-by-id';
 import type { ThreadSwitchValidation } from '@/lib/gateway/thread-switch';
+import { glow } from '@/lib/motion/glow';
 import { entering } from '@/lib/motion/presets';
+import { hexAlpha, LIT_INK } from '@/lib/stage/composer-light';
 import type { GatewayBackend } from '@/lib/portal/manifest';
 import {
   threadConfigTitle,
   type ModelPickerMode,
   type ThreadConfigMode,
 } from '@/lib/gateway/thread-config';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
 import { threadConfigListMaxHeight } from '@/lib/motion/thread-config-list-height';
 import { haptics } from '@/lib/haptics';
@@ -59,14 +62,31 @@ function getKeyboardHeight(): number {
 }
 
 /**
- * The one thread-config surface (polish roadmap 2.2): sessions, models, and
- * chat backends used to be three separate sheets stacked off three header
- * triggers. They now share this single host — each former sheet lives on as a
- * section below with its internals unchanged, and the segmented control hops
- * between sections without dismissing. Visibility stays owned where it always
- * was (provider modelPicker/sessionSelector flags + the screen-local backend
- * flag); the host renders whichever section `mode` resolves to.
+ * The one host for a chat's three lists: its chats, its models and what it
+ * runs on. Each is its own sheet, reached from This chat or from the screen.
+ * Visibility stays owned where it always was (provider modelPicker and
+ * sessionSelector flags, and the screen's backend flag); the host draws
+ * whichever `mode` resolves to.
  */
+
+/**
+ * What the operator has typed. It outlives the sections themselves, which the
+ * shell unmounts between two visits, so a hop back to This chat keeps it.
+ */
+const Drafts = createContext(new Map<string, unknown>());
+
+function useDraft<T>(key: string, initial: T): [T, (next: T) => void] {
+  const drafts = useContext(Drafts);
+  const [value, setValue] = useState<T>(() => (drafts.has(key) ? (drafts.get(key) as T) : initial));
+  const set = useCallback(
+    (next: T) => {
+      drafts.set(key, next);
+      setValue(next);
+    },
+    [drafts, key],
+  );
+  return [value, set];
+}
 
 export type SessionItem = {
   id: string;
@@ -97,33 +117,30 @@ type ModelItem = {
 /** A provider group as the list draws it: `count` is the group's size, open or shut. */
 type PickerSection = ModelSection<ModelItem> & { count: number };
 
-const SECTION_LABELS: Record<ThreadConfigMode, string> = {
-  sessions: 'Sessions',
-  models: 'Models',
-  backends: 'Backends',
-};
-
 function formatContext(context?: number): string | undefined {
   if (!context || context <= 0) return undefined;
-  if (context < 1000) return `${context} ctx`;
+  if (context < 1000) return `${context} context`;
   // One decimal where it says something (1500 → "1.5k ctx"), none on a whole
   // count (2000 → "2k ctx"). A count that would round up to "1000k" reads in
   // millions instead (1,000,000 → "1M ctx").
   const thousands = Math.round(context / 100) / 10;
   if (thousands < 1000) {
-    return `${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}k ctx`;
+    return `${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}k context`;
   }
   const millions = Math.round(context / 100_000) / 10;
-  return `${Number.isInteger(millions) ? millions : millions.toFixed(1)}M ctx`;
+  return `${Number.isInteger(millions) ? millions : millions.toFixed(1)}M context`;
 }
 
 export type ThreadConfigSheetProps = {
   /** Active section; null renders nothing (sheet closed). */
   mode: ThreadConfigMode | null;
-  /** Sections the operator may hop between; hidden when only one exists. */
-  availableModes: ThreadConfigMode[];
-  onModeChange: (mode: ThreadConfigMode) => void;
   onClose: () => void;
+  /** Present when this was opened from This chat: back returns there. */
+  onBack?: () => void;
+  /** True while This chat is up again, so what was typed waits for the return. */
+  keepDrafts?: boolean;
+  /** The Bot this chat is with; it names the sheet and lends it its colour. */
+  bot?: { id: string; name: string };
   // Sessions section
   sessions?: SessionItem[];
   /** Set when the last session-list read failed. Empty is not "No sessions yet". */
@@ -228,27 +245,16 @@ function SessionsSection({
     keyboardHeight,
   });
   const [deleteCandidate, setDeleteCandidate] = useState<SessionItem | null>(null);
-  const [nameDraft, setNameDraft] = useState('');
-  const [query, setQuery] = useState('');
-  const [idDraft, setIdDraft] = useState('');
+  const [nameDraft, setNameDraft] = useDraft('sessions.nameDraft', '');
+  const [query, setQuery] = useDraft('sessions.query', '');
+  const [idDraft, setIdDraft] = useDraft('sessions.idDraft', '');
   const [openError, setOpenError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   // P3's pin/rename half: the pins and names THIS device keeps, keyed gateway
-  // + session by the store. Read once per open — the section unmounts between
-  // opens — and written back through the store's own folds, so a blank rename
-  // clears a name and an unpin of an unlabelled row stores nothing.
-  const [labels, setLabels] = useState<Record<string, SessionLabel>>({});
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
-  useEffect(() => {
-    let cancelled = false;
-    void loadSessionLabels().then((stored) => {
-      if (!cancelled) setLabels(stored);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // + session by the store and shared with every other list of chats.
+  const { labels, update: updateLabel } = useSessionLabels();
+  const [renamingId, setRenamingId] = useDraft<string | null>('sessions.renamingId', null);
+  const [renameDraft, setRenameDraft] = useDraft('sessions.renameDraft', '');
   const labelFor = useCallback(
     (sessionId: string) => (gatewayId ? labels[sessionLabelKey(gatewayId, sessionId)] : undefined),
     [gatewayId, labels],
@@ -279,19 +285,12 @@ function SessionsSection({
     setDeleteCandidate(null);
   }, [deleteCandidate, onDeleteSession]);
 
-  /**
-   * Write one session's label through the store's folds and persist the whole
-   * blob. No gateway id means no key, and no control that could call this is
-   * rendered without one.
-   */
+  /** No gateway id means no key, and no control that could call this is rendered without one. */
   const writeLabel = useCallback(
     (sessionId: string, patch: SessionLabel) => {
-      if (!gatewayId) return;
-      const next = applySessionLabel(labels, sessionLabelKey(gatewayId, sessionId), patch);
-      setLabels(next);
-      void saveSessionLabels(next);
+      if (gatewayId) updateLabel(sessionLabelKey(gatewayId, sessionId), patch);
     },
-    [gatewayId, labels],
+    [gatewayId, updateLabel],
   );
 
   const togglePin = useCallback(
@@ -669,6 +668,7 @@ function ModelsSection({
   modelsLoaded,
   currentDefault,
   backendLabel,
+  tone,
   onSelect,
   onClearLock,
   onRefresh,
@@ -681,6 +681,8 @@ function ModelsSection({
   currentDefault?: string;
   /** Names the backend the list is locked to; absent when there is nothing to lock against. */
   backendLabel?: string;
+  /** The sheet's light, on the current model. */
+  tone: string;
   onSelect?: (modelId: string, providerId?: string) => void;
   /** Release this device's recorded turn-failure lock for a model. */
   onClearLock?: (modelId: string) => void;
@@ -697,7 +699,7 @@ function ModelsSection({
     keyboardHeight,
   });
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useDraft('models.query', '');
 
   const searching = query.trim().length > 0;
   const visibleModels = useMemo(() => filterModels(models, query), [models, query]);
@@ -726,6 +728,11 @@ function ModelsSection({
     [fallbackExpandedKey],
   );
 
+  // The current model stands first, on its own; its group still counts it.
+  const current = visibleModels.find(
+    (item) => item.id === currentDefault || sameModelId(item.id, currentDefault),
+  );
+
   const renderModelItem = useCallback(
     ({ item }: { item: ModelItem }) => {
       const isCurrent = sameModelId(item.id, currentDefault) || item.id === currentDefault;
@@ -734,7 +741,9 @@ function ModelsSection({
       // own verdict outranks the catalogue's sign-in guess, so the row shows
       // locked with the reason even when `available` reads true.
       const locked = item.modelLock !== undefined;
+      const provider = item.provider ?? item.providerId;
       const meta = [
+        isCurrent && provider ? providerDisplayName(provider) : undefined,
         item.catalogState,
         formatContext(item.context),
         item.price !== undefined ? `$${item.price}` : undefined,
@@ -748,10 +757,9 @@ function ModelsSection({
           <PressableScale
             style={[
               styles.modelCard,
-              {
-                backgroundColor: isCurrent ? tokens.rowSelected : 'transparent',
-                opacity: item.available === false || locked ? 0.6 : 1,
-              },
+              isCurrent ? styles.lit : null,
+              { backgroundColor: isCurrent ? tokens.rowSelected : 'transparent' },
+              isCurrent ? litBy(tone) : null,
             ]}
             disabled={item.available === false || locked}
             accessibilityRole="button"
@@ -761,27 +769,36 @@ function ModelsSection({
               await haptics.selection();
               onSelect?.(item.id, item.providerId ?? item.provider);
             }}>
-            {isCurrent ? <CurrentBar /> : null}
             <View style={styles.modelHeader}>
-              <Text variant="body" numberOfLines={2} style={styles.modelId}>
-                {name}
-              </Text>
-              {/* Only the exceptions are marked: available is the default, so
-                  it wears nothing; this one wears a check, a locked one a lock. */}
-              {isCurrent ? (
-                <Icon name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={16} color="accent" />
-              ) : item.available === false || locked ? (
-                <View style={styles.lockedMark}>
-                  <Icon name={{ ios: 'lock.fill', android: 'lock', web: 'lock' }} size={11} color="textTertiary" />
-                  <Text variant="micro" color="tertiary">
+              <View style={styles.modelId}>
+                <Text
+                  variant={isCurrent ? 'title' : 'body'}
+                  color={item.available === false || locked ? 'tertiary' : 'primary'}
+                  numberOfLines={2}
+                  style={isCurrent ? styles.litName : styles.name}>
+                  {name}
+                </Text>
+                {meta ? (
+                  <Text variant="caption" color={isCurrent ? 'secondary' : 'tertiary'}>
+                    {meta}
+                  </Text>
+                ) : null}
+                {item.usage ? (
+                  <Text variant="caption" color="secondary">
+                    {item.usage}
+                  </Text>
+                ) : null}
+                {item.available === false && !locked ? (
+                  <Text variant="caption" color="tertiary">
                     Locked
                   </Text>
-                </View>
-              ) : null}
+                ) : null}
+              </View>
+              {isCurrent ? <Tick tone={tone} /> : null}
             </View>
             {locked ? (
               <View style={styles.modelLockRow}>
-                <Text variant="micro" color="tertiary" numberOfLines={2} style={styles.modelMeta}>
+                <Text variant="caption" color="tertiary" style={styles.modelId}>
                   {modelLockNote(item.modelLock!)}
                 </Text>
                 {/* Only this device's own lock is this device's to clear; a row
@@ -790,29 +807,20 @@ function ModelsSection({
                   <PressableScale
                     accessibilityRole="button"
                     accessibilityLabel={`Clear lock for ${name}`}
+                    style={styles.clear}
                     onPress={() => onClearLock(item.id)}>
-                    <Text variant="micro" color="secondary">
+                    <Text variant="callout" color="primary">
                       Clear
                     </Text>
                   </PressableScale>
                 ) : null}
               </View>
             ) : null}
-            {meta ? (
-              <Text variant="micro" color="tertiary" numberOfLines={1} style={styles.modelMeta}>
-                {meta}
-              </Text>
-            ) : null}
-            {item.usage ? (
-              <Text variant="micro" color="secondary" numberOfLines={1}>
-                {item.usage}
-              </Text>
-            ) : null}
           </PressableScale>
         </Animated.View>
       );
     },
-    [currentDefault, onSelect, tokens.rowSelected],
+    [currentDefault, onClearLock, onSelect, tokens.rowSelected, tone],
   );
 
   const renderSectionHeader = useCallback(
@@ -839,7 +847,7 @@ function ModelsSection({
           </Text>
           {/* The group's whole size — a collapsed group hands the list no
               rows, and used to read "0" as if it were empty. */}
-          <Text variant="micro" color="tertiary">
+          <Text variant="caption" color="tertiary">
             {String(section.count)}
           </Text>
         </PressableScale>
@@ -850,21 +858,24 @@ function ModelsSection({
 
   return (
     <>
-      {backendLabel ? (
-        <Text variant="caption" color="tertiary" style={styles.blurb}>
-          Models served by {backendLabel}. Switch on the Backends tab to see another backend’s
-          models.
-        </Text>
+      {models.length > 1 ? (
+        <View style={[styles.find, { backgroundColor: hexAlpha(tokens.background, 0.28) }]}>
+          <Icon name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={18} color="textTertiary" />
+          <TextField
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Find a model"
+            accessibilityLabel="Find a model"
+            style={styles.findField}
+            returnKeyType="search"
+          />
+        </View>
       ) : null}
 
-      {models.length > 1 ? (
-        <TextField
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search models or providers"
-          style={styles.search}
-          returnKeyType="search"
-        />
+      {backendLabel ? (
+        <Text variant="caption" color="tertiary" style={styles.blurb}>
+          Models served by {backendLabel}.
+        </Text>
       ) : null}
 
       {modelsError && models.length > 0 ? (
@@ -888,8 +899,6 @@ function ModelsSection({
               ? undefined
               : 'The gateway has not reported a model catalog yet. Refresh to ask again.'
           }
-          actionLabel={onRefresh ? 'Refresh catalog' : undefined}
-          onAction={onRefresh}
         />
       ) : visibleModels.length === 0 ? (
         <EmptyState
@@ -904,10 +913,11 @@ function ModelsSection({
           sections={sections.map((section) => ({
             ...section,
             count: section.data.length,
-            data: isExpanded(section.key) ? section.data : [],
+            data: isExpanded(section.key) ? section.data.filter((item) => item !== current) : [],
           }))}
           keyExtractor={(item) => `${item.providerId ?? item.provider ?? OTHER_GROUP_KEY}:${item.id}`}
           style={[styles.list, { maxHeight: listMaxHeight }]}
+          ListHeaderComponent={current ? renderModelItem({ item: current }) : null}
           renderItem={renderModelItem}
           renderSectionHeader={renderSectionHeader}
           stickySectionHeadersEnabled={false}
@@ -917,30 +927,47 @@ function ModelsSection({
         />
       )}
 
-      {onRefresh && models.length > 0 ? (
-        <Button
-          label="Refresh catalog"
-          variant="ghost"
-          size="sm"
+      {onRefresh && (models.length > 0 || modelsLoaded || modelsError) ? (
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="Look for new models"
           onPress={async () => {
             await haptics.light();
             onRefresh();
           }}
-          style={styles.refresh}
-        />
+          style={styles.refresh}>
+          <Text variant="callout" style={{ color: tone }}>
+            Look for new models
+          </Text>
+        </PressableScale>
       ) : null}
     </>
   );
 }
 
-/** Formerly backend-picker-sheet: switching backend switches sessions/models/tools. */
+/** The current item's light: the sheet's own colour pooled under it. */
+function litBy(tone: string) {
+  return glow(`linear-gradient(90deg, ${hexAlpha(tone, 0.26)} 0%, ${hexAlpha(tone, 0.06)} 100%)`);
+}
+
+function Tick({ tone }: { tone: string }) {
+  return (
+    <View testID="current-tick" style={[styles.tick, { backgroundColor: tone }]}>
+      <Icon name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={16} color={LIT_INK} />
+    </View>
+  );
+}
+
+/** What a chat can run on; switching starts a fresh chat. */
 function BackendsSection({
   backends = [],
   selectedBackendId,
+  tone,
   onSelect,
 }: {
   backends?: GatewayBackend[];
   selectedBackendId?: string;
+  tone: string;
   onSelect?: (backendId: string) => void;
 }) {
   const tokens = useTokens();
@@ -956,38 +983,50 @@ function BackendsSection({
 
   const renderItem = useCallback(
     ({ item }: { item: GatewayBackend }) => {
-      const healthy = item.state === 'ready';
-      const capabilities = item.capabilities ?? [];
+      const current = item.id === selectedBackendId;
+      // One line on the face: ready, or why not. The rest is for the hint.
+      const word = environmentStateWord(item.state);
       const detail = [
         item.adapterId,
-        item.cliVersion,
-        capabilities.length > 0 ? capabilities.join(' · ') : undefined,
+        item.cliVersion ? `version ${item.cliVersion}` : undefined,
+        ...(item.capabilities ?? []),
       ]
         .filter(Boolean)
-        .join(' — ');
+        .join(', ');
       return (
-        <ListRow
-          title={item.label}
-          subtitle={detail || undefined}
-          chevron={false}
-          statusColor={healthy ? tokens.statusConnected : tokens.textTertiary}
-          trailing={<Badge label={item.state ?? 'unknown'} tone={healthy ? 'success' : 'neutral'} dot={false} />}
-          selected={item.id === selectedBackendId}
-          style={
-            item.id === selectedBackendId ? { backgroundColor: tokens.rowSelected, borderRadius: Radius.md } : undefined
-          }
-          onPress={() => onSelect?.(item.id)}
-        />
+        <PressableScale
+          style={[
+            styles.backend,
+            current ? styles.lit : null,
+            current ? { backgroundColor: tokens.rowSelected } : null,
+            current ? litBy(tone) : null,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={`${item.label}, ${word}`}
+          accessibilityHint={detail || undefined}
+          accessibilityState={{ selected: current }}
+          onPress={() => onSelect?.(item.id)}>
+          <BackendLogo backend={item} />
+          <View style={styles.modelId}>
+            <Text
+              variant={current ? 'title' : 'body'}
+              color={item.state === 'ready' || current ? 'primary' : 'tertiary'}
+              style={current ? styles.litName : styles.name}>
+              {item.label}
+            </Text>
+            <Text variant="caption" color={current ? 'secondary' : 'tertiary'}>
+              {word}
+            </Text>
+          </View>
+          {current ? <Tick tone={tone} /> : null}
+        </PressableScale>
       );
     },
-    [onSelect, selectedBackendId, tokens],
+    [onSelect, selectedBackendId, tokens.rowSelected, tone],
   );
 
   return (
     <>
-      <Text variant="caption" color="tertiary" style={styles.blurb}>
-        Sessions, models and tools all belong to the backend. Switching starts a fresh session.
-      </Text>
       {backends.length === 0 ? (
         <EmptyState
           icon={{ ios: 'terminal', android: 'terminal', web: 'terminal' }}
@@ -1003,9 +1042,10 @@ function BackendsSection({
 
 export function ThreadConfigSheet({
   mode,
-  availableModes,
-  onModeChange,
   onClose,
+  onBack,
+  keepDrafts = false,
+  bot,
   sessions,
   sessionsError,
   sessionsLoaded,
@@ -1033,33 +1073,50 @@ export function ThreadConfigSheet({
   selectedBackendId,
   onSelectBackend,
 }: ThreadConfigSheetProps) {
+  const tokens = useTokens();
+  const crest = useBotCrest(bot?.id ?? '', bot?.name);
+  const tone = bot ? crest.tone : undefined;
   const [heldMode, setHeldMode] = useState(mode);
   if (mode && mode !== heldMode) setHeldMode(mode);
+
+  // Drafts belong to one PC and one visit: a real close or another PC starts clean.
+  const inUse = !!mode || keepDrafts;
+  const [visit, setVisit] = useState({ inUse, count: 0 });
+  if (visit.inUse !== inUse) setVisit({ inUse, count: inUse ? visit.count : visit.count + 1 });
+  const scope = `${gatewayId ?? ''}:${visit.count}`;
+  const [drafts, setDrafts] = useState(() => ({ scope, map: new Map<string, unknown>() }));
+  if (drafts.scope !== scope) setDrafts({ scope, map: new Map() });
+
+  // One switch of backend for each time the list is opened.
+  const picked = useRef(false);
+  useEffect(() => {
+    if (mode === 'backends') picked.current = false;
+  }, [mode]);
+
   if (!heldMode) return null;
 
   const shown = mode ?? heldMode;
-  const hopOptions = availableModes.filter((candidate, index) =>
-    availableModes.indexOf(candidate) === index,
-  );
+  const thinker = bot?.name ?? backendLabel;
+  const note =
+    shown === 'backends'
+      ? 'Switching starts a fresh chat'
+      : shown === 'models' && (modelMode ?? 'default') === 'default'
+        ? thinker
+          ? `What ${thinker} thinks with in this chat`
+          : 'What this chat thinks with'
+        : undefined;
 
   return (
     <BaseSheet
       visible={!!mode}
-      title={threadConfigTitle(shown, modelMode, modelAgentId)}
+      title={threadConfigTitle(shown, modelMode, modelAgentId, bot?.name)}
+      note={note}
+      tone={tone}
+      onBack={onBack}
       onClose={onClose}
       closeLabel="Done"
       position="bottom">
-      {hopOptions.length > 1 ? (
-        <SegmentedControl
-          options={hopOptions.map((candidate) => ({ key: candidate, label: SECTION_LABELS[candidate] }))}
-          selectedKey={shown}
-          onSelect={(next) => {
-            if (next !== shown) onModeChange(next);
-          }}
-          style={styles.switcher}
-        />
-      ) : null}
-
+      <Drafts.Provider key={gatewayId} value={drafts.map}>
       <View style={shown === 'sessions' ? undefined : styles.hiddenSection}>
         <SessionsSection
           sessions={sessions}
@@ -1084,6 +1141,7 @@ export function ThreadConfigSheet({
           modelsLoaded={modelsLoaded}
           currentDefault={currentModel}
           backendLabel={backendLabel}
+          tone={tone?.from ?? tokens.accent}
           onSelect={onSelectModel}
           onClearLock={onClearModelLock}
           onRefresh={onRefreshModels}
@@ -1093,22 +1151,22 @@ export function ThreadConfigSheet({
         <BackendsSection
           backends={backends}
           selectedBackendId={selectedBackendId}
+          tone={tone?.from ?? tokens.accent}
           onSelect={(backendId) => {
-            // Selecting a backend restarts the session — close like the old
-            // dedicated sheet's rows did instead of leaving the sheet up.
-            onSelectBackend?.(backendId);
+            if (picked.current) return;
+            picked.current = true;
+            // Switching starts a fresh chat; the one already chosen only closes.
+            if (backendId !== selectedBackendId) onSelectBackend?.(backendId);
             onClose();
           }}
         />
       </View>
+      </Drafts.Provider>
     </BaseSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  switcher: {
-    marginBottom: Spacing.two,
-  },
   // Keep inactive sections mounted so a hop does not throw away typed drafts.
   hiddenSection: {
     display: 'none',
@@ -1163,11 +1221,6 @@ const styles = StyleSheet.create({
     width: 3,
     borderRadius: 2,
   },
-  lockedMark: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
   sessionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1193,34 +1246,64 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   refresh: {
+    minHeight: 44,
+    justifyContent: 'center',
     alignSelf: 'flex-end',
     marginTop: Spacing.one,
   },
-  search: {
+  find: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    minHeight: 50,
+    borderRadius: 25,
+    paddingLeft: 18,
+    paddingRight: 6,
     marginBottom: Spacing.two,
+  },
+  findField: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
     paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.one,
+    paddingHorizontal: Spacing.three,
   },
   sectionTitle: {
     flex: 1,
     minWidth: 0,
   },
   modelCard: {
+    minHeight: 56,
+    justifyContent: 'center',
     borderRadius: Radius.md,
-    paddingVertical: Spacing.two + 2,
-    paddingHorizontal: Spacing.three - 2,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
     marginBottom: 2,
-    gap: 2,
+  },
+  // The current one stands taller, lit.
+  lit: {
+    minHeight: 74,
+    borderRadius: 20,
+    paddingVertical: Spacing.three - 4,
     overflow: 'hidden',
+  },
+  litName: {
+    fontSize: 25,
+    lineHeight: 28,
+  },
+  name: {
+    fontWeight: '500',
   },
   modelHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
     gap: Spacing.two,
   },
@@ -1228,14 +1311,30 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  modelMeta: {
-    marginTop: 2,
-  },
   modelLockRow: {
-    marginTop: 2,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: Spacing.two,
+  },
+  clear: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backend: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    minHeight: 68,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+  },
+  tick: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

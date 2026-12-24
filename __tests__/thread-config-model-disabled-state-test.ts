@@ -60,10 +60,11 @@ describe('Thread-config model-card disabled screen-reader state', () => {
     expect(src).toContain('disabled={item.available === false || locked}');
   });
 
-  test('the 0.6 dim stays byte-identical', () => {
+  test('a row that cannot be picked is dimmed in ink, not faded below reading', () => {
     const src = readThreadConfigSource();
     // The sighted-only cue the announcement now mirrors.
-    expect(src).toContain('opacity: item.available === false || locked ? 0.6 : 1');
+    expect(src).toContain("color={item.available === false || locked ? 'tertiary' : 'primary'}");
+    expect(src).not.toMatch(/opacity: item\.available/);
   });
 
   test('the session card stays selected-only with no disabled half', () => {
@@ -77,12 +78,12 @@ describe('Thread-config model-card disabled screen-reader state', () => {
     );
   });
 
-  test('exactly three accessibilityState props exist in the file', () => {
+  test('exactly four accessibilityState props exist in the file', () => {
     const src = readThreadConfigSource();
     // Session card + model card (this item) + the section-header expanded
     // state (iter-145). The fix extends the model card's object in place, so
     // the count must not move. The session-delete button must not grow one.
     const states = src.match(/accessibilityState=/g) ?? [];
-    expect(states.length).toBe(3);
+    expect(states.length).toBe(4);
   });
 });

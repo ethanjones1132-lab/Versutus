@@ -39,6 +39,7 @@ import {
 /** The approval the app is driving right now, and the sheet's own resolver. */
 export type PendingApproval = {
   runId: string;
+  requestKey?: string;
   resolve: (approved: boolean) => void;
 };
 
@@ -77,14 +78,14 @@ export function applyApprovalAction(
   if (
     pending &&
     decisionCanReachGateway(deps.status) &&
-    isApprovalActionFor(data, pending.runId)
+    isApprovalActionFor(data, pending.runId, pending.requestKey)
   ) {
     pending.resolve(decision === 'approve');
     deps.notifyDecided(decision);
     return { kind: 'decided', decision };
   }
 
-  const reason = approvalRefusalReason(deps.status, data, pending?.runId ?? null);
+  const reason = approvalRefusalReason(deps.status, data, pending?.runId ?? null, pending?.requestKey);
   if (!reason) return { kind: 'not-an-approval' };
   deps.notifyRefused(reason);
   return { kind: 'refused', reason };

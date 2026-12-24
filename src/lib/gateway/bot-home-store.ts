@@ -12,6 +12,8 @@ import { keyValueStorage } from '@/lib/storage/key-value';
 import { MAX_PINS } from './bot-home';
 
 export const BOT_HOME_KEY = 'versutus:bot-home';
+/** Set once any Bot has been pinned here; it outlives unpinning and removed Gates. */
+export const BOT_HOME_PINNED_ONCE_KEY = 'versutus:bot-home-pinned-once';
 
 export type BotHome = { defaultId?: string; pins: string[] };
 type Homes = Record<string, BotHome>;
@@ -49,6 +51,7 @@ export function parseBotHome(raw: string | null): Homes {
 let homes: Homes = {};
 let loading: Promise<boolean> | null = null;
 let asked = false;
+let pinnedOnce = false;
 let work: Promise<unknown> = Promise.resolve();
 const listeners = new Set<() => void>();
 
@@ -59,9 +62,14 @@ function draw(next: Homes): void {
 
 /** Read the stored choices once. A refused read is tried again by the next caller. */
 export function ensureBotHomeLoaded(): Promise<boolean> {
-  loading ??= keyValueStorage.getItem(BOT_HOME_KEY).then(
-    (raw) => {
+  loading ??= Promise.all([
+    keyValueStorage.getItem(BOT_HOME_KEY),
+    // Losing this one only shows the pin hint again.
+    keyValueStorage.getItem(BOT_HOME_PINNED_ONCE_KEY).catch(() => null),
+  ]).then(
+    ([raw, once]) => {
       asked = true;
+      pinnedOnce ||= once === '1';
       draw({ ...parseBotHome(raw), ...homes });
       return true;
     },
@@ -134,6 +142,12 @@ export async function togglePin(
     return 'pinned';
   });
   if (full) return 'full';
+  // An unpin proves a pin too, one made before this was kept.
+  if (result && !pinnedOnce) {
+    pinnedOnce = true;
+    draw({ ...homes });
+    void keyValueStorage.setItem(BOT_HOME_PINNED_ONCE_KEY, '1').catch(() => undefined);
+  }
   return kept && result ? result : 'failed';
 }
 
@@ -167,10 +181,19 @@ export function useBotHomeAsked(): boolean {
   return useSyncExternalStore(subscribe, read, read);
 }
 
+export function everPinned(): boolean {
+  return pinnedOnce;
+}
+
+export function useEverPinned(): boolean {
+  return useSyncExternalStore(subscribe, everPinned, everPinned);
+}
+
 /** Tests only: start from nothing read. */
 export function resetBotHomeForTests(): void {
   homes = {};
   asked = false;
+  pinnedOnce = false;
   loading = null;
   work = Promise.resolve();
 }

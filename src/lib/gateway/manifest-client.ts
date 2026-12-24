@@ -24,7 +24,7 @@ import { advertisedIpv4 } from '@/lib/gateway/host-lookup';
 import { HttpTransport, assertChatStreamComplete } from '@/lib/gateway/http-transport';
 import { GatewayRpcError, rpcParamsWithScope } from '@/lib/gateway/rpc-scope';
 import { rosterGaps } from '@/lib/gateway/roster-gaps';
-import { isRunEventFrame } from '@/lib/gateway/runs';
+import { approvalAnswerBody, readRunEventFrame, type ApprovalIdentity } from '@/lib/gateway/runs';
 import { ConnectionMonitor, hasRecentContact } from '@/lib/gateway/connection-monitor';
 import {
   readChatFrames,
@@ -231,6 +231,16 @@ const AUTH_PROBE_TIMEOUT_MS = 10_000;
  * specific to it. A capability the manifest doesn't advertise fails with a
  * named error rather than guessing at a path that may not exist.
  */
+/** `?bot=` or `?backendId=` for a chat's own scope; the Bot names its environment. */
+function withSessionScope(path: string, scope: { backendId?: string; botId?: string }): string {
+  const query = scope.botId
+    ? `bot=${encodeURIComponent(scope.botId)}`
+    : scope.backendId
+      ? `backendId=${encodeURIComponent(scope.backendId)}`
+      : '';
+  return query ? `${path}${path.includes('?') ? '&' : '?'}${query}` : path;
+}
+
 export class ManifestClient implements PortalClient {
   private closed = false;
   /**
@@ -1383,11 +1393,32 @@ export class ManifestClient implements PortalClient {
     });
   }
 
-  async deleteSession(sessionId: string): Promise<void> {
+  /**
+   * One scope's newest chats, without moving the scope the app is on. One
+   * attempt, bounded: the all-chats list reads many of these.
+   */
+  async listScopedSessions(
+    scope: { backendId?: string; botId?: string },
+    limit: number,
+    timeoutMs: number,
+  ): Promise<HermesSession[]> {
     const path = this.requireEndpoint('sessions');
+    const separator = path.includes('?') ? '&' : '?';
+    const result = await this.rootTransport.request<SessionsResponse | HermesSession[]>(
+      'GET',
+      withSessionScope(`${path}${separator}limit=${limit}`, scope),
+      undefined,
+      timeoutMs,
+    );
+    return Array.isArray(result) ? result : result.data ?? [];
+  }
+
+  async deleteSession(sessionId: string, scope?: { backendId?: string; botId?: string }): Promise<void> {
+    const path = this.requireEndpoint('sessions');
+    const target = `${path.replace(/\/+$/, '')}/${encodeURIComponent(sessionId)}`;
     await this.rootTransport.request<unknown>(
       'DELETE',
-      this.withScope(`${path.replace(/\/+$/, '')}/${encodeURIComponent(sessionId)}`),
+      scope ? withSessionScope(target, scope) : this.withScope(target),
     );
   }
 
@@ -1624,7 +1655,8 @@ export class ManifestClient implements PortalClient {
           // A malformed frame must not kill the stream; neither must a frame
           // that parses but is not a run event. Both clients share the guard
           // so neither delivers what the other drops.
-          if (isRunEventFrame(frame)) onEvent(frame);
+          const event = readRunEventFrame(frame);
+          if (event) onEvent(event);
         } catch {
           // A malformed frame must not kill the stream.
         }
@@ -1633,15 +1665,12 @@ export class ManifestClient implements PortalClient {
     );
   }
 
-  async resolveApproval(runId: string, approved: boolean, feedback?: string): Promise<void> {
+  async resolveApproval(runId: string, approved: boolean, feedback?: string, request?: ApprovalIdentity): Promise<void> {
     const template = this.endpoints.runApproval;
     const path = template
       ? interpolatePath(template, { id: runId, runId, run_id: runId })
       : `${this.requireRunsEndpoint().replace(/\/+$/, '')}/${runId}/approval`;
-    await this.rootTransport.request<unknown>('POST', this.withScope(path), {
-      approved,
-      ...(feedback ? { feedback } : {}),
-    });
+    await this.rootTransport.request<unknown>('POST', this.withScope(path), approvalAnswerBody(approved, feedback, request));
   }
 
   private requireRunsEndpoint(): string {

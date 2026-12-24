@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { EnvironmentActionsSheet } from '@/components/gateway/environment-actions-sheet';
 import { HealthDot } from '@/components/gateway/health-dot';
 import { RowGroupRow } from '@/components/ui';
-import { environmentRunBudgetLine, environmentTroubleLine } from '@/lib/gateway/entity-actions';
+import { environmentRunBudgetLine, environmentTroubleLine, environmentStateWord } from '@/lib/gateway/entity-actions';
 import { agentName } from '@/lib/gateway/on-this-pc';
 import type { EnvironmentSnapshot } from '@/lib/gateway/environment-types';
 
@@ -15,17 +15,6 @@ export type EnvironmentCardProps = {
   onRun: () => void;
   onEdit: () => void;
   onRemove: () => void;
-};
-
-/** The Gate's states in plain words; one it adds later reads as itself. */
-const STATE_WORDS: Record<string, string> = {
-  ready: 'Ready',
-  busy: 'Working',
-  stopped: 'Stopped',
-  disabled: 'Turned off',
-  not_installed: 'Not installed on this PC',
-  incompatible: 'This version isn’t supported',
-  degraded: 'Not working properly',
 };
 
 /** One agent as a row; what it is and what can be done with it are in the sheet. */
@@ -40,7 +29,7 @@ export function EnvironmentCard({ environment, onCheck, onStart, onStop, onRun, 
     <>
       <RowGroupRow
         title={name}
-        subtitle={STATE_WORDS[state] ?? state.replaceAll('_', ' ')}
+        subtitle={environmentStateWord(state)}
         subtitleLines={2}
         icon={{ ios: 'terminal', android: 'terminal', web: 'terminal' }}
         trailing={

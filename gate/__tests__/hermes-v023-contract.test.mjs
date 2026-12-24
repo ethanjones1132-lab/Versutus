@@ -332,7 +332,7 @@ test('run controls post the request fields the Gate uses for each control', asyn
   assert.equal(await hermes.steerRun(RUN_ID, 'Focus on tests.'), undefined);
   assert.deepEqual(calls[1].body, { input: 'Focus on tests.' });
   assert.equal(await hermes.replyApproval(RUN_ID, { approved: false, feedback: 'Looks risky.' }), undefined);
-  assert.deepEqual(calls[2].body, { approved: false, feedback: 'Looks risky.' });
+  assert.deepEqual(calls[2].body, { approved: false, choice: 'deny', feedback: 'Looks risky.' });
 
   // The response shape upstream documents; the Gate ignores the body, the app must not need it.
   assert.equal(approved.object, 'hermes.run.approval_response');

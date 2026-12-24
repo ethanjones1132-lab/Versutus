@@ -18,7 +18,7 @@ import {
 import { flattenHermesModelOptions, type HermesModelOptions } from '@/lib/gateway/model-selection';
 import { createMessageId } from '@/lib/gateway/messages';
 import { METHOD_GUIDANCE, METHOD_TO_ROUTE, resolveRoute } from '@/lib/gateway/rpc-routes';
-import { isRunEventFrame } from '@/lib/gateway/runs';
+import { approvalAnswerBody, readRunEventFrame, type ApprovalIdentity } from '@/lib/gateway/runs';
 import { parseActivityFeed, parseRoutineFeed, type ActivityFeed, type RoutineFeed } from './activity-feed';
 
 import { withHeaderDeadline } from '@/lib/net/chat-header-deadline';
@@ -916,7 +916,8 @@ export class HermesGatewayClient {
         // A malformed frame must not kill the stream, and a frame that parses
         // to something other than an event must not become one. Shared with
         // the manifest client so both treat the wire the same way.
-        if (isRunEventFrame(frame)) onEvent(frame);
+        const event = readRunEventFrame(frame);
+        if (event) onEvent(event);
       } catch {
         // ignore
       }
@@ -933,11 +934,12 @@ export class HermesGatewayClient {
   /**
    * Resolve a pending run approval.
    */
-  async resolveApproval(runId: string, approved: boolean, feedback?: string): Promise<void> {
-    await this.transport.request<void>('POST', `/v1/runs/${runId}/approval`, {
-      approved,
-      feedback,
-    });
+  async resolveApproval(runId: string, approved: boolean, feedback?: string, request?: ApprovalIdentity): Promise<void> {
+    await this.transport.request<void>(
+      'POST',
+      `/v1/runs/${runId}/approval`,
+      approvalAnswerBody(approved, feedback, request, { direct: true }),
+    );
   }
 
   /**

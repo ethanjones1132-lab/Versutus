@@ -1,7 +1,7 @@
 /**
  * The consolidated thread-config sheet (polish roadmap 2.2): sessions, models,
  * and chat backends used to be three separate sheets stacked off three header
- * triggers; they now share one host with a segmented switcher. This module is
+ * triggers; they now share one host, one section to a sheet. This module is
  * the pure contract between that sheet and the visibility flags it multiplexes
  * — two provider-owned (modelPicker, sessionSelector) and one screen-local
  * (backend picker) — so the derivation stays node-testable.
@@ -35,48 +35,12 @@ export function resolveThreadConfigMode(
   return null;
 }
 
-/**
- * The backends section exists only on a configurable thread with a loaded
- * backend list. The sheet's offered modes AND chat-screen's guard that closes
- * an open backends section both derive from this one predicate: a single
- * source is what stops an active mode from outliving its availability (the
- * screen auto-navigating into a bot room, or a gateway refresh emptying the
- * list under an open sheet) and rendering a section its switcher no longer
- * offers.
- */
+/** Only a configurable chat with a loaded backend list can move between backends. */
 export function threadConfigBackendsAllowed(
   surfaceKind: string,
   backendsCount: number,
 ): boolean {
   return surfaceKind === 'configurable' && backendsCount > 0;
-}
-
-/**
- * The section list the sheet's segmented switcher offers, in render order.
- *
- * Availability gates NEW opens (`threadConfigBackendsAllowed`), but a section
- * that is ALREADY OPEN stays offered even if its list empties underneath it
- * (`backendsVisible`): the active mode and the offered options must agree by
- * construction, so a `SegmentedControl` can never hold a selectedKey that is
- * missing from its options (rook 2026-08-24: an open sheet during a surface
- * flip rendered an index-0 highlight over the backends body and taps did
- * nothing until the sheet closed). chat-screen renders from this exact
- * function, and the jest pin asserts the invariant over the whole input
- * space, so a future refactor cannot silently break the agreement.
- */
-export function threadConfigOfferedModes(options: {
-  backendsVisible: boolean;
-  surfaceKind: string;
-  backendsCount: number;
-}): ThreadConfigMode[] {
-  const modes: ThreadConfigMode[] = ['sessions', 'models'];
-  if (
-    options.backendsVisible ||
-    threadConfigBackendsAllowed(options.surfaceKind, options.backendsCount)
-  ) {
-    modes.push('backends');
-  }
-  return modes;
 }
 
 /**
@@ -87,20 +51,21 @@ export function overflowNewSessionHop(): ThreadConfigMode {
   return 'sessions';
 }
 
-/** The sheet title per section; the models section keeps the picker's modes. */
+/** Each section's sheet title; the models one keeps the picker's other modes. */
 export function threadConfigTitle(
   mode: ThreadConfigMode,
   modelMode?: ModelPickerMode,
   agentId?: string,
+  botName?: string,
 ): string {
   switch (mode) {
     case 'sessions':
-      return 'Sessions';
+      return botName ? `Chats with ${botName}` : 'Your chats';
     case 'backends':
-      return 'Chat backend';
+      return 'Runs on';
     case 'models':
       if (modelMode === 'agent' && agentId) return `Model for agent ${agentId}`;
       if (modelMode === 'fallbacks') return 'Fallback models';
-      return 'Apply model';
+      return 'Model';
   }
 }

@@ -62,12 +62,13 @@ describe('thread-config session delete hint', () => {
     expect(src).toMatch(/\{onDeleteSession && !isCurrent \?/);
   });
 
-  test('no other control in the file carries accessibilityHint', () => {
+  test('the only other hint is a backend row’s version and capabilities', () => {
     // Session-card, model-card, and section-header controls must not
     // grow a hint: the session card announces selected, the model card
     // announces selected/disabled, the section header announces
     // expanded — a hint on any of them would be noise.
     const src = readSheetSource();
-    expect(src.match(/accessibilityHint=/g)).toHaveLength(1);
+    expect(src.match(/accessibilityHint=/g)).toHaveLength(2);
+    expect(src).toContain('accessibilityHint={detail || undefined}');
   });
 });

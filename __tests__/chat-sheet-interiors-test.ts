@@ -33,16 +33,16 @@ describe('chat sheet interiors use the locked modal language', () => {
   });
 
   it('thread-config marks the current item with light, not a violet box', () => {
-    // Sessions and models: a lit lift and a violet light bar on the current
-    // row, nothing on the rest; the selected backend takes the same lift.
+    // Chats: a lit lift and a light bar on the current row. Models and
+    // backends: the same lift in the sheet's colour, with a tick.
     const src = readSource('thread-config-sheet.tsx');
     expect(src.match(/backgroundColor: isCurrent \? tokens\.rowSelected : 'transparent'/g) ?? []).toHaveLength(2);
-    expect(src.match(/\{isCurrent \? <CurrentBar \/> : null\}/g) ?? []).toHaveLength(2);
+    expect(src.match(/\{isCurrent \? <CurrentBar \/> : null\}/g) ?? []).toHaveLength(1);
     expect(src).not.toMatch(/borderColor: isCurrent \? tokens\.accent/);
-    expect(src).toContain('{ backgroundColor: tokens.rowSelected, borderRadius: Radius.md }');
+    expect(src).toContain('current ? { backgroundColor: tokens.rowSelected } : null');
     expect(src).toContain('color={pinned ? \'accent\' : \'textTertiary\'}');
     expect(src).not.toContain('tokens.borderSubtle');
-    expect(src).toContain('selected={item.id === selectedBackendId}');
+    expect(src).toContain('accessibilityState={{ selected: current }}');
   });
 
   it('confirmation command and diff panels use the shared cool border', () => {

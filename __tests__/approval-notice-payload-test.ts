@@ -113,7 +113,7 @@ describe('the approval notice payload', () => {
     // the gateway key names the connection that issued the run. The state is
     // written through `setRunApproval`, which also stamps the id the driver
     // compares against when it unwinds.
-    expect(src).toContain('setRunApproval({ runId, prompt });');
+    expect(src).toContain('setRunApproval({ runId, prompt, detail, ...ask });');
     expect(src).toContain("notifyApprovalRequired(prompt, runId, activeGatewayRef.current?.id");
   });
 });

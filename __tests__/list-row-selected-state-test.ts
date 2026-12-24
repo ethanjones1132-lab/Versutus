@@ -20,16 +20,6 @@ function readListRowSource(): string {
   return readSource('..', 'src', 'components', 'ui', 'ListRow.tsx');
 }
 
-function readBackendsSource(): string {
-  return readSource(
-    '..',
-    'src',
-    'components',
-    'chat',
-    'thread-config-sheet.tsx',
-  );
-}
-
 function listFilesWithListRow(dir: string, out: string[]): void {
   for (const entry of nodeFs.readdirSync(dir, { withFileTypes: true })) {
     const full = nodePath.join(dir, entry.name);
@@ -49,14 +39,9 @@ function listFilesWithListRow(dir: string, out: string[]): void {
   }
 }
 
-// The thread backend picker (thread-config-sheet.tsx:619-631) renders each
-// backend as a `ListRow` with a visual selected treatment (an accent border
-// when `item.id === selectedBackendId`) but `ListRow` took no `selected` prop
-// and emitted no `accessibilityState` at all, so a screen reader heard a flat
-// row with no hint which backend the thread will use. Adding an optional
-// `selected` to the kit — forwarded defined-only, mirroring the `Button`
-// defined-only pattern — and passing it at the backend call site lets
-// VoiceOver/TalkBack announce "selected" on the picked backend.
+// `ListRow` took no `selected` prop and emitted no `accessibilityState`, so a
+// marked row read as a flat one. The optional `selected` is forwarded
+// defined-only, mirroring the `Button` pattern.
 describe('ListRow selected state screen-reader wiring', () => {
   test('the kit declares an optional selected prop on ListRowProps', () => {
     const src = readListRowSource();
@@ -91,31 +76,9 @@ describe('ListRow selected state screen-reader wiring', () => {
     expect(src).toContain('accessibilityHint={accessibilityHint}');
   });
 
-  test('the backend picker passes selected bound to the picked backend', () => {
-    const src = readBackendsSource();
-    // The same boolean that drives the visible accent border now reaches the
-    // screen reader — the announced state can never drift from the pixels.
-    expect(src).toContain('selected={item.id === selectedBackendId}');
-  });
-
-  test('the backend selected border styling uses the brand accent on a muted fill', () => {
-    const src = readBackendsSource();
-    // The sighted treatment is what the new state mirrors; it must not move.
-    expect(src).toContain(
-      '? { backgroundColor: tokens.rowSelected, borderRadius: Radius.md }',
-    );
-  });
-
-  test('the backend onPress wiring stays byte-identical', () => {
-    const src = readBackendsSource();
-    // The tap still selects the backend; the new prop only announces it.
-    expect(src).toContain('onPress={() => onSelect?.(item.id)}');
-  });
-
   test('no other ListRow call site passes selected', () => {
-    // The item scopes the pass to the BackendsSection call site only: every
-    // other ListRow leaves selected undefined and emits no state, exactly as
-    // today.
+    // Every other ListRow leaves selected undefined and emits no state. The
+    // backend rows left ListRow for rows of their own (config-sheets-test).
     const srcRoot = [__dirname, '..', 'src', 'components'].join(SEP);
     const withListRow: string[] = [];
     listFilesWithListRow(srcRoot, withListRow);
@@ -131,7 +94,6 @@ describe('ListRow selected state screen-reader wiring', () => {
     expect(passing).toEqual([
       // VS-094: the changes sheet marks the file whose diff is open.
       nodePath.join(srcRoot, 'chat', 'session-changes-sheet.tsx'),
-      nodePath.join(srcRoot, 'chat', 'thread-config-sheet.tsx'),
     ]);
   });
 });

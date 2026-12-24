@@ -59,7 +59,7 @@ test('the visible slice keeps only the most recent entries', () => {
 
 test('an empty store renders the honest empty note, never a blank sheet', () => {
   expect(commandHistoryEmptyCopy()).toBe(
-    'No slash commands run in this session yet.',
+    'No slash commands run in this chat yet.',
   );
   expect(commandHistoryNewestFirst([])).toEqual([]);
   expect(commandHistoryVisible([])).toEqual([]);
@@ -223,7 +223,7 @@ test('a share the platform refuses says so instead of nothing', () => {
 
 test('the section heading is a headline under the sheet title, never a second title', () => {
   const src = section();
-  expect(src).toContain('<Text variant="body">Command history</Text>');
+  expect(src).toContain('label="Command history"');
   expect(src).not.toContain('variant="title"');
 });
 

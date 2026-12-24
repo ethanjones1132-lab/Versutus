@@ -154,7 +154,7 @@ import {
 import {
   overflowNewSessionHop,
   resolveThreadConfigMode,
-  threadConfigOfferedModes,
+  threadConfigBackendsAllowed,
   type ThreadConfigMode,
 } from '@/lib/gateway/thread-config';
 import {
@@ -528,6 +528,7 @@ export function ChatScreen() {
     clearRequestedComposerFocus,
     requestedComposeRequest,
     clearRequestedComposeRequest,
+    activityRunsForActiveGateway,
   } = useGateway();
 
   // The transcript and its send state come from the chat-surface context so
@@ -1433,20 +1434,10 @@ export function ChatScreen() {
       modelsVisible: modelPicker.visible,
       backendsVisible: backendPickerVisible,
     });
-    const threadConfigModes = useMemo<ThreadConfigMode[]>(
-      () =>
-        threadConfigOfferedModes({
-          backendsVisible: backendPickerVisible,
-          surfaceKind: surface.kind,
-          backendsCount: backends.length,
-        }),
-      [backendPickerVisible, surface.kind, backends.length],
-    );
 
   const handleThreadConfigSwitch = useCallback(
     (next: ThreadConfigMode) => {
-      // Hop sections without dismissing: close whichever is open, open the
-      // next. The openers fetch first, so the sheet re-lands with fresh data.
+      // Close whichever section is open and open the next. The openers fetch first, so the sheet re-lands with fresh data.
       if (next === 'models') {
         closeSessionSelector();
         setBackendPickerVisible(false);
@@ -1462,6 +1453,32 @@ export function ChatScreen() {
       }
     },
     [closeModelPicker, closeSessionSelector, openModelPicker, openSessionSelector],
+  );
+
+  const closeThreadConfig = () => {
+    closeModelPicker();
+    closeSessionSelector();
+    setBackendPickerVisible(false);
+  };
+  // A chats, model or backend sheet that rose as This chat left goes back to it.
+  const [trail, setTrail] = useState({ mode: threadConfigMode, overflow: overflowVisible, fromThisChat: false });
+  if (trail.mode !== threadConfigMode || trail.overflow !== overflowVisible) {
+    setTrail({
+      mode: threadConfigMode,
+      overflow: overflowVisible,
+      fromThisChat: !!threadConfigMode && (trail.mode ? trail.fromThisChat : trail.overflow),
+    });
+  }
+  // The Bot this chat is with, and the one behind a request for your OK.
+  const chatBot =
+    surface.kind === 'bot'
+      ? { id: surface.botId, name: activeBotRow?.displayName ?? surface.botId }
+      : undefined;
+  const askingBotId = pendingRunApproval
+    ? activityRunsForActiveGateway?.find((run) => run.id === pendingRunApproval.runId)?.botId
+    : undefined;
+  const askingBotRow = rosterRows.find(
+    (row): row is Extract<RosterRow, { kind: 'bot' }> => row.kind === 'bot' && row.bot.id === askingBotId,
   );
 
   const handleOpenSessionById = useCallback(
@@ -3367,9 +3384,16 @@ export function ChatScreen() {
         visible={!!pendingRunApproval}
         runId={pendingRunApproval?.runId}
         prompt={pendingRunApproval?.prompt}
+        command={pendingRunApproval?.detail?.command}
+        summary={pendingRunApproval?.detail?.summary}
+        file={pendingRunApproval?.detail?.file}
+        bot={askingBotId ? { id: askingBotId, name: askingBotRow?.bot.displayName ?? askingBotId } : undefined}
         gatewayName={gatewayLabel}
+        requestKey={pendingRunApproval?.requestKey}
+        refusal={pendingRunApproval?.refusal}
         onApprove={(feedback) => resolveRunApproval(true, feedback)}
         onDeny={(feedback) => resolveRunApproval(false, feedback)}
+        onLeave={() => resolveRunApproval(false, undefined, true)}
       />
 
       <HandsfreeCallSheet
@@ -3394,7 +3418,16 @@ export function ChatScreen() {
         visible={overflowVisible}
         onClose={() => setOverflowVisible(false)}
         // The one-row header hands its chrome to this menu: connection status,
-        // the session row, the speaker toggle, and settings.
+        // the chats key, the speaker toggle, and settings.
+        bot={chatBot}
+        directChat={surface.kind === 'configurable'}
+        backendLabel={surface.kind === 'configurable' ? backendLabel : undefined}
+        pcName={gatewayLabel}
+        modelLabel={threadSurface ? modelLabel : undefined}
+        onModelPress={threadSurface ? handleHeaderModelPress : undefined}
+        onRunsOnPress={threadConfigBackendsAllowed(surface.kind, backends.length) && backends.length > 1
+          ? handleHeaderBackendPress
+          : undefined}
         status={status}
         statusDetail={status === 'connected' ? undefined : statusDetail || probeMessage}
         sessionLabel={threadSurface ? sessionLabel : undefined}
@@ -3473,13 +3506,15 @@ export function ChatScreen() {
 
       <ThreadConfigSheet
         mode={threadConfigMode}
-        availableModes={threadConfigModes}
-        onModeChange={handleThreadConfigSwitch}
-        onClose={() => {
-          closeModelPicker();
-          closeSessionSelector();
-          setBackendPickerVisible(false);
-        }}
+        bot={chatBot}
+        keepDrafts={overflowVisible}
+        onBack={trail.fromThisChat
+          ? () => {
+              closeThreadConfig();
+              setOverflowVisible(true);
+            }
+          : undefined}
+        onClose={closeThreadConfig}
         sessions={sessions}
         sessionsError={sessionListError}
         sessionsLoaded={sessionListLoaded}

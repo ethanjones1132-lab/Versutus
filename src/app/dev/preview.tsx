@@ -162,8 +162,6 @@ export default function DevPreviewScreen() {
 
       <ThreadConfigSheet
         mode={sessionsVisible ? 'sessions' : null}
-        availableModes={['sessions', 'models']}
-        onModeChange={() => undefined}
         onClose={() => setSessionsVisible(false)}
         sessions={PREVIEW_SESSIONS}
         currentSessionId={PREVIEW_SESSIONS[0]?.id}

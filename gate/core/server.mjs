@@ -1782,6 +1782,28 @@ export function createGateSessionIndex({ gateHome, now, writeDelayMs } = {}) {
 }
 
 /**
+ * A run approval answer, checked before it goes upstream. Only `once` or `deny`
+ * can be said here; an app that sends just `approved` has its choice added.
+ * Null when the body is malformed.
+ */
+function readApprovalAnswer(body) {
+  const { approved, choice, request_id: requestId, execution_generation: executionGeneration } = body;
+  if (approved !== undefined && typeof approved !== 'boolean') return null;
+  if (choice !== undefined && choice !== 'once' && choice !== 'deny') return null;
+  if (approved === undefined && choice === undefined) return null;
+  if (approved !== undefined && choice !== undefined && approved !== (choice === 'once')) return null;
+  if (requestId !== undefined && (typeof requestId !== 'string' || !requestId || requestId.length > 256)) return null;
+  if (executionGeneration !== undefined
+    && (!Number.isSafeInteger(executionGeneration) || executionGeneration < 0)) return null;
+  return {
+    approved: approved ?? choice === 'once',
+    choice: choice ?? (approved ? 'once' : 'deny'),
+    ...(requestId !== undefined ? { requestId } : {}),
+    ...(executionGeneration !== undefined ? { executionGeneration } : {}),
+  };
+}
+
+/**
  * Create and configure a Versutus Gate HTTP server
  * @param {Object} config
  * @param {string} config.root - Root directory for the Gate (capabilities and token store location)
@@ -4234,11 +4256,16 @@ export async function createGate(config = {}) {
         const backend = await resolveExistingRun(run);
         if (!backend) return;
         if (!requireBackendMethod(backend, 'replyApproval')) return;
+        const answer = readApprovalAnswer(body);
+        if (!answer) {
+          runRequestError(
+            Object.assign(new Error('The approval answer is not valid'), { status: 400 }),
+            'invalid_approval_request',
+          );
+          return;
+        }
         try {
-          await backend.replyApproval(run.runId, {
-            approved: body.approved,
-            feedback: body.feedback,
-          });
+          await backend.replyApproval(run.runId, { ...answer, feedback: body.feedback });
         } catch (error) {
           runRequestError(error, 'run_approval_failed');
           return;

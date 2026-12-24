@@ -21,7 +21,7 @@ const readDrawerContent = () => readSource(['src', 'components', 'nav', 'side-dr
 /**
  * Contract test for navigation (CHARTER / visual-direction, amended
  * 2026-12-22): Chat is the root land, the bottom tabs are our own bar, the drawer holds
- * your Bots, Council, Runs, Spend, settings + thin Gate status, and deep links to the
+ * your Bots, Council, Runs, Usage, settings + thin Gate status, and deep links to the
  * former tab destinations stay named. `/home` is a compatibility redirect,
  * not a user-facing destination.
  */
@@ -74,8 +74,10 @@ describe('Navigation — Chat root, our own tabs, side drawer', () => {
     for (const tab of ['/chat', '/activity', '/terminal']) expect(src).not.toContain(`href: '${tab}'`);
     expect(src).toContain("href: '/gateway/settings'");
     expect(src).toContain("go('/gateway/setup')");
-    expect(src).toContain('Gate status');
-    expect(src).toContain('statusLabel(status)');
+    // The PC line itself is drawn by the drawer's foot.
+    const foot = readSource(['src', 'components', 'nav', 'drawer-foot.tsx']);
+    expect(foot).toContain('Gate status');
+    expect(foot).toContain('statusLabel(status)');
     expect(src).not.toContain("go('/home')");
   });
 

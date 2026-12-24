@@ -1,6 +1,7 @@
 export { AppHeader } from './AppHeader';
 export type { AppHeaderProps, AppHeaderVariant } from './AppHeader';
 export { Badge } from './Badge';
+export { SheetKey } from './SheetKey';
 export { BaseSheet } from './BaseSheet';
 export { Button } from './Button';
 export { Card } from './Card';

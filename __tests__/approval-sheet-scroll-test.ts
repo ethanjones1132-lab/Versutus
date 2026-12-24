@@ -9,20 +9,18 @@ function readFile(relative: string): string {
 }
 
 describe('approval sheet is scrollable on short phones', () => {
-  test('approval-sheet wraps body in ScrollView so Approve/Deny stays reachable', () => {
+  test('the request scrolls and gives way, with Approve/Deny whole in the footer', () => {
     const src = readFile('src/components/chat/approval-sheet.tsx');
-    expect(src).toContain('ScrollView');
     expect(src).toContain('keyboardShouldPersistTaps="handled"');
     expect(src).toContain('showsVerticalScrollIndicator={false}');
     expect(src).toContain('contentContainerStyle={styles.scroll}');
+    expect(src).toContain('body: { flexGrow: 0, flexShrink: 1 }');
+    const footerIdx = src.indexOf('footer={');
     const scrollIdx = src.indexOf('<ScrollView');
-    const approveIdx = src.indexOf('label="Approve"');
-    expect(approveIdx).toBeGreaterThan(scrollIdx);
-    const closeIdx = src.indexOf('</ScrollView>');
-    expect(approveIdx).toBeLessThan(closeIdx);
-    const denyIdx = src.indexOf('label="Deny"');
-    expect(denyIdx).toBeGreaterThan(scrollIdx);
-    expect(denyIdx).toBeLessThan(closeIdx);
+    for (const label of ['label="Deny"', 'label="Approve"']) {
+      expect(src.indexOf(label)).toBeGreaterThan(footerIdx);
+      expect(src.indexOf(label)).toBeLessThan(scrollIdx);
+    }
   });
 
   test('approval-sheet imports ScrollView from react-native', () => {
@@ -32,7 +30,7 @@ describe('approval sheet is scrollable on short phones', () => {
 
   test('approval-sheet keeps header outside the ScrollView (fixed header)', () => {
     const src = readFile('src/components/chat/approval-sheet.tsx');
-    expect(src).toContain('title="Approve this agent action?"');
+    expect(src).toContain('wants to run this on your PC');
     const baseIdx = src.indexOf('<BaseSheet');
     const scrollIdx = src.indexOf('<ScrollView');
     expect(scrollIdx).toBeGreaterThan(baseIdx);

@@ -2,7 +2,7 @@
  * Context-size label in the Models list.
  *
  * `formatContext` divided by 1000 and rounded, so a 1500-token context read
- * "2k ctx" (a size it does not have) and a 1M context read "1000k ctx" (a
+ * "2k context" (a size it does not have) and a 1M context read "1000k context" (a
  * unit nobody writes). The row is rendered for real here so the assertion is
  * on the text an operator reads, not on the shape of the source.
  *
@@ -136,8 +136,6 @@ async function mountWithContexts(contexts: number[]): Promise<ReactTestRenderer>
     renderer = create(
       createElement(ThreadConfigSheet, {
         mode: 'models',
-        availableModes: ['models'],
-        onModeChange: () => undefined,
         onClose: () => undefined,
         models: contexts.map((context, index) => ({
           id: `labs/model-${index}`,
@@ -156,24 +154,24 @@ async function mountWithContexts(contexts: number[]): Promise<ReactTestRenderer>
 test('a 1500-token context reads 1.5k, not a rounded 2k', async () => {
   const renderer = await mountWithContexts([1500]);
   const text = collectText(renderer.root);
-  expect(text).toContain('1.5k ctx');
-  expect(text).not.toContain('2k ctx');
+  expect(text).toContain('1.5k context');
+  expect(text).not.toContain('2k context');
   renderer.unmount();
 });
 
 test('a million-token context reads 1M, not 1000k', async () => {
   const renderer = await mountWithContexts([1_000_000]);
   const text = collectText(renderer.root);
-  expect(text).toContain('1M ctx');
-  expect(text).not.toContain('1000k ctx');
+  expect(text).toContain('1M context');
+  expect(text).not.toContain('1000k context');
   renderer.unmount();
 });
 
 test('whole thousands and sub-thousand counts stay clean', async () => {
   const renderer = await mountWithContexts([2000, 500]);
   const text = collectText(renderer.root);
-  expect(text).toContain('2k ctx');
-  expect(text).not.toContain('2.0k ctx');
-  expect(text).toContain('500 ctx');
+  expect(text).toContain('2k context');
+  expect(text).not.toContain('2.0k context');
+  expect(text).toContain('500 context');
   renderer.unmount();
 });
