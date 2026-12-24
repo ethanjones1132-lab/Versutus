@@ -566,9 +566,12 @@ test('a reply that ends while you have scrolled up moves nothing', async () => {
   const before = room();
   await scroll(100, 1000);
   scrollToEnd.mockClear();
+  const scrollToOffset = jest.fn();
+  (find(FlatList).instance as unknown as { scrollToOffset: unknown }).scrollToOffset = scrollToOffset;
   await show([...earlier, asked, answer('The whole answer.', false)], false);
   await act(async () => list().onContentSizeChange(400, 1060));
   expect(scrollToEnd).not.toHaveBeenCalled();
+  expect(scrollToOffset).not.toHaveBeenCalled();
   // Only what was out of sight below is given back.
   expect(room()).toBe(Math.min(before, Math.max(0, 100 + 700 - (1000 - before))));
 });
@@ -588,10 +591,13 @@ test('while your finger is on the page, growth does not pull it', async () => {
   const scrollToEnd = await open();
   await send();
   await act(async () => list().onScrollBeginDrag());
+  const scrollToOffset = jest.fn();
+  (find(FlatList).instance as unknown as { scrollToOffset: unknown }).scrollToOffset = scrollToOffset;
   scrollToEnd.mockClear();
   await act(async () => list().onContentSizeChange(400, 3000));
   await settle(3, 20);
   expect(scrollToEnd).not.toHaveBeenCalled();
+  expect(scrollToOffset).not.toHaveBeenCalled();
 });
 
 test('away from the end the button says Still writing, then New answer, then nothing once seen', async () => {
@@ -605,4 +611,113 @@ test('away from the end the button says Still writing, then New answer, then not
   expect(jump()).toBeUndefined();
   await scroll(0, 2000);
   expect(jump().props.accessibilityLabel).toBe('Scroll to latest message');
+});
+
+/**
+ * The list as the web build runs it. One layout pass reports the content's height
+ * BEFORE the footer's own, and `scrollToEnd` works from the footer it last heard
+ * of, which is left standing when the footer goes.
+ */
+function transcript(scrollToEnd: jest.Mock) {
+  const heights = new Map<string, number>();
+  let offset = 0;
+  let footer = 0;
+  let told = 0;
+  const ids = () => (list().data as { message: ChatMessage }[]).map((item) => item.message.id);
+  const rows = (of = ids()) => of.reduce((sum, id) => sum + (heights.get(id) ?? 0) + 8, 0);
+  const padding = () => (list().contentContainerStyle as { paddingBottom?: number }[])[1].paddingBottom ?? 0;
+  const content = () => rows() + padding() + room();
+  const report = () => scroll(offset, content());
+  const to = (target: number) => {
+    offset = Math.max(0, Math.min(target, content() - 700));
+  };
+  const scrollToOffset = jest.fn(({ offset: target }: { offset: number }) => to(target));
+  (find(FlatList).instance as unknown as { scrollToOffset: unknown }).scrollToOffset = scrollToOffset;
+  scrollToEnd.mockImplementation(() => to(rows() + padding() + footer - 700));
+
+  async function lay(sizes: Record<string, number> = {}): Promise<void> {
+    for (let pass = 0; pass < 4; pass += 1) {
+      const height_ = content();
+      if (height_ !== told) {
+        told = height_;
+        to(offset);
+        await act(async () => list().onContentSizeChange(400, height_));
+        await settle(2, 20);
+        await report();
+      }
+      if (room() > 0) footer = room();
+      for (const [id, value] of Object.entries(sizes)) {
+        if (ids().includes(id) && heights.get(id) !== value) {
+          heights.set(id, value);
+          await height(id, value);
+        }
+      }
+    }
+  }
+
+  return {
+    lay,
+    /** The reader's own scroll, a step at a time. */
+    async drag(target: number): Promise<void> {
+      await act(async () => list().onScrollBeginDrag());
+      const from = offset;
+      for (let step = 1; step <= 4; step += 1) {
+        to(from + ((target - from) * step) / 4);
+        await report();
+        await lay();
+      }
+      await act(async () => list().onScrollEndDrag());
+    },
+    /** How far down the screen a row starts. */
+    topOf: (id: string) => rows(ids().slice(0, ids().indexOf(id))) - offset,
+  };
+}
+
+test('a message typed and sent after reading back still rises to the top', async () => {
+  let waiting: { id: string; text: string } | undefined;
+  mockGateway.lineUpMessage = jest.fn(() => true);
+  mockGateway.sendWaitingNow = jest.fn(async () => undefined);
+  mockGateway.removeWaitingMessage = jest.fn();
+  const page = transcript(await open());
+  await page.lay({ u0: 80, a0: 900 });
+
+  const said = (id: string, role: 'user' | 'assistant', text: string, streaming = false) =>
+    ({ id, role, text, streaming, timestamp: 3 }) as ChatMessage;
+  const sendTyped = async (text: string, after: ChatMessage[]) => {
+    await act(async () => find(COMPOSER).props.onChangeText(text));
+    await act(async () => find(COMPOSER).props.onSend());
+    await show(after, true);
+  };
+
+  // Send.
+  const first = [...earlier, said('u1', 'user', 'Why?')];
+  await sendTyped('Why?', [...first, said('a1', 'assistant', '', true)]);
+  await page.lay({ u1: 80, a1: 100 });
+  expect(page.topOf('u1')).toBeLessThan(60);
+
+  // Line up, Send now, let it finish.
+  waiting = { id: 'w1', text: 'Then a routine' };
+  mockGateway.waitingMessage = waiting;
+  await show([...first, said('a1', 'assistant', 'Half', true)], true);
+  await act(async () => find(COMPOSER).props.onSendWaiting());
+  mockGateway.waitingMessage = undefined;
+  const second = [...first, said('a1', 'assistant', 'Half'), said('u2', 'user', 'Then a routine')];
+  await show([...second, said('a2', 'assistant', '', true)], true);
+  await page.lay({ u2: 80, a2: 100 });
+  expect(page.topOf('u2')).toBeLessThan(60);
+  const done = [...second, said('a2', 'assistant', 'All of it.')];
+  await show(done, false);
+  await page.lay({ a2: 300 });
+
+  // Scroll back to a message, hold it, close it.
+  await page.drag(900);
+  await act(async () => find('MessageActionsSheet' as ElementType).props.onClose());
+
+  const third = [...done, said('u3', 'user', 'Tell me everything')];
+  await sendTyped('Tell me everything', [...third, said('a3', 'assistant', '', true)]);
+  await page.lay({ u3: 80, a3: 100 });
+  await page.lay({ a3: 260 });
+
+  expect(page.topOf('u3')).toBeLessThan(60);
+  expect(page.topOf('u3')).toBeGreaterThanOrEqual(0);
 });

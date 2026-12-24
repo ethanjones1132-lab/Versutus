@@ -1119,6 +1119,14 @@ export function ChatScreen() {
   const atTopRef = useRef(true);
   // Your finger on the page always wins over following the reply.
   const draggingRef = useRef(false);
+  // To the end by the heights the list has told us. Its own `scrollToEnd` adds up
+  // rows and a footer it may not have measured yet, and stops short of the room.
+  const endRef = useRef({ content: 0, viewport: 0 });
+  const scrollToLatestEnd = useCallback((animated: boolean) => {
+    const { content, viewport } = endRef.current;
+    if (!content || !viewport) listRef.current?.scrollToEnd({ animated });
+    else listRef.current?.scrollToOffset({ offset: Math.max(0, content - viewport), animated });
+  }, []);
   const [unseenAnswer, setUnseenAnswer] = useState(false);
   const wroteRef = useRef(false);
   const jumpVisibleRef = useRef(false);
@@ -2379,12 +2387,16 @@ export function ChatScreen() {
     draggingRef.current = false;
   }, []);
   const handleListLayout = useCallback(
-    (event: LayoutChangeEvent) => onViewport(event.nativeEvent.layout.height),
+    (event: LayoutChangeEvent) => {
+      endRef.current.viewport = event.nativeEvent.layout.height;
+      onViewport(event.nativeEvent.layout.height);
+    },
     [onViewport],
   );
 
   const handleContentSizeChange = useCallback(
     (_contentWidth: number, contentHeight: number) => {
+      endRef.current.content = contentHeight;
       onContent(contentHeight);
       const step = nextAutoScroll(autoScrollRef.current, {
         type: 'content-size',
@@ -2394,7 +2406,7 @@ export function ChatScreen() {
         animated: takeGlide() || !isStreaming,
       });
       autoScrollRef.current = step.state;
-      if (step.scroll) listRef.current?.scrollToEnd({ animated: step.scroll.animated });
+      if (step.scroll) scrollToLatestEnd(step.scroll.animated);
       // While a reply streams, this fires once per delta batch that adds a line.
       // Starting an animated scroll on each one restarted the glide dozens of
       // times a second and the pinned transcript visibly twitched, so a growing
@@ -2408,7 +2420,7 @@ export function ChatScreen() {
         const frame = nextAutoScroll(autoScrollRef.current, { type: 'frame' });
         autoScrollRef.current = frame.state;
         if (frame.scroll && pinnedRef.current && !draggingRef.current) {
-          listRef.current?.scrollToEnd({ animated: frame.scroll.animated });
+          scrollToLatestEnd(frame.scroll.animated);
         }
         if (frame.state.framePending && autoScrollFrameRef.current === null) {
           autoScrollFrameRef.current = requestAnimationFrame(autoScrollFrame);
