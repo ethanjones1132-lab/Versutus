@@ -114,18 +114,17 @@ describe('what must keep working', () => {
     expect(src).toContain('sessionSpendReadFromUnknown(');
   });
 
-  test('the total still renders only off a loaded read, then chart, per-Bot, table', () => {
+  test('the total still renders only off a loaded read, then the caps', () => {
+    // The grey chart and the session table left the page. The amount and the
+    // caps stay, and the amount is still behind the loaded gate.
     const src = spend();
-    const total = src.indexOf('{sessionSpendCopy(spend)}');
-    const chart = src.indexOf('<SpendChart');
+    const total = src.indexOf('paidAmount(spend.costUsd, basis)');
     const perBot = src.indexOf('<SpendPerBotSection');
-    const table = src.indexOf('<SpendSessionTable');
     expect(src.indexOf('state.loaded ? (')).toBeGreaterThanOrEqual(0);
     expect(total).toBeGreaterThan(src.indexOf('state.loaded ? ('));
-    expect(chart).toBeGreaterThan(total);
-    expect(perBot).toBeGreaterThan(chart);
-    expect(table).toBeGreaterThan(perBot);
-    expect(src).toContain('state.loaded ? <SpendChart');
+    expect(perBot).toBeGreaterThan(total);
+    expect(src).not.toContain('<SpendChart');
+    expect(src).not.toContain('<SpendSessionTable');
   });
 
   test('the per-Bot read keeps its own catch contract and the cap store stays', () => {

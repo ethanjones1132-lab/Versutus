@@ -238,7 +238,7 @@ function readSource(...parts: string[]): string {
 describe('the cap editor and the pre-run hard stop are wired', () => {
   test('the Spend section carries the cap editor', () => {
     const section = readSource('src', 'components', 'gateway', 'spend-per-bot-section.tsx');
-    expect(section).toContain('budgetRowCopy(cap)');
+    expect(section).toContain('formatCost(cap)');
     expect(section).toContain('onSetBudget');
   });
 

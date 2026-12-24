@@ -4,28 +4,26 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { SpendPerBotSection } from '@/components/gateway/spend-per-bot-section';
-import { SpendSessionTable } from '@/components/gateway/spend-session-table';
 import { AppHeader, Icon, PressableScale, Screen, Skeleton, Text } from '@/components/ui';
+import { LineRow } from '@/components/usage/line-row';
 import { UsageBars, type UsageBar } from '@/components/usage/usage-bars';
-import { FontFamily, Palette } from '@/constants/tokens';
+import { FontFamily } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useGatewaySpend } from '@/hooks/use-gateway-spend';
 import { formatTokenCount } from '@/lib/format';
 import {
   SESSION_SPEND_LIST_LIMIT,
-  sessionSpendCopy,
   sessionSpendReadFromUnknown,
-  spendWindowCopy,
   totalUsage,
   weekBuckets,
   type SessionUsageInput,
 } from '@/lib/gateway/session-analytics';
-import {
-  spendBasisCopy,
-  spendCostBasis,
-  spendSessionRows,
-} from '@/lib/gateway/spend-report';
+import { spendCostBasis, spendSessionRows } from '@/lib/gateway/spend-report';
+import { glow } from '@/lib/motion/glow';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
+import { hexAlpha } from '@/lib/stage/composer-light';
+import { paidAmount, paidBound } from '@/lib/usage/paid-copy';
 
 type Held = {
   gatewayId?: string;
@@ -37,6 +35,7 @@ type Held = {
 };
 
 const EMPTY: Held = { sessions: [], rowCount: 0, failed: false, settled: false };
+const INSET = 20;
 
 /** One Bot: the week, the biggest chats, what it cost, and the cap on this phone. */
 export default function UsageBotScreen() {
@@ -91,48 +90,78 @@ export default function UsageBotScreen() {
   }));
   const spend = totalUsage(shown.sessions);
   const basis = spendCostBasis(shown.sessions);
-  const rows = spendSessionRows(shown.sessions);
+  const chats = [...spendSessionRows(shown.sessions)].sort((a, b) => b.tokens - a.tokens).slice(0, 6);
   const row = report?.rows.find((item) => item.botId === botId);
   const sectionReport = report?.degraded ? report : row ? { degraded: false, rows: [row] } : null;
   const name = row?.label || 'This Bot';
+  const crest = useBotCrest(botId || 'bot', name);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/usage'));
+  const quiet = shown.settled && !shown.failed && weekTokens === 0 && (spend.costUsd == null || spend.costUsd === 0);
+  const bound = paidBound(shown.rowCount);
 
   return (
     <Screen edges={['top', 'bottom']}>
-      <AppHeader variant="page" title={name} leading={<Back onPress={back} />} />
+      <View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          glow(`radial-gradient(80% 42% at 18% 0%, ${hexAlpha(crest.tone.from, 0.42)}, rgba(10, 10, 11, 0) 72%)`),
+        ]}
+      />
+      <AppHeader
+        variant="page"
+        titleHidden
+        inset={INSET}
+        leading={<Back onPress={back} />}
+      />
       <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
         <View style={styles.identity}>
-          {botId ? <BotAvatar botId={botId} name={name} size={44} animated={false} /> : null}
-          <Text style={styles.count}>
-            {shown.settled && !shown.failed ? `${formatTokenCount(weekTokens)} tokens in 7 days` : ''}
-          </Text>
+          {botId ? <BotAvatar botId={botId} name={name} size={84} animated={false} /> : null}
+          <View style={styles.identityCopy}>
+            <Text style={styles.name}>{name}</Text>
+            <Text color="secondary" style={styles.count}>
+              {shown.settled && !shown.failed ? `${formatTokenCount(weekTokens)} tokens in 7 days` : ''}
+            </Text>
+          </View>
         </View>
-        {shown.settled && !shown.failed ? (
+        {shown.settled && !shown.failed && quiet ? <Text color="secondary">Nothing used yet</Text> : null}
+        {shown.settled && !shown.failed && !quiet ? (
           <>
-            <Text style={styles.section}>By day</Text>
-            <UsageBars bars={bars} color={Palette.accent} />
-            <Text variant="caption" color="secondary">{spendWindowCopy(shown.rowCount)}</Text>
+            <View style={styles.sectionRow}>
+              <Text style={[styles.section, styles.sectionInRow]}>By day</Text>
+              {bound ? <Text color="secondary" style={styles.bound}>{bound}</Text> : null}
+            </View>
+            <UsageBars bars={bars} color={crest.tone.from} />
             <Text style={styles.section}>Biggest chats</Text>
-            <SpendSessionTable rows={rows} rowCount={shown.rowCount} />
+            {chats.map((chat, index) => (
+              <LineRow
+                key={chat.key}
+                first={index === 0}
+                title={chat.label}
+                detail={chatDay(chat.lastActiveMs, now)}
+                value={formatTokenCount(chat.tokens)}
+                chevron
+              />
+            ))}
             <Text style={styles.section}>Paid by use</Text>
-            <Text color="secondary">Work outside your plans</Text>
-            <Text variant="headline">{sessionSpendCopy(spend)}</Text>
-            <Text variant="caption" color="secondary">{spendBasisCopy(basis)}</Text>
+            <LineRow
+              first
+              title="Spent"
+              detail="Work outside your plans"
+              value={paidAmount(spend.costUsd, basis)}
+            />
           </>
         ) : null}
         {shown.failed ? <Text>Could not be read</Text> : null}
         {!shown.settled && !shown.failed && status === 'connected' ? <Skeleton height={22} width="50%" /> : null}
         {!shown.settled && status !== 'connected' ? <Text>Connect to your PC</Text> : null}
         {sectionReport ? (
-          <>
-            <Text color="secondary">Work started from this phone stops here</Text>
-            <SpendPerBotSection
-              report={sectionReport}
-              gatewayId={gatewayId}
-              budgets={budgets}
-              onSetBudget={activeGateway ? handleSetBudget : undefined}
-            />
-          </>
+          <SpendPerBotSection
+            report={sectionReport}
+            gatewayId={gatewayId}
+            budgets={budgets}
+            onSetBudget={activeGateway ? handleSetBudget : undefined}
+          />
         ) : null}
       </ScrollView>
     </Screen>
@@ -152,6 +181,12 @@ function dayLabel(startMs: number, now: number): string {
   return new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(startMs));
 }
 
+function chatDay(startMs: number | null, now: number): string {
+  if (startMs == null) return '';
+  if (sameDay(startMs, now)) return 'Today';
+  return new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(startMs));
+}
+
 function Back({ onPress }: { onPress: () => void }) {
   return (
     <PressableScale
@@ -166,9 +201,14 @@ function Back({ onPress }: { onPress: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 20, paddingBottom: 28, gap: 8 },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 },
-  count: { flex: 1, fontSize: 17, lineHeight: 22 },
-  section: { marginTop: 18, fontFamily: FontFamily.serif, fontSize: 22, lineHeight: 28 },
+  content: { paddingHorizontal: INSET, paddingBottom: 28 },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: 4 },
+  identityCopy: { flex: 1 },
+  name: { flexGrow: 1, fontFamily: FontFamily.serif, fontSize: 40, lineHeight: 44 },
+  count: { flexGrow: 1, fontSize: 15, lineHeight: 20, marginTop: 4 },
+  sectionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginTop: 28 },
+  section: { marginTop: 22, flexGrow: 1, fontFamily: FontFamily.serif, fontSize: 22, lineHeight: 28 },
+  sectionInRow: { marginTop: 0 },
+  bound: { flexGrow: 1, textAlign: 'right' },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

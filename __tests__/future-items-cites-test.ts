@@ -43,7 +43,7 @@ describe('FUTURE-ITEMS open cites describe the live tree', () => {
     expect(d5Section).toContain('botBudget');
     expect(d5Section).toContain('budgetRowCopy');
     expect(spendPerBot.join('\n')).toContain('botBudget(budgets, gatewayId, row.botId)');
-    expect(spendPerBot.join('\n')).toContain('budgetRowCopy(cap)');
+    expect(spendPerBot.join('\n')).toContain('formatCost(cap)');
   });
 
   test('D5 keeps scorecards botSpendCapCopy distinct as the session-list bound', () => {

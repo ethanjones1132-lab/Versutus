@@ -13,9 +13,21 @@ export function planLook(id: PlanId): PlanInk {
   return LOOK[id];
 }
 
-/** `rgb(r g b / a)` for a plan colour. Alpha is 0 to 1. */
+function channels(spec: string): [number, number, number] {
+  const [r, g, b] = spec.split(' ').map((part) => Number(part));
+  return [r ?? 0, g ?? 0, b ?? 0];
+}
+
+/** `rgba(r, g, b, a)` for a plan colour. The web parser refuses `rgb(r g b / a)`. */
 export function planRgb(id: PlanId, alpha = 1): string {
-  return `rgb(${LOOK[id].lit} / ${alpha})`;
+  const [r, g, b] = channels(LOOK[id].lit);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/** The deeper wash behind a plan's page. */
+export function planDeepRgb(id: PlanId, alpha = 1): string {
+  const [r, g, b] = channels(LOOK[id].deep);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 const EFFORT_NAMES: Record<string, string> = {

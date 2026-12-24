@@ -17,13 +17,15 @@ export function PlanBlock({
   plan,
   now,
   locale,
+  first = false,
 }: {
   plan: UsagePlan;
   now: Date;
   locale?: string;
+  first?: boolean;
 }) {
   return (
-    <View style={styles.block}>
+    <View style={[styles.block, first ? styles.first : null]}>
       <View style={styles.head}>
         <BackendLogo backend={{ id: MARK[plan.id] }} size={22} />
         <Text style={styles.name}>{planDisplayName(plan.id)}</Text>
@@ -47,5 +49,6 @@ export function PlanBlock({
 const styles = StyleSheet.create({
   block: { paddingVertical: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.08)' },
   head: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 11 },
-  name: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '600' },
+  name: { flex: 1, flexGrow: 1, fontSize: 17, lineHeight: 22, fontWeight: '600' },
+  first: { borderTopWidth: 0 },
 });

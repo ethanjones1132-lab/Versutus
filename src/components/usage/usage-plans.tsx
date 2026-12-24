@@ -1,10 +1,12 @@
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/ui';
 import { PlanBlock } from '@/components/usage/plan-block';
 import { PlanGlass } from '@/components/usage/plan-glass';
+import { UsageMark } from '@/components/usage/usage-mark';
 import { FontFamily } from '@/constants/tokens';
-import { evenUse, refillWords, runsOutAt } from '@/lib/usage/forecast';
+import { evenUse, fullest, refillWords, runsOutAt } from '@/lib/usage/forecast';
+import { glow } from '@/lib/motion/glow';
 import { planDisplayName } from '@/lib/usage/plans';
 import type { PlanId, UsageLimit, UsagePlan, UsageReading } from '@/lib/usage/types';
 
@@ -33,7 +35,7 @@ export function UsagePlans({
   pcName: string;
   onOpenPlan: (id: PlanId) => void;
 }) {
-  const plans = reading?.plans ?? [];
+  const plans = ordered(reading?.plans ?? []);
   const warning = soonestWarning(plans, now, locale);
   const marked = plans.some((plan) => plan.state === 'ok' && plan.limits.some((limit) => {
     const even = evenUse(limit, now);
@@ -66,14 +68,22 @@ export function UsagePlans({
           ))}
         </ScrollView>
       ) : null}
-      {marked ? (
-        <Text variant="caption" color="secondary" style={styles.key}>Where even use would be by now</Text>
-      ) : null}
       {warning ? (
-        <View style={styles.warning}>
-          <Text style={styles.warningTitle}>{warning.title}</Text>
-          {warning.detail ? <Text variant="caption" color="secondary">{warning.detail}</Text> : null}
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${warning.title}. ${warning.detail}`}
+          onPress={() => onOpenPlan(warning.planId)}
+          style={[
+            styles.warning,
+            glow('radial-gradient(120% 170% at 12% 0%, rgba(214, 183, 106, 0.24), rgba(214, 183, 106, 0.06) 80%), #111013'),
+          ]}>
+          <UsageMark name="warn" size={23} color="#D6B76A" />
+          <View style={styles.warningCopy}>
+            <Text style={styles.warningTitle}>{warning.title}</Text>
+            {warning.detail ? <Text variant="caption" color="secondary" style={styles.warningDetail}>{warning.detail}</Text> : null}
+          </View>
+          <UsageMark name="chevronRight" size={18} color="rgba(244, 241, 234, 0.7)" />
+        </Pressable>
       ) : null}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Your plans</Text>
@@ -81,10 +91,14 @@ export function UsagePlans({
       </View>
       {plans.length === 0 ? <Text>Add a plan</Text> : null}
       {plans.map((plan, index) => (
-        <View key={plan.id} style={index === 0 ? styles.first : null}>
-          <PlanBlock plan={plan} now={now} locale={locale} />
-        </View>
+        <PlanBlock key={plan.id} plan={plan} now={now} locale={locale} first={index === 0} />
       ))}
+      {marked ? (
+        <View style={styles.key}>
+          <View style={styles.keyMark} />
+          <Text variant="caption" color="secondary" style={styles.keyText}>Where even use would be by now</Text>
+        </View>
+      ) : null}
       {plans.some((plan) => plan.state === 'signed-out') ? (
         <Text color="secondary">{`Sign in on ${pcName || 'your PC'} and its limits show up here.`}</Text>
       ) : null}
@@ -92,17 +106,37 @@ export function UsagePlans({
   );
 }
 
-function soonestWarning(plans: UsagePlan[], now: Date, locale?: string): { title: string; detail: string } | null {
-  let best: { at: number; title: string; detail: string } | null = null;
+/** Fullest first. Signed out and unread stay at the end, in the order they were read. */
+function ordered(plans: UsagePlan[]): UsagePlan[] {
+  return plans
+    .map((plan, index) => ({ plan, index, rank: planRank(plan) }))
+    .sort((a, b) => b.rank - a.rank || a.index - b.index)
+    .map((item) => item.plan);
+}
+
+function planRank(plan: UsagePlan): number {
+  if (plan.state !== 'ok') return -1;
+  const limit = fullest(plan);
+  if (!limit) return -1;
+  const out = limit.out || limit.percent >= 100 ? 1_000_000_000 : 0;
+  return out + limit.percent * 1_000_000 + (limit.minutes ?? 0);
+}
+
+function soonestWarning(
+  plans: UsagePlan[],
+  now: Date,
+  locale?: string,
+): { planId: PlanId; title: string; detail: string } | null {
+  let best: { at: number; planId: PlanId; title: string; detail: string } | null = null;
   for (const plan of plans) {
     if (plan.state !== 'ok') continue;
     for (const limit of plan.limits) {
       const at = runsOutAt(limit, now);
       if (!at || (best && at.getTime() >= best.at)) continue;
-      best = { at: at.getTime(), ...warningCopy(plan, limit, now, locale) };
+      best = { at: at.getTime(), planId: plan.id, ...warningCopy(plan, limit, now, locale) };
     }
   }
-  return best ? { title: best.title, detail: best.detail } : null;
+  return best ? { planId: best.planId, title: best.title, detail: best.detail } : null;
 }
 
 /** One future run-out. A reset already past has no line. */
@@ -121,18 +155,25 @@ function warningCopy(plan: UsagePlan, limit: UsageLimit, now: Date, locale?: str
 
 const styles = StyleSheet.create({
   shelf: { flexGrow: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 20 },
-  key: { marginTop: 10 },
+  key: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 3 },
+  keyMark: { width: 2, height: 16, borderRadius: 1, backgroundColor: '#ffffff' },
+  grow: { flexGrow: 1 },
   warning: {
     marginTop: 22,
+    marginHorizontal: -10,
     borderRadius: 26,
     minHeight: 68,
     paddingVertical: 13,
     paddingHorizontal: 16,
-    justifyContent: 'center',
-    backgroundColor: 'rgba(214, 183, 106, 0.12)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    backgroundColor: '#111013',
   },
-  warningTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600' },
+  warningCopy: { flex: 1 },
+  warningTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600', flexGrow: 1 },
+  warningDetail: { flexGrow: 1, fontSize: 14, lineHeight: 18, marginTop: 2 },
+  keyText: { flexGrow: 1, fontSize: 13.5, lineHeight: 18 },
   section: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 22 },
-  sectionTitle: { fontSize: 22, lineHeight: 28, fontFamily: FontFamily.serif },
-  first: { borderTopWidth: 0 },
+  sectionTitle: { fontSize: 22, lineHeight: 28, fontFamily: FontFamily.serif, flexGrow: 1 },
 });

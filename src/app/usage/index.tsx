@@ -1,14 +1,13 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
-import { SpendChart } from '@/components/gateway/spend-chart';
 import { SpendPerBotSection } from '@/components/gateway/spend-per-bot-section';
-import { SpendSessionTable } from '@/components/gateway/spend-session-table';
 import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
-import { AppHeader, Card, EmptyState, ErrorCard, Screen, Skeleton, Text } from '@/components/ui';
+import { AppHeader, EmptyState, ErrorCard, Screen, Skeleton, Text } from '@/components/ui';
 import { AlertsSheet } from '@/components/usage/alerts-sheet';
 import { BotsUsed } from '@/components/usage/bots-used';
+import { LineRow } from '@/components/usage/line-row';
 import { UsagePlans, type UsagePlansStatus } from '@/components/usage/usage-plans';
 import { FontFamily, Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
@@ -16,18 +15,10 @@ import { useGatewaySpend } from '@/hooks/use-gateway-spend';
 import { useUsage, type UsageStatus } from '@/hooks/use-usage';
 import { GatewayHttpError } from '@/lib/gateway/errors';
 import { gatewayName } from '@/lib/gateway/gateway-name';
-import {
-  sessionSpendCopy,
-  spendTotalBoundCopy,
-  totalUsage,
-  weekBuckets,
-} from '@/lib/gateway/session-analytics';
-import {
-  SPEND_UNREAD_COPY,
-  spendBasisCopy,
-  spendCostBasis,
-  spendSessionRows,
-} from '@/lib/gateway/spend-report';
+import { totalUsage } from '@/lib/gateway/session-analytics';
+import { SPEND_UNREAD_COPY, spendCostBasis } from '@/lib/gateway/spend-report';
+import { formatTokenCount } from '@/lib/format';
+import { paidAmount, paidBound } from '@/lib/usage/paid-copy';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import type { UsageAlerts } from '@/lib/usage/alerts';
 import type { UsageReading } from '@/lib/usage/types';
@@ -73,7 +64,6 @@ export default function UsageScreen() {
     handleSetBudget,
     readStoredBudgets,
   } = useGatewaySpend();
-  const [now] = useState(() => Date.now());
   const [bell, setBell] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const feed = activityFeed as UsageCaller;
@@ -96,9 +86,9 @@ export default function UsageScreen() {
   });
   const spend = useMemo(() => totalUsage(state.sessions), [state.sessions]);
   const basis = useMemo(() => spendCostBasis(state.sessions), [state.sessions]);
-  const sessionRows = useMemo(() => spendSessionRows(state.sessions), [state.sessions]);
-  const buckets = useMemo(() => weekBuckets(state.sessions, now), [state.sessions, now]);
   const connected = status === 'connected';
+  const nothingYet = spend.tokens === 0 && (spend.costUsd == null || spend.costUsd === 0);
+  const bound = paidBound(state.rowCount);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -114,7 +104,7 @@ export default function UsageScreen() {
         inset={20}
         leading={<DrawerMenuButton />}
         onTrailingPress={() => setBell(true)}
-        trailingIcon={{ ios: 'bell', android: 'notifications', web: 'notifications' }}
+        trailingIcon={{ ios: 'bell', android: 'notifications', web: 'bell' }}
         trailingLabel="Tell me when"
       />
       <ScrollView
@@ -131,37 +121,42 @@ export default function UsageScreen() {
           onOpenPlan={(id) => router.push(`/usage/${id}`)}
         />
 
-        {report ? (
-          <Text style={styles.section}>Your Bots</Text>
+        {report && !report.degraded && report.rows.length > 0 ? (
+          <View style={styles.sectionRow}>
+            <Text style={styles.section}>Your Bots</Text>
+            <Text color="secondary">Last 7 days</Text>
+          </View>
         ) : null}
-        {report ? <BotsUsed report={report} /> : null}
+        {report ? <BotsUsed report={report} onOpen={(id) => router.push(`/usage/bot/${id}`)} /> : null}
 
         <Text style={styles.section}>Paid by use</Text>
-        <Text color="secondary">Work outside your plans</Text>
         {state.loaded ? (
-          <Card variant="hero" padding={Spacing.three} style={styles.card}>
-            <Text variant="headline">{spendBasisCopy(basis)}</Text>
-            <Text variant="caption" color="secondary">
-              {spendTotalBoundCopy(state.rowCount)}
-            </Text>
-            <Text variant="mono" color="secondary" style={styles.total}>
-              {sessionSpendCopy(spend)}
-            </Text>
-          </Card>
+          nothingYet ? (
+            <Text color="secondary">Nothing used yet</Text>
+          ) : (
+            <View>
+              <LineRow first title="Spent" detail="Work outside your plans" value={paidAmount(spend.costUsd, basis)} />
+              <LineRow
+                title="Tokens"
+                detail={bound ?? 'What this PC used'}
+                value={formatTokenCount(spend.tokens)}
+              />
+            </View>
+          )
         ) : state.failed ? null : status !== 'connected' ? (
           <EmptyState
             icon={{ ios: 'network', android: 'hub', web: 'hub' }}
             title="Connect to your PC"
-            description="Usage is folded from the session catalogue this device reads over the live connection."
+            description="Sign in on your PC and what it used shows up here."
             actionLabel="Reconnect"
             onAction={() => void retryAutoConnect()}
           />
         ) : (
-          <Card variant="surface" padding={Spacing.three} style={styles.card}>
+          <>
             <Skeleton height={16} width="55%" />
             <Skeleton height={12} width="40%" />
             <Skeleton height={28} width="65%" />
-          </Card>
+          </>
         )}
 
         {state.failed ? (
@@ -170,14 +165,12 @@ export default function UsageScreen() {
             affected="usage totals for this PC"
             next={
               status === 'connected'
-                ? 'Retry the session catalogue read.'
-                : 'Connect to your PC, then retry.'
+                ? 'Try the read again.'
+                : 'Connect to your PC, then try again.'
             }
             onRetry={retrySpendRead}
           />
         ) : null}
-
-        {state.loaded ? <SpendChart buckets={buckets} rowCount={state.rowCount} /> : null}
 
         {report ? (
           <SpendPerBotSection
@@ -197,8 +190,6 @@ export default function UsageScreen() {
             onRetry={readStoredBudgets}
           />
         ) : null}
-
-        <SpendSessionTable rows={sessionRows} rowCount={state.rowCount} />
       </ScrollView>
       <AlertsSheet visible={bell} onClose={() => setBell(false)} load={loadAlerts} save={saveAlerts} />
     </Screen>
@@ -212,12 +203,17 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.four,
     gap: Spacing.three,
   },
+  sectionRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
   section: {
     marginTop: 8,
+    flexGrow: 1,
     fontFamily: FontFamily.serif,
     fontSize: 22,
     lineHeight: 28,
   },
-  card: { gap: Spacing.two },
-  total: { marginTop: Spacing.one },
 });

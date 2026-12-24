@@ -108,7 +108,10 @@ describe('the four states the section is asked to render', () => {
     const report = await readBotSpend({ listBots });
     expect(report).toEqual({ rows: [], degraded: true });
     expect(listBots).not.toHaveBeenCalled();
-    expect(section()).toContain('{SPEND_PER_BOT_DEGRADED_COPY}');
+    // People read a plain sentence. The old line named a gateway, so it stays
+    // in the library and off this section.
+    expect(section()).toContain('Could not be read for each Bot.');
+    expect(section()).not.toContain('SPEND_PER_BOT_DEGRADED_COPY');
     expect(SPEND_PER_BOT_DEGRADED_COPY).not.toMatch(/[0-9$]/);
   });
 
@@ -181,13 +184,11 @@ describe('the per-Bot rows name the cap every one of them was read at', () => {
     }
   });
 
-  test('the section renders the caption exactly once, under the rows', () => {
+  test('a cap is one row, and the session-list caption is not painted here', () => {
     const src = section();
-    const rows = src.indexOf('{botSpendRowCopy(row)}');
-    const cap = src.indexOf('botSpendCapCopy(');
-    expect(src.match(/botSpendCapCopy\(/g)).toHaveLength(1);
-    expect(rows).toBeGreaterThanOrEqual(0);
-    expect(cap).toBeGreaterThan(rows);
+    expect(src).toContain('title="Cap"');
+    expect(src).not.toContain('botSpendCapCopy(');
+    expect(src).not.toContain('botSpendRowCopy(');
   });
 
   test('the degraded line reads no rows, so it names no cap', () => {
@@ -199,12 +200,10 @@ describe('the per-Bot rows name the cap every one of them was read at', () => {
     expect(src.slice(degraded, empty)).not.toContain('botSpendCapCopy');
   });
 
-  test('the cap is not in place of the basis header', () => {
+  test('the cap rows do not invent a cost basis', () => {
     const src = section();
-    const header = src.indexOf('{spendBasisCopy(shared)}');
-    const cap = src.indexOf('botSpendCapCopy(');
-    expect(header).toBeGreaterThanOrEqual(0);
-    expect(cap).toBeGreaterThan(header);
+    expect(src).not.toContain('spendBasisCopy(');
+    expect(src).toContain('formatCost(cap)');
   });
 
   test('the row line keeps the tokens, the cost and the basis it printed before', () => {
@@ -222,38 +221,36 @@ describe('the per-Bot rows name the cap every one of them was read at', () => {
 });
 
 describe('the section paints the shipped folds and aggregates nothing itself', () => {
-  test('every string on it comes from the module that decided it', () => {
+  test('the cap value is the stored amount, and the old basis lines are gone', () => {
     const src = section();
-    expect(src).toContain("from '@/lib/gateway/spend-report'");
-    expect(src).toContain('{botSpendRowCopy(row)}');
-    expect(src).toContain('botSpendSectionBasis(report.rows)');
-    expect(src).toContain('{spendBasisCopy(shared)}');
-    expect(src).toContain('{SPEND_PER_BOT_DEGRADED_COPY}');
+    expect(src).toContain('formatCost(cap)');
+    expect(src).toContain('Could not be read for each Bot.');
+    expect(src).not.toContain('botSpendRowCopy(');
+    expect(src).not.toContain('spendBasisCopy(');
+    expect(src).not.toContain('SPEND_PER_BOT_DEGRADED_COPY');
   });
 
-  test('no number is computed on the section', () => {
+  test('the section formats a stored cap and does not fold spend itself', () => {
     const src = section();
     expect(src).not.toContain('totalUsage');
-    expect(src).not.toContain('formatCost');
     expect(src).not.toContain('formatTokenCount');
+    expect(src).toContain('formatCost(cap)');
   });
 
   test('the degraded and empty-roster cases short-circuit before any row renders', () => {
     const src = section();
     const degraded = src.indexOf('if (report.degraded)');
     const empty = src.indexOf('if (report.rows.length === 0) return null;');
-    const rows = src.indexOf('{botSpendRowCopy(row)}');
+    const rows = src.indexOf('title="Cap"');
     expect(degraded).toBeGreaterThanOrEqual(0);
     expect(degraded).toBeLessThan(empty);
     expect(empty).toBeLessThan(rows);
   });
 
-  test('the header renders only when the rows agree, and the rows carry their own basis regardless', () => {
+  test('there is no basis header on the cap rows', () => {
     const src = section();
-    const header = src.indexOf('{spendBasisCopy(shared)}');
-    const guard = src.indexOf('{shared ? (');
-    expect(guard).toBeGreaterThanOrEqual(0);
-    expect(header).toBeGreaterThan(guard);
+    expect(src).not.toContain('spendBasisCopy(');
+    expect(src).not.toContain('botSpendSectionBasis(');
   });
 });
 
@@ -262,7 +259,8 @@ describe('the Spend screen wires the per-Bot read without re-reading the gateway
     const src = spendScreen();
     expect(src.match(/gatewayRequest\('sessions\.list'/g)).toHaveLength(1);
     expect(src).toContain("gatewayRequest('sessions.list', { limit: SESSION_SPEND_LIST_LIMIT })");
-    expect(src).toContain('{sessionSpendCopy(spend)}');
+    expect(src).toContain('paidAmount(spend.costUsd, basis)');
+    expect(src).not.toContain('sessionSpendCopy(');
   });
 
   test('the per-Bot rows come from readBotSpend over the provider reads', () => {
@@ -358,9 +356,11 @@ describe('the capability gate is decided before a request that could only be ref
 describe('what must keep working', () => {
   test("the total's bound line and the basis header are still the shipped copy", () => {
     const src = spendScreen();
-    expect(src).toContain('spendTotalBoundCopy(state.rowCount)');
+    expect(src).toContain('paidBound(state.rowCount)');
     expect(src).toContain('spendCostBasis(state.sessions)');
-    expect(src).toContain('spendBasisCopy(basis)');
+    expect(src).toContain('paidAmount(spend.costUsd, basis)');
+    expect(src).not.toContain('spendBasisCopy(');
+    expect(src).not.toContain('spendTotalBoundCopy(');
   });
 
   test('the shared cap still travels with the per-Bot read', () => {

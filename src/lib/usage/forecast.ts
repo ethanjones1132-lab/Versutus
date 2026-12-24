@@ -49,8 +49,10 @@ export function fullest(plan: { limits?: readonly UsageLimit[] }): UsageLimit | 
 }
 
 function rank(limit: UsageLimit): number {
-  const out = limit.out || limit.percent >= 100 ? 1_000_000 : 0;
-  return out + limit.percent * 1_000 + (limit.minutes ?? 0);
+  // A month is tens of thousands of minutes, so the percent step has to be
+  // wider than any window or a lower percent on a longer limit would win.
+  const out = limit.out || limit.percent >= 100 ? 1_000_000_000 : 0;
+  return out + limit.percent * 1_000_000 + (limit.minutes ?? 0);
 }
 
 /**
@@ -131,6 +133,39 @@ export function refillWords(limit: UsageLimit, now: Date, locale?: string): stri
   if (likely) return `${likely.charAt(0).toUpperCase()}${likely.slice(1)}`;
   if (!refill) return '';
   return `${refill.charAt(0).toUpperCase()}${refill.slice(1)}`;
+}
+
+const COUNT_WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+function countWord(days: number): string {
+  return COUNT_WORDS[days] ?? String(days);
+}
+
+function aboutClock(date: Date, locale: string | undefined): string {
+  if (date.getMinutes() === 0) {
+    return new Intl.DateTimeFormat(locale, { hour: 'numeric' })
+      .format(date)
+      .replace(/[\u202f\u00a0]/g, ' ');
+  }
+  return clock(date, locale);
+}
+
+/**
+ * The sentence under the large percent. The number itself sits beside it,
+ * so this line names the window, the days left, and when this pace runs out.
+ */
+export function paceSentence(limit: UsageLimit, now: Date, locale?: string): string {
+  const reset = stamp(limit.resetsAt);
+  let left = '';
+  if (Number.isFinite(reset)) {
+    const days = daysAfter(new Date(reset), now);
+    if (days <= 0) left = ', with the refill today';
+    else if (days === 1) left = ', with one day to go';
+    else left = `, with ${countWord(days)} days to go`;
+  }
+  const eta = runsOutAt(limit, now);
+  const rate = eta ? ` At this rate it runs out about ${aboutClock(eta, locale)}.` : '';
+  return `of ${windowWords(limit)} used${left}.${rate}`;
 }
 
 /** What one glass says, in one sentence a screen reader can read straight through. */

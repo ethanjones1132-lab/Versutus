@@ -45,8 +45,6 @@ jest.mock('@/components/ui', () => ({
   Text: 'Text',
 }));
 
-jest.mock('@/components/gateway/spend-chart', () => ({ SpendChart: 'SpendChart' }));
-jest.mock('@/components/gateway/spend-session-table', () => ({ SpendSessionTable: 'SpendSessionTable' }));
 jest.mock('@/components/gateway/spend-per-bot-section', () => ({ SpendPerBotSection: 'SpendPerBotSection' }));
 jest.mock('@/components/usage/usage-plans', () => ({ UsagePlans: 'UsagePlans' }));
 jest.mock('@/components/usage/alerts-sheet', () => ({ AlertsSheet: 'AlertsSheet' }));

@@ -4,8 +4,8 @@ import { act, create } from 'react-test-renderer';
 import { EffortStops } from '@/components/usage/effort-stops';
 import { PlanGlass } from '@/components/usage/plan-glass';
 import { UsagePlans } from '@/components/usage/usage-plans';
-import { effortLabel, effortStops, planLook, signInCommand } from '@/lib/usage/plan-look';
-import { planSentence } from '@/lib/usage/forecast';
+import { effortLabel, effortStops, planLook, planRgb, signInCommand } from '@/lib/usage/plan-look';
+import { paceSentence, planSentence } from '@/lib/usage/forecast';
 import type { UsagePlan } from '@/lib/usage/types';
 
 jest.mock('react-native-reanimated', () => ({
@@ -23,9 +23,11 @@ jest.mock('react-native-svg', () => ({
   Rect: 'Rect',
   Stop: 'Stop',
   Path: 'Path',
+  Ellipse: 'Ellipse',
+  Circle: 'Circle',
 }));
 
-jest.mock('@/components/ui', () => ({ Text: 'Text' }));
+jest.mock('@/components/ui', () => ({ Text: 'Text', Icon: 'Icon' }));
 
 declare const __dirname: string;
 const SEP = __dirname.includes('\\') ? '\\' : '/';
@@ -57,6 +59,8 @@ describe('plan colours and effort names', () => {
     expect(planLook('chatgpt').lit).toBe('132 148 255');
     expect(planLook('claude').lit).toBe('222 126 94');
     expect(planLook('opencode-go').lit).toBe('224 220 208');
+    expect(planRgb('chatgpt', 0.55)).toBe('rgba(132, 148, 255, 0.55)');
+    expect(planRgb('claude')).not.toContain('/');
     expect(effortLabel('low')).toBe('Low');
     expect(effortLabel('extra_high')).toBe('Extra high');
     expect(effortLabel('xhigh')).toBe('Extra high');
@@ -85,6 +89,13 @@ describe('a glass says the plan in one sentence', () => {
       renderer = create(createElement(PlanGlass, { plan: WEEK, now, locale: 'en-US', size: 'shelf' }));
     });
     expect(JSON.stringify(renderer.toJSON())).toContain(sentence);
+  });
+
+  test('the sentence under the large percent names the days left in the week', () => {
+    const now = new Date(2026, 11, 24, 8, 0, 0, 0);
+    const sentence = paceSentence(WEEK.limits[0], now, 'en-US');
+    expect(sentence).toContain('of this week used');
+    expect(sentence).toContain('two days to go');
   });
 });
 
@@ -133,6 +144,50 @@ describe('plan list states', () => {
       });
       expect(JSON.stringify(renderer.toJSON())).toContain(text);
     }
+  });
+});
+
+describe('shelf order', () => {
+  test('the fullest plan is first on the shelf and in the list, and a signed-out plan is last', () => {
+    const now = new Date(2026, 11, 24, 8, 0, 0, 0);
+    const month: UsagePlan = {
+      id: 'opencode-go',
+      state: 'ok',
+      limits: [{
+        id: 'month',
+        name: 'Month',
+        percent: 73,
+        minutes: 43200,
+        startsAt: '2026-12-01T00:00:00.000Z',
+        resetsAt: '2027-01-10T00:00:00.000Z',
+        out: false,
+      }],
+    };
+    const quiet: UsagePlan = {
+      id: 'claude',
+      state: 'signed-out',
+      limits: [],
+    };
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(createElement(UsagePlans, {
+        status: 'ready',
+        reading: { readAt: now.toISOString(), plans: [quiet, month, WEEK] },
+        stale: false,
+        label: 'Read just now',
+        now,
+        locale: 'en-US',
+        pcName: 'Ethanspc',
+        onOpenPlan: () => undefined,
+      }));
+    });
+    const tree = JSON.stringify(renderer.toJSON());
+    const chatgpt = tree.indexOf('ChatGPT');
+    const openCode = tree.indexOf('OpenCode Go');
+    const claude = tree.indexOf('Claude');
+    expect(chatgpt).toBeGreaterThanOrEqual(0);
+    expect(openCode).toBeGreaterThan(chatgpt);
+    expect(claude).toBeGreaterThan(openCode);
   });
 });
 
