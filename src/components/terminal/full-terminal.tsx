@@ -221,11 +221,13 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory,
         inputRef={inputRef}
         value={fieldText}
         onChangeText={onChangeText}
+        // Keep typing after Enter, as a terminal does.
+        submitBehavior="submit"
         onSubmitEditing={() => {
           send(KEY_SEQUENCES.enter);
           resetField();
-          // Keep typing after Enter, as a terminal does.
-          setTimeout(() => inputRef.current?.focus(), 0);
+          // The SwiftUI field has no such setting: ask for the focus back.
+          if (Platform.OS === 'ios') setTimeout(() => inputRef.current?.focus(), 0);
         }}
         autoCapitalize="none"
         autoCorrect={false}

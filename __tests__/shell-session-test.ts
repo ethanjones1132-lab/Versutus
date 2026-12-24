@@ -2,6 +2,7 @@ import { createElement, type ElementType } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { TerminalFull } from '@/components/tools/terminal-full';
+import { TerminalStrip } from '@/components/tools/terminal-strip';
 import { ShellProvider, useShell } from '@/context/shell-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useAppForeground } from '@/hooks/use-app-foreground';
@@ -39,6 +40,7 @@ jest.mock('@/components/ui', () => ({
   TextField: 'TextField',
 }));
 
+jest.mock('@/components/ui/BaseSheet', () => ({ useKeyboardHeight: () => 0 }));
 jest.mock('@/components/terminal/terminal-output', () => ({ TerminalOutput: 'TerminalOutput' }));
 jest.mock('@/components/terminal/command-log-sheet', () => ({ CommandLogSheet: 'CommandLogSheet' }));
 jest.mock('@/components/terminal/command-result-view', () => ({ CommandResultView: 'CommandResultView' }));
@@ -568,6 +570,7 @@ describe('the client, with a shell that waits', () => {
 const TEXT_FIELD = 'TextField' as ElementType;
 const BUTTON = 'Button' as ElementType;
 const ERROR_CARD = 'ErrorCard' as ElementType;
+  const STRIP = TerminalStrip;
 
 
 describe('the Tools page on the shared shell', () => {
@@ -643,7 +646,7 @@ describe('the Tools page on the shared shell', () => {
   test('a shell that failed is opened again when the Gate is back', async () => {
     await pick('shell');
     await act(async () => { handlers[0].onClose(); });
-    expect(renderer.root.findByType(ERROR_CARD).props.cause).toBe('Terminal stream closed');
+    expect(renderer.root.findByType(STRIP).props.text).toContain('Terminal stream closed');
     await to('reconnecting');
     await to('connected');
 
@@ -664,9 +667,9 @@ describe('the Tools page on the shared shell', () => {
     await pick('shell');
 
     expect(open).toHaveBeenCalledTimes(2);
-    const card = renderer.root.findByType(ERROR_CARD);
-    expect(card.props.cause).toBe(ENDED);
-    await act(async () => { card.props.onRetry(); });
+    const strip = renderer.root.findByType(STRIP);
+    expect(strip.props).toMatchObject({ text: ENDED, action: 'New shell' });
+    await act(async () => { strip.props.onPress(); });
     expect(open).toHaveBeenCalledTimes(3);
   });
 });

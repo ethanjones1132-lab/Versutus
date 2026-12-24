@@ -9,6 +9,8 @@ import type { StyleProp, TextStyle } from 'react-native';
 import type { TextFieldProps } from './types';
 
 type TextFieldSharedProps = Omit<TextFieldProps, 'style'> & {
+  /** `submit` hands the text over and keeps the keyboard up. */
+  submitBehavior?: 'submit' | 'blurAndSubmit' | 'newline';
   style?: StyleProp<TextStyle>;
   /**
    * The input's own handle, for a host that has to drive the field (a Bot Chat
@@ -37,6 +39,7 @@ export function TextField({
   autoCorrect = false,
   editable = true,
   onSubmitEditing,
+  submitBehavior,
   returnKeyType,
   onKeyPress,
   onFocus,
@@ -85,6 +88,9 @@ export function TextField({
       onBlur={onBlur}
       onKeyPress={onKeyPress}
       onSubmitEditing={onSubmitEditing}
+      submitBehavior={submitBehavior}
+      // react-native-web does not read submitBehavior yet.
+      {...(Platform.OS === 'web' && submitBehavior === 'submit' ? { blurOnSubmit: false } : null)}
       returnKeyType={returnKeyType}
       accessibilityState={{ disabled: !editable }}
       accessibilityLabel={

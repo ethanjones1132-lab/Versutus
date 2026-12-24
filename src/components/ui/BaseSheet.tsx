@@ -59,6 +59,15 @@ function getKeyboardHeight(): number {
   return typeof height === 'number' && Number.isFinite(height) ? height : 0;
 }
 
+/** How much of the window the keyboard covers, for whatever stands in a Modal. */
+export function useKeyboardHeight(): number {
+  return useSyncExternalStore(
+    subscribeKeyboardHeight,
+    getKeyboardHeight,
+    () => 0,
+  );
+}
+
 interface BaseSheetProps {
   visible: boolean;
   title?: string;
@@ -104,11 +113,7 @@ export function BaseSheet({
 }: BaseSheetProps) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
-  const keyboardHeight = useSyncExternalStore(
-    subscribeKeyboardHeight,
-    getKeyboardHeight,
-    () => 0,
-  );
+  const keyboardHeight = useKeyboardHeight();
   // A sheet with no ceiling grows to its children. Anchored to the bottom,
   // that overflow leaves the screen upward and takes the header with it —
   // which is how ~40 sessions made "New session" unreachable. Bounding it here

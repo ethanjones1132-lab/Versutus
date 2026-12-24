@@ -1,12 +1,11 @@
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ComposerKeyboardLift } from '@/components/layout/ComposerKeyboardLift';
 import { FullTerminal, initialTerminalSize } from '@/components/terminal/full-terminal';
 import { TerminalOutput } from '@/components/terminal/terminal-output';
-import { Button, Card, Chip, ConfirmSheet, ErrorCard, Icon, Text, TextField } from '@/components/ui';
+import { Button, Card, Chip, ConfirmSheet, Icon, Text, TextField } from '@/components/ui';
 import { FontFamily, Radius, Spacing } from '@/constants/tokens';
 import { glow } from '@/lib/motion/glow';
 import { PC_TONE } from '@/lib/tools/tones';
@@ -17,7 +16,8 @@ import { useShell } from '@/context/shell-provider';
 import { useTokens } from '@/hooks/use-tokens';
 import { ansiPlainText } from '@/lib/terminal/ansi';
 import { rowText } from '@/lib/terminal/screen';
-import { terminalKeyboardBehavior } from '@/lib/terminal/keyboard-behavior';
+import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
+import { useKeyboardHeight } from '@/components/ui/BaseSheet';
 import { haptics } from '@/lib/haptics';
 import { createTypedCommand, type Echo } from '@/lib/terminal/typed-command';
 import type { Origin } from './terminal-card';
@@ -55,7 +55,11 @@ export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClo
     const frame=requestAnimationFrame(()=>setOffer(next));
     return ()=>cancelAnimationFrame(frame);
   },[tracker,terminalConnected,screen]);
-  const errorText = shell.error ?? shell.endedNote;
+  const errorText = shell.endedNote ?? (shell.error && humanizeGatewayError(shell.error).cause);
+  // A Modal does not shrink for the keyboard. Android reports the keyboard's
+  // height above the system bar, which this full-screen page runs under.
+  const keyboard = useKeyboardHeight();
+  const bottom = Platform.OS === 'android' && keyboard > 0 ? insets.bottom + keyboard : Math.max(insets.bottom, keyboard);
   const startTerminal = useCallback(() => openShell(initialTerminalSize()), [openShell]);
   const shown = useRef(false);
   useEffect(() => {
@@ -144,7 +148,7 @@ export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClo
     <Animated.View style={[styles.frame, reduced ? { ...StyleSheet.absoluteFill, opacity:progress } : {
       left:tween(from.x,0),top:tween(from.y,0),width:tween(from.width,win.width),height:tween(from.height,win.height),
       borderRadius:tween(26,0),
-    },{paddingTop:insets.top,paddingBottom:insets.bottom}]}>
+    },{paddingTop:insets.top,paddingBottom:bottom}]}>
       <View
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, glow(`radial-gradient(90% 26% at 50% 0%, ${hexAlpha(lit.to, 0.8)} 0%, ${hexAlpha(lit.to, 0)} 100%)`)]}
@@ -184,8 +188,8 @@ export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClo
       </View>
       {shell.keysLost && <TerminalStrip text="Some keys didn’t reach the PC. Check the line before you press Enter."
         action="OK" color={lit.from} onPress={shell.dismiss} />}
-      {errorText && <ErrorCard cause={errorText} affected="Terminal" next="Check the connection, then try again."
-        retryLabel={shell.endedNote ? 'Open new shell':'Reconnect'} onRetry={() => void startTerminal()} />}
+      {errorText && <TerminalStrip text={errorText} action={shell.endedNote ? 'New shell' : 'Reconnect'}
+        color={lit.from} onPress={() => void startTerminal()} />}
       {!errorText && (shell.phase === 'none' || shell.phase === 'waiting') &&
         <Button label={shell.phase === 'none'?'Open new shell':'Return to shell'} onPress={()=>void startTerminal()} />}
           {shellKind === 'pty' ? null : (
@@ -223,9 +227,8 @@ export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClo
                 loadHistory={loadShellHistory}
               />
             </View>
-          ) : (() => {
-            const terminalComposerInner = (
-              <ComposerKeyboardLift>
+          ) : (
+            <View>
                 {inputHistory.length > 0 ? (
                   <ScrollView
                     horizontal
@@ -259,17 +262,8 @@ export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClo
                   />
                   <Button label="Send" size="sm" onPress={() => void sendToTerminal()} />
                 </Card>
-              </ComposerKeyboardLift>
-            );
-            if (terminalKeyboardBehavior(Platform.OS) === 'padding') {
-              return (
-                <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top}>
-                  {terminalComposerInner}
-                </KeyboardAvoidingView>
-              );
-            }
-            return terminalComposerInner;
-          })()}
+            </View>
+          )}
       <ConfirmSheet visible={confirm} title="End shell?" message="This stops the shell and its work on your PC."
         confirmLabel="End shell" danger onCancel={()=>setConfirm(false)} onConfirm={endShell} />
     </Animated.View>

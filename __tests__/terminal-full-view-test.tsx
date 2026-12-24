@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, Text as RNText } from 'react-native';
+import { ScrollView, StyleSheet, Text as RNText, Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -103,6 +103,21 @@ describe('the full terminal view', () => {
     expect(text).toContain('long ago');
     expect(text).toContain('red');
     act(() => renderer.unmount());
+  });
+
+  it('keeps the keyboard up after Enter: the field never gives up focus', () => {
+    jest.useFakeTimers();
+    const os = Platform.OS;
+    Platform.OS = 'android';
+    const renderer = render(jest.fn());
+    const input = () => renderer.root.findAll((node) => node.props.testID === 'terminal-keys')[0];
+    expect(input().props.submitBehavior).toBe('submit');
+    act(() => input().props.onSubmitEditing());
+    // Nothing is queued to take focus back, because it was never lost.
+    expect(jest.getTimerCount()).toBe(0);
+    act(() => renderer.unmount());
+    jest.useRealTimers();
+    Platform.OS = os;
   });
 
   it('reports the size it can show once laid out', () => {

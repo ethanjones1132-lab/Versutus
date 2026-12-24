@@ -9,6 +9,6 @@ test('Diagnostics offers the failed check again, with its summary and output',()
 });
 test('the independent shell error has its own retry',()=>{
   const terminal = readFileSync('src/components/tools/terminal-full.tsx','utf8');
-  expect(terminal).toContain('affected="Terminal"');
-  expect(terminal).toContain('onRetry={() => void startTerminal()}');
+  expect(terminal).toContain("action={shell.endedNote ? 'New shell' : 'Reconnect'}");
+  expect(terminal).toContain('onPress={() => void startTerminal()}');
 });
