@@ -11,7 +11,6 @@ import {
   healthCheckRowCopy,
   healthChecksListCopy,
   healthChecksVisibleOn,
-  healthCheckTone,
   diagnosticsReadFromUnknown,
   type DiagnosticsRead,
   type DiagnosticsState,
@@ -94,7 +93,7 @@ export function HealthChecksPane() {
       {!shown.loaded && !shown.failed ? (
         <>
           <Skeleton width="90%" height={44} />
-          <Skeleton width="76%" height={44} style={styles.gap} />
+          <Skeleton width="76%" height={44} />
         </>
       ) : null}
       {/* Any failure — first-read or stale re-read — surfaces through the
@@ -121,14 +120,15 @@ export function HealthChecksPane() {
         <RowGroup>
           {shown.checks.map((check, index) => {
             const row = healthCheckRowCopy(check);
-            const word = row.tone === 'neutral' ? row.status : WORDS[row.tone];
+            const live = row.tone === 'success' || row.tone === 'warning' || row.tone === 'danger';
+            const word = row.tone === 'success' || row.tone === 'warning' || row.tone === 'danger' ? WORDS[row.tone] : row.status;
             return (
               <ListRow
                 key={`${check.name}:${index}`}
                 title={row.title}
                 subtitle={row.subtitle ? `${word} · ${row.subtitle}` : word}
                 subtitleLines={3}
-                trailing={row.tone === 'neutral' ? null : <HealthDot ok={row.tone === 'success'} />}
+                trailing={live ? <HealthDot ok={row.tone === 'success'} /> : null}
                 style={styles.row}
               />
             );

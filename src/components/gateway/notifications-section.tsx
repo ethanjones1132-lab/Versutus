@@ -212,7 +212,7 @@ export function NotificationsSection() {
             )}
           </View>
           <Text variant="caption" color="secondary">
-            Runs, approvals, replies and routines arrive with the app backgrounded or killed. Permission is asked
+            Permission is asked
             here — turning this on — never at launch.
             {permission === 'denied' ? ' The OS currently reports notifications as denied.' : ''}
           </Text>

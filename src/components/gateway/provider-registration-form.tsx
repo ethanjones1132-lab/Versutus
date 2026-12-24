@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 
 import { FormSheet } from '@/components/gateway/form-sheet';
 import { KindChoice } from '@/components/gateway/kind-choice';

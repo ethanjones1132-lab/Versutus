@@ -334,7 +334,7 @@ export function CapabilitiesSection() {
                       {instance.kind} · {instance.id}
                     </Text>
                   </Pressable>
-                  <Button label="Delete" variant="ghost" size="sm" accessibilityHint="Opens a confirmation, then removes this instance from the Gate." onPress={() => confirmDelete(instance)} />
+                  <Button label="Delete" variant="ghost" size="sm" style={styles.delete} accessibilityHint="Opens a confirmation, then removes this instance from the Gate." onPress={() => confirmDelete(instance)} />
                 </View>
               ))
             )}
@@ -405,5 +405,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   gap: { marginTop: Spacing.two },
+  delete: { minHeight: 44 },
   line: { paddingHorizontal: 14, paddingVertical: Spacing.two },
 });

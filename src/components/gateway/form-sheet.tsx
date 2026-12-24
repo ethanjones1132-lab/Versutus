@@ -2,7 +2,7 @@
  * A sheet to the window's edges for making something: the fields in one scroll,
  * and a fixed foot with one button and, right above it, why it was refused.
  */
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { useDiscardGuard } from '@/components/tools/use-discard-guard';
 import { BaseSheet, Button, Text } from '@/components/ui';
@@ -43,9 +43,11 @@ export function FormSheet({
       footer={
         <>
           {failure ? (
-            <Text variant="callout" color="statusDisconnected" accessibilityRole="alert">
-              {failure}
-            </Text>
+            <View accessible accessibilityRole="alert">
+              <Text variant="callout" color="statusDisconnected">
+                {failure}
+              </Text>
+            </View>
           ) : null}
           <Button label={action} busy={busy} disabled={disabled} onPress={onSubmit} />
         </>

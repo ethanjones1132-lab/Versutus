@@ -141,7 +141,6 @@ const words = (node: ReactTestInstance = root()) =>
     .findAll((child) => String(child.type) === 'Text')
     .map((child) => [child.props.children].flat().filter((part) => typeof part === 'string').join(''));
 const row = (testID: string) => byId(testID)!.findByType('RowGroupRow' as never);
-const button = (label: string) => all('Button').find((node) => node.props.label === label);
 const press = (node: { props: { onPress?: () => unknown } } | undefined) =>
   act(async () => {
     if (!node?.props.onPress) throw new Error('nothing to press');
