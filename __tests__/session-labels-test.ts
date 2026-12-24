@@ -526,10 +526,9 @@ describe('the child-profile sync path', () => {
     // mirrors, pinned beside it so the two cannot drift apart in silence.
     expect(src).toContain('if (settings.autoConnect && next.length > 0) {');
     expect(src).toContain('void runAutoConnect(settings, next, null).catch(reportAutoConnectFailure);');
-    // The promise the operator reads is the same one at both doors, pinned by
-    // count so an edit to one path cannot leave the other saying something
-    // else — a search the app is not running, or one it is.
-    expect(src.match(/setProbeMessage\('Searching for another gateway…'\)/g)).toHaveLength(2);
+    // Neither door words a search of its own: a cycle that does run names what
+    // it is doing, so a removal cannot promise one the app is not running.
+    expect(src).not.toContain('Searching for another gateway');
     // Neither path promises a search the operator will not get: a delete with
     // auto-connect off still lands on idle, and a connect already in flight is
     // still never doubled up.

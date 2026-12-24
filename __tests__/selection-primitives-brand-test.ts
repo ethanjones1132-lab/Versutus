@@ -103,7 +103,10 @@ describe('ListRow icon sits in a raised tile with a brand-violet glyph', () => {
 
   it('icon tile is the raised step with an accent glyph, not chip/accentWarm', () => {
     expect(src).toContain('styles.iconTile, { backgroundColor: tokens.backgroundRaised }');
-    expect(src).toContain('color="accent"');
+    // Accent by default (quiet when muted); red only for the destructive row.
+    expect(src).toContain("color={muted ? 'textTertiary' : 'accent'}");
+    expect(src).toMatch(/tone === 'danger' \?\s*\(?\s*<Icon name=\{icon\} size=\{16\} color="statusDisconnected"/);
+    expect(src.match(/color="statusDisconnected"/g)).toHaveLength(1);
     expect(src).not.toContain('variant="chip"');
     expect(src).not.toMatch(/accentWarm/);
   });

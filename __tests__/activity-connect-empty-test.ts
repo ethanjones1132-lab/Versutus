@@ -62,7 +62,7 @@ describe('runs connect-to-start-runs empty state', () => {
     const empty = readEmptyState();
     expect(empty).toContain("'Runs not offered'");
     expect(empty).toContain(
-      '${activeGateway.name} is chat-only (or has no run API). Chat still works; agentic runs need Hermes /v1/runs.',
+      '${gatewayName(activeGateway)} is chat-only (or has no run API). Chat still works; agentic runs need Hermes /v1/runs.',
     );
     expect(empty).not.toMatch(/Runs not offered[\s\S]*actionLabel="[^"]+"/);
   });

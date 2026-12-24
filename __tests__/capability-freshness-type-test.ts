@@ -16,25 +16,27 @@ function readCapabilitiesSource(): string {
 }
 
 // The stamp is the Text inside CapabilityFreshness that renders the
-// `{status} • {staleMinutes}m ago` copy.
+// `read {staleMinutes}m ago` copy.
 function readStampBlock(): string {
   const src = readCapabilitiesSource();
   const fnStart = src.indexOf('function CapabilityFreshness');
-  const copyAt = src.indexOf('}m ago', fnStart);
+  const copyAt = src.indexOf('m ago', fnStart);
   const openAt = src.lastIndexOf('<Text', copyAt);
   const closeAt = src.indexOf('>', copyAt);
   return src.slice(openAt, closeAt + 1);
 }
 
-test('the freshness stamp renders on the micro type token', () => {
+test('the freshness stamp renders on a type token, not a raw size', () => {
   const stamp = readStampBlock();
-  expect(stamp).toMatch(/variant="micro"/);
+  expect(stamp).toMatch(/variant="caption"/);
   expect(stamp).not.toMatch(/fontSize/);
 });
 
 test('the stamp keeps the status-ago copy', () => {
   const src = readCapabilitiesSource();
-  expect(src).toContain('{status} • {staleMinutes}m ago');
+  // A status other than fresh is still named beside how long ago it was read.
+  expect(src).toContain("status === 'fresh' ? '' : `${status}, `");
+  expect(src).toContain("staleMinutes === 0 ? 'just now' : `${staleMinutes}m ago`");
 });
 
 test('the per-minute tick stays isolated to the stamp', () => {

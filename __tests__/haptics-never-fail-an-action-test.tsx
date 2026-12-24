@@ -130,6 +130,7 @@ const mockReplace = jest.fn();
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace, back: jest.fn(), canGoBack: () => true }),
   useFocusEffect: () => undefined,
+  useIsFocused: () => true,
 }));
 
 import { createElement, type ElementType } from 'react';

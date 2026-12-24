@@ -61,20 +61,13 @@ test('a blank version with state shows state alone', () => {
   ).toBe(true);
 });
 
-test('the setup screen subtitles chips from the held manifest with no new fetch', () => {
+// The Chat backend chips left this page (they are on Bots and in chat), so the
+// route stays a router: it asks the Gate for nothing of its own.
+test('the setup route draws the pages and fetches nothing', () => {
   const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
-  expect(setup).toContain('backendChipLabel');
+  expect(setup).not.toContain('backendChipLabel');
   expect(setup).not.toContain('gatewayRequest(');
   expect(setup).not.toContain('fetch(');
-  expect(setup).not.toContain('/v1/backends');
-});
-
-test('the selected-backend semantics stay untouched', () => {
-  const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
-  expect(setup).toContain('selectedBackendId');
-  expect(setup).toContain('const activeBackendId = selectedBackendId;');
-  expect(setup).not.toContain('?? backends[0]');
-  expect(setup).not.toContain('|| backends[0]');
 });
 
 test('the thread-sheet backend rows and the chat header chip stay untouched', () => {
