@@ -1,3 +1,4 @@
+import { type ElementType } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { RunOutputSheet } from '@/components/tools/run-output-sheet';
 
@@ -12,7 +13,11 @@ jest.mock('@/context/bot-roster-provider', () => ({ useBotRoster: () => ({ bots:
 jest.mock('@/hooks/use-app-foreground', () => ({ useAppForeground: () => true }));
 jest.mock('expo-router', () => ({ useRouter: () => ({}) }));
 jest.mock('@/constants/tokens', () => ({ FontFamily: { mono: 'monospace' } }));
-jest.mock('@/components/ui', () => ({ Text: 'Text', Button: 'Button', BaseSheet: 'BaseSheet' }));
+jest.mock('@/components/ui', () => ({ Text: 'Text', BaseSheet: 'BaseSheet' }));
+jest.mock('@/components/tools/tool-controls', () => ({ BigButton: 'Button', SHEET_PAD: 0 }));
+jest.mock('@/hooks/use-crest-fleet', () => ({
+  useBotCrest: () => ({ tone: { from: '#ff0000', to: '#880000' } }),
+}));
 
 let view: ReactTestRenderer;
 const reply = (status: number, body: unknown) => ({ status, ok: status === 200, json: async () => body });
@@ -91,4 +96,49 @@ test('a single huge line is capped by characters without cutting the end', async
   expect(rendered).not.toContain('old-start-');
   expect(rendered).toContain('-tail');
   expect(rendered).toContain('Showing the latest output only.');
+});
+
+// The status line is the first thing the sheet says.
+const statusLines = () => [view.root.findAllByType('Text' as ElementType)[0].props.children];
+
+test('one status line: a clean exit is just Done, and a failure names its exit code', async () => {
+  mockFetch.mockResolvedValueOnce(page('ok', 2));
+  await open();
+  expect(statusLines()).toEqual(['Done']);
+  act(() => view.unmount());
+  mockFetch.mockResolvedValueOnce(
+    reply(200, { output: 'no', next: 2, dropped: false, run: { runId: 'id', status: 'done', exitCode: 1 } }),
+  );
+  await open();
+  expect(statusLines()).toEqual(['Failed · Exit 1']);
+});
+
+test('a stopped run says Stopped once', async () => {
+  mockFetch.mockResolvedValueOnce(
+    reply(200, { output: '', next: 0, dropped: false, run: { runId: 'id', status: 'stopped', exitCode: 1 } }),
+  );
+  await open();
+  expect(statusLines()).toEqual(['Stopped']);
+  expect(JSON.stringify(view.toJSON()).split('Stopped')).toHaveLength(2);
+});
+
+test('the sheet is named for the button and lit in the PC’s colour', async () => {
+  mockFetch.mockResolvedValueOnce(page('ok', 2));
+  await open();
+  const sheet = view.root.findByType('BaseSheet' as ElementType);
+  expect(sheet.props).toMatchObject({ title: 'Count', tone: { from: '#CED6E8', to: '#363C50' } });
+});
+
+test('a Bot’s result shows the answer’s state and leads with its chat', async () => {
+  mockButtons.splice(0, 1, {
+    kind: 'bot',
+    name: 'Brief',
+    botId: 'b',
+    last: { runId: 'id', state: 'done', sessionId: 's', finishedAt: 1 },
+  } as never);
+  await open();
+  expect(statusLines()).toEqual(['Done']);
+  const chat = view.root.findByType('Button' as ElementType);
+  expect(chat.props).toMatchObject({ label: 'Open the chat', tone: '#ff0000' });
+  expect(mockFetch).not.toHaveBeenCalled();
 });

@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, Text as NativeText, View } from 'react-native';
-import { BaseSheet, Button, Text } from '@/components/ui';
+import { BaseSheet, Text } from '@/components/ui';
 import { useGateway } from '@/context/gateway-provider';
 import { useTools } from '@/context/tools-provider';
 import { useAppForeground } from '@/hooks/use-app-foreground';
 import { CommandError, commandResult, readCommand, type CommandRun } from '@/lib/tools/commands-client';
 import { ansiPlainText } from '@/lib/terminal/ansi';
 import { FontFamily } from '@/constants/tokens';
-import { buttonLine, unsettled } from '@/lib/tools/buttons';
+import { unsettled } from '@/lib/tools/buttons';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useRouter } from 'expo-router';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
+import { PC_TONE } from '@/lib/tools/tones';
+import { BigButton, SHEET_PAD } from './tool-controls';
 
 const outputLimit = 256 * 1024;
 const shownLines = 400;
@@ -29,6 +32,16 @@ function latestOutput(text: string) {
   return { text: shown, clipped };
 }
 
+/** What a Bot's answer is doing, in the result's one status line. */
+const BOT_STATES = {
+  running: 'Running',
+  waiting: 'Waiting on you',
+  paused: 'Paused',
+  done: 'Done',
+  failed: 'Failed',
+  unknown: 'Not known',
+} as const;
+
 export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () => void }) {
   const gateway = useGateway(),
     tools = useTools();
@@ -38,10 +51,12 @@ export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () 
   const button = tools.buttons.find((b) => b.last?.runId === runId);
   const isCommand = !button || button.kind === 'command';
   const pending = unsettled(button?.last);
+  const botId = button?.kind === 'bot' ? button.botId : '';
+  const crest = useBotCrest(botId, bots.find((b) => b.id === botId)?.displayName);
+  const tone = botId ? crest.tone : PC_TONE;
   const front = useAppForeground();
   const [result, set] = useState<{ text: string; run: CommandRun; dropped: boolean }>();
   const [error, fail] = useState('');
-  const [openedAt] = useState(Date.now);
   useEffect(() => {
     if (!tools.connected || !front || !isCommand) return;
     let alive = true,
@@ -99,28 +114,29 @@ export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () 
       fail('Couldn’t open this conversation.');
     }
   }
+  const exit = result?.run.exitCode;
   const status =
     button && !isCommand
-      ? buttonLine(button, openedAt, {})?.text
-      : result?.run.status === 'done' && result.run.exitCode === 0
+      ? button.last && BOT_STATES[button.last.state]
+      : result?.run.status === 'done' && exit === 0
         ? 'Done'
         : result?.run.status === 'stopped'
           ? 'Stopped'
           : result?.run.status === 'unknown'
             ? 'Not known'
             : result && result.run.status !== 'running'
-              ? 'Failed'
+              ? 'Failed' + (exit != null ? ' · Exit ' + exit : '')
               : active
                 ? 'Running'
                 : 'Checking…';
+  const line = !tools.connected ? tools.offline : error || status;
   return (
-    <BaseSheet visible title={button?.name ?? result?.run.name ?? 'Run output'} onClose={onClose}>
-      <View style={{ gap: 12, flexShrink: 1 }}>
-        <Text color="secondary">
-          {!tools.connected ? tools.offline : error || status}
-          {result?.run.exitCode != null ? ' · Exit ' + result.run.exitCode : ''}
+    <BaseSheet visible title={button?.name ?? result?.run.name ?? 'Run output'} tone={tone} onClose={onClose}>
+      <View style={{ gap: 12, flexShrink: 1, paddingHorizontal: SHEET_PAD, paddingBottom: 12 }}>
+        <Text color="secondary" style={{ textAlign: 'center' }}>
+          {line}
         </Text>
-        {!!reason && <Text>{reason}</Text>}
+        {!!reason && reason !== status && <Text>{reason}</Text>}
         {result?.dropped && <Text color="secondary">Earlier output is no longer available.</Text>}
         {!!result && displayed.clipped && <Text color="secondary">Showing the latest output only.</Text>}
         {result && (
@@ -128,21 +144,21 @@ export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () 
             style={{ maxHeight: 420, backgroundColor: '#08080b', borderRadius: 16 }}
             contentContainerStyle={{ padding: 14 }}
           >
-            <NativeText selectable style={{ fontFamily: FontFamily.mono, color: '#c9ceda', fontSize: 12 }}>
+            <NativeText selectable style={{ fontFamily: FontFamily.mono, color: '#c9ceda', fontSize: 12.5, lineHeight: 20 }}>
               {displayed.text || 'No output'}
             </NativeText>
           </ScrollView>
         )}
         {button?.kind === 'bot' && button.last?.sessionId && (
-          <Button label="Open the chat" disabled={!tools.connected} onPress={() => void openChat()} />
+          <BigButton
+            label="Open the chat"
+            tone={tone.from}
+            disabled={!tools.connected}
+            onPress={() => void openChat()}
+          />
         )}
         {button && active && (
-          <Button
-            label="Stop"
-            disabled={!tools.connected}
-            variant="destructive"
-            onPress={() => void tools.stop(button.id)}
-          />
+          <BigButton label="Stop" disabled={!tools.connected} onPress={() => void tools.stop(button.id)} />
         )}
         {!!tools.warning && <Text color="statusDisconnected">{tools.warning}</Text>}
       </View>
