@@ -213,3 +213,52 @@ export async function readClaudePlan({
     await close();
   }
 }
+
+/**
+ * The models Claude names on initialize, including supportedEffortLevels.
+ * One control request and no message. The child is always closed.
+ */
+export async function readClaudeEffortCatalog({
+  executable = 'claude',
+  spawnImpl = nodeSpawn,
+  parentEnv = {},
+  platform = process.platform,
+  jobFactory = () => createWindowsJob({ platform }),
+  signal,
+} = {}) {
+  if (signal?.aborted) return [];
+  if (typeof executable !== 'string' || !executable) return [];
+  const { command, prefix } = spawnCommand(executable);
+  const env = buildCliEnvironment(parentEnv, {}, { platform });
+  let child;
+  try {
+    child = spawnImpl(command, [...prefix, ...ARGS], { env, windowsHide: true });
+  } catch {
+    return [];
+  }
+  const job = jobFactory();
+  job.add(child);
+  child.on?.('error', () => {});
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    await job.terminate().catch(() => undefined);
+  };
+  const onAbort = () => { void close(); };
+  signal?.addEventListener?.('abort', onAbort, { once: true });
+  try {
+    if (signal?.aborted) return [];
+    const initId = 'effort-init';
+    child.stdin.write(controlLine(initId, { subtype: 'initialize' }));
+    const init = await waitForResponse(child, initId, signal);
+    if (init?.response?.subtype === 'error') return [];
+    const models = init?.response?.response?.models;
+    return Array.isArray(models) ? models : [];
+  } catch {
+    return [];
+  } finally {
+    signal?.removeEventListener?.('abort', onAbort);
+    await close();
+  }
+}

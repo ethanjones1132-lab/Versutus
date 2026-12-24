@@ -17,6 +17,7 @@
  */
 
 import { mkdir, readFile } from 'node:fs/promises';
+import { hermesCatalogModel } from '../../usage/effort.mjs';
 import { join } from 'node:path';
 
 import { writeFileAtomic } from '../../atomic-file.mjs';
@@ -332,10 +333,11 @@ export function createHermesBackend({
       return typeof limit === 'number' ? mapped.slice(-limit) : mapped;
     },
 
-    async sendMessage(sessionId, { text, model, source, includesHandoff, signal } = {}) {
+    async sendMessage(sessionId, { text, model, effort, source, includesHandoff, signal } = {}) {
       const payload = { message: text };
       if (model?.modelId) payload.model = model.modelId;
       if (model?.providerId) payload.provider = model.providerId;
+      if (typeof effort === 'string' && effort) payload.model_options = { reasoning_effort: effort };
       const body = await call(`/api/sessions/${encodeURIComponent(sessionId)}/chat`, {
         method: 'POST',
         signal,
@@ -395,19 +397,21 @@ export function createHermesBackend({
         const aliases = Array.isArray(provider.aliases)
           ? provider.aliases.filter((alias) => typeof alias === 'string')
           : [];
-        for (const modelId of provider.models) {
-          if (typeof modelId !== 'string' || !modelId.trim()) continue;
+        for (const entry of provider.models) {
+          const parsed = hermesCatalogModel(entry);
+          if (!parsed) continue;
           models.push({
-            id: `${providerId}/${modelId}`,
+            id: `${providerId}/${parsed.modelId}`,
             providerId,
-            modelId,
+            modelId: parsed.modelId,
             provider: providerName,
-            label: `${providerName} · ${modelId}`,
+            label: `${providerName} · ${parsed.modelId}`,
             available,
             providerSource: typeof provider.source === 'string' ? provider.source : undefined,
             providerUserDefined: provider.is_user_defined === true,
             providerAliases: aliases,
             providerCurrent: provider.is_current === true,
+            ...parsed.fields,
           });
         }
       }
@@ -586,7 +590,7 @@ export function createHermesBackend({
      *
      * Returns the raw Response: the caller owns the framing.
      */
-    async sendMessageStreaming(sessionId, { text, model, images, files, source } = {}, signal) {
+    async sendMessageStreaming(sessionId, { text, model, effort, images, files, source } = {}, signal) {
       const headers = {
         'Content-Type': 'application/json',
         'X-Hermes-Session-Id': sessionId,
@@ -611,6 +615,7 @@ export function createHermesBackend({
         body: JSON.stringify({
           model: model?.modelId ?? 'hermes-agent',
           ...(model?.providerId ? { provider: model.providerId } : {}),
+          ...(typeof effort === 'string' && effort ? { model_options: { reasoning_effort: effort } } : {}),
           messages: [{ role: 'user', content }],
           stream: true,
         }),

@@ -12,6 +12,7 @@
 import { createThreadQueue } from '../../voice/handoff.mjs';
 import { readGitChanges } from '../git-changes.mjs';
 import { attachmentUri, readAttachments, saveAttachments, withAttachmentNote } from '../attachments.mjs';
+import { codexEffortFields } from '../../usage/effort.mjs';
 
 const APPROVAL_METHODS = new Set([
   'execCommandApproval',
@@ -416,7 +417,7 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
       return typeof limit === 'number' ? (limit === 0 ? [] : mapped.slice(-limit)) : mapped;
     },
 
-    sendMessage: trackSend(async (sessionId, { text, model, signal, source, includesHandoff, voiceDeviceId, voiceGate, images, files } = {}) => {
+    sendMessage: trackSend(async (sessionId, { text, model, effort, signal, source, includesHandoff, voiceDeviceId, voiceGate, images, files } = {}) => {
       const voice = source === 'voice';
       if (voice) {
         signal?.throwIfAborted();
@@ -458,6 +459,7 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
           if (chosen) params.model = chosen.id ?? chosen.model;
         } catch { /* preserve the CLI's own default when the catalog is unavailable */ }
       }
+      if (typeof effort === 'string' && effort) params.effort = effort;
       // Plain sends preserve start-then-interrupt even if Stop already arrived.
       if (voice || includesHandoff) signal?.throwIfAborted();
       // Subscribe before starting: the first deltas can land before turn/start
@@ -540,6 +542,7 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
         label: model.displayName ?? model.name ?? model.id,
         available: true,
         ...(Array.isArray(model.inputModalities) ? { input_modalities: model.inputModalities } : {}),
+        ...codexEffortFields(model),
       }));
     },
 

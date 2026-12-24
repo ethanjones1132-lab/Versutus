@@ -152,5 +152,11 @@ export function createUsageService({
     return pending;
   }
 
-  return { read };
+  return {
+    read,
+    /** The last shared answer, or null. Does not start a read. */
+    peek() {
+      return cache?.body ?? null;
+    },
+  };
 }

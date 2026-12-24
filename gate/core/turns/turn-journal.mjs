@@ -743,7 +743,7 @@ function schedulePrune() {
      * turn's file and entry: the caller answers that request as a replay of the
      * turn already running (design 3.3 - a retry is never a second turn).
      */
-    begin({ callerId, turnId, sessionId = null, backendId = null, botId = null, model = null } = {}) {
+    begin({ callerId, turnId, sessionId = null, backendId = null, botId = null, model = null, effort = null } = {}) {
       const key = turnKey(callerId, turnId);
       if (live.has(key)) throw new TurnExistsError(turnId);
       const path = fileFor(callerId, turnId);
@@ -770,6 +770,7 @@ function schedulePrune() {
         backendId,
         botId,
         model,
+        ...(typeof effort === 'string' && effort ? { effort } : {}),
         status: 'running',
         startedAt: stamp,
         updatedAt: stamp,

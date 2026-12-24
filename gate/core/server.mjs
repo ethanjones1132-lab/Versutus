@@ -63,6 +63,8 @@ import { voicePaths, voiceStatus, readVoiceConfig, installVoice, uvRunner } from
 import { runBackendTurn, modelReport } from './voice/turn-runner.mjs';
 import { describeTurnFailure } from './voice/turn-failure.mjs';
 import { createRoutineRegistry } from './scheduler/registry.mjs';
+import { createUsageAlerts } from './usage/alerts.mjs';
+import { assertKnownEffort } from './usage/effort.mjs';
 import { createGateUsageService } from './usage/wire.mjs';
 import {
   findSessionEnvironment,
@@ -359,6 +361,7 @@ async function bindDurableTurn(res, {
   backendId = null,
   botId = null,
   model = null,
+  effort = null,
   inFlightTurns,
   journal = null,
   keepaliveIntervalMs,
@@ -386,7 +389,10 @@ async function bindDurableTurn(res, {
   let journalTurn = null;
   if (journal && turnId) {
     try {
-      journalTurn = journal.begin({ callerId, turnId, sessionId, backendId, botId, model });
+      journalTurn = journal.begin({
+        callerId, turnId, sessionId, backendId, botId, model,
+        ...(typeof effort === 'string' && effort ? { effort } : {}),
+      });
     } catch (error) {
       if (error?.code !== 'turn_exists') throw error;
       // Two requests both found this id unused and then both started one
@@ -602,6 +608,44 @@ async function bindDurableTurn(res, {
 }
 
 /**
+ * Effort only when the request named one. Listing models is the check, so a
+ * turn that names no effort never asks the backend for its catalogue.
+ */
+async function effortForRequest(backend, model, raw) {
+  if (raw == null || raw === '') return undefined;
+  let models = [];
+  try {
+    if (typeof backend?.listModels === 'function') models = await backend.listModels();
+  } catch {
+    models = [];
+  }
+  return assertKnownEffort(Array.isArray(models) ? models : [], model, raw);
+}
+
+/**
+ * A spent plan borrows the last cached reset when the failure itself named
+ * none. Peek never starts a read: a turn that already failed must not wait
+ * on another plan reader.
+ */
+function annotateQuotaReset(failure, peek) {
+  if (!failure || failure.code !== 'backend_quota' || failure.resetsAt || !failure.planId) return failure;
+  let body = null;
+  try {
+    body = typeof peek === 'function' ? peek() : null;
+  } catch {
+    body = null;
+  }
+  const plan = Array.isArray(body?.plans)
+    ? body.plans.find((row) => row?.id === failure.planId && row?.state === 'ok')
+    : null;
+  const limit = Array.isArray(plan?.limits)
+    ? plan.limits.find((row) => row?.out === true && typeof row.resetsAt === 'string' && Number.isFinite(Date.parse(row.resetsAt)))
+    : null;
+  if (!limit) return failure;
+  return { ...failure, resetsAt: new Date(limit.resetsAt).toISOString() };
+}
+
+/**
  * Relay a native-environment turn as OpenAI-shaped SSE, through the one turn
  * runner typed and spoken turns share. The runner reports deltas, tool calls
  * and the model that ran; this writer only shapes them onto the wire and adds
@@ -615,7 +659,7 @@ async function bindDurableTurn(res, {
  * meaning of a close, because a turn nobody can name is a turn nobody can find
  * again.
  */
-async function streamBackendTurn(backend, sessionId, { text, model, images, files }, res, {
+async function streamBackendTurn(backend, sessionId, { text, model, images, files, effort }, res, {
   callerId = 'anonymous',
   turnId = null,
   backendId = null,
@@ -635,6 +679,7 @@ async function streamBackendTurn(backend, sessionId, { text, model, images, file
   onGateStopped = null,
   voiceGate = null,
   handoff = null,
+  peekUsage = null,
 } = {}) {
   const durable = await bindDurableTurn(res, {
     callerId,
@@ -643,6 +688,7 @@ async function streamBackendTurn(backend, sessionId, { text, model, images, file
     backendId,
     botId,
     model: modelLabel,
+    ...(effort ? { effort } : {}),
     inFlightTurns,
     journal,
     keepaliveIntervalMs,
@@ -681,7 +727,9 @@ async function streamBackendTurn(backend, sessionId, { text, model, images, file
   });
   try {
     const scope = { backend, environmentId: backendId, botId, sessionId };
-    const send = (input, includesHandoff) => runBackendTurn(backend, sessionId, { text: input, model, images, files }, {
+    const send = (input, includesHandoff) => runBackendTurn(backend, sessionId, {
+      text: input, model, images, files, ...(effort ? { effort } : {}),
+    }, {
       signal: controller.signal,
       onDelta: collectDelta,
       includesHandoff,
@@ -753,12 +801,17 @@ async function streamBackendTurn(backend, sessionId, { text, model, images, file
       // it exactly as a call does (voice/turn-failure.mjs), and the CLI's own
       // words ride behind as `details`. Every other ending keeps the backend's
       // text, which is the only account of it anyone has.
-      const failure = describeTurnFailure(error, { backend: backend?.kind ?? backendId ?? undefined });
+      const failure = annotateQuotaReset(
+        describeTurnFailure(error, { backend: backend?.kind ?? backendId ?? undefined }),
+        peekUsage,
+      );
       const actionable = failure.code === 'backend_signed_out' || failure.code === 'backend_quota';
       const ending = {
         message: actionable ? failure.message : error.message,
         code: actionable ? failure.code : named,
         ...(actionable && failure.details ? { details: failure.details } : {}),
+        ...(failure.code === 'backend_quota' && failure.planId ? { planId: failure.planId } : {}),
+        ...(failure.code === 'backend_quota' && failure.resetsAt ? { resetsAt: failure.resetsAt } : {}),
       };
       if (!durable.clientDisconnected) {
         recordOutcome?.(healthKey, { reason: error?.message, error });
@@ -1862,6 +1915,7 @@ export async function createGate(config = {}) {
     turnJournal: injectedTurnJournal,
     turnsDir,
     usageService: injectedUsageService,
+    usageAlerts: injectedUsageAlerts,
   } = config;
 
   await migrateLegacyProviders({ sourceRoot: root, gateHome });
@@ -2075,6 +2129,12 @@ export async function createGate(config = {}) {
     credentialsFor: (id) => backendManager.credentialsOf(id),
     parentEnv: process.env,
   });
+  const usageAlerts = injectedUsageAlerts ?? createUsageAlerts({
+    gateHome,
+    notify: (event) => pushNotifier.notify(event),
+    readUsage: (options) => usageService.read(options),
+  });
+  void usageAlerts.start?.();
   const routineRegistry = createRoutineRegistry({
     directory: join(gateHome, 'routines'),
     listEnvironments: () => environmentStore.list(),
@@ -2656,6 +2716,7 @@ export async function createGate(config = {}) {
         throw namedRefusal('A call needs a spoken message, without attachments.', 'invalid_request', 400);
       }
       const model = body.model ? parseQualifiedModel(body.model) : undefined;
+      const effort = await effortForRequest(backend, model, body.effort);
       const sessionId = body.sessionId ?? (await backend.createSession({ title: newVoiceCallTitle(), model })).id;
       if (res.destroyed) return;
       const voiceGate = {
@@ -2664,9 +2725,10 @@ export async function createGate(config = {}) {
         deviceId: deviceId ?? 'bootstrap:phone-chat',
       };
       if (body.stream === true) {
-        await streamBackendTurn(backend, sessionId, { text, model }, res, {
+        await streamBackendTurn(backend, sessionId, { text, model, ...(effort ? { effort } : {}) }, res, {
           callerId, turnId, backendId: environmentId, botId: located.botId, inFlightTurns, journal: turnJournal,
           keepaliveIntervalMs, detachedTurnMaxMs, detachedStallMs, detachedTurnLimit, voiceGate,
+          peekUsage: () => usageService.peek(),
         });
         return;
       }
@@ -2676,7 +2738,7 @@ export async function createGate(config = {}) {
       const mirror = mirrorVoiceApprovals({ ...voiceGate, sessionId, backendId: environmentId, signal: controller.signal });
       let result;
       try {
-        result = await runBackendTurn(backend, sessionId, { text, model }, {
+        result = await runBackendTurn(backend, sessionId, { text, model, ...(effort ? { effort } : {}) }, {
           source: 'voice', voiceGate, voiceDeviceId: voiceGate.deviceId, signal: controller.signal,
           onDelta: (delta) => { reply += delta; },
           onApproval: mirror.open,
@@ -3196,6 +3258,8 @@ export async function createGate(config = {}) {
         (pathname === '/v1/activity' && method === 'GET') ||
         (pathname === '/v1/routines' && method === 'GET') ||
         (pathname === '/v1/usage' && method === 'GET') ||
+        (pathname === '/v1/usage/alerts' && (method === 'GET' || method === 'PUT')) ||
+        (pathname === '/v1/usage/tell-me' && method === 'POST') ||
         (pathname === '/v1/providers' && method === 'GET') ||
         /^\/v1\/providers\/[^/]+$/.test(pathname) ||
         /^\/p\/[^/]+\/v1\/models$/.test(pathname) ||
@@ -3428,6 +3492,36 @@ export async function createGate(config = {}) {
         } catch {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: 'Could not read usage', code: 'usage_read_failed' } }));
+        }
+        return;
+      }
+
+      if ((pathname === '/v1/usage/alerts' && (method === 'GET' || method === 'PUT'))
+        || (pathname === '/v1/usage/tell-me' && method === 'POST')) {
+        const deviceId = deviceGrant?.deviceId ?? callerId;
+        try {
+          if (method === 'GET') {
+            const settings = await usageAlerts.get(deviceId);
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(settings));
+            return;
+          }
+          const body = await readJsonBody(req);
+          const result = method === 'PUT'
+            ? await usageAlerts.put(deviceId, body)
+            : await usageAlerts.tellMe(deviceId, body);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(result));
+        } catch (error) {
+          if (error === invalidJsonBody || error === bodyTooLarge) throw error;
+          const status = error?.status === 400 ? 400 : 500;
+          res.writeHead(status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            error: {
+              message: status === 400 ? error.message : 'Could not save usage alerts',
+              code: status === 400 ? 'invalid_alerts' : 'usage_alerts_failed',
+            },
+          }));
         }
         return;
       }
@@ -5401,6 +5495,26 @@ export async function createGate(config = {}) {
             healthScopeId(environmentId, botForTurn),
             qualifiedModelId(body.model, body.providerId),
           );
+          let chosenEffort;
+          if (body.effort != null && body.effort !== '') {
+            try {
+              chosenEffort = await effortForRequest(
+                backend,
+                body.model ? parseQualifiedModel(body.model) : undefined,
+                body.effort,
+              );
+            } catch (error) {
+              const status = error?.status === 400 ? 400 : 500;
+              res.writeHead(status, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({
+                error: {
+                  message: status === 400 ? error.message : 'Could not check that effort.',
+                  code: status === 400 ? (error.code ?? 'invalid_effort') : 'effort_check_failed',
+                },
+              }));
+              return;
+            }
+          }
           try {
             const text = lastUserText(body.messages);
             const images = lastUserImages(body.messages);
@@ -5452,7 +5566,9 @@ export async function createGate(config = {}) {
             }
 
             if (body.stream === true) {
-              const streamed = await streamBackendTurn(backend, sessionId, { text, model, images, files }, res, {
+              const streamed = await streamBackendTurn(backend, sessionId, {
+                text, model, images, files, ...(chosenEffort ? { effort: chosenEffort } : {}),
+              }, res, {
                 callerId,
                 turnId: namedTurnId,
                 backendId: environmentId ?? null,
@@ -5467,6 +5583,7 @@ export async function createGate(config = {}) {
                 recordOutcome: recordTurnOutcome,
                 healthKey,
                 handoff: voiceHandoff,
+                peekUsage: () => usageService.peek(),
                 // A turn the Gate ended itself is the one a detached phone is
                 // owed a notice about: it has no answer to push, only the fact
                 // that it is over.
@@ -5501,7 +5618,12 @@ export async function createGate(config = {}) {
               { backend, environmentId, botId: botForTurn, sessionId },
               text,
               (input, includesHandoff) => backend.sendMessage(sessionId, {
-                text: input, model, images, files, ...(includesHandoff ? { includesHandoff } : {}),
+                text: input,
+                model,
+                images,
+                files,
+                ...(chosenEffort ? { effort: chosenEffort } : {}),
+                ...(includesHandoff ? { includesHandoff } : {}),
               }),
               (answer) => !backendUpstreamRefusal(answer?.text) && (
                 Boolean(answer?.text?.trim()) || Boolean(answer?.message?.tool_calls?.length)
@@ -5558,7 +5680,10 @@ export async function createGate(config = {}) {
             // that is signed out or out of plan is the one failure the operator
             // can fix from the answer alone, and a non-streaming caller must not
             // be handed that CLI's stderr as the headline.
-            const failure = describeTurnFailure(error, { backend: backend?.kind ?? environmentId ?? undefined });
+            const failure = annotateQuotaReset(
+              describeTurnFailure(error, { backend: backend?.kind ?? environmentId ?? undefined }),
+              () => usageService.peek(),
+            );
             const actionable = failure.code === 'backend_signed_out' || failure.code === 'backend_quota';
             res.writeHead(502, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({
@@ -5567,6 +5692,8 @@ export async function createGate(config = {}) {
                   message: failure.message,
                   code: failure.code,
                   ...(failure.details ? { details: failure.details } : {}),
+                  ...(failure.code === 'backend_quota' && failure.planId ? { planId: failure.planId } : {}),
+                  ...(failure.code === 'backend_quota' && failure.resetsAt ? { resetsAt: failure.resetsAt } : {}),
                 }
                 : { message: error.message, code: 'backend_error' },
             }));
@@ -5579,6 +5706,15 @@ export async function createGate(config = {}) {
         // route: this used to take the first model any provider advertised, so
         // a chat that had lost its Bot silently went to an arbitrary provider
         // and failed with that provider's error (2026-09-16).
+        // A provider turn has no effort list. Naming one is refused in the
+        // same sentence a model with no efforts gets, before any upstream call.
+        if (body.effort != null && body.effort !== '') {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            error: { message: 'This model does not take an effort.', code: 'invalid_effort' },
+          }));
+          return;
+        }
         if (!body.model && !body.providerId) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({
@@ -6005,6 +6141,7 @@ export async function createGate(config = {}) {
       environmentService.approvals.close();
       questions.close();
       await routineRegistry.stopAll();
+      usageAlerts.stop?.();
       // The health table coalesces its write on a timer, so shutdown lands it
       // and seals it here, for the same reason the copy below is closed: a
       // verdict recorded by a turn that was still finishing must not create a

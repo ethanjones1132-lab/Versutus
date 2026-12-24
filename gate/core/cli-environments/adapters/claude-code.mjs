@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { probeVersion } from './shared.mjs';
 import { createClaudeCodeBackend } from '../backends/claude-code.mjs';
+import { readClaudeEffortCatalog } from '../../usage/claude-plan.mjs';
 
 export const claudeCodeAdapter = {
   adapterId: 'claude-code',
@@ -25,6 +26,10 @@ export const claudeCodeAdapter = {
       // Only the manager builds one, and only for an environment with an
       // approval inbox behind it; absent here means the CLI's own prompt.
       permissionBridge,
+      readEffortLevels: () => readClaudeEffortCatalog({
+        executable: record.executable?.path,
+        parentEnv: process.env,
+      }),
     });
   },
   operations: {
