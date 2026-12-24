@@ -34,6 +34,7 @@ jest.mock('@/components/ui', () => {
       key in target ? target[key as string] : typeof key === 'string' && key !== '__esModule' ? key : undefined,
   });
 });
+jest.mock('@/components/onboarding/pair-steps', () => ({ PairSteps: 'PairSteps', CameraButton: 'CameraButton' }));
 jest.mock('@/components/gateway/gate-line', () => ({ GateLine: 'GateLine' }));
 jest.mock('@/components/tools/top-light', () => ({ TopLight: () => null }));
 jest.mock('@/components/pairing-panel', () => ({ PairingPanel: 'PairingPanel' }));
@@ -358,8 +359,10 @@ describe('no PC chosen', () => {
     await draw();
 
     expect(words(byId('gateways-page'))).toContain('Add a PC');
-    await press(row('add-pair'));
-    expect(mockRouter.push).toHaveBeenCalledWith('/onboarding');
+    // The pairing steps are here themselves, not a door to another screen.
+    expect(byId('add-pair')!.findAllByType('PairSteps' as never)).toHaveLength(1);
+    expect(byId('add-pair')!.findAllByType('CameraButton' as never)).toHaveLength(1);
+    expect(mockRouter.push).not.toHaveBeenCalledWith('/onboarding');
     await press(row('add-address'));
     expect(mockRouter.push).toHaveBeenCalledWith('/gateway/add');
   });

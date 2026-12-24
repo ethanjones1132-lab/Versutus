@@ -19,6 +19,7 @@ import { PairedDevicesPane } from '@/components/gateway/paired-devices-pane';
 import { ProvidersSection } from '@/components/gateway/providers-section';
 import { RpcMethodsSection } from '@/components/gateway/rpc-methods-section';
 import { ToolsetsSection } from '@/components/gateway/toolsets-section';
+import { CameraButton, PairSteps } from '@/components/onboarding/pair-steps';
 import { SectionHead } from '@/components/tools/section-head';
 import { Button, Card, ErrorCard, Icon, PressableScale, RowGroup, RowGroupRow, Screen, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
@@ -112,24 +113,10 @@ export function AddPc() {
 
   return (
     <View testID="add-pc" style={styles.stack}>
-      <RowGroup>
-        <View testID="add-pair">
-          <RowGroupRow
-            title="Scan a code"
-            subtitle="Your PC shows it"
-            icon={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }}
-            onPress={() => router.push('/onboarding')}
-          />
-        </View>
-        <View testID="add-address">
-          <RowGroupRow
-            title="Use an address"
-            subtitle="Type where your PC is"
-            icon={{ ios: 'keyboard', android: 'keyboard', web: 'keyboard' }}
-            onPress={() => router.push('/gateway/add')}
-          />
-        </View>
-      </RowGroup>
+      <View testID="add-pair" style={styles.stack}>
+        <PairSteps />
+        <CameraButton />
+      </View>
 
       {discoveredSaveFailure ? (
         <ErrorCard
@@ -157,6 +144,17 @@ export function AddPc() {
           )}
         </>
       )}
+
+      <RowGroup>
+        <View testID="add-address">
+          <RowGroupRow
+            title="Use an address"
+            subtitle="Type where your PC is"
+            icon={{ ios: 'keyboard', android: 'keyboard', web: 'keyboard' }}
+            onPress={() => router.push('/gateway/add')}
+          />
+        </View>
+      </RowGroup>
     </View>
   );
 }
