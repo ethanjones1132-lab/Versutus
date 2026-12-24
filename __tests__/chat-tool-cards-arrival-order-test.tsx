@@ -162,12 +162,15 @@ describe('splitBodyAroundActivity', () => {
     });
   });
 
-  test('never cuts a line in two', () => {
-    const text = 'Let me check. All good.';
-    // The anchor is mid-line, so there is no honest place to put the block.
-    expect(splitBodyAroundActivity(text, 'Let me check.'.length)).toEqual({
-      before: '',
-      after: text,
+  test('cuts at the recorded moment even when the words ran on in one line', () => {
+    expect(splitBodyAroundActivity('Let me check. All good.', 'Let me check.'.length)).toEqual({
+      before: 'Let me check.',
+      after: ' All good.',
+    });
+    // Words, then work still running: they were written before it.
+    expect(splitBodyAroundActivity('Let me check.', 'Let me check.'.length)).toEqual({
+      before: 'Let me check.',
+      after: '',
     });
   });
 
@@ -179,7 +182,7 @@ describe('splitBodyAroundActivity', () => {
 
   test('an anchor at the start, past the end, or absent leaves the body whole', () => {
     const text = 'one\ntwo';
-    for (const anchor of [undefined, 0, -5, text.length, text.length + 10, Number.NaN]) {
+    for (const anchor of [undefined, 0, -5, text.length + 10, Number.NaN]) {
       expect(splitBodyAroundActivity(text, anchor)).toEqual({ before: '', after: text });
     }
     expect(splitBodyAroundActivity('', 4)).toEqual({ before: '', after: '' });

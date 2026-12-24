@@ -2873,13 +2873,16 @@ export function ChatScreen() {
       return (
         <>
           {item.showDivider && item.label ? <DayDivider label={item.label} /> : null}
-          <MessageBubble
-            message={item.message}
-            onRetry={retryCommand}
-            onCancel={cancelCommand}
-            onResume={canResumeTurn ? handleResumeMessage : undefined}
-            onLongPress={setActionMessage}
-          />
+          {item.messages.map((message) => (
+            <MessageBubble
+              key={message.id}
+              message={message}
+              onRetry={retryCommand}
+              onCancel={cancelCommand}
+              onResume={canResumeTurn ? handleResumeMessage : undefined}
+              onLongPress={setActionMessage}
+            />
+          ))}
           {/* A finished assistant turn may have changed files on the PC. The row
               reads only the turn's stored record (VS-094); a missing record
               says so in one line rather than guessing a list. */}
