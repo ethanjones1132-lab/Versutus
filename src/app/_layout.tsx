@@ -29,6 +29,7 @@ import {
 import { DemoGatewayProvider } from '@/context/demo-gateway-provider';
 import { HandsfreeVoiceProvider } from '@/context/handsfree-voice-provider';
 import { ToolsProvider } from '@/context/tools-provider';
+import { BotRosterProvider } from '@/context/bot-roster-provider';
 import { RoutinesProvider } from '@/context/routines-provider';
 import { ShellProvider } from '@/context/shell-provider';
 import { isShowcaseMode } from '@/lib/demo/showcase-mode';
@@ -676,6 +677,7 @@ export default function RootLayout() {
     // wait, not after it. The native splash still hides on font resolution
     // and AppBootstrap still gates the Stack on isBootstrapped.
     <GatewayProvider>
+      <BotRosterProvider>
       <RoutinesProvider>
       {/* Above the screens, so leaving a page does not end the shell. */}
       <ShellProvider>
@@ -820,6 +822,7 @@ export default function RootLayout() {
         </ToolsProvider>
       </ShellProvider>
       </RoutinesProvider>
+      </BotRosterProvider>
     </GatewayProvider>
   );
 }
