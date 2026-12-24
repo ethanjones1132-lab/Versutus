@@ -46,7 +46,7 @@ describe('group room scroll pin', () => {
     // stay the same.
     // Match through the scroll props (a lazy [\s\S]*?> would stop at the
     // first `>` — the `=>` arrow inside keyExtractor).
-    const scrollView = src.match(/<FlatList\s+ref={scrollRef}[\s\S]*?scrollEventThrottle=\{16\}/)?.[0];
+    const scrollView = src.match(/<FlatList\s+{...SCROLL_FADE}\s+ref={scrollRef}[\s\S]*?scrollEventThrottle=\{16\}/)?.[0];
     expect(scrollView).toBeDefined();
     expect(scrollView).toMatch(/onScroll=\{handleScroll\}/);
     expect(scrollView).toMatch(/scrollEventThrottle=\{16\}/);
