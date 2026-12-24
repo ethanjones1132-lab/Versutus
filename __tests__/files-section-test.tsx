@@ -49,6 +49,9 @@ jest.mock('react-native-reanimated', () => ({
 }));
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => ({ gatewayFetch: mockFetch }) }));
 jest.mock('@/context/tools-provider', () => ({ useTools: () => mockTools }));
+jest.mock('@/components/tools/use-front-bot', () => ({
+  useFrontBot: () => ({ front: undefined, tone: { from: '#aaaaaa', to: '#333333' } }),
+}));
 jest.mock('@/components/terminal/files-pane', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   const Native = jest.requireActual<typeof import('react-native')>('react-native');

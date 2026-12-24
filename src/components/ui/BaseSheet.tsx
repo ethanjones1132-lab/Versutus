@@ -282,6 +282,19 @@ export function BaseSheet({
     </View>
   );
 
+  const plainHeader = (
+    <>
+      {onClose ? (
+        <View {...panResponder.panHandlers} style={styles.grabZone}>
+          <View style={styles.grabHandle} />
+          {header}
+        </View>
+      ) : (
+        header
+      )}
+    </>
+  );
+
   return (
     <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       <View style={[styles.overlay, isBottom ? styles.overlayBottom : styles.overlayTop]}>
@@ -322,16 +335,7 @@ export function BaseSheet({
                 ]}
               />
             ) : null}
-            {tone ? (
-              tonedHeader
-            ) : onClose ? (
-              <View {...panResponder.panHandlers} style={styles.grabZone}>
-                <View style={styles.grabHandle} />
-                {header}
-              </View>
-            ) : (
-              header
-            )}
+            {tone ? tonedHeader : plainHeader}
 
             {title && !tone ? (
               <Text variant="title" style={styles.title}>

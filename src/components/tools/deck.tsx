@@ -207,6 +207,7 @@ export function Deck({
                   {last.name} · {state(last).line?.text}
                 </Text>
                 <QuietLink
+                  end
                   label={
                     last.kind === 'command'
                       ? 'See output'

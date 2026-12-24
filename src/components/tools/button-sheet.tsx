@@ -284,7 +284,7 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
             <TextField
               value={prompt}
               onChangeText={write}
-              accessibilityLabel="Bot job"
+              accessibilityLabel="The job"
               placeholder="Sort my inbox and tell me who needs a reply"
               multiline
               style={field}

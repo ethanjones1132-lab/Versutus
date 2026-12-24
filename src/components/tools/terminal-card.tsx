@@ -15,7 +15,7 @@ export function previewRows(lines: ScreenRun[][]) {
 export function connectionLine(name:string, connected:boolean) {
   return (connected ? 'Connected to ' : 'Can’t reach ') + name;
 }
-export function TerminalCard({ onOpen, unavailable, tone }: {onOpen:(from:Origin)=>void; unavailable?:string; tone?:string}) {
+export function TerminalCard({ onOpen, unavailable, tone }: {onOpen:(from:Origin)=>void; unavailable?:string; tone?:{from:string;to:string}}) {
   const ref = useRef<View>(null);
   const shell = useShell();
   const tokens = useTokens();
@@ -26,8 +26,8 @@ export function TerminalCard({ onOpen, unavailable, tone }: {onOpen:(from:Origin
     shell.phase === 'failed' ? 'Tap to reconnect' : 'Tap to open a shell');
   return <Pressable ref={ref} disabled={!!unavailable} accessibilityRole="button"
     accessibilityLabel={'Terminal, '+note} onPress={() => ref.current?.measureInWindow((x,y,width,height)=>onOpen({x,y,width,height}))}
-    style={({pressed})=>[styles.card,{borderTopColor:hexAlpha(tone ?? tokens.accent,.5),opacity:pressed?.83:1}]}>
-    <TopLight color={tone ?? tokens.accentDeep} />
+    style={({pressed})=>[styles.card,{borderTopColor:hexAlpha(tone?.from ?? tokens.accent,.5),opacity:pressed?.83:1}]}>
+    <TopLight color={tone?.to ?? tokens.accentDeep} />
     <View style={styles.header}>
       <Text style={styles.title}>Terminal</Text>
       <Text style={styles.note}>{note}</Text>
@@ -37,7 +37,7 @@ export function TerminalCard({ onOpen, unavailable, tone }: {onOpen:(from:Origin
       {lines.map((line,i)=><Text key={i} style={styles.line} numberOfLines={1} allowFontScaling={false}>
         {line.map((r,j)=><Text key={j} style={runStyle(r,{fg:'#c9ceda',bg:'#08080b'})}>{r.t}</Text>)}
       </Text>)}
-      {!lines.length && <Text style={[styles.line,{color:tokens.accent}]}>❯ ▍</Text>}
+      {!lines.length && <Text style={[styles.line,{color:tone?.from ?? tokens.accent}]}>❯ ▍</Text>}
     </View>
   </Pressable>;
 }

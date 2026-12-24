@@ -134,7 +134,7 @@ function Workbench() {
         {!connected && <Button label="Reconnect" onPress={() => void retryAutoConnect()} />}
         <TerminalCard
           onOpen={setFrom}
-          tone={tone.from}
+          tone={tone}
           unavailable={
             !connected
               ? connectionLine(name, false)

@@ -8,11 +8,14 @@ export function QuietLink({
   color,
   onPress,
   disabled,
+  end,
 }: {
   label: string;
   color: string;
   onPress: () => void;
   disabled?: boolean;
+  /** Holds its words to the right of the target, for a link at a column's edge. */
+  end?: boolean;
 }) {
   return (
     <Pressable
@@ -20,12 +23,12 @@ export function QuietLink({
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      hitSlop={{ right: 12 }}
+      hitSlop={end ? { right: 12 } : { left: 8, right: 8 }}
       onPress={async () => {
         await haptics.selection();
         onPress();
       }}
-      style={[styles.link, disabled && { opacity: 0.45 }]}
+      style={[styles.link, end && styles.end, disabled && { opacity: 0.45 }]}
     >
       <Text variant="callout" style={{ color }}>
         {label}
@@ -47,7 +50,7 @@ export function SectionHead({
       <Text variant="title" style={styles.title}>
         {title}
       </Text>
-      {link ? <QuietLink {...link} /> : null}
+      {link ? <QuietLink {...link} end /> : null}
     </View>
   );
 }
@@ -63,5 +66,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   title: { fontSize: 26, lineHeight: 30 },
-  link: { minHeight: 44, minWidth: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  link: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
+  end: { alignItems: 'flex-end' },
 });

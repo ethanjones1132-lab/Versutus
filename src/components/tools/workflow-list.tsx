@@ -278,7 +278,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
               <View style={styles.link}>
                 <QuietLink
                   label="Open the chat"
-                  color={tokens.textPrimary}
+                  color={tokens.textSecondary}
                   disabled={!online}
                   onPress={() => void openChat(turn.sessionId, step.botId)}
                 />

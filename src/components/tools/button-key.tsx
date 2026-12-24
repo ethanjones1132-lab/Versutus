@@ -156,7 +156,10 @@ export function ButtonKey({
           {b.name || 'New button'}
         </Text>
         {line && (
-          <Text numberOfLines={large ? undefined : 1} style={[styles.sub, { color: tones[line.tone] }]}>
+          // A command's own last line is cut to one; the app's words may wrap.
+          <Text
+            numberOfLines={large ? undefined : b.showLastLine ? 1 : 2}
+            style={[styles.sub, { color: tones[line.tone] }]}>
             {line.text}
           </Text>
         )}

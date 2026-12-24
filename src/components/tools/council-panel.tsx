@@ -120,9 +120,9 @@ function Panel({ scope, onClose, framed }: Props & { scope?: string }) {
         answered: 'No answer', failed: 'Could not answer',
       })[ask.state]}
     >
-      {!!ask.text && <QuietLink color="#F5F7FA" label={copied === ask.turnId ? 'Copied' : 'Copy'} onPress={() =>
+      {!!ask.text && <QuietLink color={Palette.textSecondary} label={copied === ask.turnId ? 'Copied' : 'Copy'} onPress={() =>
         run(async () => { await Clipboard.setStringAsync(ask.text!); mark(ask.turnId); })} />}
-      {!!ask.sessionId && <QuietLink color="#F5F7FA" label="Open the chat" disabled={!online} onPress={() => run(() => open(ask))} />}
+      {!!ask.sessionId && <QuietLink color={Palette.textSecondary} label="Open the chat" disabled={!online} onPress={() => run(() => open(ask))} />}
     </AnswerCard>
   );
   return (
