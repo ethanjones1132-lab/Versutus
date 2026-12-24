@@ -150,7 +150,9 @@ function GatewayCard() {
       ? tokens.statusConnected
       : view?.tone === 'broken'
         ? tokens.statusDisconnected
-        : tokens.statusConnecting;
+        : view?.tone === 'idle'
+          ? tokens.textTertiary
+          : tokens.statusConnecting;
 
   return (
     <Link href="/gateway/setup" asChild>

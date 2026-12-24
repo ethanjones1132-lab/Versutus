@@ -144,9 +144,9 @@ describe('the line, to a direct address', () => {
     });
   });
 
-  test('a refused key asks to pair again', () => {
+  test('a refused key asks for the new one', () => {
     expect(view({ url: 'http://192.168.1.20:8760', status: 'disconnected', authRefused: true })).toMatchObject({
-      phoneCable: 'cut', pcCable: null, title: 'Studio doesn’t know this phone', action: 'pair',
+      phoneCable: 'cut', pcCable: null, title: 'Studio didn’t accept your key', action: 'key',
     });
   });
 
@@ -180,5 +180,38 @@ describe('gatewayRoute', () => {
     ['not a url', 'direct'],
   ])('%s is %s', (url, route) => {
     expect(gatewayRoute(url)).toBe(route);
+  });
+});
+
+describe('nothing tried yet is not a failure', () => {
+  const DIRECT = 'http://192.168.1.5:8760';
+
+  test.each([RELAY, DIRECT])('idle and disconnected: not connected, nothing cut (%s)', (url) => {
+    const line = view({ url, status: 'disconnected', phase: 'idle' });
+    expect(line).toMatchObject({
+      phoneCable: 'off', pcLit: false, title: 'Studio', body: 'Not connected', tone: 'idle', action: 'connect',
+    });
+    expect(line.pcCable).toBe(url === RELAY ? 'off' : null);
+  });
+
+  test.each(['booting', 'searching', 'connecting'] as const)('still looking (%s): reaching, not broken', (phase) => {
+    expect(view({ url: DIRECT, status: 'disconnected', phase })).toMatchObject({
+      phoneCable: 'trying', tone: 'busy', title: 'Studio', body: 'Looking for Studio', action: null,
+    });
+    expect(view({ status: 'disconnected', phase })).toMatchObject({ tone: 'busy', body: 'Reaching the relay' });
+  });
+
+  test('a failed attempt is still broken', () => {
+    expect(view({ url: DIRECT, status: 'disconnected', phase: 'failed' })).toMatchObject({ tone: 'broken' });
+  });
+
+  test('a direct address that refused the key asks for the key, not a pairing', () => {
+    expect(view({ url: DIRECT, status: 'disconnected', authRefused: true, phase: 'idle' })).toMatchObject({
+      title: 'Studio didn’t accept your key', body: 'It may have been changed on the server.',
+      tone: 'broken', action: 'key', phoneCable: 'cut',
+    });
+    expect(view({ authRefused: true, status: 'disconnected', phase: 'idle' })).toMatchObject({
+      title: 'Studio doesn’t know this phone', action: 'pair',
+    });
   });
 });

@@ -7,7 +7,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/hooks/use-header-scrolled', () => ({ useHeaderScrolled: () => ({ scrolled: false, onScroll: jest.fn() }) }));
 jest.mock('@/hooks/use-tokens', () => ({
-  useTokens: () => ({ accent: '#a', statusConnected: 'green', statusConnecting: 'amber', statusDisconnected: 'red' }),
+  useTokens: () => ({ accent: '#a', statusConnected: 'green', statusConnecting: 'amber', statusDisconnected: 'red', textTertiary: 'grey' }),
 }));
 jest.mock('@/constants/tokens', () => ({ Radius: { sm: 1, md: 2, lg: 3 }, Spacing: { one: 4, two: 8, three: 16, four: 24, five: 32, six: 48 } }));
 jest.mock('@/components/device-id-row', () => ({ DeviceIdRow: 'DeviceIdRow' }));
@@ -106,6 +106,13 @@ test('a broken connection says what is wrong in the headline words, once', async
   expect(card().props.accessibilityLabel).toBe('Studio isn’t answering. Opens Gateways.');
   expect(textOf(card())).not.toContain('long help');
   expect(byId('settings-gateway-dot')[0].props.style).toEqual(expect.arrayContaining([{ backgroundColor: 'red' }]));
+});
+
+test('nothing tried says so, with a grey dot', async () => {
+  choose({ ...connected, tone: 'idle', pcCable: 'off', phoneCable: 'off', title: 'Studio', body: 'Not connected', action: 'connect' });
+  await mount();
+  expect(card().props.accessibilityLabel).toBe('Studio, Not connected. Opens Gateways.');
+  expect(byId('settings-gateway-dot')[0].props.style).toEqual(expect.arrayContaining([{ backgroundColor: 'grey' }]));
 });
 
 test('the PC address row and the header status line are gone', async () => {

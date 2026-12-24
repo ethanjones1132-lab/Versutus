@@ -51,6 +51,15 @@ describe('deleting a gateway profile with queued messages', () => {
     );
   });
 
+  test('a relay PC says it must be paired again', () => {
+    expect(gatewayRemovalMessage('Studio', true, 0, true)).toBe(
+      'You’ll need to pair Studio again to use it. Its chats on this phone go too.',
+    );
+    expect(gatewayRemovalMessage('Studio', true, 1, true)).toBe(
+      'You’ll need to pair Studio again to use it. Its chats on this phone go too. 1 unsent message will be deleted with this gateway.',
+    );
+  });
+
   test('the count covers the provider child profiles the delete cascades to, and nothing else', () => {
     const gateways = [
       { id: 'gateway-a' },

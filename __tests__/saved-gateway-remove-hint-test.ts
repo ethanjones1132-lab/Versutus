@@ -82,7 +82,7 @@ describe('saved-gateway remove hint', () => {
     const hook = nodeFs
       .readFileSync([__dirname, '..', 'src', 'hooks', 'use-gateway-settings-screen.ts'].join(SEP), 'utf8')
       .replace(/\r\n/g, '\n');
-    expect(hook).toContain('const base = `${gatewayName} will stay available if discovered again.`;');
+    expect(hook).toContain('`${gatewayName} will stay available if discovered again.`');
     expect(src).toMatch(/is still saved\. \$\{deleteFailure\}/);
     expect(src).toMatch(/confirmLabel="Remove"/);
     expect(src).toMatch(/danger\s*\n\s*busy=\{deletePending\}\s*\n\s*onCancel=/);

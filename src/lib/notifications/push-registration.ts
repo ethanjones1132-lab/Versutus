@@ -173,6 +173,16 @@ function isConfirmedDenial(permissions: PermissionStatus): boolean {
   return permissions.status === 'denied';
 }
 
+/** Whether this phone itself has notifications turned off. False when it cannot tell. */
+export async function notificationsBlocked(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    return isConfirmedDenial(await Notifications.getPermissionsAsync());
+  } catch {
+    return false;
+  }
+}
+
 /** Sync the Gate token with permission; confirmed denial drops the device row. */
 export async function syncPushRegistration(rpc: Rpc, profileKey?: string): Promise<void> {
   // One pass at a time. The connect path fires this per `connected` transition

@@ -9,6 +9,7 @@ import { gatewayRemovalMessage, useGatewaySettingsScreen } from '@/hooks/use-gat
 import { useTokens } from '@/hooks/use-tokens';
 import { connectionErrorShown } from '@/lib/connection/stale-error';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
+import { isRelayUrl } from '@/lib/relay/registry';
 
 export function GatewayManagementSection() {
   const tokens = useTokens();
@@ -38,10 +39,11 @@ export function GatewayManagementSection() {
     deleteQueueReading,
   } = useGatewaySettingsScreen();
 
-  const removeMessage = gatewayRemovalMessage(deleteCandidate?.name ?? 'This gateway', true, 0);
+  const relayed = isRelayUrl(deleteCandidate?.url ?? '');
+  const removeMessage = gatewayRemovalMessage(deleteCandidate?.name ?? 'This gateway', true, 0, relayed);
   const deleteMessage = deleteQueueReading
     ? removeMessage
-    : gatewayRemovalMessage(deleteCandidate?.name ?? 'This gateway', deleteQueueRead, deleteQueueCount);
+    : gatewayRemovalMessage(deleteCandidate?.name ?? 'This gateway', deleteQueueRead, deleteQueueCount, relayed);
   // The same rule the Home dashboard's cards follow (stale-error.ts): a gateway
   // that is answering has refused nothing, so a refusal the live connection has
   // disproved is not shown here either. This is the only gateway error on this

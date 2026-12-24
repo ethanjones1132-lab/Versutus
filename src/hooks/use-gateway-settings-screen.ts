@@ -12,8 +12,12 @@ export function gatewayRemovalMessage(
   gatewayName: string,
   queueRead: boolean,
   queuedCount: number | null,
+  /** A relay PC is never discovered: only pairing brings it back. */
+  relay = false,
 ): string {
-  const base = `${gatewayName} will stay available if discovered again.`;
+  const base = relay
+    ? `You’ll need to pair ${gatewayName} again to use it. Its chats on this phone go too.`
+    : `${gatewayName} will stay available if discovered again.`;
   if (!queueRead) return `${base} The unsent message count could not be read.`;
   if (!queuedCount) return base;
   return `${base} ${queuedCount} unsent message${queuedCount === 1 ? '' : 's'} will be deleted with this gateway.`;

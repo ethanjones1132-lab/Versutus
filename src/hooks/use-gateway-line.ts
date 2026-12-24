@@ -21,7 +21,7 @@ function isSavedTailscaleName(url: string, tailscaleHost: string | undefined): b
 
 /** The active gateway's line, or null with none chosen. */
 export function useGatewayLine(): LineView | null {
-  const { activeGateway, status, authRefused, settings } = useGateway();
+  const { activeGateway, status, authRefused, settings, connectionPhase } = useGateway();
   const url = activeGateway?.url;
   const [heard, setHeard] = useState<Heard | null>(null);
 
@@ -56,6 +56,7 @@ export function useGatewayLine(): LineView | null {
     authRefused,
     relay: current?.relay ?? null,
     now: current?.now ?? 0,
+    phase: connectionPhase,
     route: route === 'wifi' && isSavedTailscaleName(url, settings.tailscaleHost) ? 'tailscale' : route,
   });
 }

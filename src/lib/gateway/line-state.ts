@@ -1,3 +1,4 @@
+import type { ConnectionPhase } from '@/context/gateway-provider';
 import type { ConnectionStatus } from '@/lib/gateway/types';
 import { CONNECTION_WORDS, isTailnetAddress } from '@/lib/gateway/connection-diagnostics';
 import { isLoopbackHost, isPrivateOrLanHost } from '@/lib/gateway/url';
@@ -17,8 +18,8 @@ export type LineView = {
   pcLit: boolean;
   title: string;
   body: string;
-  tone: 'ok' | 'busy' | 'broken';
-  action: 'retry' | 'pair' | null;
+  tone: 'ok' | 'busy' | 'broken' | 'idle';
+  action: 'retry' | 'pair' | 'key' | 'connect' | null;
 };
 
 /** How long the relay socket may take to open before it reads as unreachable. */
@@ -65,29 +66,43 @@ function piece(
   return { phoneCable, pcCable, pcLit, tone, title, body, action };
 }
 
-export function lineView({ name, url, status, authRefused, relay, now, route = gatewayRoute(url) }: {
+export function lineView({ name, url, status, authRefused, relay, now, phase, route = gatewayRoute(url) }: {
   name: string;
   url: string;
   status: ConnectionStatus;
   authRefused: boolean;
   relay: { state: RelayState; sinceMs: number } | null;
   now: number;
+  /** Where the app is in connecting: it tells "not tried" and "looking" from "failed". */
+  phase?: ConnectionPhase;
   /** For an address whose text cannot tell which route it is. */
   route?: GatewayRoute;
 }): LineView {
-  const view = route === 'relay' ? overRelay() : direct(route);
+  // Nothing tried is not a failure: nothing is cut and nothing is red.
+  const untried = status === 'disconnected' && phase === 'idle' && !authRefused && relay?.state !== 'refused';
+  const view = untried ? notConnected() : route === 'relay' ? overRelay() : direct(route);
   return { route, ...view };
+
+  function notConnected(): Piece {
+    return piece('off', route === 'relay' ? 'off' : null, false, 'idle', name, 'Not connected', 'connect');
+  }
 
   function refused(phoneCable: CableState, pcCable: CableState | null): Piece {
     return piece(phoneCable, pcCable, false, 'broken', `${name} doesn’t know this phone`, CONNECTION_WORDS.refused, 'pair');
   }
 
   function direct(kind: Exclude<GatewayRoute, 'relay'>): Piece {
-    if (authRefused) return refused('cut', null);
+    if (authRefused) {
+      return piece('cut', null, false, 'broken', `${name} didn’t accept your key`, 'It may have been changed on the server.', 'key');
+    }
     if (status === 'connected') return piece('lit', null, true, 'ok', name, DIRECT_CONNECTED[kind]);
     // Nothing has failed yet.
     if (status === 'connecting' || status === 'pairing') {
       return piece('trying', null, false, 'busy', name, 'Securing the connection');
+    }
+    // The app is still starting, or looking for it.
+    if (phase === 'booting' || phase === 'searching' || phase === 'connecting') {
+      return piece('trying', null, false, 'busy', name, `Looking for ${name}`);
     }
     const help = kind === 'tailscale' ? CONNECTION_WORDS.tailscaleDown : CONNECTION_WORDS.directDown;
     return piece('cut', null, false, 'broken', `${name} isn’t answering`, help, 'retry');

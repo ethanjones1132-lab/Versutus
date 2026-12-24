@@ -69,7 +69,11 @@ jest.mock('@/lib/gateway/provider-client', () => ({ createProviderClient: () => 
 jest.mock('@/lib/gateway/environment-client', () => ({
   createEnvironmentClient: () => ({ list: mockReads.environments }),
 }));
-jest.mock('@/lib/notifications/push-registration', () => ({ pushDeviceParams: async () => ({ deviceId: 'me' }) }));
+let mockBlocked = false;
+jest.mock('@/lib/notifications/push-registration', () => ({
+  pushDeviceParams: async () => ({ deviceId: 'me' }),
+  notificationsBlocked: async () => mockBlocked,
+}));
 
 let mockReach: Record<string, { state: string }> = {};
 jest.mock('@/hooks/use-gateway-reachability', () => ({ useGatewayReachability: () => mockReach }));
@@ -152,6 +156,7 @@ beforeEach(() => {
   resetOnThisPcForTests();
   mockParams = {};
   mockFocused = true;
+  mockBlocked = false;
   mockReach = {};
   mockDiscovery = { status: 'idle', gateways: [], rescan: jest.fn() };
   mockProbe.mockResolvedValue({ ok: true });
@@ -525,4 +530,71 @@ describe('the pages behind it', () => {
     await draw();
     expect(byId('gateways-page')).toBeDefined();
   });
+});
+
+describe('nothing tried yet', () => {
+  test('not connected, one Connect button, and rows that wait for it', async () => {
+    set({ status: 'disconnected', connectionPhase: 'idle', settings: { autoConnect: false } });
+    await draw();
+
+    expect(words(byId('gateways-page'))).toContain('Ethanspc');
+    expect(words(byId('gateways-words'))).toEqual(['Not connected']);
+    const action = byId('gateways-action')!.findByType('Button' as never);
+    expect(action.props.label).toBe('Connect');
+    await press(action);
+    expect(mockGateway.retryAutoConnect).toHaveBeenCalledTimes(1);
+    expect(row('on-this-pc-models').props).toMatchObject({ subtitle: 'Shown when you connect', muted: true });
+    expect(row('on-this-pc-models').props.onPress).toBeUndefined();
+  });
+
+  test('a refused key on a direct address offers to change it', async () => {
+    set({ status: 'disconnected', authRefused: true });
+    await draw();
+    const action = byId('gateways-action')!.findByType('Button' as never);
+    expect(action.props.label).toBe('Change its key');
+    await press(action);
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/gateway/add',
+      params: { url: DESK.url, name: DESK.name },
+    });
+  });
+});
+
+describe('a line read again', () => {
+  const back = async () => {
+    mockFocused = false;
+    await again();
+    mockFocused = true;
+    await again();
+  };
+
+  test('pressing a row reads its line, and only it, on return', async () => {
+    await draw();
+    await press(row('on-this-pc-models'));
+    mockReads.providers.mockResolvedValue([]);
+    await back();
+
+    expect(row('on-this-pc-models').props.subtitle).toBe('No model yet');
+    expect(mockReads.providers).toHaveBeenCalledTimes(2);
+    expect(mockReads.environments).toHaveBeenCalledTimes(1);
+    await back();
+    expect(mockReads.providers).toHaveBeenCalledTimes(2);
+  });
+
+  test('pulling down reads every line again', async () => {
+    await draw();
+    const control = root().findByType('RCTScrollView' as never).props.refreshControl;
+    await act(async () => {
+      control.props.onRefresh();
+      await new Promise((resolve) => setTimeout(resolve, 450));
+    });
+    expect(mockReads.providers).toHaveBeenCalledTimes(2);
+    expect(mockReads.environments).toHaveBeenCalledTimes(2);
+  });
+});
+
+test('notifications the phone blocks say where', async () => {
+  mockBlocked = true;
+  await draw();
+  expect(row('on-this-pc-notifications').props.subtitle).toBe('Blocked in this phone’s settings');
 });

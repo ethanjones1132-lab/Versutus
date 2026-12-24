@@ -90,8 +90,8 @@ describe('CAPS-1: the refresh wires the generation abort into every stage', () =
     const bumps = provider.match(/clientGenerationRef\.current \+= 1;/g) ?? [];
     const aborts = provider.match(/clientGenerationAbortRef\.current\.abort\(\);/g) ?? [];
     // Manual setup also supersedes an automatic attach that has not connected.
-    expect(bumps).toHaveLength(5);
-    expect(aborts).toHaveLength(5);
+    expect(bumps).toHaveLength(6);
+    expect(aborts).toHaveLength(6);
   });
 
   function refreshBody(): string {

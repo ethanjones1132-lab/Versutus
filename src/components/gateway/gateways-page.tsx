@@ -66,6 +66,7 @@ function useRefresh() {
   const { refreshCapabilities, refreshGateways, reloadHistory } = useGateway();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pulls, setPulls] = useState(0);
   const refresh = async () => {
     setRefreshing(true);
     const started = Date.now();
@@ -81,8 +82,9 @@ function useRefresh() {
     const elapsed = Date.now() - started;
     if (elapsed < 400) await new Promise((resolve) => setTimeout(resolve, 400 - elapsed));
     setRefreshing(false);
+    setPulls((count) => count + 1);
   };
-  return { refreshing, error, refresh, dismiss: () => setError(null) };
+  return { refreshing, pulls, error, refresh, dismiss: () => setError(null) };
 }
 
 export function GatewaysPage() {
@@ -106,7 +108,7 @@ export function GatewaysPage() {
   } = useGateway();
   const view = useGatewayLine();
   const removal = useGatewayRemoval(gateways, deleteGateway);
-  const { refreshing, error: refreshError, refresh, dismiss } = useRefresh();
+  const { refreshing, pulls, error: refreshError, refresh, dismiss } = useRefresh();
   const hold = useStageHold(useIsFocused());
   useStampOnLeave();
 
@@ -123,6 +125,7 @@ export function GatewaysPage() {
   const name = gatewayName(activeGateway);
   const connected = status === 'connected';
   const broken = view?.tone === 'broken';
+  const idle = view?.tone === 'idle';
   const reach = gateSetupReach({ status, kind: activeGateway?.kind, hasManifest: activeManifest !== null });
   const notAGate = reach === 'not-a-gate' || reach === 'reaching-gate';
   // Away, only a profile known to be a Gate's gets all the rows.
@@ -148,12 +151,14 @@ export function GatewaysPage() {
   const onThisPc = !activeGateway ? null : (
     <View style={notAGate ? styles.notAGate : undefined}>
       {notAGate ? <NotAGate reach={reach} /> : null}
-      <OnThisPc name={name} ready={reach === 'gate'} broken={broken} gate={gateRows} />
+      <OnThisPc name={name} ready={reach === 'gate'} broken={broken} idle={idle} gate={gateRows} pulls={pulls} />
     </View>
   );
   const others = <OtherPcs onPick={(id, reachability) => setSheet({ id, current: false, reachability })} />;
   const title = !isBootstrapped ? ' ' : (view?.title ?? (firstPc ? 'Add a PC' : 'Choose a PC'));
-  const dot = view?.tone === 'ok' ? tokens.statusConnected : tokens.statusConnecting;
+  const dot = view?.tone === 'ok' ? tokens.statusConnected : idle ? tokens.textTertiary : tokens.statusConnecting;
+  const editAddress = () =>
+    router.push({ pathname: '/gateway/add', params: { url: activeGateway!.url, name: activeGateway!.name } });
 
   return (
     <Screen>
@@ -225,8 +230,15 @@ export function GatewaysPage() {
           <View testID="gateways-action" style={styles.action}>
             {view.action === 'pair' ? (
               <Button label="Pair again" onPress={() => router.push('/gateway/setup?section=add')} />
+            ) : view.action === 'key' ? (
+              <Button label="Change its key" onPress={editAddress} />
             ) : (
-              <Button label="Try again" busy={retrying} disabled={retrying} onPress={() => void tryAgain()} />
+              <Button
+                label={view.action === 'connect' ? 'Connect' : 'Try again'}
+                busy={retrying}
+                disabled={retrying}
+                onPress={() => void tryAgain()}
+              />
             )}
           </View>
         ) : null}
@@ -255,9 +267,7 @@ export function GatewaysPage() {
             <QuietLink
               label="Add its setup token"
               color={tokens.accent}
-              onPress={() =>
-                router.push({ pathname: '/gateway/add', params: { url: activeGateway.url, name: activeGateway.name } })
-              }
+              onPress={editAddress}
             />
           </View>
         ) : null}
@@ -341,6 +351,7 @@ export function GatewaysPage() {
                 gatewayName(candidate, 'This gateway'),
                 removal.deleteQueueReading || removal.deleteQueueRead,
                 removal.deleteQueueReading ? 0 : removal.deleteQueueCount,
+                isRelayUrl(candidate?.url ?? ''),
               )
         }
         confirmLabel="Remove"

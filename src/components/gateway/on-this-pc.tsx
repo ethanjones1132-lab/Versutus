@@ -20,20 +20,23 @@ import {
 } from '@/lib/gateway/on-this-pc';
 import { pairedDevicesReadFromUnknown } from '@/lib/gateway/paired-devices';
 import { createProviderClient } from '@/lib/gateway/provider-client';
-import { pushDeviceParams } from '@/lib/notifications/push-registration';
+import { notificationsBlocked, pushDeviceParams } from '@/lib/notifications/push-registration';
 
 type Read = 'models' | 'agents' | 'notifications' | 'phones';
 type Lines = Partial<Record<Read, string>>;
 
 const READ_AGAIN_MS = 60_000;
-/** What was last read of each PC, so coming back shows it and asks no sooner than a minute. */
-const held = new Map<string, { lines: Lines; readAt: number }>();
+/**
+ * What was last read of each PC, so coming back shows it and asks no sooner
+ * than a minute. A row that was opened is read again sooner.
+ */
+const held = new Map<string, { lines: Lines; readAt: number; opened: Set<string> }>();
 
 export function resetOnThisPcForTests() {
   held.clear();
 }
 
-function useLines(ready: boolean): Lines {
+function useLines(ready: boolean, pulls: number): { lines: Lines; markOpened: (key: string) => void } {
   const { activeGateway, gatewayRequest, gatewayFetch, deviceId } = useGateway();
   const focused = useIsFocused();
   const id = activeGateway?.id;
@@ -45,11 +48,23 @@ function useLines(ready: boolean): Lines {
     reaching.current = ready ? id : undefined;
   }, [ready, id]);
 
+  // A pull reads every line again, whatever its age.
+  const pulled = useRef(pulls);
+  useEffect(() => {
+    if (pulled.current === pulls) return;
+    pulled.current = pulls;
+    const entry = id ? held.get(id) : undefined;
+    if (entry) entry.readAt = -READ_AGAIN_MS;
+  }, [pulls, id]);
+
   useEffect(() => {
     if (!focused || !ready || !id) return;
-    const entry = held.get(id) ?? { lines: {}, readAt: -READ_AGAIN_MS };
-    if (Date.now() - entry.readAt < READ_AGAIN_MS) return;
-    entry.readAt = Date.now();
+    const entry = held.get(id) ?? { lines: {}, readAt: -READ_AGAIN_MS, opened: new Set<string>() };
+    const all = Date.now() - entry.readAt >= READ_AGAIN_MS;
+    if (!all && !entry.opened.size) return;
+    const opened = new Set(entry.opened);
+    entry.opened.clear();
+    if (all) entry.readAt = Date.now();
     held.set(id, entry);
     const reads: [Read, () => Promise<string | undefined>][] = [
       ['models', async () => modelsLine(await createProviderClient(gatewayRequest).list())],
@@ -57,7 +72,10 @@ function useLines(ready: boolean): Lines {
       [
         'notifications',
         async () =>
-          notificationsLine(await gatewayRequest('notifications.preferences.get', await pushDeviceParams())),
+          // What the phone blocks, no setting on the PC can turn on.
+          (await notificationsBlocked())
+            ? 'Blocked in this phone’s settings'
+            : notificationsLine(await gatewayRequest('notifications.preferences.get', await pushDeviceParams())),
       ],
       [
         'phones',
@@ -70,7 +88,7 @@ function useLines(ready: boolean): Lines {
     ];
     void (async () => {
       // One after another: this host serves one request at a time.
-      for (const [key, read] of reads) {
+      for (const [key, read] of reads.filter(([name]) => all || opened.has(name))) {
         let line: string | undefined;
         if (reaching.current === id) line = await read().catch(() => undefined);
         // An answer that came after the PC changed belongs to nobody.
@@ -83,10 +101,13 @@ function useLines(ready: boolean): Lines {
         setShown({ id, lines: entry.lines });
       }
     })();
-  }, [focused, ready, id, gatewayRequest, gatewayFetch, deviceId]);
+  }, [focused, ready, id, gatewayRequest, gatewayFetch, deviceId, pulls]);
 
-  if (!id) return {};
-  return shown?.id === id ? shown.lines : (held.get(id)?.lines ?? {});
+  const markOpened = (key: string) => {
+    if (id) held.get(id)?.opened.add(key);
+  };
+  if (!id) return { lines: {}, markOpened };
+  return { lines: shown?.id === id ? shown.lines : (held.get(id)?.lines ?? {}), markOpened };
 }
 
 type RowKey = Exclude<Section, 'add'>;
@@ -106,18 +127,26 @@ export function OnThisPc({
   name,
   ready,
   broken,
+  idle = false,
   gate,
+  pulls = 0,
 }: {
   name: string;
   /** Connected to a Gate, so its lines can be read. */
   ready: boolean;
   /** The PC is not answering. */
   broken: boolean;
+  /** Nothing has been tried yet. */
+  idle?: boolean;
   /** False for a server that is not a Gate: only its checks are worth opening. */
   gate: boolean;
+  /** Counts pulls to refresh. */
+  pulls?: number;
 }) {
   const router = useRouter();
-  const lines = useLines(ready && gate);
+  const { lines, markOpened } = useLines(ready && gate, pulls);
+  const closed = broken || idle;
+  const waiting = broken ? 'Shown when it is back' : 'Shown when you connect';
 
   return (
     <View testID="on-this-pc">
@@ -129,13 +158,20 @@ export function OnThisPc({
             <View key={key} testID={`on-this-pc-${key}`}>
               <RowGroupRow
                 title={SECTION_TITLES[key]}
-                subtitle={broken ? 'Shown when it is back' : line}
+                subtitle={closed ? waiting : line}
                 subtitleLines={2}
                 icon={ICONS[key]}
-                // Only a PC that is not answering closes them: a short drop
-                // and reconnect changes nothing here.
-                muted={broken}
-                onPress={broken ? undefined : () => router.push(`/gateway/setup?section=${key}`)}
+                // Only a PC that is not answering, or not yet tried, closes them:
+                // a short drop and reconnect changes nothing here.
+                muted={closed}
+                onPress={
+                  closed
+                    ? undefined
+                    : () => {
+                        markOpened(key);
+                        router.push(`/gateway/setup?section=${key}`);
+                      }
+                }
               />
             </View>
           );
