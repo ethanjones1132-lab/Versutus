@@ -177,6 +177,16 @@ function classifiedEvent(event) {
     };
   }
 
+  if (trigger === 'automation') {
+    const runId = nonEmptyString(event?.runId);
+    if (!runId) return null;
+    return {
+      trigger,
+      id: runId,
+      data: { kind: 'automation', runId },
+    };
+  }
+
   return null;
 }
 
@@ -257,6 +267,16 @@ function messageFor(classified, event, row) {
       channelId: 'approvals',
       sound: 'default',
       priority: 'high',
+    };
+  }
+  if (classified.data.kind === 'automation') {
+    return {
+      to: row.expoPushToken,
+      title: nonEmptyString(event?.name) || 'A routine',
+      body,
+      data,
+      channelId: 'routine-results',
+      sound: 'default',
     };
   }
   return {

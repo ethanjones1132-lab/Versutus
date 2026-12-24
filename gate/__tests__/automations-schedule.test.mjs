@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -41,6 +41,7 @@ async function harness(t, startRun) {
     clearTimer(handle) { handle.cleared = true; },
   });
   return {
+    directory,
     store,
     schedule,
     timers,
@@ -212,4 +213,21 @@ test('the schedule checks every 15 seconds until it is stopped', async (t) => {
   timers[0].fn();
   await wait(50);
   assert.equal(timers.length, 1);
+});
+
+test('a damaged result does not stop the schedule', async (t) => {
+  const calls = [];
+  const { directory, store, schedule, setClock } = await harness(t, async (routine) => {
+    calls.push(routine.id);
+  });
+  await mkdir(join(directory, 'runs'), { recursive: true });
+  await writeFile(join(directory, 'runs', 'broken.json'), '{ not json', 'utf8');
+  const due = await store.create({
+    name: 'Hourly',
+    steps: [{ prompt: 'Check the queue' }],
+    when: { kind: 'cron', cron: '0 * * * *' },
+  });
+  setClock(Date.parse('2026-06-15T13:00:00.000Z'));
+  await schedule.tick();
+  assert.deepEqual(calls, [due.id]);
 });

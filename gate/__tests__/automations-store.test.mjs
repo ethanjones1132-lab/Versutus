@@ -268,24 +268,49 @@ test('finished results stay at 50 per routine and a running one is never dropped
   assert.equal((await store.listRuns({ routineId: other.id })).length, 1);
 });
 
-test('a saved result that cannot be read is left as it is', async (t) => {
+test('one damaged result is left out and never overwritten', async (t) => {
   const { directory, store } = await tempStore(t);
   const runs = join(directory, 'runs');
   const { mkdir } = await import('node:fs/promises');
   await mkdir(runs, { recursive: true });
   const file = join(runs, 'broken.json');
   await writeFile(file, '{ not json', 'utf8');
-  await assert.rejects(() => store.listRuns(), (error) => {
-    assert.equal(error.message, 'A saved result on this PC could not be read.');
-    return true;
-  });
-  await assert.rejects(() => store.saveRun({
+  const mismatched = join(runs, 'mismatched.json');
+  await writeFile(mismatched, '{"id":"someone-else","status":"done"}\n', 'utf8');
+
+  const saved = await store.saveRun({
     id: 'another',
     routineId: null,
     name: 'Try it',
     status: 'done',
     startedAt: '2026-01-01T00:00:00.000Z',
     steps: [],
-  }));
+  });
+  assert.equal(saved.id, 'another');
+  const listed = await store.listRuns();
+  assert.deepEqual(listed.map((run) => run.id), ['another']);
+  assert.equal(await store.unreadableCount(), 2);
+  assert.equal(await store.getRun('broken'), null);
   assert.equal(await readFile(file, 'utf8'), '{ not json');
+  assert.equal(await readFile(mismatched, 'utf8'), '{"id":"someone-else","status":"done"}\n');
+
+  await assert.rejects(() => store.saveRun({
+    id: 'broken',
+    routineId: null,
+    name: 'Try it',
+    status: 'done',
+    startedAt: '2026-01-01T00:00:00.000Z',
+    steps: [],
+  }), (error) => {
+    assert.equal(error.status, 500);
+    assert.equal(error.message, 'A saved result on this PC could not be read.');
+    return true;
+  });
+  assert.equal(await readFile(file, 'utf8'), '{ not json');
+
+  const routine = await store.create(tap('Morning'));
+  assert.equal(routine.name, 'Morning');
+  const reloaded = createAutomationStore({ directory, now: () => Date.parse('2026-06-15T12:00:30.000Z') });
+  assert.equal(await reloaded.unreadableCount(), 2);
+  assert.equal((await reloaded.getRun('another')).status, 'done');
 });

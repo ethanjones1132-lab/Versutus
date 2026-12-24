@@ -17,7 +17,8 @@ const OPEN_STATUS = new Set(['running', 'pausing', 'paused', 'stopping']);
  *
  * `directory` is `<gateHome>/automations`. Definitions live in `routines.json`.
  * Each result is one file under `runs/`. `now` returns epoch milliseconds.
- * A file that cannot be read throws, and nothing writes over it.
+ * A damaged routines.json throws and is never overwritten. A damaged result
+ * file is left out, counted, and never overwritten; the rest still read.
  */
 export function createAutomationStore({ directory, now = () => Date.now() } = {}) {
   if (!directory) throw new Error('Automation store requires a directory');
@@ -27,6 +28,8 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
   let loadError = null;
   let runs = null;
   let runsError = null;
+  let unreadableRuns = 0;
+  const damagedRunIds = new Set();
   let queue = Promise.resolve();
 
   function exclusive(work) {
@@ -108,6 +111,8 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
       throw failRun(error);
     }
     const loaded = new Map();
+    const damaged = new Set();
+    let unreadable = 0;
     for (const name of names) {
       if (!name.endsWith('.json')) continue;
       const id = name.slice(0, -'.json'.length);
@@ -115,12 +120,23 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
       if (!isValidRecordId(id)) continue;
       const result = await readJsonFile(join(runsDir, name));
       if (result.state === 'missing') continue;
-      if (result.state !== 'ok' || !result.value || typeof result.value !== 'object' || result.value.id !== id) {
-        throw failRun(result.error ?? new Error(`runs/${name} could not be read`));
+      const value = result.value;
+      const readable = result.state === 'ok'
+        && value
+        && typeof value === 'object'
+        && !Array.isArray(value)
+        && value.id === id;
+      if (!readable) {
+        unreadable += 1;
+        damaged.add(id);
+        continue;
       }
-      loaded.set(id, result.value);
+      loaded.set(id, value);
     }
     runs = loaded;
+    unreadableRuns = unreadable;
+    damagedRunIds.clear();
+    for (const id of damaged) damagedRunIds.add(id);
   }
 
   function text(value) {
@@ -365,6 +381,9 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
       if (!run || typeof run !== 'object' || !isValidRecordId(run.id)) {
         throw refuse('That result\u2019s id is not one this PC can keep.');
       }
+      if (damagedRunIds.has(run.id)) {
+        throw refuse('A saved result on this PC could not be read.', 500);
+      }
       const stored = structuredClone(run);
       if (stored.routineId === undefined) stored.routineId = null;
       await mkdir(runsDir, { recursive: true });
@@ -403,6 +422,13 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
     });
   }
 
+  async function unreadableCount() {
+    return exclusive(async () => {
+      await loadRuns();
+      return unreadableRuns;
+    });
+  }
+
   async function openRun(routineId) {
     return exclusive(async () => {
       await loadRuns();
@@ -425,6 +451,6 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
 
   return {
     list, get, create, update, remove, importMany,
-    saveRun, getRun, listRuns, openRun, advance,
+    saveRun, getRun, listRuns, unreadableCount, openRun, advance,
   };
 }
