@@ -128,6 +128,8 @@ test('the light sits behind the tab and stays inside the bar', () => {
   // The middle of the icon and its name, not the bar's foot.
   expect(TAB_LIGHT.centre).toBeGreaterThan(20);
   expect(TAB_LIGHT.centre).toBeLessThan(TAB_BAR_HEIGHT / 2 + 1);
+  // Not cut flat where the bar begins.
+  expect(TAB_LIGHT.centre - TAB_LIGHT.reach).toBeGreaterThanOrEqual(0);
   // Nothing falls on the phone's own buttons below.
   expect(TAB_LIGHT.centre + TAB_LIGHT.reach).toBeLessThanOrEqual(TAB_BAR_HEIGHT);
 });
