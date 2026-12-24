@@ -129,7 +129,7 @@ export function NewAgentSheet({
   return (
     <BaseSheet
       visible={visible}
-      title={editing ? 'Edit Agent' : 'New Agent'}
+      title={editing ? 'Edit Bot' : 'New Bot'}
       onClose={() => {
         reset();
         onClose();
@@ -143,8 +143,8 @@ export function NewAgentSheet({
           {editing
             ? 'Applies only the fields you fill in — a blank field leaves what the Gate holds untouched.'
             : freeOnly
-              ? `Creates a ${activeRuntime?.label ?? 'runtime'} agent on the host. Only free models can be pinned.`
-              : 'Creates a Hermes profile on the host. Inherit copies default provider keys; empty starts with none.'}
+              ? `Runs on ${activeRuntime?.label ?? 'another runtime'} on your PC. Only free models can be pinned.`
+              : 'Runs on Hermes on your PC. It can start with your default Bot’s keys, or with none.'}
         </Text>
         {chooseRuntime ? (
           <>

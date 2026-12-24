@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { BaseSheet, Button, RowGroup, RowGroupRow, Text } from '@/components/ui';
+import { BaseSheet, Button, Divider, ListRow, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import { cancelSwitch, NotAnswering } from '@/lib/gateway/switch-gateway';
@@ -48,11 +48,8 @@ export function GatewaySheet({
   };
 
   return (
-    <BaseSheet visible title={name} onClose={onClose}>
+    <BaseSheet visible title={name} note={words} onClose={onClose}>
       <View testID="gateway-sheet" style={styles.body}>
-        <Text variant="callout" color="secondary">
-          {words}
-        </Text>
         {onSwitch ? (
           <View testID="gateway-switch">
             <Button label={`Switch to ${name}`} busy={busy} disabled={busy} onPress={() => void switchTo()} />
@@ -65,17 +62,18 @@ export function GatewaySheet({
             </Text>
           </View>
         ) : null}
-        <RowGroup variant="inset">
+        <View style={styles.rows}>
           <View testID="gateway-rename">
-            <RowGroupRow
+            <ListRow
               title="Rename"
               subtitle="Only on this phone"
               icon={{ ios: 'pencil', android: 'edit', web: 'edit' }}
               onPress={onRename}
             />
           </View>
+          <Divider style={styles.rule} />
           <View testID="gateway-remove">
-            <RowGroupRow
+            <ListRow
               title="Remove"
               subtitle="Forgets it and its chats on this phone"
               subtitleLines={2}
@@ -84,7 +82,7 @@ export function GatewaySheet({
               onPress={onRemove}
             />
           </View>
-        </RowGroup>
+        </View>
       </View>
     </BaseSheet>
   );
@@ -92,4 +90,7 @@ export function GatewaySheet({
 
 const styles = StyleSheet.create({
   body: { gap: Spacing.three, paddingBottom: 8 },
+  // A row pads its own words by 8; hung out by that, they sit on the sheet's margin.
+  rows: { marginHorizontal: -Spacing.two },
+  rule: { marginHorizontal: Spacing.two },
 });

@@ -74,8 +74,8 @@ export function BotApprovalPolicyRow({ botId }: { botId: string }) {
   return (
     <View style={styles.row}>
       <View style={styles.text}>
-        <Text variant="micro" color="tertiary">
-          APPROVALS
+        <Text variant="caption" color="tertiary">
+          Approvals
         </Text>
         <Text variant="caption" color="secondary">
           {approvalPolicyCopy(enabled)}

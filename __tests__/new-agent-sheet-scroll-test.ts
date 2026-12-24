@@ -23,6 +23,12 @@ describe('new agent and create group sheets are scrollable on short phones', () 
     expect(createIdx).toBeLessThan(closeIdx);
   });
 
+  test('the sheet speaks of Bots, and says plainly where one runs', () => {
+    const src = readFile('src/components/chat/new-agent-sheet.tsx');
+    expect(src).toContain('Runs on Hermes on your PC. It can start with your default Bot’s keys, or with none.');
+    expect(src).not.toMatch(/New Agent'|Edit Agent'|Creates a /);
+  });
+
   test('new-agent-sheet imports ScrollView from react-native', () => {
     const src = readFile('src/components/chat/new-agent-sheet.tsx');
     expect(src).toMatch(/import[^;]*ScrollView[^;]*from 'react-native'/);
@@ -50,7 +56,7 @@ describe('new agent and create group sheets are scrollable on short phones', () 
     const newAgent = readFile('src/components/chat/new-agent-sheet.tsx');
     const createGroup = readFile('src/components/chat/create-group-sheet.tsx');
     // BaseSheet is a prop to BaseSheet, not inside ScrollView
-    expect(newAgent).toContain("title={editing ? 'Edit Agent' : 'New Agent'}");
+    expect(newAgent).toContain("title={editing ? 'Edit Bot' : 'New Bot'}");
     expect(createGroup).toContain('title=\"New group room\"');
     // ScrollView must be inside BaseSheet children, after BaseSheet open
     const baseIdx = newAgent.indexOf('<BaseSheet');

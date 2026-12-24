@@ -70,6 +70,7 @@ jest.mock('expo-haptics', () => ({
 jest.mock('@/components/chat/command-history-section', () => ({ CommandHistorySection: () => null }));
 jest.mock('@/components/chat/session-analytics', () => ({ SessionAnalytics: () => null }));
 jest.mock('@/components/bots/bot-detail-top', () => ({ BotDetailTop: () => null }));
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: () => null }));
 jest.mock('@/components/chat/bot-approval-policy', () => ({ BotApprovalPolicyRow: () => null }));
 jest.mock('@/components/chat/bot-memory-pane', () => ({ BotMemoryPane: () => null }));
 

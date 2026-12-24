@@ -1,6 +1,5 @@
 import { StyleSheet, View } from 'react-native';
 
-import { BotAvatar } from '@/components/chat/bot-avatar';
 import { Icon, PressableScale, Text, type IconName } from '@/components/ui';
 import { FontFamily, Spacing } from '@/constants/tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
@@ -8,14 +7,10 @@ import { botRuntimeLabel, type PublicBot } from '@/lib/gateway/bots';
 import { haptics } from '@/lib/haptics';
 import { LIT_INK } from '@/lib/stage/composer-light';
 
-import { CardLight } from './bot-card';
-
-const STONE = 118;
-const STONE_TOP = 26;
+import { FactRow } from './fact-row';
 
 export type BotDetailTopProps = {
   bot: PublicBot;
-  about: string;
   /** Its next routine in words; absent while this Gate's routines are unread. */
   next?: string;
   /** Time spent replying today; absent when unknown or none. */
@@ -30,10 +25,9 @@ export type BotDetailTopProps = {
   notice?: string;
 };
 
-/** Who a Bot is, the facts worth a glance, and what you can do with it. */
+/** The facts worth a glance about a Bot, and what you can do with it. */
 export function BotDetailTop({
   bot,
-  about,
   next,
   today,
   isDefault = false,
@@ -53,31 +47,19 @@ export function BotDetailTop({
   if (today) facts.push(['Today', today]);
   return (
     <View style={styles.top}>
-      <View style={styles.stand}>
-        <CardLight tone={tone} floorAt={STONE_TOP + STONE + 7} />
-        <BotAvatar botId={bot.id} name={bot.displayName} size={STONE} wake />
-        <View style={styles.words}>
-          {isDefault ? (
-            <Text variant="caption" style={{ color: tone.from }}>
-              Opens first
-            </Text>
-          ) : null}
-          <Text variant="body" color="secondary" style={styles.about}>
-            {about}
-          </Text>
-        </View>
-      </View>
+      {isDefault ? (
+        <Text variant="caption" style={[styles.opens, { color: tone.from }]}>
+          Opens first
+        </Text>
+      ) : null}
 
       <View>
         {facts.map(([name, value], index) => (
-          <View key={name} accessible style={[styles.fact, index > 0 ? styles.ruled : null]}>
-            <Text variant="caption" color="secondary">
-              {name}
-            </Text>
+          <FactRow key={name} name={name} ruled={index > 0}>
             <Text variant="callout" numberOfLines={2} style={styles.value}>
               {value}
             </Text>
-          </View>
+          </FactRow>
         ))}
       </View>
 
@@ -151,11 +133,7 @@ function Choice({ label, icon, onPress }: { label: string; icon: IconName; onPre
 
 const styles = StyleSheet.create({
   top: { gap: Spacing.three, paddingBottom: Spacing.two },
-  stand: { alignItems: 'center', paddingTop: STONE_TOP, borderRadius: 26, overflow: 'hidden' },
-  words: { alignItems: 'center', gap: 4, marginTop: 28, paddingHorizontal: Spacing.three },
-  about: { textAlign: 'center' },
-  fact: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.three, minHeight: 44, alignItems: 'center', paddingVertical: Spacing.two, marginHorizontal: Spacing.two },
-  ruled: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255, 255, 255, 0.1)' },
+  opens: { textAlign: 'center' },
   value: { flexShrink: 1, textAlign: 'right' },
   message: { minHeight: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   messageText: { color: LIT_INK, fontFamily: FontFamily.sansSemiBold },

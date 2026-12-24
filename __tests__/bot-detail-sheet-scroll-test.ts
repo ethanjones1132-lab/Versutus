@@ -17,8 +17,8 @@ describe('bot detail sheet is scrollable on short phones', () => {
     expect(src).toContain('contentContainerStyle={styles.scroll}');
     // Description and soul must be inside the ScrollView
     const scrollIdx = src.indexOf('<ScrollView');
-    const descIdx = src.indexOf('detail.description');
-    const soulIdx = src.indexOf('            SOUL');
+    const descIdx = src.indexOf('{about}\n          </Text>') > -1 ? src.indexOf('{about}\n          </Text>') : src.indexOf('{about}\r\n          </Text>');
+    const soulIdx = src.indexOf('accessibilityLabel={soulExpanded');
     const copyIdx = src.indexOf('Copy profile id');
     const closeIdx = src.indexOf('</ScrollView>');
     expect(descIdx).toBeGreaterThan(scrollIdx);
@@ -26,7 +26,7 @@ describe('bot detail sheet is scrollable on short phones', () => {
     expect(copyIdx).toBeGreaterThan(scrollIdx);
     expect(copyIdx).toBeLessThan(closeIdx);
     // Edit row also inside when present
-    const editIdx = src.indexOf('Edit agent');
+    const editIdx = src.indexOf('Edit Bot');
     expect(editIdx).toBeGreaterThan(scrollIdx);
     expect(editIdx).toBeLessThan(closeIdx);
   });

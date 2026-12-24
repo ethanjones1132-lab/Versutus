@@ -108,3 +108,34 @@ test('time spent today is a fact when there is some, and no row when there is no
   await open();
   expect(texts()).not.toContain('Today');
 });
+
+const sheet = () => renderer.root.findByType('BaseSheet' as never);
+
+test('the Bot stands on the sheet itself: a 96 dp figure, its name, its words', async () => {
+  await open();
+  expect(sheet().props.title).toBe('Writer');
+  expect(sheet().props.note).toBe('Drafts the release notes.');
+  expect(sheet().props.hero.props).toMatchObject({ botId: 'writer', size: 96 });
+  // No second lit panel, and no second figure, inside the sheet.
+  expect(renderer.root.findAllByType('BotAvatar' as never)).toHaveLength(0);
+  act(() => renderer.unmount());
+  await open({ bot: { ...writer, description: undefined } });
+  expect(sheet().props.note).toBe('No description yet.');
+});
+
+test('a long description is read in the body, where it can scroll', async () => {
+  const long = 'Reads every change and says what it breaks. '.repeat(6).trim();
+  await open({ bot: { ...writer, description: long } });
+  expect(sheet().props.note).toBeUndefined();
+  expect(texts()).toContain(long);
+});
+
+test('labels are sentence case, and the pin and routing are rows like the model', async () => {
+  await open();
+  const said = texts();
+  expect(said).toContain('Soul');
+  for (const shout of ['SOUL', 'MODEL PIN', 'ROUTING', 'PROFILE ID']) expect(said).not.toContain(shout);
+  expect(said[said.indexOf('Model pin') + 1]).toMatch(/uses the gateway default|hy4-flash/);
+  expect(said[said.indexOf('Routing') + 1]).toBe('Routable');
+  expect(said[said.indexOf('Profile id') + 1]).toBe('writer');
+});

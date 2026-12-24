@@ -145,6 +145,8 @@ const words = (node: ReactTestInstance = root()) =>
     .findAll((child) => String(child.type) === 'Text')
     .map((child) => [child.props.children].flat().filter((part) => typeof part === 'string').join(''));
 const row = (testID: string) => byId(testID)!.findByType('RowGroupRow' as never);
+/** The sheet’s own rows stand open on it, in no group. */
+const sheetRow = (testID: string) => byId(testID)!.findByType('ListRow' as never);
 const press = (node: { props: { onPress?: () => unknown } } | undefined) =>
   act(async () => {
     if (!node?.props.onPress) throw new Error('nothing to press');
@@ -332,8 +334,11 @@ describe('the PC is not answering', () => {
     expect(all('PressableScale').find((node) => node.props.testID === 'gateways-pencil')).toBeUndefined();
     const link = root().find((node) => node.props.testID === 'gateways-pencil' && node.props.label === 'Rename or remove');
     await act(async () => link.props.onPress());
-    expect(row('gateway-rename')).toBeDefined();
+    expect(sheetRow('gateway-rename')).toBeDefined();
     expect(byId('gateway-switch')).toBeUndefined();
+    const up = renderer!.root.findByType('BaseSheet' as never);
+    expect(up.props.note).toMatch(/\.$|:\/\//);
+    expect(up.findAllByType('RowGroup' as never)).toHaveLength(0);
   });
 
   test('a short drop and reconnect changes no row', async () => {
@@ -442,7 +447,7 @@ describe('the sheet', () => {
     await press(all('PressableScale').find((node) => node.props.testID === 'gateways-pencil'));
 
     expect(byId('gateway-switch')).toBeUndefined();
-    await press(row('gateway-rename'));
+    await press(sheetRow('gateway-rename'));
     expect(byId('gateway-sheet')).toBeUndefined();
     const field = byId('rename-sheet')!.findByType('TextField' as never);
     expect(field.props.value).toBe('Ethanspc');
@@ -456,7 +461,7 @@ describe('the sheet', () => {
   test('removing says what goes with it, then removes', async () => {
     await draw();
     await press(row('other-pc-studio'));
-    await press(row('gateway-remove'));
+    await press(sheetRow('gateway-remove'));
     await act(async () => undefined);
 
     const confirm = all('ConfirmSheet')[0];

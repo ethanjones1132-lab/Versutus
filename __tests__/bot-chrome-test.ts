@@ -68,6 +68,13 @@ describe('the Bot chrome voice picker', () => {
   });
 });
 
+describe('the Bot chrome voice block', () => {
+  test('keeps the sheet’s own 22 dp margin, adding none of its own', () => {
+    const chrome = readSource('src', 'components', 'chat', 'bot-chrome.tsx');
+    expect(chrome).toMatch(/voice: \{ gap: Spacing\.two \}/);
+  });
+});
+
 describe('the Bot chrome refinement rows', () => {
   test('the ladder, the labels and the normal are the fold’s, and the surface authors no number of its own', () => {
     const chrome = readSource('src', 'components', 'chat', 'bot-chrome.tsx');

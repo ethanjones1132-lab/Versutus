@@ -1340,7 +1340,7 @@ export function ChatScreen() {
   const quickActions: { label: string; draft: string; icon: IconName }[] = useMemo(
     () => [
       { label: 'Run', draft: '/run ', icon: { ios: 'bolt.fill', android: 'bolt', web: 'bolt' } },
-      { label: 'Status', draft: '/status', icon: { ios: 'waveform.path.ecg', android: 'pulse', web: 'pulse' } },
+      { label: 'Status', draft: '/status', icon: { ios: 'waveform.path.ecg', android: 'monitor_heart', web: 'monitor_heart' } },
       { label: 'Help', draft: '/help', icon: { ios: 'questionmark.circle', android: 'help', web: 'help' } },
     ],
     [],

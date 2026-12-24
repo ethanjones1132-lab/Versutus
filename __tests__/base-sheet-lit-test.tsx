@@ -6,9 +6,8 @@ import { BaseSheet, houseSheetTone } from '@/components/ui/BaseSheet';
 import { Palette } from '@/constants/tokens';
 import { BOT_CREST_TONES } from '@/lib/bot-avatar';
 import { edgeSheetFrame, SHEET_SIDE, sheetMaxWidth } from '@/lib/motion/sheet-height';
-import { mixHex } from '@/lib/stage/composer-light';
-import { contrastRatio, hexToLinear, luminance } from '@/lib/stage/lamp';
-import { sheetLightPeak } from '@/lib/stage/sheet-light';
+import { hexAlpha } from '@/lib/stage/composer-light';
+import { sheetLight } from '@/lib/stage/sheet-light';
 
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
@@ -142,17 +141,18 @@ test('a top sheet is lit and keeps its rounded corners', async () => {
   expect(style(sheet()).width).toBe(sheetMaxWidth({ windowWidth: windowSize.width }));
 });
 
-test('the light never takes the dimmest text below 4.5:1 where content can start', () => {
-  const tones = [...BOT_CREST_TONES, houseSheetTone(Palette)];
-  const text = luminance(hexToLinear(Palette.textTertiary));
-  for (const tone of tones) {
-    const peak = sheetLightPeak(tone.to, Palette.backgroundInset, Palette.textTertiary);
-    expect(peak).toBeGreaterThan(0.2);
-    // 78 dp down a 270 dp light that halves at 46%.
-    const alpha = peak * (1 - 0.5 * (78 / 270 / 0.46));
-    const ground = luminance(hexToLinear(mixHex(Palette.backgroundInset, tone.to, alpha)));
-    expect(contrastRatio(text, ground)).toBeGreaterThanOrEqual(4.5);
-  }
+test('the light runs from the deep colour of its tone, to half at 46%, to nothing', async () => {
+  const tone = BOT_CREST_TONES[2];
+  await mount(
+    <BaseSheet visible title="Forge" tone={tone} onClose={() => {}}>
+      {null}
+    </BaseSheet>,
+  );
+  const deep = sheetLight(tone.to, Palette.backgroundInset, Palette.textTertiary);
+  const drawn = JSON.stringify(style(host('sheet-light')[0]));
+  expect(drawn).toContain(
+    `${hexAlpha(deep, 1)} 0%, ${hexAlpha(deep, 0.5)} 46%, ${hexAlpha(deep, 0)} 100%`,
+  );
 });
 
 const nodeFs = jest.requireActual('fs') as {

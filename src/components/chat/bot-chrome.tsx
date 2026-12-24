@@ -49,7 +49,7 @@ export function BotChrome({
     <View style={styles.body}>
       {showVoice ? (
         <View style={styles.voice}>
-          <Text variant="eyebrow" color="tertiary">
+          <Text variant="caption" color="tertiary">
             Voice
           </Text>
           <View style={styles.voiceRows}>
@@ -93,7 +93,7 @@ export function BotChrome({
 
 const styles = StyleSheet.create({
   body: { gap: Spacing.two },
-  voice: { paddingHorizontal: Spacing.two, gap: Spacing.two },
+  voice: { gap: Spacing.two },
   voiceRows: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
   refine: { gap: Spacing.two },
   refineRow: {

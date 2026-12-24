@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { BotDetailTop } from '@/components/bots/bot-detail-top';
+import { FactRow } from '@/components/bots/fact-row';
+import { BotAvatar } from '@/components/chat/bot-avatar';
 import { BotApprovalPolicyRow } from '@/components/chat/bot-approval-policy';
 import { BotMemoryPane } from '@/components/chat/bot-memory-pane';
-import { BaseSheet, Button, Divider, Icon, ListRow, PressableScale, Skeleton, Text } from '@/components/ui';
+import { BaseSheet, Button, Icon, ListRow, PressableScale, Skeleton, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { haptics } from '@/lib/haptics';
@@ -77,6 +79,8 @@ export type BotDetailSheetProps = {
   choiceNotice?: string;
 };
 
+/** A description longer than this is read in the body, which scrolls, not in the fixed head. */
+const NOTE_MAX_CHARS = 120;
 /** A soul longer than this can push the sheet's actions off a short phone. */
 const SOUL_COLLAPSE_CHARS = 280;
 const SOUL_COLLAPSE_LINES = 4;
@@ -97,7 +101,7 @@ function soulNeedsCollapse(soul: string): boolean {
  * The roster row's detail surface: description, model pin, routing state
  * with its fix, and the profile id. Everything here was already on the
  * roster payload — long-press a row to read what one line cannot carry,
- * then act: message the agent, copy the id for host-side commands, or edit
+ * then act: message the Bot, copy the id for host-side commands, or edit
  * what the Gate holds.
  */
 export function BotDetailSheet({
@@ -156,6 +160,8 @@ export function BotDetailSheet({
   const soulIsLong = soulNeedsCollapse(soulText);
   const soulCollapsed = soulIsLong && !soulDisclosure.expanded;
   const soulExpanded = soulIsLong && soulDisclosure.expanded;
+  const about = detail.description || 'No description yet.';
+  const aboutFitsHead = about.length <= NOTE_MAX_CHARS;
 
   const toggleSoul = () => {
     setSoulDisclosure((current) => ({ ...current, expanded: !current.expanded }));
@@ -175,15 +181,22 @@ export function BotDetailSheet({
       visible={!!bot}
       title={detail.name}
       tone={crest.tone}
+      note={aboutFitsHead ? about : undefined}
+      hero={<BotAvatar botId={shown.id} name={shown.displayName} size={96} wake />}
       onClose={onClose}
       closeLabel="Dismiss">
       <ScrollView
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}>
+        {aboutFitsHead ? null : (
+          <Text variant="body" color="secondary" style={styles.about}>
+            {about}
+          </Text>
+        )}
+
         <BotDetailTop
           bot={shown}
-          about={detail.description || 'No description yet.'}
           next={next}
           today={today}
           isDefault={isDefault}
@@ -211,8 +224,8 @@ export function BotDetailSheet({
                 accessibilityState={{ expanded: soulExpanded }}
                 hitSlop={8}
                 style={styles.soulHeader}>
-                <Text variant="micro" color="tertiary">
-                  SOUL
+                <Text variant="caption" color="tertiary">
+                  Soul
                 </Text>
                 <Icon
                   name={
@@ -225,8 +238,8 @@ export function BotDetailSheet({
                 />
               </PressableScale>
             ) : (
-              <Text variant="micro" color="tertiary">
-                SOUL
+              <Text variant="caption" color="tertiary">
+                Soul
               </Text>
             )}
             {soulState.soul ? (
@@ -273,39 +286,33 @@ export function BotDetailSheet({
         {/* P2: the Bot's memory, read on demand from the Gate host. */}
         {features.memory ? <BotMemoryPane botId={shown.id} /> : null}
 
-        <View style={styles.fact}>
-          <Text variant="micro" color="tertiary">
-            MODEL PIN
-          </Text>
-          {detail.modelPin ? (
-            <Text variant="body">{detail.modelPin}</Text>
-          ) : (
-            <Text variant="body" color="secondary">
-              Unpinned — uses the gateway default
+        <View>
+          <FactRow name="Model pin">
+            {detail.modelPin ? (
+              <Text variant="callout" style={styles.value}>
+                {detail.modelPin}
+              </Text>
+            ) : (
+              <Text variant="callout" color="secondary" style={styles.value}>
+                Unpinned — uses the gateway default
+              </Text>
+            )}
+          </FactRow>
+          <FactRow name="Routing" ruled>
+            <Text variant="callout" color={detail.routingNext ? 'accent' : undefined} style={styles.value}>
+              {detail.routingTitle}
             </Text>
-          )}
-        </View>
-
-        <View style={styles.fact}>
-          <Text variant="micro" color="tertiary">
-            ROUTING
-          </Text>
-          <Text variant="body" color={detail.routingNext ? 'accent' : undefined}>
-            {detail.routingTitle}
-          </Text>
+          </FactRow>
           {detail.routingNext ? (
-            <Text variant="caption" color="secondary">
+            <Text variant="caption" color="secondary" style={styles.routingNext}>
               {detail.routingNext}
             </Text>
           ) : null}
-        </View>
-
-        <Divider />
-        <View style={styles.fact}>
-          <Text variant="micro" color="tertiary">
-            PROFILE ID
-          </Text>
-          <Text variant="mono">{detail.id}</Text>
+          <FactRow name="Profile id" ruled>
+            <Text variant="mono" style={styles.value}>
+              {detail.id}
+            </Text>
+          </FactRow>
         </View>
 
         <View style={styles.rows}>
@@ -318,7 +325,7 @@ export function BotDetailSheet({
           />
           {onEdit && detail.editable && writable ? (
             <ListRow
-              title="Edit agent"
+              title="Edit Bot"
               subtitle="Description, soul, and model pin"
               icon={{ ios: 'pencil', android: 'edit', web: 'edit' }}
               chevron={false}
@@ -354,6 +361,9 @@ export function BotDetailSheet({
 }
 
 const styles = StyleSheet.create({
+  about: { textAlign: 'center' },
+  value: { flexShrink: 1, textAlign: 'right' },
+  routingNext: { marginHorizontal: Spacing.two, paddingBottom: Spacing.two },
   scroll: {
     gap: Spacing.two,
     paddingBottom: Spacing.two,

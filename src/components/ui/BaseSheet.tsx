@@ -28,7 +28,7 @@ import { Motion, Palette, Radius } from '@/constants/tokens';
 import { haptics } from '@/lib/haptics';
 import { glow } from '@/lib/motion/glow';
 import { hexAlpha } from '@/lib/stage/composer-light';
-import { SHEET_LIGHT_HALF, SHEET_LIGHT_HEIGHT, sheetLightPeak } from '@/lib/stage/sheet-light';
+import { SHEET_LIGHT_HALF, SHEET_LIGHT_HEIGHT, sheetLight } from '@/lib/stage/sheet-light';
 import {
   edgeSheetFrame,
   sheetAnchoredEdgeMargin,
@@ -265,7 +265,7 @@ export function BaseSheet({
   };
 
   const light = tone ?? houseSheetTone(Palette);
-  const peak = sheetLightPeak(light.to, Palette.backgroundInset, Palette.textTertiary);
+  const deep = sheetLight(light.to, Palette.backgroundInset, Palette.textTertiary);
   const grab = onClose ? panResponder.panHandlers : null;
 
   // The handle (a hero stands in its place), a round close at the top right,
@@ -364,7 +364,7 @@ export function BaseSheet({
               style={[
                 styles.light,
                 glow(
-                  `radial-gradient(92% 100% at 50% 0%, ${hexAlpha(light.to, peak)} 0%, ${hexAlpha(light.to, peak / 2)} ${SHEET_LIGHT_HALF * 100}%, ${hexAlpha(light.to, 0)} 100%)`,
+                  `radial-gradient(92% 100% at 50% 0%, ${hexAlpha(deep, 1)} 0%, ${hexAlpha(deep, 0.5)} ${SHEET_LIGHT_HALF * 100}%, ${hexAlpha(deep, 0)} 100%)`,
                 ),
               ]}
             />
