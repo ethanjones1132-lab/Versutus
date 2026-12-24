@@ -55,15 +55,27 @@ export function createWorkflowRunner(deps: Dependencies) {
   const settling = new Set<string>();
   let runs = deps.initial;
   let tail = Promise.resolve();
+  /** Starts whose first save failed; a snapshot already waiting must not carry them. */
+  const dropped = new Set<string>();
   const get = (id: string) => runs.find((r) => r.runId === id);
   const prepared = (): StepTurn => ({ turnId: createMessageId('turn'), prepared: true, createdAt: now() });
-  function save(run: WorkflowRun) {
+  function save(run: WorkflowRun, first = false) {
+    if (first) dropped.delete(run.runId);
     runs = [run, ...runs.filter((r) => r.runId !== run.runId)];
     // Keep active work and a bounded history of recent completed runs.
     runs = runs.filter((r, i) => i < 40 || inProgress(r));
     const snapshot = runs;
     const saved = tail.then(async () => {
-      await deps.persist(snapshot);
+      try {
+        await deps.persist(snapshot.filter((r) => !dropped.has(r.runId)));
+      } catch (error) {
+        // A start that was never written must never run.
+        if (first) {
+          dropped.add(run.runId);
+          runs = runs.filter((r) => r.runId !== run.runId);
+        }
+        throw error;
+      }
       listeners.forEach((notify) => notify());
     });
     // The next save still runs; this one's failure is its own caller's.
@@ -171,7 +183,7 @@ export function createWorkflowRunner(deps: Dependencies) {
     };
     checking.add(runId);
     try {
-      await save(run);
+      await save(run, true);
       await send(run);
       return runId;
     } finally {

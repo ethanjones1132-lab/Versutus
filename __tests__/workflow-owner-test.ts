@@ -2,6 +2,7 @@ import { createWorkflowOwner } from '@/lib/tools/workflow-owner';
 import { openDefinitions } from '@/lib/tools/workflow-run-store';
 import { saveWorkflows, workflowStorage, workflowsStorageKey } from '@/lib/gateway/workflows';
 import { needsInput } from '@/lib/tools/pending-input';
+import { keyValueStorage } from '@/lib/storage/key-value';
 
 jest.mock('@/lib/storage/key-value', () => {
   const values = new Map<string, string>();
@@ -115,4 +116,55 @@ test('waiting belongs to the matching question or approval only', () => {
       turn,
     ),
   ).toBe(true);
+});
+
+test('a failed run save is reported and does not stop later starts, checks or stops', async () => {
+  const fetch = jest.fn(async (path: string) => {
+    if (path === '/v1/sessions') return reply({ id: 'session' });
+    if (path === '/v1/chat/completions') return reply({});
+    return reply({ turnId: path.split('/').pop(), status: 'running' });
+  });
+  const owner = createWorkflowOwner({
+    scope: 'full:one',
+    gatewayId: 'full',
+    fetch: fetch as unknown as typeof globalThis.fetch,
+    listBots: async () => [],
+  });
+  await owner.load();
+  owner.connect(true, true);
+  await owner.save(workflow);
+  const write = jest.spyOn(keyValueStorage, 'setItem').mockRejectedValueOnce(Error('disk full'));
+  await expect(owner.start('write', 'notes', 'one')).rejects.toThrow('disk full');
+  write.mockRestore();
+  expect(owner.snapshot()).toMatchObject({ ready: true, error: 'Could not save workflow progress.', runs: [] });
+  expect(fetch).not.toHaveBeenCalled();
+  await owner.start('write', 'notes', 'two');
+  expect(owner.snapshot().error).toBeUndefined();
+  expect(owner.snapshot().runs.map((r) => r.runId)).toEqual(['two']);
+  await expect(owner.check()).resolves.toBeUndefined();
+  await owner.stop('two');
+  expect(owner.snapshot().runs[0].status).not.toBe('running');
+});
+
+test('a chat does not wait for a run whose progress can no longer be saved', async () => {
+  const fetch = jest.fn(async (path: string) => {
+    if (path === '/v1/sessions') return reply({ id: 'session' });
+    if (path === '/v1/chat/completions') return reply({});
+    return reply({ turnId: path.split('/').pop(), status: 'done', text: 'answer', finishedAt: Date.now() });
+  });
+  const owner = createWorkflowOwner({
+    scope: 'stuck:one',
+    gatewayId: 'stuck',
+    fetch: fetch as unknown as typeof globalThis.fetch,
+    listBots: async () => [],
+  });
+  await owner.load();
+  owner.connect(true, true);
+  await owner.save(workflow);
+  const chat = owner.chat(workflow, 'notes', new AbortController().signal);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const write = jest.spyOn(keyValueStorage, 'setItem').mockRejectedValue(Error('disk full'));
+  await owner.check().catch(() => {});
+  await expect(chat).resolves.toContain('Check this run in Tools');
+  write.mockRestore();
 });

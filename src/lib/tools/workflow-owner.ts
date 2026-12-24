@@ -24,6 +24,8 @@ type Options = {
 };
 type Snapshot = { ready: boolean; error?: string; workflows: Workflow[]; runs: WorkflowRun[] };
 
+const NOT_SAVED = 'Could not save workflow progress.';
+
 export function createWorkflowOwner({ scope, gatewayId, fetch, listBots, foreground }: Options) {
   const listeners = new Set<() => void>();
   let snapshot: Snapshot = { ready: false, workflows: [], runs: [] };
@@ -66,9 +68,9 @@ export function createWorkflowOwner({ scope, gatewayId, fetch, listBots, foregro
       persist: async (runs) => {
         try {
           await saveRuns(scope, runs);
-          publish({ runs });
+          publish(snapshot.error === NOT_SAVED ? { runs, error: undefined } : { runs });
         } catch (error) {
-          publish({ ready: false, error: 'Could not save workflow progress.' });
+          publish({ error: NOT_SAVED });
           throw error;
         }
       },
@@ -116,7 +118,9 @@ export function createWorkflowOwner({ scope, gatewayId, fetch, listBots, foregro
         // A Stop that is still on its way is waited for, unless it failed or
         // this chat was the one that asked and has nothing more to say.
         const settled = run?.status === 'paused' || (run?.status === 'stopping' && (signal.aborted || !!run.error));
-        if (online && snapshot.ready && run && inProgress(run) && !settled) return;
+        // Unsaved progress is never published, so there is nothing more to wait for.
+        const unsaved = snapshot.error === NOT_SAVED;
+        if (online && snapshot.ready && !unsaved && run && inProgress(run) && !settled) return;
         unsubscribe();
         signal.removeEventListener('abort', cancel);
         if (signal.aborted) {
@@ -127,7 +131,7 @@ export function createWorkflowOwner({ scope, gatewayId, fetch, listBots, foregro
         }
         const lines =
           run?.turns.flatMap((turn, i) => (turn.text ? [`Step ${i + 1}: ${turn.text}`] : [])) ?? [];
-        if (!online || !run || !snapshot.ready) lines.push('Check this run in Tools when connected.');
+        if (!online || !run || !snapshot.ready || unsaved) lines.push('Check this run in Tools when connected.');
         else if (run.status === 'paused') lines.push(`Paused after step ${run.at + 1}. Continue in Tools.`);
         else if (run.error) lines.push(run.error);
         if (workflow.runCount)

@@ -102,3 +102,21 @@ test('old answers are cut and the oldest finished runs dropped; runs in progress
   expect(runs.map((r) => r.runId)).toEqual(['done0', 'stopping9']);
   expect(runs[1].turns[0].text).toHaveLength(300_000);
 });
+
+test('a start whose first save fails is gone for good, even from a save that was waiting behind it', async () => {
+  const { open, send, persist, run } = setup();
+  const runner = open();
+  let fail!: (error: Error) => void;
+  persist.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { fail = reject; }));
+  const first = runner.start(workflow, undefined, 'one');
+  const second = runner.start({ ...workflow, id: 'w2' }, undefined, 'two');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  fail(new Error('disk full'));
+  await expect(first).rejects.toThrow('disk full');
+  await second;
+  expect(runner.list().map((r) => r.runId)).toEqual(['two']);
+  expect(persist.mock.calls[persist.mock.calls.length - 1][0].map((r) => r.runId)).toEqual(['two']);
+  expect(run().runId).toBe('two');
+  await open().check();
+  expect(send).toHaveBeenCalledTimes(1);
+});
