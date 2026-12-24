@@ -142,6 +142,16 @@ test('cancel forgets the key and nothing is added, even mid-way', async () => {
   expect(api.addGateway).not.toHaveBeenCalled();
 });
 
+test('a second screen on the same pairing is told of a cancel', async () => {
+  const session = open();
+  const top = jest.fn();
+  session.subscribe(jest.fn());
+  session.subscribe(top);
+  await tick();
+  session.cancel();
+  expect(session.getState().stopped).toBe(true);
+});
+
 test('cancel before the key is made makes none', async () => {
   open().cancel();
   await tick();

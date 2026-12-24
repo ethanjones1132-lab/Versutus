@@ -3,7 +3,7 @@
  * Behind them, the address form; a browser, a saved address that failed and a
  * wait for approval open it by themselves.
  */
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -20,6 +20,7 @@ const DARK = { phoneCable: 'off', pcCable: 'off', pcLit: false } as const;
 
 export function OnboardingScreen() {
   const router = useRouter();
+  const focused = useIsFocused();
   const tokens = useTokens();
   const { connectionPhase, settings, gateways } = useGateway();
   const [form, setForm] = useState<{ shown: boolean } | null>(null);
@@ -35,13 +36,14 @@ export function OnboardingScreen() {
   const shown = form?.shown === true;
 
   useEffect(() => {
-    if (!shown) return undefined;
+    // A screen opened on top of the form keeps the back button for itself.
+    if (!shown || !focused) return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       setForm({ shown: false });
       return true;
     });
     return () => subscription.remove();
-  }, [shown]);
+  }, [shown, focused]);
 
   return (
     <View style={styles.fill}>

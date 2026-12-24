@@ -1,12 +1,13 @@
 /** First launch: the camera steps, and the address form behind them. */
 import { createElement } from 'react';
-import { Linking, Platform } from 'react-native';
+import { BackHandler, Linking, Platform } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { OnboardingScreen } from '@/components/onboarding/onboarding-screen';
 
 const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => false) };
-jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+let mockFocused = true;
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useIsFocused: () => mockFocused }));
 const mockCopy = jest.fn(async (_value: string) => true);
 jest.mock('expo-clipboard', () => ({ setStringAsync: (value: string) => mockCopy(value) }));
 const mockCamera = jest.fn(async () => true);
@@ -43,6 +44,7 @@ beforeEach(() => {
   mockGateway.connectionPhase = 'idle';
   mockGateway.settings = {};
   mockGateway.gateways = [];
+  mockFocused = true;
   Platform.OS = 'android';
 });
 afterEach(async () => {
@@ -122,6 +124,18 @@ test('a clean install whose search finds nothing stays on the camera steps', asy
   mockGateway.connectionPhase = 'failed';
   await draw();
   expect(forms()).toHaveLength(0);
+});
+
+test('the phone’s back button is left to a screen opened on top of the form', async () => {
+  const add = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  await draw();
+  await press('Use an address instead');
+  expect(add).toHaveBeenCalledTimes(1);
+  mockFocused = false;
+  add.mockClear();
+  await again();
+  expect(add).not.toHaveBeenCalled();
+  add.mockRestore();
 });
 
 test.each(['failed', 'pairing'])('a launch that is %s opens the form by itself and stays', async (phase) => {

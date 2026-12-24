@@ -278,7 +278,10 @@ function start(link: RelayLink, drop: () => void): PairingSession {
       };
     },
     cancel() {
-      if (!state.saving) end();
+      if (state.saving || over) return;
+      end();
+      // Another screen on this same pairing stays behind the one leaving.
+      if (listeners.size > 1) set({ stopped: true });
     },
     retry: () => client?.retryNow(),
   };
