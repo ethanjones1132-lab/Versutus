@@ -97,6 +97,7 @@ export function createRelayService({
   log = (line) => console.log(line),
   setTimer = setTimeout,
   clearTimer = clearTimeout,
+  codeFor = shortAuthenticationCode,
 } = {}) {
   const base = normalizeRelayUrl(relayUrl);
   if (!base) throw new Error('VERSUTUS_RELAY_URL must be an https:// or wss:// relay address');
@@ -111,7 +112,7 @@ export function createRelayService({
   let revoked = [];
   /** { host, gateId }, told to a phone this Gate accepts. */
   let gate = null;
-  /** { pairingId, roomId, expiresAt, link, phone: { remoteStatic, code, name } | null } */
+  /** { pairingId, roomId, expiresAt, link, codes, phone: { remoteStatic, code, name } | null } */
   let pending = null;
   /** For the pairing page: 'codes' | 'expired' | 'left', until a new code or a new phone. */
   let outcome = null;
@@ -189,6 +190,15 @@ export function createRelayService({
     } catch (error) {
       log(`relay: could not close the pairing window: ${error?.message ?? error}`);
     }
+  }
+
+  /** End the window from a join, pairing nobody. Always true: the phone is let in to be told. */
+  function giveUpWindow() {
+    const window = pending;
+    window.phone = null;
+    // Ended once the channel is in transport, so this phone hears it too.
+    setImmediate(() => { if (pending === window) void endPairing('expired'); });
+    return true;
   }
 
   /** A paired phone's connection ended: that is when it was last here. */
@@ -306,13 +316,7 @@ export function createRelayService({
     }
     if (pending?.roomId === room.roomId && now() < pending.expiresAt) {
       pending.joins = (pending.joins ?? 0) + 1;
-      if (pending.joins > MAX_JOINS) {
-        const window = pending;
-        window.phone = null;
-        // Ended once the channel is in transport, so this phone hears it too.
-        setImmediate(() => { if (pending === window) void endPairing('expired'); });
-        return true;
-      }
+      if (pending.joins > MAX_JOINS) return giveUpWindow();
       // The first phone to join holds the window. The same phone may reconnect;
       // a different key waits until the operator cancels.
       if (pending.phone && !sameKey(pending.phone.remoteStatic, remoteStatic)) {
@@ -320,8 +324,16 @@ export function createRelayService({
         return false;
       }
       const name = typeof hello?.name === 'string' ? hello.name.replace(/[\u0000-\u001f]/g, '').slice(0, 60) : '';
+      // A dishonest relay could join its own key after this phone and vary its
+      // last handshake payload until its digits matched the ones still on the
+      // first screen. A phone shows digits only after the Gate's encrypted
+      // 'confirm', so every code on any screen has been given here: a repeat
+      // ends the window. Recorded before anything is sent to the phone.
+      const code = codeFor(handshakeHash);
+      if (pending.codes.has(code)) return giveUpWindow();
+      pending.codes.add(code);
       // `turn` changes with every code a phone is given to show.
-      pending.phone = { remoteStatic: Buffer.from(remoteStatic), code: shortAuthenticationCode(handshakeHash), name, turn: pending.joins };
+      pending.phone = { remoteStatic: Buffer.from(remoteStatic), code, name, turn: pending.joins };
       outcome = null;
       // Nothing passes through until the operator confirms the code on the PC.
       // After this returns the channel switches to transport, so the prompt
@@ -390,6 +402,7 @@ export function createRelayService({
         pairingCode,
         expiresAt: now() + PAIRING_WINDOW_MS,
         link: pairingLink({ relayUrl: base, gatePublicKey: identity.publicKey, pairingId, pairingCode }),
+        codes: new Set(),
         phone: null,
       };
       pending = opened;

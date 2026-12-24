@@ -1149,3 +1149,19 @@ test('removing an older pairing of a phone that paired again does not name the d
   assert.equal(service.deviceFor(older.target.roomId), null);
   assert.equal(service.deviceFor(newer.target.roomId), 'phone-1');
 });
+
+test('a phone whose code was already given in this window ends it and is not paired', async (t) => {
+  // Stands in for a phone that ground its last handshake payload until its
+  // six digits matched the ones an earlier phone still shows.
+  const { service, relay } = await serviceFixture(t, { codeFor: () => '123456' });
+  const target = parseLink((await service.openPairing()).link);
+  await leave(service, await joined(service, relay, target));
+
+  const attacker = fakePhone(relay, { ...target, name: 'Pixel' });
+  await until(() => attacker.messages.length, { what: 'the attacker to hear something' });
+  assert.equal(await service.confirmPairing('123456'), false);
+  assert.deepEqual(service.listPairings(), []);
+  assert.deepEqual(attacker.messages, [{ t: 'pair', state: 'ended', reason: 'expired' }]);
+  assert.equal(service.pairingStatus(), null);
+  assert.equal(service.pairingOutcome(), 'expired');
+});
