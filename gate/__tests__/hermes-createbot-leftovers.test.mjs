@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { runCli } from '../core/cli-environments/adapters/shared.mjs';
 import { createHermesBackend } from '../core/cli-environments/backends/hermes.mjs';
+import { clearRememberedLeftover, removeLeftover } from '../core/cli-environments/hermes-bot-leftovers.mjs';
 
 /**
  * A create that times out or fails after making the folder used to leave half a
@@ -59,7 +60,6 @@ const busy = () => Object.assign(new Error('resource busy'), { code: 'EBUSY' });
 
 for (const [what, fail, message] of [
   ['the first command times out', (args) => args[1] === 'create' && 'timeout', 'failed to create profile'],
-  ['the first command exits badly', (args) => args[1] === 'create' && 'code', 'failed to create profile'],
   ['a pin times out', (args) => args.includes('model.default') && 'timeout', 'failed to pin model'],
 ]) {
   test(`${what}: the folder is gone and the name can be used again`, async () => {
@@ -214,4 +214,65 @@ test('a command that already exited is not tree-killed: its pid may be someone e
   };
   await assert.rejects(runCli(process.execPath, [], { timeoutMs: 5, killTree: true, spawnImpl }), /timed out/);
   assert.deepEqual(commands, [process.execPath]);
+});
+
+test('a create that exits badly leaves the folder, and says so without the CLI\'s words', async () => {
+  const home = await profilesHome();
+  await assert.rejects(
+    backend(home, stubCli(home, (args) => args[1] === 'create' && 'code')).createBot({ name: 'coder' }),
+    refused('failed to create profile; its folder was left on the PC'),
+  );
+  assert.equal(await exists(botDir(home)), true);
+});
+
+test('a profile someone else made first is never removed', async () => {
+  const home = await profilesHome();
+  const cli = async () => {
+    await mkdir(botDir(home), { recursive: true });
+    await writeFile(join(botDir(home), '.env'), 'API_SERVER_KEY=theirs\n');
+    return { code: 1, stdout: '', stderr: "Error: Profile 'coder' already exists at secret-path" };
+  };
+  await assert.rejects(backend(home, cli).createBot({ name: 'coder' }), (error) => {
+    assert.equal(error.code, 'bot_exists');
+    assert.equal(error.status, 409);
+    assert.equal(error.message, 'bot "coder" already exists');
+    return true;
+  });
+  assert.equal(await readFile(join(botDir(home), '.env'), 'utf8'), 'API_SERVER_KEY=theirs\n');
+});
+
+test('a command that could not be started removes nothing', async () => {
+  const home = await profilesHome();
+  const cli = async () => {
+    await mkdir(botDir(home), { recursive: true });
+    throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM' });
+  };
+  await assert.rejects(backend(home, cli).createBot({ name: 'coder' }), { code: 'bot_create_failed' });
+  assert.equal(await exists(botDir(home)), true);
+});
+
+/** A folder under profiles whose removal just failed. */
+async function remembered(home) {
+  await mkdir(join(botDir(home), 'memory'), { recursive: true });
+  await writeFile(join(botDir(home), 'memory', 'notes'), 'x');
+  await removeLeftover(home, 'coder', { rmImpl: async () => { throw busy(); }, delaysMs: [] });
+}
+
+test('a remembered leftover is forgotten after five minutes', async () => {
+  const home = await profilesHome();
+  await remembered(home);
+  await clearRememberedLeftover(home, 'coder', { now: () => Date.now() + 5 * 60_000 + 1_000 });
+  assert.equal(await exists(botDir(home)), true);
+  // Forgotten, not merely skipped.
+  await clearRememberedLeftover(home, 'coder');
+  assert.equal(await exists(botDir(home)), true);
+});
+
+test('a remembered leftover with anything newer in it is never cleared', async () => {
+  const home = await profilesHome();
+  await remembered(home);
+  const later = new Date(Date.now() + 5_000);
+  await utimes(join(botDir(home), 'memory', 'notes'), later, later);
+  await clearRememberedLeftover(home, 'coder');
+  assert.equal(await exists(botDir(home)), true);
 });

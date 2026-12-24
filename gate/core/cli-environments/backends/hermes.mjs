@@ -808,39 +808,54 @@ export function createHermesBackend({
       const removal = { rmImpl, delaysMs: removeRetryDelaysMs };
       const runCreateCommand = async (args, limitMs, message) => {
         let result;
+        let neverRan = false;
         try {
           const timeoutMs = Math.min(limitMs, Math.max(1, deadline - Date.now()));
           result = await runCliImpl(executablePath, args, { timeoutMs, killTree: true });
-        } catch {
+        } catch (cause) {
           // Transport errors, like CLI output, can contain inherited credentials.
+          // A spawn failure carries a code; our own time limit does not.
+          neverRan = Boolean(cause?.code);
         }
         if (result?.code === 0) return;
         const error = new Error(message);
         error.code = 'bot_create_failed';
         error.status = 502;
+        // For the caller to judge by. The CLI's words are read here, never kept.
+        error.notOurs = neverRan || result !== undefined;
+        error.alreadyExists = /already exists/i.test(`${result?.stdout ?? ''}\n${result?.stderr ?? ''}`);
         throw error;
       };
       const args = createBotArgs({ name: id, inheritKeys, description });
       const botHome = join(profilesHome, 'profiles', id);
+      const botExists = () => Object.assign(new Error(`bot "${id}" already exists`), { code: 'bot_exists', status: 409 });
       return oneAtATime(profilesHome, id, async () => {
         await clearRememberedLeftover(profilesHome, id, removal);
-        const existing = await getHermesBot(profilesHome, id);
-        if (existing) {
-          const error = new Error(`bot "${id}" already exists`);
-          error.code = 'bot_exists';
-          error.status = 409;
-          throw error;
-        }
-        // Seen right before the create command: only then is a folder of this
-        // name this call's to remove.
-        const ours = await nothingThere(profilesHome, id);
+        if (await getHermesBot(profilesHome, id)) throw botExists();
+        // Seen right before the create command: only then can a folder of this
+        // name be this call's to remove.
+        let ours = await nothingThere(profilesHome, id);
         // A refused .env replace leaves the CLI's original key as the only copy;
         // deleting the profile would destroy it (hermes-bot-lookup.test.mjs).
         // Every other failure removes what this call made, so the next create is
         // not refused with bot_exists.
         let envRefused = false;
         try {
-          await runCreateCommand(args, 60_000, 'failed to create profile');
+          try {
+            await runCreateCommand(args, 60_000, 'failed to create profile');
+          } catch (error) {
+            // A create that ran to its own exit, or never ran, proves nothing
+            // about a folder found now: someone else may have made it. Only
+            // one we cut off at its time limit is taken to be ours.
+            if (error.notOurs) {
+              if (ours && !(await nothingThere(profilesHome, id))) {
+                error.message += '; its folder was left on the PC';
+              }
+              ours = false;
+            }
+            if (error.alreadyExists) throw botExists();
+            throw error;
+          }
           await mkdir(botHome, { recursive: true });
           const defaultKey = (await getHermesBot(profilesHome, 'default'))?.listenKey ?? null;
           let envText = '';

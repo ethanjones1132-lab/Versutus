@@ -3,14 +3,16 @@
 // when the create that asked saw nothing under that name beforehand, and it is
 // still a real folder directly inside profilesHome/profiles.
 
-import { lstat, realpath, rm } from 'node:fs/promises';
+import { lstat, readdir, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 const RETRY_DELAYS_MS = [200, 500, 1_000, 2_000];
+/** Past this, what is under the name is too likely to be someone's by now. */
+const REMEMBERED_MS = 5 * 60_000;
 
 /** One create per name at a time, across every backend instance. */
 const queues = new Map();
-/** Folders a failed create could not remove, for this Gate run: path -> identity. */
+/** Folders a failed create could not remove, for this Gate run: path -> { identity, since, failedAt }. */
 const leftovers = new Map();
 
 const keyOf = (profilesHome, id) => join(resolve(profilesHome), 'profiles', id).toLowerCase();
@@ -37,6 +39,21 @@ async function identify(path) {
   }
 }
 
+/** Whether anything at or under path was made or written after `time`. Unreadable counts. */
+async function touchedSince(path, time) {
+  try {
+    const stats = await lstat(path);
+    if (stats.mtimeMs > time || stats.birthtimeMs > time) return true;
+    if (!stats.isDirectory()) return false;
+    for (const name of await readdir(path)) {
+      if (await touchedSince(join(path, name), time)) return true;
+    }
+    return false;
+  } catch (error) {
+    return error?.code !== 'ENOENT';
+  }
+}
+
 export async function nothingThere(profilesHome, id) {
   return (await identify(join(profilesHome, 'profiles', id))) === null;
 }
@@ -54,7 +71,7 @@ async function isOwnFolder(profilesHome, id) {
  * Remove the folder of a failed create, trying again while Windows still holds
  * a file open. One that stays is remembered for the next create of that name.
  */
-export async function removeLeftover(profilesHome, id, { rmImpl = rm, delaysMs = RETRY_DELAYS_MS } = {}) {
+export async function removeLeftover(profilesHome, id, { rmImpl = rm, delaysMs = RETRY_DELAYS_MS, now = Date.now, since } = {}) {
   const path = join(profilesHome, 'profiles', id);
   const key = keyOf(profilesHome, id);
   for (let attempt = 0; ; attempt += 1) {
@@ -66,7 +83,9 @@ export async function removeLeftover(profilesHome, id, { rmImpl = rm, delaysMs =
       if (error?.code === 'ENOENT') break;
       if (attempt >= delaysMs.length) {
         const identity = await identify(path);
-        if (identity) leftovers.set(key, identity);
+        // `since` keeps the first failure's age across later tries.
+        const failedAt = now();
+        if (identity) leftovers.set(key, { identity, since: since ?? failedAt, failedAt });
         return;
       }
       await new Promise((done) => setTimeout(done, delaysMs[attempt]));
@@ -80,9 +99,13 @@ export async function clearRememberedLeftover(profilesHome, id, options) {
   const key = keyOf(profilesHome, id);
   const remembered = leftovers.get(key);
   if (!remembered) return;
-  if ((await identify(join(profilesHome, 'profiles', id))) !== remembered) {
+  const path = join(profilesHome, 'profiles', id);
+  const now = options?.now ?? Date.now;
+  if (now() - remembered.since > REMEMBERED_MS
+    || (await identify(path)) !== remembered.identity
+    || (await touchedSince(path, remembered.failedAt))) {
     leftovers.delete(key);
     return;
   }
-  await removeLeftover(profilesHome, id, options);
+  await removeLeftover(profilesHome, id, { ...options, since: remembered.since });
 }
