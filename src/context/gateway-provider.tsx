@@ -5442,7 +5442,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     ]);
 
     // The last used address goes with its PC, or the next search brings it back.
-    let remaining = settings;
     const gone = before.find((item) => item.id === id);
     const lastUsed = settings.lastSuccessfulUrl;
     if (
@@ -5451,7 +5450,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       gatewayIdentityKey(gone.url) === gatewayIdentityKey(lastUsed) &&
       !next.some((item) => gatewayIdentityKey(item.url) === gatewayIdentityKey(lastUsed))
     ) {
-      remaining = { ...settings, lastSuccessfulUrl: undefined };
       setSettings((prev) => ({ ...prev, lastSuccessfulUrl: undefined }));
       await saveAppSettings({ lastSuccessfulUrl: undefined }).catch(() => undefined);
     }
@@ -5479,7 +5477,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         reconnectChoice({ gateways: before, activeId: null }).kind === 'choose' &&
         reconnectChoice({ gateways: next, activeId: null }).kind === 'saved'
       ) {
-        void runAutoConnect(remaining, next, null).catch(reportAutoConnectFailure);
+        void runAutoConnect(settings, next, null).catch(reportAutoConnectFailure);
       }
     } else {
       supersedeAutoConnect();
@@ -5542,7 +5540,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       await forgetRelayPairing();
       applyConnectionPhase('idle');
       if (settings.autoConnect && next.length > 0) {
-        void runAutoConnect(remaining, next, null).catch(reportAutoConnectFailure);
+        void runAutoConnect(settings, next, null).catch(reportAutoConnectFailure);
       }
     }
   }, [activeGateway, abandonLiveTurn, gateways, settings, runAutoConnect, applyStatus, applyConnectionPhase, resetSessionSelector, reportAutoConnectFailure, supersedeAutoConnect, markAuthRefused]);
