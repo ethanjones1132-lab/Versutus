@@ -56,9 +56,9 @@ describe('model catalog read is scoped to the Gateway that started it', () => {
   });
 
   test('replacement seams and unfinished manual setup invalidate model read generations', () => {
-    // Four replacement seams plus manual setup superseding an unfinished attach.
+    // Five replacement seams (a PC paired again is one) plus manual setup superseding an unfinished attach.
     const resets = provider.match(/clientGenerationRef\.current \+= 1;/g) ?? [];
-    expect(resets).toHaveLength(5);
+    expect(resets).toHaveLength(6);
     const modelResets = provider.match(/\+\+modelReadSeqRef\.current;/g) ?? [];
     // Replacement resets selectors; manual probing preserves them and invalidates
     // the generation captured by the reads asserted above.

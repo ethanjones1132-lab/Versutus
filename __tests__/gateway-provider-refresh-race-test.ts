@@ -111,7 +111,7 @@ describe('capability and manifest refresh is scoped to the Gateway that started 
   });
 
   test('every replacement seam bumps the generation a refresh observes', () => {
-    // Includes manual setup invalidating an unfinished automatic attach.
-    expect(provider.match(/clientGenerationRef\.current \+= 1;/g) ?? []).toHaveLength(5);
+    // Includes manual setup invalidating an unfinished automatic attach, and a PC paired again.
+    expect(provider.match(/clientGenerationRef\.current \+= 1;/g) ?? []).toHaveLength(6);
   });
 });
