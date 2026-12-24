@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Button, Card, Chip, Text, TextField } from '@/components/ui';
-import { Spacing } from '@/constants/tokens';
+import { FormSheet } from '@/components/gateway/form-sheet';
+import { KindChoice } from '@/components/gateway/kind-choice';
+import { Text, TextField } from '@/components/ui';
 import type { CreateProviderInput } from '@/lib/gateway/provider-client';
 import type { ProviderProfile } from '@/lib/gateway/provider-types';
 
@@ -17,11 +18,14 @@ export function ProviderRegistrationForm({
   onSubmit,
   onCancel,
   busy,
+  failure,
 }: {
   profiles: ProviderProfile[];
   onSubmit: (input: CreateProviderInput) => void;
   onCancel: () => void;
   busy?: boolean;
+  /** Why the Gate refused the last try. */
+  failure?: string | null;
 }) {
   const [profileId, setProfileId] = useState<string | null>(null);
   const [id, setId] = useState('');
@@ -42,8 +46,17 @@ export function ProviderRegistrationForm({
   const canSubmit = !!profile && idIsValid && !!baseUrl.trim() && !busy;
 
   return (
-    <Card padding={Spacing.three} style={styles.card}>
-      <Text variant="headline">Add a provider</Text>
+    <FormSheet
+      title="Add a provider"
+      dirty={profile !== null}
+      action={busy ? 'Registering…' : 'Add provider'}
+      disabled={!canSubmit}
+      busy={busy}
+      failure={failure}
+      onSubmit={() => {
+        if (profile && canSubmit) onSubmit({ id, label, profile, baseUrl });
+      }}
+      onClose={onCancel}>
       {profiles.length === 0 ? (
         <Text variant="caption">
           This Gate advertises no provider profiles. Update the Gate to register providers from here.
@@ -51,16 +64,14 @@ export function ProviderRegistrationForm({
       ) : (
         <>
           <Text variant="caption">Which service?</Text>
-          <View style={styles.row}>
-            {profiles.map((item) => (
-              <Chip
-                key={item.id}
-                label={item.label}
-                selected={item.id === profileId}
-                onPress={() => chooseProfile(item)}
-              />
-            ))}
-          </View>
+          <KindChoice
+            options={profiles.map((item) => ({ key: item.id, label: item.label }))}
+            selected={profileId ? [profileId] : []}
+            onPress={(key) => {
+              const next = profiles.find((item) => item.id === key);
+              if (next) chooseProfile(next);
+            }}
+          />
 
           {profile ? (
             <>
@@ -82,24 +93,6 @@ export function ProviderRegistrationForm({
           ) : null}
         </>
       )}
-
-      <View style={styles.actions}>
-        <Button
-          label={busy ? 'Registering…' : 'Register'}
-          onPress={() => {
-            if (!profile) return;
-            onSubmit({ id, label, profile, baseUrl });
-          }}
-          disabled={!canSubmit}
-        />
-        <Button label="Cancel" variant="secondary" onPress={onCancel} />
-      </View>
-    </Card>
+    </FormSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  card: { gap: Spacing.two, marginBottom: Spacing.three },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.two },
-});

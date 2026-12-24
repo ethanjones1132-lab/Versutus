@@ -1,11 +1,16 @@
 import { useState } from 'react';
 
 import { ProviderRenameSheet } from '@/components/gateway/provider-rename-sheet';
+import { SheetAbout } from '@/components/gateway/sheet-about';
 import { BaseSheet, ConfirmSheet, Divider, ListRow } from '@/components/ui';
 
 export type ProviderActionsSheetProps = {
   visible: boolean;
   label: string;
+  /** What the row had no room for. */
+  about?: string[];
+  /** Present only for a disabled provider. */
+  onEnable?: () => void;
   onClose: () => void;
   onSetKey: () => void;
   onAuthorize: () => void;
@@ -26,6 +31,8 @@ export type ProviderActionsSheetProps = {
 export function ProviderActionsSheet({
   visible,
   label,
+  about,
+  onEnable,
   onClose,
   onSetKey,
   onAuthorize,
@@ -73,6 +80,10 @@ export function ProviderActionsSheet({
 
   return (
     <BaseSheet visible={visible} eyebrow="PROVIDER" title={label} onClose={onClose} closeLabel="Dismiss">
+      <SheetAbout lines={about}>
+      {onEnable ? (
+        <ListRow title="Enable" icon={{ ios: 'play.circle', android: 'play_circle', web: 'play_circle' }} chevron={false} onPress={run(onEnable)} />
+      ) : null}
       <ListRow title="Rename" icon={{ ios: 'pencil', android: 'edit', web: 'edit' }} chevron={false} onPress={openRename} />
       <ListRow title="Set key" icon={{ ios: 'key', android: 'key', web: 'key' }} chevron={false} onPress={run(onSetKey)} />
       <ListRow title="Authorize" icon={{ ios: 'person.badge.key', android: 'lock_open', web: 'lock_open' }} chevron={false} onPress={run(onAuthorize)} />
@@ -82,6 +93,7 @@ export function ProviderActionsSheet({
       <ListRow title="Disconnect" icon={{ ios: 'link.badge.plus', android: 'link_off', web: 'link_off' }} chevron={false} onPress={() => setDisconnectVisible(true)} />
       <ListRow title="Disable" icon={{ ios: 'pause.circle', android: 'pause_circle', web: 'pause_circle' }} chevron={false} onPress={run(onDisable)} />
       <ListRow title="Remove provider" icon={{ ios: 'trash', android: 'delete', web: 'delete' }} chevron={false} onPress={confirmDelete} accessibilityHint="Opens a confirmation, then removes this provider and its stored credential from the Gate." />
+      </SheetAbout>
 
       <ConfirmSheet
         visible={disconnectVisible}

@@ -2,8 +2,8 @@
 // A failed provider/CLI-environment registration used to draw the identical
 // message twice on one screen: the section's ErrorCard (cause/affected/next +
 // Retry) and a bare default-color caption inside the open form, both fed the
-// same `error` string. The ErrorCard is the keeper; the forms must stop
-// rendering the section-owned error. Field-level notes (bindingsProblem,
+// same `error` string. The form is a sheet now, so a refused add is kept apart
+// from the page's read errors and said once, in the sheet. Field-level notes (bindingsProblem,
 // empty-profile/adapters copy) are form-owned and stay.
 
 declare const __dirname: string;
@@ -28,7 +28,7 @@ const providersSection = () =>
 const environmentsSection = () =>
   readSource('src', 'components', 'gateway', 'environments-section.tsx');
 
-describe('a refused registration renders once — in the section ErrorCard, not again in the form', () => {
+describe('a refused registration renders once — above the sheet’s button, not again on the page', () => {
   test('provider form no longer declares or renders the section-owned error prop', () => {
     const src = providerForm();
     expect(src).not.toContain('error?: string | null;');
@@ -50,10 +50,10 @@ describe('a refused registration renders once — in the section ErrorCard, not 
     expect(environmentsSection()).not.toContain('error={error}');
   });
 
-  test('the section ErrorCard is still the single renderer of the refusal', () => {
+  test('a refused add is said in the sheet, and only there', () => {
     const providers = providersSection();
-    expect(providers).toContain('<ErrorCard');
-    expect(providers).toContain('cause={error}');
+    expect(providers).toContain('failure={addFailure}');
+    expect(providers).toContain('setAddFailure(caught instanceof Error ? caught.message : String(caught));');
     expect(providers).toContain('affected="Providers on this Gate"');
     const environments = environmentsSection();
     expect(environments).toContain('<ErrorCard');

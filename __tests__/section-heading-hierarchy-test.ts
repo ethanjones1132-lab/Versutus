@@ -124,9 +124,9 @@ describe('Gate setup child card headings sit at headline under the one screen ti
     expect(countTitles(src)).toBe(0);
   });
 
-  test('Add a provider is a headline, not a second title on Gate setup', () => {
+  test('Add a provider is the sheet title, with no heading of its own inside', () => {
     const src = providerForm();
-    expect(src).toContain('<Text variant="headline">Add a provider</Text>');
+    expect(src).toContain('title="Add a provider"');
     expect(countTitles(src)).toBe(0);
   });
 

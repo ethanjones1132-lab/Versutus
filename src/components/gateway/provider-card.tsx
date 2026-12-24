@@ -1,15 +1,10 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 
-
+import { HealthDot } from '@/components/gateway/health-dot';
 import { ProviderActionsSheet } from '@/components/gateway/provider-actions-sheet';
-import { Badge, Button, Card, Icon, PressableScale, Text } from '@/components/ui';
-import { Spacing } from '@/constants/tokens';
-import { CHIP_HIT_SLOP } from '@/lib/motion/chip-hit-slop';
-import { providerPrimaryAction } from '@/lib/gateway/entity-actions';
+import { RowGroupRow } from '@/components/ui';
 import type { ProviderSnapshot } from '@/lib/gateway/provider-types';
 import { providerUiState } from '@/lib/gateway/provider-state';
-import { haptics } from '@/lib/haptics';
 
 export type ProviderCardProps = {
   snapshot: ProviderSnapshot;
@@ -24,77 +19,40 @@ export type ProviderCardProps = {
   onRename: (nextLabel: string) => Promise<void> | void;
 };
 
+/** The states that are the provider being broken now, not merely unfinished. */
+const BROKEN = ['Unavailable', 'Local service offline', 'Access denied', 'Needs sign-in'];
+
+/** One provider as a row; what can be done with it is in the sheet the row opens. */
 export function ProviderCard(props: ProviderCardProps) {
   const { snapshot } = props;
   const [actionsVisible, setActionsVisible] = useState(false);
-  // Default collapsed keeps the card compact; the full readiness reason is one tap away.
-  const [readyExpanded, setReadyExpanded] = useState(false);
-  const label = providerUiState(snapshot);
-  const primary = providerPrimaryAction(snapshot);
-  const ready = label === 'Ready';
-
-  const handlers: Record<string, () => void> = {
-    'set-key': props.onSetKey,
-    authorize: props.onAuthorize,
-    check: props.onCheck,
-    refresh: props.onRefresh,
-    enable: props.onEnable,
-  };
+  const state = providerUiState(snapshot);
+  const words =
+    state === 'Not configured' ? (snapshot.mode === 'oauth' ? 'Needs sign-in' : 'Needs a key') : state;
 
   const modelCount = snapshot.catalog.models.length;
+  const models = `${modelCount} model${modelCount === 1 ? '' : 's'}`;
   const catalogNote =
     snapshot.catalog.state === 'unavailable'
       ? 'no catalog yet'
-      : `${modelCount} model${modelCount === 1 ? '' : 's'} · ${snapshot.catalog.source === 'live' ? 'live' : 'last known good'}`;
+      : `${models} · ${snapshot.catalog.source === 'live' ? 'live' : 'last known good'}`;
 
   return (
-    <Card padding={Spacing.three} style={styles.card}>
-      <View style={styles.header}>
-        <View style={styles.titles}>
-          <Text variant="title" numberOfLines={1}>{snapshot.label}</Text>
-          <Text variant="caption" color="tertiary" numberOfLines={1}>
-            {snapshot.providerType} · {catalogNote}
-          </Text>
-        </View>
-        <Badge label={label} tone={ready ? 'success' : label === 'Not configured' ? 'accent' : 'neutral'} />
-      </View>
-
-      {snapshot.readiness.message ? (
-        <PressableScale
-          onPress={() => setReadyExpanded((prev) => !prev)}
-          hitSlop={CHIP_HIT_SLOP}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: readyExpanded }}
-          accessibilityLabel={readyExpanded ? 'Collapse provider readiness detail' : 'Expand provider readiness detail'}>
-          <Text variant="caption" color="tertiary" numberOfLines={readyExpanded ? undefined : 3}>
-            {snapshot.readiness.message}
-          </Text>
-        </PressableScale>
-      ) : null}
-
-      <View style={styles.actions}>
-        <Button
-          label={primary.label}
-          onPress={async () => {
-            await haptics.light();
-            handlers[primary.id]?.();
-          }}
-          style={styles.primary}
-        />
-        <PressableScale
-          onPress={() => setActionsVisible(true)}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: actionsVisible }}
-          accessibilityLabel={`More actions for ${snapshot.label}`}
-          style={styles.overflow}>
-          <Icon name={{ ios: 'ellipsis', android: 'more_vert', web: 'more_vert' }} size={18} color="textSecondary" />
-        </PressableScale>
-      </View>
-
+    <>
+      <RowGroupRow
+        title={snapshot.label}
+        subtitle={state === 'Ready' ? `${words} · ${models}` : words}
+        subtitleLines={2}
+        icon={{ ios: 'cube', android: 'deployed_code', web: 'deployed_code' }}
+        trailing={
+          state === 'Ready' ? <HealthDot ok /> : BROKEN.includes(state) ? <HealthDot ok={false} /> : null
+        }
+        onPress={() => setActionsVisible(true)}
+      />
       <ProviderActionsSheet
         visible={actionsVisible}
         label={snapshot.label}
+        about={[`${snapshot.providerType} · ${catalogNote}`, snapshot.readiness.message ?? '']}
         onClose={() => setActionsVisible(false)}
         onSetKey={props.onSetKey}
         onAuthorize={props.onAuthorize}
@@ -102,18 +60,10 @@ export function ProviderCard(props: ProviderCardProps) {
         onRefresh={props.onRefresh}
         onDisconnect={props.onDisconnect}
         onDisable={props.onDisable}
+        onEnable={snapshot.readiness.state === 'disabled' ? props.onEnable : undefined}
         onDelete={props.onDelete}
         onRename={props.onRename}
       />
-    </Card>
+    </>
   );
 }
-
-const styles = StyleSheet.create({
-  card: { gap: Spacing.two, marginBottom: Spacing.three },
-  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  titles: { flex: 1, minWidth: 0, gap: 2 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  primary: { flex: 1 },
-  overflow: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-});

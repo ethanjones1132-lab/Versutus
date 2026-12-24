@@ -1,0 +1,131 @@
+/** The pages behind Gateways: rows in groups, one main action, sheets with a fixed foot. */
+jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
+jest.mock(
+  '@/components/ui',
+  () =>
+    new Proxy(
+      {},
+      { get: (_target, key) => (typeof key === 'string' && key !== '__esModule' ? key : undefined) },
+    ),
+);
+jest.mock('@/constants/tokens', () => ({ Spacing: { half: 2, one: 4, two: 8, three: 12, four: 16 } }));
+jest.mock('@/hooks/use-tokens', () => ({ useTokens: () => ({}) }));
+jest.mock('@/components/gateway/provider-actions-sheet', () => ({ ProviderActionsSheet: 'ProviderActionsSheet' }));
+
+import { createElement, type ElementType } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { ProviderCard } from '@/components/gateway/provider-card';
+import { ProviderRegistrationForm } from '@/components/gateway/provider-registration-form';
+
+const mockGateway: Record<string, unknown> = {};
+let renderer: ReactTestRenderer | null = null;
+
+async function mount(element: ReturnType<typeof createElement>) {
+  await act(async () => {
+    renderer = create(element);
+  });
+}
+const all = (type: string) => renderer!.root.findAllByType(type as ElementType);
+const one = (type: string) => all(type)[0];
+
+afterEach(async () => {
+  const doomed = renderer;
+  renderer = null;
+  if (doomed) await act(async () => doomed.unmount());
+});
+
+const noop = () => {};
+const provider = (auth: string, readiness: string, message?: string) =>
+  ({
+    id: 'openai',
+    label: 'OpenAI',
+    providerType: 'openai',
+    mode: 'api_key',
+    auth: { state: auth },
+    readiness: { state: readiness, message },
+    catalog: { state: 'ready', source: 'live', models: [{ id: 'a', available: true }] },
+  }) as never;
+const card = (snapshot: never) =>
+  createElement(ProviderCard, {
+    snapshot,
+    onCheck: noop,
+    onRefresh: noop,
+    onDisconnect: noop,
+    onDisable: noop,
+    onDelete: noop,
+    onSetKey: noop,
+    onAuthorize: noop,
+    onEnable: noop,
+    onRename: noop,
+  });
+
+describe('Models', () => {
+  test('a provider is one row with its state in plain words, and opens the actions', async () => {
+    await mount(card(provider('missing', 'unavailable', 'Paste an API key.')));
+    const row = one('RowGroupRow');
+    expect(row.props.title).toBe('OpenAI');
+    expect(row.props.subtitle).toBe('Needs a key');
+    // Not health: no dot.
+    expect(row.props.trailing).toBeFalsy();
+    expect(all('Card')).toHaveLength(0);
+    expect(all('Badge')).toHaveLength(0);
+    expect(one('ProviderActionsSheet').props.visible).toBe(false);
+    await act(async () => row.props.onPress());
+    expect(one('ProviderActionsSheet').props.visible).toBe(true);
+    expect(one('ProviderActionsSheet').props.about).toContain('Paste an API key.');
+  });
+
+  test('live health draws a dot, and only a disabled provider offers Enable', async () => {
+    await mount(card(provider('ready', 'ready')));
+    expect(one('RowGroupRow').props.subtitle).toBe('Ready · 1 model');
+    expect(one('RowGroupRow').props.trailing).toBeTruthy();
+    expect(one('ProviderActionsSheet').props.onEnable).toBeUndefined();
+    await act(async () => renderer!.update(card(provider('ready', 'disabled'))));
+    expect(one('ProviderActionsSheet').props.onEnable).toBe(noop);
+  });
+
+  test('Add provider is a sheet with one button in a fixed foot, and the refusal above it', async () => {
+    const onCancel = jest.fn();
+    const profiles = ['a', 'b', 'c', 'd'].map((id) => ({ id, label: id.toUpperCase() }));
+    await mount(
+      createElement(ProviderRegistrationForm, {
+        profiles: profiles as never,
+        onSubmit: noop,
+        onCancel,
+        failure: 'That id is taken.',
+      }),
+    );
+    const sheet = one('BaseSheet');
+    expect(sheet.props.tone).toBeDefined();
+    let foot!: ReactTestRenderer;
+    await act(async () => {
+      foot = create(sheet.props.footer);
+    });
+    const buttons = foot.root.findAllByType('Button' as ElementType);
+    expect(buttons.map((node) => node.props.label)).toEqual(['Add provider']);
+    expect(JSON.stringify(foot.toJSON())).toContain('That id is taken.');
+    // More than three kinds: rows with a check, not chips.
+    expect(all('Chip')).toHaveLength(0);
+    expect(all('RowGroupRow')).toHaveLength(4);
+    await act(async () => foot.unmount());
+    // Nothing typed: closing just closes.
+    await act(async () => sheet.props.onClose());
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  test('a half-filled form asks before it is thrown away', async () => {
+    const onCancel = jest.fn();
+    await mount(
+      createElement(ProviderRegistrationForm, {
+        profiles: [{ id: 'a', label: 'A' }] as never,
+        onSubmit: noop,
+        onCancel,
+      }),
+    );
+    await act(async () => one('Chip').props.onPress());
+    await act(async () => one('BaseSheet').props.onClose());
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(one('ConfirmSheet').props.visible).toBe(true);
+  });
+});

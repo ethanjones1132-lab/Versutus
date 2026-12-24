@@ -11,7 +11,7 @@ jest.mock('@/context/gateway-provider', () => ({
   useGateway: () => mockGateway,
 }));
 // The section's own children are stand-ins whose props ARE its output: the
-// ErrorCard's cause is what the operator reads, the Button's label is what
+// ErrorCard's cause is what the operator reads, the row's title is what
 // they tap.
 jest.mock(
   '@/components/ui',
@@ -38,7 +38,6 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { ProvidersSection } from '@/components/gateway/providers-section';
 
 const ERROR_CARD = 'ErrorCard' as ElementType;
-const BUTTON = 'Button' as ElementType;
 const EMPTY_STATE = 'EmptyState' as ElementType;
 
 const OPENAI_PROFILE = {
@@ -78,8 +77,10 @@ function find(type: ElementType): ReactTestInstance {
   return found[0];
 }
 
-function findButton(label: string): ReactTestInstance | undefined {
-  return findAll(BUTTON).find((node) => (node.props as { label?: string }).label === label);
+
+/** The page's main action: the last row of its group. */
+function findAddRow(): ReactTestInstance | undefined {
+  return findAll('RowGroupRow' as ElementType).find((node) => (node.props as { title?: string }).title === 'Add a provider');
 }
 
 function callsTo(method: string): number {
@@ -144,7 +145,7 @@ describe('providers section when the profile list fails', () => {
     });
     await mount();
 
-    expect(findButton('Add provider')).toBeDefined();
+    expect(findAddRow()).toBeDefined();
   });
 
   test('Retry re-reads the profiles and clears the error once the Gate answers', async () => {
@@ -168,7 +169,7 @@ describe('providers section when the profile list fails', () => {
 
     expect(callsTo('providers.profiles.list')).toBeGreaterThan(readsBeforeRetry);
     expect(findAll(ERROR_CARD)).toHaveLength(0);
-    expect(findButton('Add provider')).toBeDefined();
+    expect(findAddRow()).toBeDefined();
   });
 
   test('a resolved empty list keeps the no-providers state and hides Add provider', async () => {
@@ -182,7 +183,7 @@ describe('providers section when the profile list fails', () => {
     const empty = find(EMPTY_STATE).props as { title: string; actionLabel?: string };
     expect(empty.title).toBe('No providers yet');
     expect(empty.actionLabel).toBeUndefined();
-    expect(findButton('Add provider')).toBeUndefined();
+    expect(findAddRow()).toBeUndefined();
   });
 
   test('a Gate that predates the profile read is not treated as a failure', async () => {
@@ -196,7 +197,7 @@ describe('providers section when the profile list fails', () => {
 
     // It still lists, and it still cannot register — but nothing broke.
     expect(findAll(ERROR_CARD)).toHaveLength(0);
-    expect(findButton('Add provider')).toBeUndefined();
+    expect(findAddRow()).toBeUndefined();
   });
 
   test('a disconnected section offers no registration and reads nothing', async () => {
@@ -211,7 +212,7 @@ describe('providers section when the profile list fails', () => {
 
     const card = find(ERROR_CARD).props as { cause: string };
     expect(card.cause).toBe('Connect to a Gate to manage providers.');
-    expect(findButton('Add provider')).toBeUndefined();
+    expect(findAddRow()).toBeUndefined();
     expect(callsTo('providers.list')).toBe(0);
     expect(callsTo('providers.profiles.list')).toBe(0);
   });

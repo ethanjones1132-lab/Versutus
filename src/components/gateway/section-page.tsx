@@ -227,7 +227,7 @@ function SectionBody({ section }: { section: Section }) {
     case 'models':
       return (
         <View style={styles.panel}>
-          <Intro>Model providers the Gate owns — it holds the key and the catalog.</Intro>
+          <Intro>The Gate holds each provider’s key and model list.</Intro>
           <ProvidersSection />
         </View>
       );

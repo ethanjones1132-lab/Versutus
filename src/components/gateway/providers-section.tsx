@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { OauthProgressSheet } from '@/components/gateway/oauth-progress-sheet';
 import { ProviderCard } from '@/components/gateway/provider-card';
 import { ProviderKeySheet } from '@/components/gateway/provider-key-sheet';
 import { ProviderRegistrationForm } from '@/components/gateway/provider-registration-form';
-import { Button, EmptyState, ErrorCard, Skeleton, Text } from '@/components/ui';
+import { SectionHead } from '@/components/tools/section-head';
+import { EmptyState, ErrorCard, RowGroup, RowGroupRow, Skeleton, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { createProviderClient, type CreateProviderInput } from '@/lib/gateway/provider-client';
@@ -59,6 +60,10 @@ export function ProvidersSection() {
   /** Bumped by Retry to restart the poll with a fresh failure count. */
   const [oauthPollGeneration, setOauthPollGeneration] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  /** Why the Gate refused the provider being added: said in its sheet. */
+  const [addFailure, setAddFailure] = useState<string | null>(null);
+  // Two taps in one frame come off the same render.
+  const adding = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -177,8 +182,11 @@ export function ProvidersSection() {
   }
 
   async function register(input: CreateProviderInput) {
+    if (adding.current) return;
+    adding.current = true;
     setBusy(true);
     setError(null);
+    setAddFailure(null);
     try {
       await client.create(input);
       setRegistering(false);
@@ -186,8 +194,9 @@ export function ProvidersSection() {
       // A provider without a key is inert, so go straight to the prompt.
       setEditingId(input.id);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setAddFailure(caught instanceof Error ? caught.message : String(caught));
     } finally {
+      adding.current = false;
       setBusy(false);
     }
   }
@@ -303,18 +312,7 @@ export function ProvidersSection() {
       ) : null}
       {notice ? <Text variant="caption">{notice}</Text> : null}
 
-      {canRegister && !registering ? (
-        <Button label="Add provider" onPress={() => setRegistering(true)} />
-      ) : null}
-
-      {registering ? (
-        <ProviderRegistrationForm
-          profiles={profiles}
-          busy={busy}
-          onSubmit={(input) => void register(input)}
-          onCancel={() => { setRegistering(false); setError(null); }}
-        />
-      ) : null}
+      <SectionHead title="Providers" />
 
       {!loaded && status === 'connected' ? (
         <>
@@ -328,12 +326,12 @@ export function ProvidersSection() {
           icon={{ ios: 'square.stack.3d.up', android: 'layers', web: 'layers' }}
           title="No providers yet"
           description="Register a provider to give this Gate a model catalog."
-          actionLabel={canRegister ? 'Add provider' : undefined}
-          onAction={canRegister ? () => setRegistering(true) : undefined}
         />
       ) : null}
 
-      {providers.map((snapshot) => (
+      {providers.length > 0 || canRegister ? (
+        <RowGroup>
+          {providers.map((snapshot) => (
         <ProviderCard
           key={snapshot.id}
           snapshot={snapshot}
@@ -369,7 +367,29 @@ export function ProvidersSection() {
           onEnable={() => void runCardAction(snapshot.id, 'enable')}
           onRename={(nextLabel) => handleRename(snapshot.id, nextLabel)}
         />
-      ))}
+          ))}
+          {canRegister ? (
+            <RowGroupRow
+              title="Add a provider"
+              icon={{ ios: 'plus', android: 'add', web: 'add' }}
+              onPress={() => {
+                setAddFailure(null);
+                setRegistering(true);
+              }}
+            />
+          ) : null}
+        </RowGroup>
+      ) : null}
+
+      {registering ? (
+        <ProviderRegistrationForm
+          profiles={profiles}
+          busy={busy}
+          failure={addFailure}
+          onSubmit={(input) => void register(input)}
+          onCancel={() => { setRegistering(false); setError(null); }}
+        />
+      ) : null}
 
       <ProviderKeySheet
         visible={editingId !== null}
