@@ -8,6 +8,7 @@ import { useGateway } from '@/context/gateway-provider';
 import { useAppForeground } from '@/hooks/use-app-foreground';
 import { installStreamingFetch, resetStreamingFetchForTests } from '@/lib/net/streaming-fetch';
 import * as client from '@/lib/terminal/client';
+import { haptics } from '@/lib/haptics';
 import { createShellSession, type ShellLink } from '@/lib/terminal/shell-session';
 
 jest.mock('@/context/gateway-provider', () => ({ useGateway: jest.fn() }));
@@ -473,6 +474,60 @@ describe('the shell above the screens', () => {
 
     expect(opened[0].session!.close).not.toHaveBeenCalled();
     expect(opened).toHaveLength(1);
+  });
+
+  test('lost keys stay said across a rejoin, and are said when the send fails after the stream went', async () => {
+    const { store, api, opened, link } = setup();
+    await store.open(SIZE);
+    const late = deferred<undefined>();
+    api.send.mockReturnValueOnce(late.promise);
+    const sent = store.send('git sta');
+    opened[0].handlers.onError('gone');
+    expect(store.getState().phase).toBe('waiting');
+    late.reject(new Error('Network request failed'));
+    await expect(sent).resolves.toBe(false);
+    expect(store.getState().keysLost).toBe(true);
+
+    link.set({ connected: false });
+    link.set({ connected: true });
+    await flush();
+    expect(opened).toHaveLength(2);
+    expect(store.getState()).toMatchObject({ phase: 'live', keysLost: true });
+  });
+
+  test('a new shell has no lost keys, and a send from the old one says nothing', async () => {
+    const { store, api, opened } = setup();
+    await store.open(SIZE);
+    api.send.mockRejectedValueOnce(new Error('Terminal input failed (500)'));
+    await store.send('a');
+    const late = deferred<undefined>();
+    api.send.mockReturnValueOnce(late.promise);
+    const sent = store.send('b');
+    opened[0].handlers.onExit!(0);
+    await store.open(SIZE);
+    expect(store.getState().keysLost).toBe(false);
+    late.reject(new Error('Network request failed'));
+    await sent;
+    expect(store.getState().keysLost).toBe(false);
+  });
+
+  test('while keys are lost a line end is not sent, everything else is', async () => {
+    const warning = jest.spyOn(haptics, 'warning').mockImplementation(async () => {});
+    const { store, api } = setup();
+    await store.open(SIZE);
+    api.send.mockRejectedValueOnce(new Error('Terminal input not sent: too much typed text is waiting for the PC'));
+    await store.send('x'.repeat(40000));
+    expect(store.getState().keysLost).toBe(true);
+    api.send.mockClear();
+    for (const held of ['\r', '\n', 'rm -r x\n', 'a\rb']) await expect(store.send(held)).resolves.toBe(false);
+    expect(api.send).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledTimes(4);
+    const free = ['a', '\x7f', '\x03', '\x1b[A'];
+    for (const key of free) await expect(store.send(key)).resolves.toBe(true);
+    expect(api.send.mock.calls.map((call) => call[2])).toEqual(free);
+    store.dismiss();
+    await expect(store.send('\r')).resolves.toBe(true);
+    warning.mockRestore();
   });
 
   test('an exit is printed and the next open is a new shell', async () => {

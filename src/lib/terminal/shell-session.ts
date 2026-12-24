@@ -7,6 +7,7 @@ import {
   sendTerminalInput,
   type TerminalSession,
 } from '@/lib/terminal/client';
+import { haptics } from '@/lib/haptics';
 import { appendTerminalChunk, type TerminalLine } from '@/lib/terminal/output';
 import { applyFrame, emptyScreen, type ScreenModel, type ScreenRun } from '@/lib/terminal/screen';
 
@@ -100,6 +101,8 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
   let turn = 0;
   let endedThrough = 0;
   let ending = false;
+  /** Which shell this is; a late failure speaks only for its own. */
+  let shellNo = 0;
   let lostWhileEnding: string | undefined;
   let left = false;
   let size: Size = { cols: 80, rows: 24 };
@@ -135,7 +138,10 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
     set({ phase: 'none' });
   };
 
-  const fresh = (next: Size) => ({ screen: emptyScreen(next.cols, next.rows), lines: [], mode: 'line' as const });
+  const fresh = (next: Size) => {
+    shellNo += 1;
+    return { screen: emptyScreen(next.cols, next.rows), lines: [], mode: 'line' as const, keysLost: false };
+  };
 
   /** Ask the Gate, once per store, for a shell left from before. */
   const look = (): Promise<void> => {
@@ -232,7 +238,7 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
     // A shell is never joined from the background.
     if (!foreground) return;
     detach();
-    set({ phase: 'opening', error: undefined, endedNote: undefined, keysLost: false });
+    set({ phase: 'opening', error: undefined, endedNote: undefined });
     if (waitable && !sid && !looked) {
       await look();
       if (mine !== turn) return;
@@ -262,11 +268,22 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
     const stream = session;
     const { connected, url, token } = link.get();
     if (left || ending || !connected || !stream || !data) return false;
+    // After a gap the line on the PC may not be what was typed, so nothing runs
+    // it until the person has read that.
+    if (state.keysLost && /[\r\n]/.test(data)) {
+      void haptics.warning();
+      return false;
+    }
+    const mine = shellNo;
     try {
       await client.send(url, stream.sid, data, token);
       return true;
     } catch (error) {
-      if (session !== stream) return false;
+      if (left || mine !== shellNo) return false;
+      if (session !== stream) {
+        set({ keysLost: true });
+        return false;
+      }
       const message = messageOf(error);
       if (message.includes('404')) {
         detach();
@@ -321,7 +338,7 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
     session = null;
     sid = null;
     comeBack = false;
-    set({ ...fresh(size), phase: 'none', error: undefined, endedNote: undefined, keysLost: false });
+    set({ ...fresh(size), phase: 'none', error: undefined, endedNote: undefined });
   };
 
   // One try each time the Gate comes back within reach, never a loop.
