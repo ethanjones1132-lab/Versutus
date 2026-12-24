@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Button, Card, Chip, Text, TextField } from '@/components/ui';
+import { FormSheet } from '@/components/gateway/form-sheet';
+import { KindChoice } from '@/components/gateway/kind-choice';
+import { Button, Text, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { parseExecutableArgs, type CreateEnvironmentInput } from '@/lib/gateway/environment-client';
 import type { EnvironmentAdapter } from '@/lib/gateway/environment-types';
@@ -26,12 +28,15 @@ export function EnvironmentRegistrationForm({
   onCancel,
   busy,
   initial,
+  failure,
 }: {
   adapters: EnvironmentAdapter[];
   providers: ProviderSnapshot[];
   onSubmit: (input: CreateEnvironmentInput) => void;
   onCancel: () => void;
   busy?: boolean;
+  /** Why the Gate refused the last try. */
+  failure?: string | null;
   /** Present → edit mode; prefilled from the environment being edited. */
   initial?: CreateEnvironmentInput;
 }) {
@@ -117,6 +122,13 @@ export function EnvironmentRegistrationForm({
     !bindingsProblem &&
     !busy;
 
+  // Against what the sheet opened with: closing a changed form asks first.
+  const fields = JSON.stringify([
+    adapter?.adapterId, id, label, executablePath, executableArgsText, workspaceRoot, providerRefs,
+    maxRunSecondsText, bindingRows,
+  ]);
+  const [opened] = useState(fields);
+
   function buildBindings(): Record<string, string> | undefined {
     if (!bindingsKnown) return undefined;
     const bindings: Record<string, string> = {};
@@ -129,8 +141,33 @@ export function EnvironmentRegistrationForm({
   }
 
   return (
-    <Card padding={Spacing.three} style={styles.card}>
-      <Text variant="headline">{editing ? 'Edit CLI environment' : 'Add a CLI environment'}</Text>
+    <FormSheet
+      title={editing ? 'Edit agent' : 'New agent'}
+      dirty={fields !== opened}
+      action={busy ? (editing ? 'Saving…' : 'Registering…') : editing ? 'Save changes' : 'Create agent'}
+      disabled={!canSubmit}
+      busy={busy}
+      failure={failure}
+      onSubmit={() => {
+        if (!adapter || !canSubmit) return;
+        const credentialBindings = buildBindings();
+        onSubmit({
+          id,
+          label,
+          adapter,
+          executablePath,
+          ...(adapter.adapterId === 'acp'
+            ? { executableArgs: parseExecutableArgs(executableArgsText) }
+            : {}),
+          workspaceRoot,
+          providerRefs,
+          ...(credentialBindings !== undefined ? { credentialBindings } : {}),
+          // Undefined when the field is empty: the record then carries no
+          // budget at all ("no limit"), and an edit's patch removes one.
+          ...(maxRunSeconds !== undefined ? { maxRunSeconds } : {}),
+        });
+      }}
+      onClose={onCancel}>
       {editing ? (
         <Text variant="caption">
           Id “{initial.id}” is fixed — rename by removing and re-adding the environment.
@@ -142,16 +179,14 @@ export function EnvironmentRegistrationForm({
       ) : (
         <>
           <Text variant="caption">Which CLI?</Text>
-          <View style={styles.row}>
-            {adapters.map((item) => (
-              <Chip
-                key={item.adapterId}
-                label={item.adapterId}
-                selected={item.adapterId === adapter?.adapterId}
-                onPress={() => chooseAdapter(item)}
-              />
-            ))}
-          </View>
+          <KindChoice
+            options={adapters.map((item) => ({ key: item.adapterId, label: item.adapterId }))}
+            selected={adapter ? [adapter.adapterId] : []}
+            onPress={(key) => {
+              const next = adapters.find((item) => item.adapterId === key);
+              if (next) chooseAdapter(next);
+            }}
+          />
         </>
       )}
 
@@ -217,22 +252,15 @@ export function EnvironmentRegistrationForm({
           {providers.length > 0 ? (
             <>
               <Text variant="caption">Providers this CLI may route through (optional)</Text>
-              <View style={styles.row}>
-                {providers.map((item) => (
-                  <Chip
-                    key={item.id}
-                    label={item.label}
-                    selected={providerRefs.includes(item.id)}
-                    onPress={() =>
-                      setProviderRefs((current) =>
-                        current.includes(item.id)
-                          ? current.filter((ref) => ref !== item.id)
-                          : [...current, item.id],
-                      )
-                    }
-                  />
-                ))}
-              </View>
+              <KindChoice
+                options={providers.map((item) => ({ key: item.id, label: item.label }))}
+                selected={providerRefs}
+                onPress={(key) =>
+                  setProviderRefs((current) =>
+                    current.includes(key) ? current.filter((ref) => ref !== key) : [...current, key],
+                  )
+                }
+              />
             </>
           ) : null}
 
@@ -262,18 +290,14 @@ export function EnvironmentRegistrationForm({
                     placeholder="provider/my-provider/api-key"
                   />
                   {providers.length > 0 ? (
-                    <View style={styles.row}>
-                      {providers.map((item) => (
-                        <Chip
-                          key={item.id}
-                          label={`${item.label}${item.auth.state === 'ready' ? ' ✓' : ''}`}
-                          selected={row.ref === `provider/${item.id}/api-key`}
-                          onPress={() =>
-                            updateBindingRow(row.key, { ref: `provider/${item.id}/api-key` })
-                          }
-                        />
-                      ))}
-                    </View>
+                    <KindChoice
+                      options={providers.map((item) => ({
+                        key: `provider/${item.id}/api-key`,
+                        label: `${item.label}${item.auth.state === 'ready' ? ' ✓' : ''}`,
+                      }))}
+                      selected={[row.ref]}
+                      onPress={(ref) => updateBindingRow(row.key, { ref })}
+                    />
                   ) : null}
                   <Button label="Remove binding" variant="secondary" onPress={() => removeBindingRow(row.key)} />
                 </View>
@@ -294,39 +318,11 @@ export function EnvironmentRegistrationForm({
         </>
       ) : null}
 
-      <View style={styles.actions}>
-        <Button
-          label={busy ? (editing ? 'Saving…' : 'Registering…') : editing ? 'Save changes' : 'Register'}
-          onPress={() => {
-            if (!adapter) return;
-            const credentialBindings = buildBindings();
-            onSubmit({
-              id,
-              label,
-              adapter,
-              executablePath,
-              ...(adapter.adapterId === 'acp'
-                ? { executableArgs: parseExecutableArgs(executableArgsText) }
-                : {}),
-              workspaceRoot,
-              providerRefs,
-              ...(credentialBindings !== undefined ? { credentialBindings } : {}),
-              // Undefined when the field is empty: the record then carries no
-              // budget at all ("no limit"), and an edit's patch removes one.
-              ...(maxRunSeconds !== undefined ? { maxRunSeconds } : {}),
-            });
-          }}
-          disabled={!canSubmit}
-        />
-        <Button label="Cancel" variant="secondary" onPress={onCancel} />
-      </View>
-    </Card>
+    </FormSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { gap: Spacing.two, marginBottom: Spacing.three },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   bindingsHeader: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -335,5 +331,4 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   bindingRow: { gap: Spacing.two },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.two },
 });

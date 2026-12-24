@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { EnvironmentCard } from '@/components/gateway/environment-card';
 import { EnvironmentRegistrationForm } from '@/components/gateway/environment-registration-form';
 import { EnvironmentRunLauncher } from '@/components/gateway/environment-run-launcher';
-import { Button, EmptyState, ErrorCard, Skeleton } from '@/components/ui';
+import { SectionHead } from '@/components/tools/section-head';
+import { EmptyState, ErrorCard, RowGroup, RowGroupRow, Skeleton } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { createEnvironmentClient, buildEnvironmentUpdatePatch, snapshotToEditInput, type CreateEnvironmentInput } from '@/lib/gateway/environment-client';
@@ -25,6 +26,10 @@ export function EnvironmentsSection() {
   const [runTarget, setRunTarget] = useState<EnvironmentSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  /** Why the Gate refused the agent being saved: said in its sheet. */
+  const [formFailure, setFormFailure] = useState<string | null>(null);
+  // Two taps in one frame come off the same render.
+  const saving = useRef(false);
 
   const load = useCallback(async () => {
     if (status !== 'connected') {
@@ -59,8 +64,11 @@ export function EnvironmentsSection() {
   }, [load]);
 
   async function register(input: CreateEnvironmentInput) {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError(null);
+    setFormFailure(null);
     try {
       await client.create(input);
       setRegistering(false);
@@ -69,8 +77,9 @@ export function EnvironmentsSection() {
       await client.check(input.id).catch(() => undefined);
       await load();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setFormFailure(caught instanceof Error ? caught.message : String(caught));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -82,17 +91,20 @@ export function EnvironmentsSection() {
    */
   async function saveEdit(input: CreateEnvironmentInput) {
     const target = editing;
-    if (!target) return;
+    if (!target || saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError(null);
+    setFormFailure(null);
     try {
       await client.update(target.id, buildEnvironmentUpdatePatch(input, target));
       setEditing(null);
       await client.check(target.id).catch(() => undefined);
       await load();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setFormFailure(caught instanceof Error ? caught.message : String(caught));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -122,6 +134,9 @@ export function EnvironmentsSection() {
     }
   }
 
+  // A closed sheet takes its refusal with it.
+  if (formFailure && !registering && !editing) setFormFailure(null);
+
   const canRegister = status === 'connected' && adapters.length > 0;
 
   return (
@@ -135,21 +150,7 @@ export function EnvironmentsSection() {
         />
       ) : null}
 
-      {canRegister && !registering && !editing ? (
-        <Button label="Add environment" onPress={() => setRegistering(true)} />
-      ) : null}
-
-      {registering || editing ? (
-        <EnvironmentRegistrationForm
-          key={editing ? `edit-${editing.id}` : 'register'}
-          adapters={adapters}
-          providers={providers}
-          initial={editing ? snapshotToEditInput(editing) : undefined}
-          busy={busy}
-          onSubmit={(input) => void (editing ? saveEdit(input) : register(input))}
-          onCancel={() => { setRegistering(false); setEditing(null); setError(null); }}
-        />
-      ) : null}
+      <SectionHead title="CLI agents" />
 
       {!loaded && status === 'connected' ? (
         <>
@@ -163,23 +164,48 @@ export function EnvironmentsSection() {
           icon={{ ios: 'terminal', android: 'terminal', web: 'terminal' }}
           title="No CLI environments yet"
           description="Attach a CLI such as OpenCode, Codex or Claude Code to this Gate."
-          actionLabel={canRegister ? 'Add environment' : undefined}
-          onAction={canRegister ? () => setRegistering(true) : undefined}
         />
       ) : null}
 
-      {environments.map((environment) => (
-        <EnvironmentCard
-          key={environment.id}
-          environment={environment}
-          onCheck={() => void runCardAction(environment.id, 'check')}
-          onStart={() => void runCardAction(environment.id, 'start')}
-          onStop={() => void runCardAction(environment.id, 'stop')}
-          onRun={() => setRunTarget(environment)}
-          onEdit={() => { setRegistering(false); setEditing(environment); }}
-          onRemove={() => void removeEnvironment(environment.id)}
+      {environments.length > 0 || canRegister ? (
+        <RowGroup>
+          {environments.map((environment) => (
+            <EnvironmentCard
+              key={environment.id}
+              environment={environment}
+              onCheck={() => void runCardAction(environment.id, 'check')}
+              onStart={() => void runCardAction(environment.id, 'start')}
+              onStop={() => void runCardAction(environment.id, 'stop')}
+              onRun={() => setRunTarget(environment)}
+              onEdit={() => { setRegistering(false); setEditing(environment); }}
+              onRemove={() => void removeEnvironment(environment.id)}
+            />
+          ))}
+          {canRegister ? (
+            <RowGroupRow
+              title="New agent"
+              icon={{ ios: 'plus', android: 'add', web: 'add' }}
+              onPress={() => {
+                setEditing(null);
+                setRegistering(true);
+              }}
+            />
+          ) : null}
+        </RowGroup>
+      ) : null}
+
+      {registering || editing ? (
+        <EnvironmentRegistrationForm
+          key={editing ? `edit-${editing.id}` : 'register'}
+          adapters={adapters}
+          providers={providers}
+          initial={editing ? snapshotToEditInput(editing) : undefined}
+          busy={busy}
+          failure={formFailure}
+          onSubmit={(input) => void (editing ? saveEdit(input) : register(input))}
+          onCancel={() => { setRegistering(false); setEditing(null); setError(null); }}
         />
-      ))}
+      ) : null}
 
       <EnvironmentRunLauncher
         environment={runTarget}

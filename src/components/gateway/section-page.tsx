@@ -234,7 +234,7 @@ function SectionBody({ section }: { section: Section }) {
     case 'agents':
       return (
         <View style={styles.panel}>
-          <Intro>CLI agents attached to this Gate. They never receive your provider keys.</Intro>
+          <Intro>CLI agents on this PC. They never receive your provider keys.</Intro>
           <EnvironmentsSection />
         </View>
       );

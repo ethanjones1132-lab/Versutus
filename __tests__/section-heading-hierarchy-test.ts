@@ -130,11 +130,9 @@ describe('Gate setup child card headings sit at headline under the one screen ti
     expect(countTitles(src)).toBe(0);
   });
 
-  test('Add/Edit CLI environment headings are headlines, not second titles on Gate setup', () => {
+  test('the agent form’s titles are the sheet’s, with no heading of its own inside', () => {
     const src = environmentForm();
-    expect(src).toContain(
-      '<Text variant="headline">{editing ? \'Edit CLI environment\' : \'Add a CLI environment\'}</Text>',
-    );
+    expect(src).toContain("title={editing ? 'Edit agent' : 'New agent'}");
     expect(countTitles(src)).toBe(0);
   });
 
@@ -149,8 +147,8 @@ describe('Gate setup child card headings sit at headline under the one screen ti
   test('the demoted headings keep their copy and form fields stay wired', () => {
     expect(setupIdentity()).toContain('Gateway identity');
     expect(providerForm()).toContain('Add a provider');
-    expect(environmentForm()).toContain('Edit CLI environment');
-    expect(environmentForm()).toContain('Add a CLI environment');
+    expect(environmentForm()).toContain('Edit agent');
+    expect(environmentForm()).toContain('New agent');
     expect(providerForm()).toContain('onSubmit({ id, label, profile, baseUrl })');
     expect(environmentForm()).toContain('bindingsProblem');
     expect(setupIdentity()).toContain('gatewayIdentityRows(activeManifest)');

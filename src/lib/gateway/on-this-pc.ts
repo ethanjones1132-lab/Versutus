@@ -33,8 +33,15 @@ export function modelsLine(providers: ProviderSnapshot[]): string {
   return `${ready} provider${ready === 1 ? '' : 's'} ready`;
 }
 
-export function agentsLine(environments: readonly { label: string; enabled?: boolean }[]): string {
-  const names = environments.filter((item) => item.enabled !== false).map((item) => item.label);
+/** The Gate's own name for an agent; a bare "Claude" is the product Claude Code. */
+export function agentName(agent: { label: string; adapterId?: string }): string {
+  return agent.label === 'Claude' && agent.adapterId?.startsWith('claude') ? 'Claude Code' : agent.label;
+}
+
+export function agentsLine(
+  environments: readonly { label: string; adapterId?: string; enabled?: boolean }[],
+): string {
+  const names = environments.filter((item) => item.enabled !== false).map(agentName);
   if (!names.length) return 'No agent yet';
   if (names.length === 1) return names[0];
   if (names.length === 2) return `${names[0]} and ${names[1]}`;

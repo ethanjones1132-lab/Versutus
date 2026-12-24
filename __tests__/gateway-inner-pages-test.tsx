@@ -10,11 +10,15 @@ jest.mock(
 );
 jest.mock('@/constants/tokens', () => ({ Spacing: { half: 2, one: 4, two: 8, three: 12, four: 16 } }));
 jest.mock('@/hooks/use-tokens', () => ({ useTokens: () => ({}) }));
+jest.mock('@/components/gateway/environment-actions-sheet', () => ({ EnvironmentActionsSheet: 'EnvironmentActionsSheet' }));
 jest.mock('@/components/gateway/provider-actions-sheet', () => ({ ProviderActionsSheet: 'ProviderActionsSheet' }));
 
 import { createElement, type ElementType } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { EnvironmentCard } from '@/components/gateway/environment-card';
+import { EnvironmentRegistrationForm } from '@/components/gateway/environment-registration-form';
+import { agentName, agentsLine } from '@/lib/gateway/on-this-pc';
 import { ProviderCard } from '@/components/gateway/provider-card';
 import { ProviderRegistrationForm } from '@/components/gateway/provider-registration-form';
 
@@ -127,5 +131,88 @@ describe('Models', () => {
     await act(async () => one('BaseSheet').props.onClose());
     expect(onCancel).not.toHaveBeenCalled();
     expect(one('ConfirmSheet').props.visible).toBe(true);
+  });
+});
+
+const environment = (state: string, label = 'Codex', adapterId = 'codex') =>
+  ({
+    id: 'codex-local',
+    label,
+    adapterId,
+    enabled: true,
+    providerRefs: [],
+    state,
+    executable: { path: 'codex' },
+    protocolPreference: ['exec'],
+    workspacePolicy: { defaultRoot: 'C:/work', defaultSandbox: 'read_only' },
+    lifecycle: { startup: 'on_demand', maxConcurrentRuns: 1 },
+  }) as never;
+
+describe('Agents', () => {
+  const row = async (state: string, label?: string, adapterId?: string) => {
+    await mount(
+      createElement(EnvironmentCard, {
+        environment: environment(state, label, adapterId),
+        onCheck: noop,
+        onStart: noop,
+        onStop: noop,
+        onRun: noop,
+        onEdit: noop,
+        onRemove: noop,
+      }),
+    );
+    return one('RowGroupRow');
+  };
+
+  test('an agent is one row with its state in plain words; the details are in its sheet', async () => {
+    const agent = await row('not_installed');
+    expect(agent.props.subtitle).toBe('Not installed on this PC');
+    expect(agent.props.trailing).toBeFalsy();
+    expect(all('Card')).toHaveLength(0);
+    expect(all('Button')).toHaveLength(0);
+    await act(async () => agent.props.onPress());
+    const sheet = one('EnvironmentActionsSheet');
+    expect(sheet.props.visible).toBe(true);
+    expect(sheet.props.about.join(' ')).toContain('read_only · C:/work');
+    expect(sheet.props.about.join(' ')).toContain('Interactive operations require desktop presence.');
+  });
+
+  test('a ready agent has a dot', async () => {
+    const agent = await row('ready');
+    expect(agent.props.subtitle).toBe('Ready');
+    expect(agent.props.trailing).toBeTruthy();
+  });
+
+  test('a bare "Claude" reads as Claude Code; any other name is left alone', async () => {
+    expect(agentName({ label: 'Claude', adapterId: 'claude-code' })).toBe('Claude Code');
+    expect(agentName({ label: 'Claude at work', adapterId: 'claude-code' })).toBe('Claude at work');
+    expect(agentName({ label: 'Claude', adapterId: 'acp' })).toBe('Claude');
+    expect(agentsLine([{ label: 'Claude', adapterId: 'claude-code' }])).toBe('Claude Code');
+    expect((await row('ready', 'Claude', 'claude-code')).props.title).toBe('Claude Code');
+  });
+
+  test('New agent is a sheet with one button, and many CLIs are rows with a check', async () => {
+    const adapters = ['claude-code', 'codex', 'hermes', 'opencode'].map((adapterId) => ({ adapterId }));
+    await mount(
+      createElement(EnvironmentRegistrationForm, {
+        adapters: adapters as never,
+        providers: [],
+        onSubmit: noop,
+        onCancel: noop,
+      }),
+    );
+    const sheet = one('BaseSheet');
+    expect(sheet.props.title).toBe('New agent');
+    let foot!: ReactTestRenderer;
+    await act(async () => {
+      foot = create(sheet.props.footer);
+    });
+    expect(foot.root.findAllByType('Button' as ElementType).map((node) => node.props.label)).toEqual([
+      'Create agent',
+    ]);
+    await act(async () => foot.unmount());
+    expect(all('Chip')).toHaveLength(0);
+    await act(async () => all('RowGroupRow')[1].props.onPress());
+    expect(all('RowGroupRow')[1].props.selected).toBe(true);
   });
 });

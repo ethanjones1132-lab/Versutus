@@ -17,6 +17,7 @@ import {
   MAX_RUN_EVENTS,
 } from '@/lib/gateway/environment-run-view';
 import { operationNeedsPromptInput, resolveLauncherOperations } from '@/lib/gateway/environment-operations';
+import { agentName } from '@/lib/gateway/on-this-pc';
 import { formatRunFailure } from '@/lib/gateway/run-failures';
 
 type Client = ReturnType<typeof createEnvironmentClient>;
@@ -401,7 +402,7 @@ export function EnvironmentRunLauncher({
 
   return (
     <BaseSheet visible={visible} onClose={dismiss}>
-      <Text variant="title">{environment ? `Run · ${environment.label}` : 'Run'}</Text>
+      <Text variant="title">{environment ? `Run · ${agentName(environment)}` : 'Run'}</Text>
       {environment ? (
         <Text variant="caption">
           {environment.workspacePolicy.defaultSandbox} · {environment.workspacePolicy.defaultRoot}
