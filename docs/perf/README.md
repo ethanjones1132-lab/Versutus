@@ -97,6 +97,14 @@ The miss is small and still open. The page scrolled is not the same page: the ne
 
 ## Tools Workbench (2026-12-23)
 
-The Workbench build `98a6250` was signed and installed on the A54 (`SM-A546U1`); its top page, Files and Spend card were viewed there, and the connected Gate is older so command buttons remain unavailable on that device. The review-fix build `b6f7867` was also signed and installed on the A54 with a matching package hash while Settings stayed in the foreground. The command output sheet, Council and workflow handoff were exercised in Chrome against an isolated Gate with simulated Bot turns, on the final code. The performance comparison below was not run: the A54's foreground app was left undisturbed.
+The bar: three alternating rounds against the build before the Workbench (b1e3251), on Tools, for idle, opening the drawer and scrolling. p95 may rise by at most 2 ms and the share of frames at 34 ms or longer may not rise.
 
-The bar is three alternating rounds against the pre-Workbench build. Measure idle, opening the drawer and scrolling Tools with twelve buttons, one running. Record p95 and the share of frames at 34 ms or longer for each scenario. The Workbench passes if p95 increases by at most 2 ms and the share of long frames does not increase. Use an isolated Gate for the running command. The opening and stone measurements above cover different workloads; until these runs are recorded, Workbench speed is not proven.
+A54 over USB, 32 °C, real Gate through the relay, two buttons, none running. `7043ae7` is the build after. Values are p95, then the share of frames at 34 ms or longer.
+
+| round | idle before | idle after | drawer before | drawer after | scroll before | scroll after |
+|---|---|---|---|---|---|---|
+| 1 | 14 ms, 0% | 14 ms, 0% | 20 ms, 1.3% | 31 ms, 3.8% | 14 ms, 0% | 19 ms, 0% |
+| 2 | 16 ms, 0% | not counted | 20 ms, 1.3% | 18 ms, 0.4% | 14 ms, 0% | 14 ms, 0% |
+| 3 | 18 ms, 0% | not counted | 21 ms, 1.1% | not counted | 14 ms, 0% | not counted |
+
+Not settled. Round 1 is over the bar for drawer and scroll, round 2 is inside it. In round 2 the idle run recorded a single frame, cause unknown. Round 3 after was cut short because the phone was picked up. Three clean rounds are still needed, and the page has not been timed with twelve buttons or with one running. The page scrolled is not the same page: the new one is longer, so it draws nearly twice as many frames in the same swipes.
