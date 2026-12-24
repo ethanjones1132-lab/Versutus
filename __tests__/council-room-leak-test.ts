@@ -480,4 +480,3 @@ describe('the round bound is about the screen, not the request', () => {
     ]);
   });
 });
-

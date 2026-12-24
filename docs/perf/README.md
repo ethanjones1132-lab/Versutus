@@ -82,3 +82,9 @@ Idle, 10 s a run, one release build, A54, order alternated each round, battery 3
 - The committed version was timed once more after tidying (`stone-final-2026-12-23-*`): 17 ms.
 - The opening's 12 ms run drew 256 frames where the others drew about 555, so it is not comparable. It was repeated twice.
 - No run here meets the general bar at the top of this file (p95 of 16 ms or less, 95% in budget) except the lamp alone.
+
+## Tools Workbench (2026-12-23)
+
+The Workbench build `98a6250` was signed and installed on the A54 (`SM-A546U1`); its top page, Files and Spend card were viewed there, and the connected Gate is older so command buttons remain unavailable on that device. The review-fix build `b6f7867` was signed and bundle-verified, but the A54 was disconnected from ADB at the end of the task so this build was not installed. The command output sheet, Council and workflow handoff were exercised in Chrome against an isolated Gate with simulated Bot turns, on the final code. The performance comparison below was not run: the A54's foreground app was left undisturbed.
+
+The bar is three alternating rounds against the pre-Workbench build. Measure idle, opening the drawer and scrolling Tools with twelve buttons, one running. Record p95 and the share of frames at 34 ms or longer for each scenario. The Workbench passes if p95 increases by at most 2 ms and the share of long frames does not increase. Use an isolated Gate for the running command. The opening and stone measurements above cover different workloads; until these runs are recorded, Workbench speed is not proven.

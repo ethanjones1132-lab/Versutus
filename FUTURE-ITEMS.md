@@ -34,6 +34,15 @@ House rules that apply to every item:
 
 ---
 
+## Tools: round two (2026-12-23)
+
+Each item needs a short design before implementation. Keep unavailable actions off the Workbench.
+
+- **Made today:** list files and pictures produced by Bots, with preview and sharing. Requires the Gate to record which run wrote each file.
+- **Screen:** take one picture of the PC screen on request, with its own permission and no retained copy.
+- **PC health:** show CPU, GPU and memory use and the processes responsible.
+- **Send to PC:** send a phone file or photo to a folder the user selected in My folders.
+
 ## Shipped since 2026-09-09 — removed from this document
 
 | item | shipped as |
