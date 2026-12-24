@@ -127,9 +127,9 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
   const [prompt, write] = useState(initial?.kind === 'bot' ? initial.prompt : '');
   const [botId, bot] = useState(initial?.kind === 'bot' ? initial.botId : '');
   const [workflowId, workflow] = useState(initial?.kind === 'workflow' ? initial.workflowId : '');
-  const [symbol, icon] = useState(
-    old?.symbol ?? (kind === 'bot' ? 'spark' : kind === 'workflow' ? 'branch' : 'terminal'),
-  );
+  // The symbol follows the kind until one is picked; a saved button's is picked.
+  const [pickedSymbol, icon] = useState(old?.symbol);
+  const symbol = pickedSymbol ?? (kind === 'bot' ? 'spark' : kind === 'workflow' ? 'branch' : 'terminal');
   const [override, ask] = useState<boolean | undefined>(
     old?.askFirst || (old?.kind === 'command' && shouldConfirm(old.command, undefined))
       ? old.askFirst

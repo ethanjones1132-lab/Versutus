@@ -4,7 +4,7 @@ import { Switch } from 'react-native';
 import { BigButton, ChoiceChip, Segments } from '@/components/tools/tool-controls';
 import { ButtonSheet } from '@/components/tools/button-sheet';
 import { Deck } from '@/components/tools/deck';
-import type { ToolButton } from '@/lib/tools/buttons';
+import { symbols, type ToolButton } from '@/lib/tools/buttons';
 
 const folder = { environmentId: 'project', root: 0, label: 'Project', path: 'C:/Project' };
 const mockTools = {
@@ -169,4 +169,20 @@ test('a Bot key and a workflow key carry the stone of the Bot that does the job'
     view = create(<Deck edit={jest.fn()} output={jest.fn()} workflow={jest.fn()} />);
   });
   expect(all('Key').map((key) => key.props.stone)).toEqual([{ id: 'b', name: 'Bee' }, undefined]);
+});
+
+test('the symbol follows the kind until one is picked, and a saved button keeps its own', async () => {
+  await act(async () => {
+    view = create(<ButtonSheet onClose={jest.fn()} />);
+  });
+  const selected = () => view.root.findAllByType(ChoiceChip).find((c) => symbols.includes(c.props.label as (typeof symbols)[number]) && c.props.selected)!.props.label;
+  const turn = (kind: string) => act(async () => view.root.findByType(Segments).props.onSelect(kind));
+  expect(selected()).toBe('terminal');
+  await turn('bot');
+  expect(selected()).toBe('spark');
+  await turn('workflow');
+  expect(selected()).toBe('branch');
+  await act(async () => view.root.findAllByType(ChoiceChip).find((c) => c.props.label === 'bolt')!.props.onPress());
+  await turn('command');
+  expect(selected()).toBe('bolt');
 });

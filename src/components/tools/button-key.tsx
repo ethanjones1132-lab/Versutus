@@ -84,6 +84,7 @@ const tones = { good: '#9bf0cb', bad: '#ffb0b0', wait: '#f0d48c', soft: '#e3e6ee
 export function ButtonKey({
   button: b,
   line,
+  drawn = line?.text,
   running,
   armed,
   editing,
@@ -95,6 +96,8 @@ export function ButtonKey({
 }: {
   button: ToolButton;
   line: ButtonLine | null;
+  /** The line as the key writes it, where that is shorter than what it says. */
+  drawn?: string;
   running?: boolean;
   armed?: boolean;
   editing?: boolean;
@@ -156,11 +159,8 @@ export function ButtonKey({
           {b.name || 'New button'}
         </Text>
         {line && (
-          // A command's own last line is cut to one; the app's words may wrap.
-          <Text
-            numberOfLines={large ? undefined : b.showLastLine ? 1 : 2}
-            style={[styles.sub, { color: tones[line.tone] }]}>
-            {line.text}
+          <Text numberOfLines={large ? undefined : 1} style={[styles.sub, { color: tones[line.tone] }]}>
+            {drawn}
           </Text>
         )}
         {running && !reduced && <RunningEdge />}

@@ -7,7 +7,7 @@ import { useGateway } from '@/context/gateway-provider';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useBotHome } from '@/lib/gateway/bot-home-store';
 import { workflowNeedsInput } from '@/lib/gateway/workflow-model';
-import { buttonLine, unsettled, type ToolButton } from '@/lib/tools/buttons';
+import { buttonLine, keyText, unsettled, type ToolButton } from '@/lib/tools/buttons';
 import { keyAction, columnsFor } from '@/lib/tools/key-actions';
 import type { Seed } from './button-sheet';
 import { ButtonKey } from './button-key';
@@ -142,6 +142,7 @@ export function Deck({
                       owner={bot?.displayName ?? flow?.name ?? 'PC'}
                       stone={stoneOf(b, flow)}
                       line={line}
+                      drawn={keyText(b, line, now)}
                       running={b.last?.state === 'running'}
                       armed={armedId === b.id}
                       editing={editing}

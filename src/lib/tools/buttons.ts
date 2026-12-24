@@ -93,6 +93,14 @@ export function buttonLine(
   }
   return { text: 'Not known', tone: 'soft' };
 }
+/** A key has room for one short line; the row under the keys and the label keep the whole of it. */
+export function keyText(b: ToolButton, line: ButtonLine | null, now: number) {
+  const finishedAt = b.last?.state === 'done' ? b.last.finishedAt : undefined;
+  if (!line || !finishedAt) return line?.text;
+  const ago = since(finishedAt, now);
+  if (line.text !== 'Done · ' + ago) return line.text;
+  return ago === 'just now' ? 'Done' : 'Done ' + ago.replace(' ago', '');
+}
 export const unsettled = (last?: ButtonResult) => !!last && !last.finishedAt && last.state !== 'failed';
 
 export function sameJob(a: ToolButton, b: ToolButton) {

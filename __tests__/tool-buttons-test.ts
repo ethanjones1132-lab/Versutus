@@ -1,4 +1,4 @@
-import { looksDestructive, stopsTheGate, buttonLine, buttonIssue, type ToolButton } from '@/lib/tools/buttons';
+import { looksDestructive, stopsTheGate, buttonLine, keyText, buttonIssue, type ToolButton } from '@/lib/tools/buttons';
 import { updateToolButtons, readToolButtons, clearToolButtonsForGateway } from '@/lib/tools/button-store';
 import { keyValueStorage as storage } from '@/lib/storage/key-value';
 jest.mock('@/lib/storage/key-value', () => {
@@ -74,4 +74,31 @@ test('serialized per Gate, preserves new kinds, refuses unreadable data', async 
   await storage.setItem('versutus:tool-buttons:c', '{bad');
   expect(await updateToolButtons('c', () => [button])).toBe(false);
   expect(await storage.getItem('versutus:tool-buttons:c')).toBe('{bad');
+});
+
+test('a key says Done in one short line and the rest keeps the full wording', () => {
+  const done = (finishedAt: number, extra = {}) =>
+    ({
+      id: 'k',
+      name: 'Count',
+      symbol: 'terminal',
+      kind: 'command',
+      command: 'ls',
+      location: { environmentId: 'e', root: 0, label: 'E' },
+      askFirst: false,
+      showLastLine: false,
+      last: { runId: 'r', startedAt: 0, finishedAt, state: 'done', line: 'All passed' },
+      ...extra,
+    }) as ToolButton;
+  const min = 60_000;
+  const now = 10_000 * min;
+  const both = (button: ToolButton) => {
+    const line = buttonLine(button, now, {});
+    return [keyText(button, line, now), line?.text];
+  };
+  expect(both(done(now - 20_000))).toEqual(['Done', 'Done · just now']);
+  expect(both(done(now - 5 * min))).toEqual(['Done 5m', 'Done · 5m ago']);
+  expect(both(done(now - 3 * 60 * min))).toEqual(['Done 3h', 'Done · 3h ago']);
+  expect(both(done(now - 2 * 1440 * min))).toEqual(['Done 2d', 'Done · 2d ago']);
+  expect(both(done(now, { showLastLine: true }))).toEqual(['All passed', 'All passed']);
 });
