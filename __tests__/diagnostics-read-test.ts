@@ -198,3 +198,7 @@ test('a row names the check and tones the status, never dumps JSON', () => {
   expect(healthCheckRowCopy({ name: 'disk', status: 'fail' }).tone).toBe('danger');
   expect(healthCheckRowCopy({ name: 'misc', status: 'unknown' }).tone).toBe('neutral');
 });
+
+test('a check the host calls fatal is a failure, not an unknown word', () => {
+  expect(healthCheckRowCopy({ name: 'google_chat', status: 'fatal' }).tone).toBe('danger');
+});

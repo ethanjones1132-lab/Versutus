@@ -47,3 +47,9 @@ export function environmentRunBudgetLine(environment: EnvironmentSnapshot): stri
     ? `Time limit per run: ${seconds}s — the Gate stops a task past this.`
     : 'No time limit per run — tasks run until finished.';
 }
+
+/** Why an agent isn't working, as its last check said it; '' when there is nothing to explain. */
+export function environmentTroubleLine({ state, probe }: EnvironmentSnapshot): string {
+  const broken = state === 'degraded' || state === 'incompatible' || state === 'not_installed';
+  return broken && probe?.message ? `The last check found: ${probe.message}` : '';
+}

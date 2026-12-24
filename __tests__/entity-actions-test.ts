@@ -1,4 +1,4 @@
-import { environmentPrimaryAction, environmentRunBudgetLine, providerPrimaryAction } from '@/lib/gateway/entity-actions';
+import { environmentPrimaryAction, environmentRunBudgetLine, environmentTroubleLine, providerPrimaryAction } from '@/lib/gateway/entity-actions';
 import type { ProviderSnapshot } from '@/lib/gateway/provider-types';
 import type { EnvironmentSnapshot } from '@/lib/gateway/environment-types';
 
@@ -84,5 +84,22 @@ describe('environmentRunBudgetLine', () => {
     expect(environmentRunBudgetLine(environment())).toBe(
       'No time limit per run — tasks run until finished.',
     );
+  });
+});
+
+describe('environmentTroubleLine', () => {
+  const agent = (state: string, message?: string) => ({ state, probe: { message } }) as EnvironmentSnapshot;
+
+  it('says what the last check found when the agent is not working', () => {
+    expect(environmentTroubleLine(agent('degraded', 'cli probe timed out'))).toBe(
+      'The last check found: cli probe timed out',
+    );
+    expect(environmentTroubleLine(agent('incompatible', 'unsupported CLI version 2.0.0'))).toContain('2.0.0');
+  });
+
+  it('says nothing for a working or stopped agent, or without a reason', () => {
+    expect(environmentTroubleLine(agent('ready', 'old news'))).toBe('');
+    expect(environmentTroubleLine(agent('stopped', 'old news'))).toBe('');
+    expect(environmentTroubleLine(agent('degraded'))).toBe('');
   });
 });

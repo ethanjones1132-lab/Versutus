@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { EnvironmentActionsSheet } from '@/components/gateway/environment-actions-sheet';
 import { HealthDot } from '@/components/gateway/health-dot';
 import { RowGroupRow } from '@/components/ui';
-import { environmentRunBudgetLine } from '@/lib/gateway/entity-actions';
+import { environmentRunBudgetLine, environmentTroubleLine } from '@/lib/gateway/entity-actions';
 import { agentName } from '@/lib/gateway/on-this-pc';
 import type { EnvironmentSnapshot } from '@/lib/gateway/environment-types';
 
@@ -56,6 +56,7 @@ export function EnvironmentCard({ environment, onCheck, onStart, onStop, onRun, 
         visible={actionsVisible}
         label={name}
         about={[
+          environmentTroubleLine(environment),
           `${environment.adapterId}${version} · ${protocol}`,
           `${environment.workspacePolicy.defaultSandbox} · ${environment.workspacePolicy.defaultRoot}`,
           environment.providerRefs.length > 0

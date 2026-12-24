@@ -68,7 +68,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  title: { fontSize: 26, lineHeight: 30 },
+  // Fills its line: measured to its own words, Android can drop the last one.
+  title: { flexGrow: 1, fontSize: 26, lineHeight: 30 },
   link: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
   end: { alignItems: 'flex-end' },
 });

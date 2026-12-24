@@ -193,6 +193,7 @@ const DANGER = new Set([
   'unhealthy',
   'disconnected',
   'critical',
+  'fatal',
 ]);
 
 export type HealthCheckTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
