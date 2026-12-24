@@ -31,6 +31,8 @@ const REVOKED_MEMORY_MS = 30 * 24 * 60 * 60 * 1000;
 // Each join shows a new six-digit code, so whoever holds the QR could keep
 // joining until one matches. Ten is room enough for a flaky connection.
 const MAX_JOINS = 10;
+// How long a confirmed phone has, at least, to spend the code from the link.
+const CONFIRMED_CODE_MS = 60_000;
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 60_000;
 
@@ -302,6 +304,9 @@ export function createRelayService({
       // Removed while that was being written.
       const removed = revoked.find((entry) => entry.roomId === room.roomId);
       if (removed) return answerRevoked(room, removed, remoteStatic);
+      // A reconnect over a half-open socket: the old streams must not answer
+      // into the new channel.
+      room.tunnel?.closeAll();
       room.tunnel = createTunnel({ port: getPort(), roomId: room.roomId, send: (message) => room.channel.sendMessage(message) });
       // Tell the phone it may send: without this it cannot tell a Gate that
       // accepted it from one that silently dropped an unknown key.
@@ -454,6 +459,10 @@ export function createRelayService({
       const window = pending;
       pending = null;
       clearTimer(window.timer);
+      // The phone spends its code only once it has heard 'paired'. Asked for
+      // before anything else can, so Show the code cannot replace it first.
+      const held = Promise.resolve(pairing?.holdRelayCode?.(window.pairingCode, CONFIRMED_CODE_MS))
+        .catch((error) => log(`relay: could not keep the pairing code: ${error?.message ?? error}`));
       const entry = {
         roomId: window.roomId,
         phoneKey: b64u(window.phone.remoteStatic),
@@ -463,8 +472,10 @@ export function createRelayService({
       };
       pairings = [...pairings.filter((existing) => existing.roomId !== entry.roomId), entry];
       await savePairings();
+      await held;
       const room = rooms.get(entry.roomId);
       if (room?.channel?.established) {
+        room.tunnel?.closeAll();
         room.tunnel = createTunnel({ port: getPort(), roomId: entry.roomId, send: (message) => room.channel.sendMessage(message) });
         try { room.channel.sendMessage({ t: 'pair', state: 'paired', ...gate }); } catch { /* the phone left; it pairs on reconnect */ }
       }

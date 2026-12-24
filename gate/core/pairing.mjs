@@ -81,6 +81,9 @@ export class PairingStore {
       pairingCode: typeof parsed?.pairingCode === 'string' ? parsed.pairingCode : null,
       relayWindowUntilMs: typeof parsed?.relayWindowUntilMs === 'number' ? parsed.relayWindowUntilMs : 0,
       relayCode: typeof parsed?.relayCode === 'string' ? parsed.relayCode : null,
+      relayHeld: Array.isArray(parsed?.relayHeld)
+        ? parsed.relayHeld.filter((held) => Date.now() < held?.untilMs)
+        : [],
     };
   }
 
@@ -131,6 +134,12 @@ export class PairingStore {
         await this.#write(state);
         return true;
       }
+      const held = viaRelay ? state.relayHeld.findIndex((entry) => entry.code === supplied) : -1;
+      if (held !== -1) {
+        state.relayHeld.splice(held, 1);
+        await this.#write(state);
+        return true;
+      }
       if (
         Date.now() >= state.windowOpenUntilMs
         || !state.pairingCode
@@ -160,6 +169,22 @@ export class PairingStore {
       state.pairingCode = mintPairingCode();
       await this.#write(state);
       return state.pairingCode;
+    });
+  }
+
+  /**
+   * The operator confirmed the phone holding this relay code. It gets at least
+   * `ms` more to spend it, out of reach of the next window.
+   */
+  holdRelayCode(code, ms) {
+    return this.#serialize(async () => {
+      const state = await this.#readForMutation();
+      if (!code || state.relayCode !== normalizePairingCode(code)) return false;
+      state.relayHeld.push({ code: state.relayCode, untilMs: Math.max(state.relayWindowUntilMs, Date.now() + ms) });
+      state.relayWindowUntilMs = 0;
+      state.relayCode = null;
+      await this.#write(state);
+      return true;
     });
   }
 

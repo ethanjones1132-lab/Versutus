@@ -1165,3 +1165,58 @@ test('a phone whose code was already given in this window ends it and is not pai
   assert.equal(service.pairingStatus(), null);
   assert.equal(service.pairingOutcome(), 'expired');
 });
+
+test('a phone that reconnects over a half-open socket hears nothing from its old streams', async (t) => {
+  const open = [];
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: one\n\n');
+    open.push(res);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { service, relay } = await serviceFixture(t, { getPort: () => server.address().port });
+  const target = parseLink((await service.openPairing()).link);
+  const keyPair = generateKeyPair();
+  const first = await joined(service, relay, target, { keyPair });
+  assert.equal(await service.confirmPairing(shortAuthenticationCode(first.handshakeHash)), true);
+  await until(() => said(first, 'paired'), { what: 'paired' });
+  first.request('old', '/stream');
+  await until(() => first.messages.some((m) => m.t === 'chunk'), { what: 'the old stream' });
+
+  // The same phone dials again; the relay never said the first one left.
+  const second = fakePhone(relay, { ...target, keyPair });
+  await until(() => second.messages.some((m) => m.t === 'ready'), { what: 'ready' });
+  open[0].write('data: two\n\n');
+  await settle();
+  assert.deepEqual(second.messages.filter((m) => m.id === 'old'), []);
+  assert.equal(open[0].destroyed, true, 'the old request is still running');
+});
+
+test('a Confirm keeps its code good for another minute, through Show the code', async (t) => {
+  const store = new PairingStore(join(await mkdtemp(join(tmpdir(), 'gate-window-')), 'pairing.json'));
+  const { service, relay } = await serviceFixture(t, { pairing: store });
+  const target = parseLink((await service.openPairing()).link);
+  const phone = await joined(service, relay, target);
+  assert.equal(await service.confirmPairing(shortAuthenticationCode(phone.handshakeHash)), true);
+
+  const next = parseLink((await service.openPairing()).link);
+  assert.notEqual(next.code, target.code);
+  assert.equal(await store.verifyCode(target.code), false, 'still only through the relay');
+  assert.equal(await store.verifyCode(target.code, { viaRelay: true }), true);
+  assert.equal(await store.verifyCode(target.code, { viaRelay: true }), false, 'spent once');
+  assert.equal(await store.verifyCode(next.code, { viaRelay: true }), true);
+});
+
+test('a held code outlives its window by the time it was given, and no longer', async () => {
+  const store = new PairingStore(join(await mkdtemp(join(tmpdir(), 'gate-window-')), 'pairing.json'));
+  const kept = await store.openWindow(20, { relayOnly: true });
+  await store.holdRelayCode?.(kept, 60_000);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(await store.verifyCode(kept, { viaRelay: true }), true);
+
+  const lapsed = await store.openWindow(5, { relayOnly: true });
+  await store.holdRelayCode?.(lapsed, 20);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(await store.verifyCode(lapsed, { viaRelay: true }), false);
+});
