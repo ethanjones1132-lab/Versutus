@@ -13,7 +13,15 @@ const SIGNED_IN = {
   rate_limits: {
     five_hour: { used_percentage: 22, resets_at: 1798144911 },
     seven_day: { used_percentage: 38, resets_at: 1798322294 },
-    seven_day_sonnet: { utilization: 0.15, resets_at: 1798322294 },
+    seven_day_oauth_apps: { utilization: 90, resets_at: 1798322294 },
+    seven_day_opus: { utilization: 40, resets_at: 1798322294 },
+    seven_day_sonnet: { utilization: 15, resets_at: 1798322294 },
+    seven_day_extra: { utilization: 9, resets_at: 1798322294 },
+    model_scoped: [
+      { display_name: 'Haiku', utilization: 12, resets_at: '2026-12-31T18:00:00.000Z' },
+      { display_name: 'Fable', utilization: null, resets_at: '2026-12-31T18:00:00.000Z' },
+    ],
+    idle_week: { utilization: null, resets_at: '2026-12-31T18:00:00.000Z' },
   },
 };
 
@@ -101,8 +109,14 @@ test('Claude is asked with initialize then get_usage and no message', async () =
   assert.deepEqual(plan.limits.map((limit) => [limit.id, limit.name, limit.percent, limit.minutes]), [
     ['five_hour', '5 hours', 22, 300],
     ['seven_day', 'Week', 38, 10080],
-    ['seven_day_sonnet', 'Seven day sonnet', 15, undefined],
+    ['seven_day_opus', 'Week, Opus', 40, 10080],
+    ['seven_day_sonnet', 'Week, Sonnet', 15, 10080],
+    ['seven_day_extra', 'Seven day extra', 9, undefined],
+    ['model:haiku', 'Week, Haiku', 12, 10080],
   ]);
+  const names = plan.limits.map((limit) => limit.name);
+  assert.equal(names.includes('Week, OAuth apps') || names.some((name) => /oauth/i.test(name)), false);
+  assert.equal(names.includes('Week, Fable'), false);
   assert.equal(plan.limits[0].resetsAt, new Date(1798144911 * 1000).toISOString());
   assert.equal(plan.limits[0].startsAt, new Date((1798144911 - 300 * 60) * 1000).toISOString());
   assert.equal(plan.limits[0].out, false);
@@ -121,6 +135,19 @@ test('a shape with no documented percent is unavailable', async () => {
   assert.equal(plan.state, 'unavailable');
   assert.deepEqual(plan.limits, []);
   assert.equal(JSON.stringify(plan).includes('tokens'), false);
+});
+
+test('utilization is a percent from 0 to 100, not the header fraction', async () => {
+  const { plan } = await run({
+    subscription_type: 'pro',
+    rate_limits_available: true,
+    rate_limits: { five_hour: { utilization: 0.15, resets_at: '2026-12-24T18:00:00.000Z' } },
+  });
+  // get_usage utilization is "Percentage of the window used, 0-100".
+  // 0.15 stays 0.15. It is not the 0-1 response header, so it is not 15.
+  assert.equal(plan.state, 'ok');
+  assert.equal(plan.limits[0].percent, 0.15);
+  assert.equal(plan.limits[0].resetsAt, '2026-12-24T18:00:00.000Z');
 });
 
 test('used_percentage is 0 to 100 even when the number is small', async () => {

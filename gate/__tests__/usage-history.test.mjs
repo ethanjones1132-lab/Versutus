@@ -81,6 +81,32 @@ test('history keeps one reading an hour, drops anything older than 35 days, and 
   }
 });
 
+test('a one second refill wobble is not a new window, and an idle window may slide', () => {
+  const base = '2026-12-24T20:00:00.000Z';
+  const wobble = percentAddedByDay([
+    { at: localIso(15), percent: 40, resetsAt: base, minutes: 300 },
+    { at: localIso(16), percent: 45, resetsAt: new Date(Date.parse(base) + 1000).toISOString(), minutes: 300 },
+    { at: localIso(17), percent: 51, resetsAt: new Date(Date.parse(base) - 1000).toISOString(), minutes: 300 },
+  ]);
+  assert.equal(wobble.length, 1);
+  assert.equal(wobble[0].percent, 11);
+
+  let reset = Date.parse('2026-12-24T12:00:00.000Z');
+  const samples = [];
+  for (let hourOfDay = 8; hourOfDay <= 18; hourOfDay += 1) {
+    samples.push({
+      at: new Date(2026, 11, 24, hourOfDay, 0, 0).toISOString(),
+      percent: 40,
+      resetsAt: new Date(reset).toISOString(),
+      minutes: 300,
+    });
+    reset += 60 * 60 * 1000;
+  }
+  const slid = percentAddedByDay(samples);
+  assert.equal(slid.length, 1);
+  assert.equal(slid[0].percent, 0);
+});
+
 test('days follows the longest limit and is absent until a reading is stored', async () => {
   const root = await mkdtemp(join(tmpdir(), 'usage-history-days-'));
   let clock = new Date(2026, 11, 24, 18, 0, 0).getTime();

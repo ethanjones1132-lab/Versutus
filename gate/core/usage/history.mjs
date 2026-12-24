@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { readJsonFile, writeFileAtomic } from '../atomic-file.mjs';
+import { sameRefill } from './window.mjs';
 
 const HOUR_MS = 60 * 60 * 1000;
 const RETAIN_MS = 35 * 24 * HOUR_MS;
@@ -28,8 +29,10 @@ export function percentAddedByDay(samples) {
     const date = localDay(sample.at);
     let added = 0;
     if (previous) {
-      const reset = (sample.resetsAt && previous.resetsAt && sample.resetsAt !== previous.resetsAt)
-        || sample.percent < previous.percent;
+      const minutes = sample.minutes ?? previous.minutes;
+      const moved = sample.resetsAt && previous.resetsAt
+        && !sameRefill(sample.resetsAt, previous.resetsAt, minutes);
+      const reset = moved || sample.percent < previous.percent;
       added = reset ? sample.percent : Math.max(0, sample.percent - previous.percent);
     }
     byDay.set(date, (byDay.get(date) ?? 0) + added);
@@ -100,6 +103,7 @@ export function createUsageHistory({
             at,
             percent: limit.percent,
             ...(typeof limit.resetsAt === 'string' ? { resetsAt: limit.resetsAt } : {}),
+            ...(Number.isFinite(limit.minutes) ? { minutes: limit.minutes } : {}),
           });
           changed = true;
         } else if (kept.length !== list.length) {

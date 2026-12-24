@@ -225,6 +225,12 @@ export const CREATE_BOT_TIMEOUT_MS = 180_000;
 /** How long the connect-time auth proof waits before it stops asking. */
 const AUTH_PROBE_TIMEOUT_MS = 10_000;
 
+/** The phone's own id, so a bootstrap caller lands on the same row as its push token. */
+function deviceQuery(deviceId?: string | null): string {
+  if (!deviceId) return '';
+  return `?deviceId=${encodeURIComponent(deviceId)}`;
+}
+
 /**
  * A PortalClient for any gateway that serves the Open Gateway Manifest and
  * has no built-in adapter (spec: docs/superpowers/specs/2026-08-10-versutus-gate-design.md §7).
@@ -679,14 +685,14 @@ export class ManifestClient implements PortalClient {
   }
 
   /** The four bells. Anything else in the answer is dropped. */
-  async readUsageAlerts(): Promise<UsageAlerts> {
-    const raw = await this.rootTransport.request<unknown>('GET', '/v1/usage/alerts');
+  async readUsageAlerts(deviceId?: string | null): Promise<UsageAlerts> {
+    const raw = await this.rootTransport.request<unknown>('GET', `/v1/usage/alerts${deviceQuery(deviceId)}`);
     return parseUsageAlerts(raw);
   }
 
   /** Saves the four bells and keeps only those booleans from the answer. */
-  async saveUsageAlerts(alerts: UsageAlerts): Promise<UsageAlerts> {
-    const raw = await this.rootTransport.request<unknown>('PUT', '/v1/usage/alerts', {
+  async saveUsageAlerts(alerts: UsageAlerts, deviceId?: string | null): Promise<UsageAlerts> {
+    const raw = await this.rootTransport.request<unknown>('PUT', `/v1/usage/alerts${deviceQuery(deviceId)}`, {
       nearlyOut: alerts.nearlyOut === true,
       runsOutEarly: alerts.runsOutEarly === true,
       refilled: alerts.refilled === true,

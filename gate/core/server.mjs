@@ -63,7 +63,7 @@ import { voicePaths, voiceStatus, readVoiceConfig, installVoice, uvRunner } from
 import { runBackendTurn, modelReport } from './voice/turn-runner.mjs';
 import { describeTurnFailure } from './voice/turn-failure.mjs';
 import { createRoutineRegistry } from './scheduler/registry.mjs';
-import { createUsageAlerts } from './usage/alerts.mjs';
+import { alertsDeviceId, createUsageAlerts } from './usage/alerts.mjs';
 import { assertKnownEffort } from './usage/effort.mjs';
 import { createGateUsageService } from './usage/wire.mjs';
 import {
@@ -2133,6 +2133,7 @@ export async function createGate(config = {}) {
     gateHome,
     notify: (event) => pushNotifier.notify(event),
     readUsage: (options) => usageService.read(options),
+    listPushDevices: () => pushTokens.listRegistered(),
   });
   void usageAlerts.start?.();
   const routineRegistry = createRoutineRegistry({
@@ -3498,7 +3499,20 @@ export async function createGate(config = {}) {
 
       if ((pathname === '/v1/usage/alerts' && (method === 'GET' || method === 'PUT'))
         || (pathname === '/v1/usage/tell-me' && method === 'POST')) {
-        const deviceId = deviceGrant?.deviceId ?? callerId;
+        let deviceId;
+        try {
+          deviceId = alertsDeviceId(deviceGrant, url.searchParams.get('deviceId'));
+        } catch (error) {
+          const status = error?.status === 403 ? 403 : 400;
+          res.writeHead(status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            error: {
+              message: status === 403 ? 'A paired device grant is required' : 'Choose on or off for each notice.',
+              code: status === 403 ? 'pairing_required' : 'invalid_alerts',
+            },
+          }));
+          return;
+        }
         try {
           if (method === 'GET') {
             const settings = await usageAlerts.get(deviceId);

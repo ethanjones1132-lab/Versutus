@@ -1493,6 +1493,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const [lastError, setLastError] = useState<string | null>(null);
   const clearLastError = useCallback(() => setLastError(null), []);
   const [deviceId, setDeviceId] = useState<string | null>(null);
+  const deviceIdRef = useRef<string | null>(null);
+  deviceIdRef.current = deviceId;
   // Distinguish the first in-flight identity read from a refusal: a null
   // deviceId alone can no longer mean both "still loading" and "secure
   // storage said no" — the This-device card names the refusal and retries.
@@ -8895,12 +8897,12 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     readUsageAlerts: () => {
       const client = clientRef.current;
       if (!client?.readUsageAlerts) return Promise.reject(new GatewayHttpError('Not Found', 404));
-      return client.readUsageAlerts();
+      return client.readUsageAlerts(deviceIdRef.current);
     },
     saveUsageAlerts: (alerts: import('@/lib/usage/alerts').UsageAlerts) => {
       const client = clientRef.current;
       if (!client?.saveUsageAlerts) return Promise.reject(new GatewayHttpError('Not Found', 404));
-      return client.saveUsageAlerts(alerts);
+      return client.saveUsageAlerts(alerts, deviceIdRef.current);
     },
   }), []);
 

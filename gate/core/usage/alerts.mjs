@@ -2,7 +2,23 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { readJsonFile, writeFileAtomic } from '../atomic-file.mjs';
+import { requireDevice } from '../push-rpc.mjs';
 import { localDay } from './history.mjs';
+import { sameRefill } from './window.mjs';
+
+const RETAIN_MS = 35 * 24 * 60 * 60 * 1000;
+
+/**
+ * The id the push store files this phone under.
+ * A paired grant is that id. A bootstrap caller is `bootstrap:` plus the same
+ * id `notifications.register` stores, never the bare word `bootstrap-token`.
+ */
+export function alertsDeviceId(deviceGrant, supplied) {
+  return requireDevice(
+    { deviceId: deviceGrant?.deviceId ?? null, bootstrap: !deviceGrant },
+    { deviceId: typeof supplied === 'string' ? supplied : undefined },
+  );
+}
 
 export const ALERT_INTERVAL_MS = 15 * 60 * 1000;
 
@@ -67,6 +83,7 @@ export function createUsageAlerts({
   now = () => new Date(),
   notify = async () => ({ ok: false, sent: 0 }),
   readUsage = async () => ({ plans: [] }),
+  listPushDevices = async () => [],
   setTimer = (fn, ms) => setInterval(fn, ms),
   clearTimer = (handle) => clearInterval(handle),
   write = writeFileAtomic,
@@ -75,6 +92,22 @@ export function createUsageAlerts({
   const path = join(gateHome, 'usage', 'alerts.json');
   let timer = null;
   let ticking = null;
+  let tail = Promise.resolve();
+
+  function exclusive(task) {
+    const run = tail.then(task, task);
+    tail = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  async function pushIdsOf() {
+    try {
+      const ids = await listPushDevices();
+      return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+    } catch {
+      return [];
+    }
+  }
 
   async function load() {
     const result = await read(path);
@@ -96,20 +129,72 @@ export function createUsageAlerts({
     await write(path, JSON.stringify(state), { mode: 0o600, encoding: 'utf8' });
   }
 
-  function watching(state) {
-    const bells = Object.values(state.devices).some((row) => row && KEYS.some((key) => row[key] === true));
-    const tells = Object.values(state.tells).some((rows) => Array.isArray(rows) && rows.length > 0);
-    return bells || tells;
+  function settingsFor(state, deviceId, pushSet) {
+    const stored = state.devices[deviceId];
+    if (stored && typeof stored === 'object') return { ...DEFAULTS, ...pick(stored) };
+    if (pushSet.has(deviceId)) return { ...DEFAULTS };
+    return null;
   }
 
-  function arm(state) {
+  function bellsOn(settings) {
+    return KEYS.some((key) => settings[key] === true);
+  }
+
+  function watching(state, pushIds) {
+    const pushSet = new Set(pushIds);
+    const ids = new Set([...Object.keys(state.devices), ...pushIds]);
+    for (const id of ids) {
+      const settings = settingsFor(state, id, pushSet);
+      if (settings && bellsOn(settings)) return true;
+    }
+    return Object.values(state.tells).some((rows) => Array.isArray(rows) && rows.length > 0);
+  }
+
+  function arm(state, pushIds) {
     if (timer) {
       clearTimer(timer);
       timer = null;
     }
-    if (!state || !watching(state)) return;
+    if (!state || !watching(state, pushIds)) return;
     timer = setTimer(() => { void tick(); }, ALERT_INTERVAL_MS);
     timer?.unref?.();
+  }
+
+  function newWindow(previous, limit) {
+    if (!previous?.resetsAt || typeof limit.resetsAt !== 'string') return false;
+    return !sameRefill(previous.resetsAt, limit.resetsAt, limit.minutes);
+  }
+
+  function anchorFor(previous, limit) {
+    const next = typeof limit.resetsAt === 'string' ? limit.resetsAt : '';
+    if (previous && !newWindow(previous, limit)) return previous.anchor || previous.resetsAt || next;
+    return next;
+  }
+
+  function passed(iso, nowMs) {
+    const at = Date.parse(iso);
+    return Number.isFinite(at) && nowMs - at > RETAIN_MS;
+  }
+
+  function prune(state, nowMs) {
+    for (const [key, value] of Object.entries(state.seen)) {
+      if (value && typeof value.resetsAt === 'string' && passed(value.resetsAt, nowMs)) {
+        delete state.seen[key];
+      }
+    }
+    for (const key of Object.keys(state.fired)) {
+      const iso = key.match(/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)$/);
+      if (iso && passed(iso[1], nowMs)) {
+        delete state.fired[key];
+        continue;
+      }
+      const day = key.match(/:(\d{4}-\d{2}-\d{2})$/);
+      if (day && passed(`${day[1]}T00:00:00.000Z`, nowMs)) delete state.fired[key];
+    }
+  }
+
+  function keptCount(state) {
+    return Object.keys(state.fired).length + Object.keys(state.seen).length;
   }
 
   async function speak(state, event) {
@@ -138,113 +223,142 @@ export function createUsageAlerts({
     }
   }
 
+  async function apply(state, body, pushIds) {
+    const plans = Array.isArray(body?.plans) ? body.plans : [];
+    const current = now();
+    const day = localDay(current.toISOString());
+    const pushSet = new Set(pushIds);
+    const deviceIds = [...new Set([...Object.keys(state.devices), ...pushIds])];
+    for (const plan of plans) {
+      if (!plan || plan.state !== 'ok' || !PLAN_IDS.has(plan.id) || !Array.isArray(plan.limits)) continue;
+      for (const limit of plan.limits) {
+        if (!limit || typeof limit.id !== 'string' || typeof limit.percent !== 'number') continue;
+        const seenKey = `${plan.id}:${limit.id}`;
+        const previous = state.seen[seenKey];
+        const anchor = anchorFor(previous, limit);
+        const room = limit.out !== true && limit.percent < 100;
+        const moved = newWindow(previous, limit);
+        for (const deviceId of deviceIds) {
+          const settings = settingsFor(state, deviceId, pushSet);
+          if (!settings) continue;
+          // A rolling window's stamp sits a few seconds behind the clock on
+          // every read. "Nearly out" follows the percent, not that stamp.
+          if (settings.nearlyOut === true && room && limit.percent >= 90) {
+            await speak(state, {
+              key: `${deviceId}:nearlyOut:${plan.id}:${limit.id}:${anchor}`,
+              deviceId,
+              planId: plan.id,
+              limitId: limit.id,
+              kind: 'nearlyOut',
+              resetsAt: limit.resetsAt,
+              text: `${limit.name ?? 'Limit'} is at ${Math.round(limit.percent)} percent.`,
+            });
+          }
+          if (settings.runsOutEarly === true && runsOutBeforeRefill(limit, current)) {
+            await speak(state, {
+              key: `${deviceId}:runsOutEarly:${plan.id}:${day}`,
+              deviceId,
+              planId: plan.id,
+              limitId: limit.id,
+              kind: 'runsOutEarly',
+              resetsAt: limit.resetsAt,
+              text: `${planName(plan.id)} may run out before it refills.`,
+            });
+          }
+          if (
+            settings.refilled === true
+            && previous?.out === true
+            && typeof previous.percent === 'number'
+            && limit.percent < previous.percent
+            && moved
+          ) {
+            await speak(state, {
+              key: `${deviceId}:refilled:${plan.id}:${limit.id}:${anchor}`,
+              deviceId,
+              planId: plan.id,
+              limitId: limit.id,
+              kind: 'refilled',
+              resetsAt: limit.resetsAt,
+              text: `${planName(plan.id)} refilled.`,
+            });
+          }
+          const week = limit.minutes === 10080 || limit.name === 'Week';
+          if (settings.newWeek === true && week && moved) {
+            await speak(state, {
+              key: `${deviceId}:newWeek:${plan.id}:${limit.id}:${anchor}`,
+              deviceId,
+              planId: plan.id,
+              limitId: limit.id,
+              kind: 'newWeek',
+              resetsAt: limit.resetsAt,
+              text: `${planName(plan.id)} has a new week.`,
+            });
+          }
+        }
+        for (const [deviceId, rows] of Object.entries(state.tells)) {
+          if (!Array.isArray(rows)) continue;
+          const next = [];
+          for (const row of rows) {
+            if (row?.planId !== plan.id || row?.limitId !== limit.id) {
+              next.push(row);
+              continue;
+            }
+            if (!room) {
+              next.push(row);
+              continue;
+            }
+            const spoke = await speak(state, {
+              key: `${deviceId}:tellMe:${plan.id}:${limit.id}:${anchor}`,
+              deviceId,
+              planId: plan.id,
+              limitId: limit.id,
+              kind: 'tellMe',
+              resetsAt: limit.resetsAt,
+              text: `${planName(plan.id)} has room again.`,
+            });
+            if (!spoke) next.push(row);
+          }
+          state.tells[deviceId] = next;
+        }
+        state.seen[seenKey] = {
+          percent: limit.percent,
+          resetsAt: typeof limit.resetsAt === 'string' ? limit.resetsAt : null,
+          out: limit.out === true || limit.percent >= 100,
+          anchor,
+        };
+      }
+    }
+  }
+
   async function tick() {
     if (ticking) return ticking;
     ticking = (async () => {
-      const state = await load();
-      if (!state || !watching(state)) return;
-      const body = await readUsage({ fresh: true });
-      const plans = Array.isArray(body?.plans) ? body.plans : [];
-      const current = now();
-      const day = localDay(current.toISOString());
-      for (const plan of plans) {
-        if (!plan || plan.state !== 'ok' || !PLAN_IDS.has(plan.id) || !Array.isArray(plan.limits)) continue;
-        for (const limit of plan.limits) {
-          if (!limit || typeof limit.id !== 'string' || typeof limit.percent !== 'number') continue;
-          const seenKey = `${plan.id}:${limit.id}`;
-          const previous = state.seen[seenKey];
-          const resetAt = Date.parse(limit.resetsAt ?? '');
-          const resetPast = Number.isFinite(resetAt) && resetAt <= current.getTime();
-          const room = limit.out !== true && limit.percent < 100;
-          for (const [deviceId, settings] of Object.entries(state.devices)) {
-            if (!settings || typeof settings !== 'object') continue;
-            if (settings.nearlyOut === true && room && limit.percent >= 90 && !resetPast) {
-              await speak(state, {
-                key: `${deviceId}:nearlyOut:${plan.id}:${limit.id}:${limit.resetsAt ?? ''}`,
-                deviceId,
-                planId: plan.id,
-                limitId: limit.id,
-                kind: 'nearlyOut',
-                resetsAt: limit.resetsAt,
-                text: `${limit.name ?? 'Limit'} is at ${Math.round(limit.percent)} percent.`,
-              });
-            }
-            if (settings.runsOutEarly === true && runsOutBeforeRefill(limit, current)) {
-              await speak(state, {
-                key: `${deviceId}:runsOutEarly:${plan.id}:${day}`,
-                deviceId,
-                planId: plan.id,
-                limitId: limit.id,
-                kind: 'runsOutEarly',
-                resetsAt: limit.resetsAt,
-                text: `${planName(plan.id)} may run out before it refills.`,
-              });
-            }
-            if (
-              settings.refilled === true
-              && previous
-              && previous.resetsAt
-              && previous.resetsAt !== limit.resetsAt
-              && typeof previous.percent === 'number'
-              && limit.percent < previous.percent
-            ) {
-              await speak(state, {
-                key: `${deviceId}:refilled:${plan.id}:${limit.id}:${limit.resetsAt ?? ''}`,
-                deviceId,
-                planId: plan.id,
-                limitId: limit.id,
-                kind: 'refilled',
-                resetsAt: limit.resetsAt,
-                text: `${planName(plan.id)} refilled.`,
-              });
-            }
-            const week = limit.minutes === 10080 || limit.name === 'Week';
-            if (settings.newWeek === true && week && previous?.resetsAt && previous.resetsAt !== limit.resetsAt) {
-              await speak(state, {
-                key: `${deviceId}:newWeek:${plan.id}:${limit.id}:${limit.resetsAt ?? ''}`,
-                deviceId,
-                planId: plan.id,
-                limitId: limit.id,
-                kind: 'newWeek',
-                resetsAt: limit.resetsAt,
-                text: `${planName(plan.id)} has a new week.`,
-              });
-            }
+      const preview = await load();
+      if (!preview) return;
+      const pushIds = await pushIdsOf();
+      if (!watching(preview, pushIds)) {
+        await exclusive(async () => {
+          const state = await load();
+          if (!state) return;
+          const before = keptCount(state);
+          prune(state, now().getTime());
+          if (keptCount(state) !== before) {
+            await save(state);
+            arm(state, await pushIdsOf());
           }
-          for (const [deviceId, rows] of Object.entries(state.tells)) {
-            if (!Array.isArray(rows)) continue;
-            const next = [];
-            for (const row of rows) {
-              if (row?.planId !== plan.id || row?.limitId !== limit.id) {
-                next.push(row);
-                continue;
-              }
-              if (!room) {
-                next.push(row);
-                continue;
-              }
-              const spoke = await speak(state, {
-                key: `${deviceId}:tellMe:${plan.id}:${limit.id}:${limit.resetsAt ?? ''}`,
-                deviceId,
-                planId: plan.id,
-                limitId: limit.id,
-                kind: 'tellMe',
-                resetsAt: limit.resetsAt,
-                text: `${planName(plan.id)} has room again.`,
-              });
-              if (!spoke) next.push(row);
-            }
-            state.tells[deviceId] = next;
-          }
-          state.seen[seenKey] = {
-            percent: limit.percent,
-            resetsAt: typeof limit.resetsAt === 'string' ? limit.resetsAt : null,
-            out: limit.out === true,
-          };
-        }
+        });
+        return;
       }
-      await save(state);
-      arm(state);
+      const body = await readUsage({ fresh: true });
+      await exclusive(async () => {
+        const state = await load();
+        if (!state) return;
+        const ids = await pushIdsOf();
+        prune(state, now().getTime());
+        if (watching(state, ids)) await apply(state, body, ids);
+        await save(state);
+        arm(state, ids);
+      });
     })().finally(() => { ticking = null; });
     return ticking;
   }
@@ -257,32 +371,38 @@ export function createUsageAlerts({
     },
     async put(deviceId, body) {
       const settings = clean(body);
-      const state = await load();
-      if (!state) fail(500, 'Could not save usage alerts');
-      state.devices[deviceId] = settings;
-      await save(state);
-      arm(state);
-      return settings;
+      return exclusive(async () => {
+        const state = await load();
+        if (!state) fail(500, 'Could not save usage alerts');
+        state.devices[deviceId] = settings;
+        prune(state, now().getTime());
+        await save(state);
+        arm(state, await pushIdsOf());
+        return settings;
+      });
     },
     async tellMe(deviceId, body) {
       const planId = body?.planId;
       const limitId = typeof body?.limitId === 'string' ? body.limitId.trim() : '';
       if (!PLAN_IDS.has(planId) || !limitId) fail(400, 'Pick a plan to be told about.');
-      const state = await load();
-      if (!state) fail(500, 'Could not save usage alerts');
-      const rows = Array.isArray(state.tells[deviceId]) ? state.tells[deviceId] : [];
-      if (!rows.some((row) => row.planId === planId && row.limitId === limitId)) {
-        rows.push({ planId, limitId });
-      }
-      state.tells[deviceId] = rows;
-      await save(state);
-      arm(state);
-      return { ok: true };
+      return exclusive(async () => {
+        const state = await load();
+        if (!state) fail(500, 'Could not save usage alerts');
+        const rows = Array.isArray(state.tells[deviceId]) ? state.tells[deviceId] : [];
+        if (!rows.some((row) => row.planId === planId && row.limitId === limitId)) {
+          rows.push({ planId, limitId });
+        }
+        state.tells[deviceId] = rows;
+        prune(state, now().getTime());
+        await save(state);
+        arm(state, await pushIdsOf());
+        return { ok: true };
+      });
     },
     tick,
     async start() {
       const state = await load().catch(() => null);
-      if (state) arm(state);
+      if (state) arm(state, await pushIdsOf());
     },
     stop() {
       if (timer) clearTimer(timer);

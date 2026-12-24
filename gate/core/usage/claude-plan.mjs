@@ -4,14 +4,24 @@ import { spawnCommand } from '../cli-environments/adapters/shared.mjs';
 import { buildCliEnvironment } from '../cli-environments/process-environment.mjs';
 import { createWindowsJob } from '../cli-environments/windows-job.mjs';
 
-// Status-line docs: used_percentage is 0 to 100, resets_at is unix seconds.
-// The header `utilization` is 0 to 1. The scale is the field's, never the number's size.
+// Installed Claude Code 2.1.332 keeps get_usage's shape in the native binary.
+// The lead read it: every window is { utilization: number|null, resets_at: ISO|null }
+// and utilization is "Percentage of the window used, 0-100".
+// The 0-1 figure is the response header anthropic-ratelimit-unified-*-utilization,
+// a different source. used_percentage on the status line is also 0-100.
 const PERCENT_FIELDS = ['used_percentage', 'used_percent', 'usedPercent'];
+
+const WEEK_MINUTES = 7 * 24 * 60;
 
 const WINDOWS = {
   five_hour: { name: '5 hours', minutes: 300 },
-  seven_day: { name: 'Week', minutes: 7 * 24 * 60 },
+  seven_day: { name: 'Week', minutes: WEEK_MINUTES },
+  seven_day_opus: { name: 'Week, Opus', minutes: WEEK_MINUTES },
+  seven_day_sonnet: { name: 'Week, Sonnet', minutes: WEEK_MINUTES },
 };
+
+// OAuth-app use is a separate pool. It is not one of the plan's limits.
+const SKIPPED = new Set(['seven_day_oauth_apps']);
 
 const ARGS = [
   '-p',
@@ -45,12 +55,16 @@ function limitName(key) {
 }
 
 function percentOf(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  // A null utilization is the schema's "no limit", not zero and not a fraction.
+  if (Object.hasOwn(entry, 'utilization')) {
+    if (typeof entry.utilization !== 'number') return null;
+    return clampPercent(entry.utilization);
+  }
   for (const field of PERCENT_FIELDS) {
     const percent = clampPercent(entry[field]);
     if (percent != null) return percent;
   }
-  // Documented on the unified rate-limit header as a fraction.
-  if (typeof entry.utilization === 'number') return clampPercent(entry.utilization * 100);
   return null;
 }
 
@@ -61,11 +75,29 @@ function resetsAtOf(entry) {
   return undefined;
 }
 
-function limitFrom(id, raw) {
+function slug(name, index) {
+  const text = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return text || String(index);
+}
+
+/** A model_scoped row is that model's weekly window. */
+function modelLimit(entry, index) {
+  if (!entry || typeof entry !== 'object') return null;
+  const display = typeof entry.display_name === 'string' ? entry.display_name.trim() : '';
+  if (!display) return null;
+  const raw = { utilization: entry.utilization, resets_at: entry.resets_at ?? entry.resetsAt };
+  const limit = limitFrom(`model:${slug(display, index)}`, raw, {
+    name: `Week, ${display}`,
+    minutes: WEEK_MINUTES,
+  });
+  return limit;
+}
+
+function limitFrom(id, raw, named) {
   if (!raw || typeof raw !== 'object') return null;
   const percent = percentOf(raw);
   if (percent == null) return null;
-  const minutes = WINDOWS[id]?.minutes;
+  const minutes = named?.minutes ?? WINDOWS[id]?.minutes;
   const resetsAt = resetsAtOf(raw);
   const startsAt = resetsAt && minutes != null
     ? new Date(Date.parse(resetsAt) - minutes * 60_000).toISOString()
@@ -73,7 +105,7 @@ function limitFrom(id, raw) {
   const status = typeof raw.status === 'string' ? raw.status : '';
   return {
     id,
-    name: limitName(id),
+    name: named?.name ?? limitName(id),
     percent,
     ...(minutes != null ? { minutes } : {}),
     ...(startsAt ? { startsAt } : {}),
@@ -99,6 +131,14 @@ export function parseClaudeUsage(payload) {
   if (typeof source !== 'object') return blank();
   const limits = [];
   for (const [id, raw] of Object.entries(source)) {
+    if (SKIPPED.has(id)) continue;
+    if (id === 'model_scoped' && Array.isArray(raw)) {
+      raw.forEach((entry, index) => {
+        const limit = modelLimit(entry, index);
+        if (limit) limits.push(limit);
+      });
+      continue;
+    }
     const limit = limitFrom(id, raw);
     if (limit) limits.push(limit);
   }
