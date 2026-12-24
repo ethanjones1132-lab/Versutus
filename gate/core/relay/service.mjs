@@ -58,8 +58,8 @@ export function normalizeRelayUrl(value) {
 
 /**
  * The link the pairing QR code carries. The phone's camera opens it in
- * Versutus. `c` is the Gate's ordinary single-use pairing code, which the
- * phone then spends through the channel to get its device grant.
+ * Versutus. `c` is a single-use code the phone spends through the channel to
+ * get its device grant. It counts nowhere else (PairingStore's `relayOnly`).
  */
 export function pairingLink({ relayUrl, gatePublicKey, pairingId, pairingCode }) {
   const params = new URLSearchParams({ r: relayUrl, k: b64u(gatePublicKey), p: b64u(pairingId) });
