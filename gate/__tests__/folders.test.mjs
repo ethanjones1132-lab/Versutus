@@ -59,3 +59,22 @@ test('My folders stay separate from every Bot and are private to the calling pho
   assert.equal((await request('GET', '/v1/files/read' + query + 'a', undefined, 'two')).status, 404);
   for (const path of ['..', 'outside']) assert.equal((await request('GET', '/v1/files/list' + query + path)).status, 403);
 });
+
+test('a saved folder that has gone missing does not block the list', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'folders-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = createFolderStore({ file: join(root, 'folders.json') });
+  const [one, two, good] = ['one', 'two', 'good'].map((name) => join(root, name));
+  for (const path of [one, two, good]) await mkdir(path);
+  const [a, b] = await store.replace([one, two]);
+  await rm(one, { recursive: true });
+  await rm(two, { recursive: true });
+  // A good folder can still be added, and the missing ones stay as they were.
+  const added = await store.replace([a.path, b.path, good]);
+  assert.deepEqual(added.slice(0, 2), [a, b]);
+  assert.equal(added.length, 3);
+  // One missing folder can be removed while another is still missing.
+  assert.deepEqual(await store.replace([b.path, added[2].path]), [b, added[2]]);
+  // A new path is still checked.
+  await assert.rejects(store.replace([b.path, one]), /missing/);
+});

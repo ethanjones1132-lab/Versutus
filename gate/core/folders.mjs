@@ -45,13 +45,15 @@ export function createFolderStore({ file }) {
     list,
     async replace(paths) {
       if (!Array.isArray(paths) || paths.length > 30) throw invalid('Choose up to 30 folders.');
+      // A folder already saved is kept unchecked, so one that has gone missing
+      // never blocks adding or removing the others.
+      const saved = new Map((await list()).map((row) => [row.path, row]));
       const unique = new Map();
       for (const input of paths) {
-        const folder = await folderFor(input);
+        const folder = saved.get(input) ?? (await folderFor(input));
         unique.set(folder.id, folder);
       }
       const folders = [...unique.values()];
-      await list();
       await mkdir(dirname(file), { recursive: true });
       await writeFileAtomic(file, JSON.stringify(folders), { mode: 0o600 });
       return folders;
