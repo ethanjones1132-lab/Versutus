@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -499,7 +499,7 @@ test('every page is self-contained under a nonce that is fresh each time', async
   assert.ok(nonce);
   assert.notEqual(nonceOf(second), nonce);
   assert.equal(first.headers['Content-Security-Policy'],
-    `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'`);
+    `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'`);
   assert.equal(first.headers['Cache-Control'], 'no-store');
   assert.ok(first.body.includes(`<style nonce="${nonce}">`));
   assert.ok(first.body.includes(`<script nonce="${nonce}">`));
@@ -709,6 +709,48 @@ test('/pair/state says only that something changed, under the same checks', asyn
   }
 });
 
+// A response that keeps the body as bytes.
+async function serif(state, options = {}) {
+  const { serifPath, ...rest } = options;
+  const res = response();
+  res.end = (body = '') => { res.body = body; };
+  await handlePairingPage({
+    req: request({ url: '/pair/serif.ttf', ...rest }),
+    res,
+    pathname: '/pair/serif.ttf',
+    method: 'GET',
+    pairing: state.pairing,
+    deviceTokens: state.deviceTokens,
+    ...(serifPath ? { serifPath } : {}),
+  });
+  return res;
+}
+
+test('the page serves its own serif from this PC, under the same checks', async () => {
+  const state = await fixture();
+  const file = await readFile(new URL('../../node_modules/@expo-google-fonts/instrument-serif/400Regular/InstrumentSerif_400Regular.ttf', import.meta.url));
+  const res = await serif(state);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers['Content-Type'], 'font/ttf');
+  assert.equal(res.headers['Cache-Control'], 'private, max-age=86400');
+  assert.ok(file.equals(res.body));
+  assert.equal((await serif(state)).body, res.body, 'read once and kept');
+
+  const page = await getPage(state);
+  assert.match(page.body, /@font-face\{font-family:'Instrument Serif';src:url\(\/pair\/serif\.ttf\) format\('truetype'\);font-display:swap\}/);
+
+  for (const options of [{ address: '192.168.1.20' }, { headers: { host: 'evil.example' } }, { headers: { 'x-forwarded-for': '1.2.3.4' } }]) {
+    assert.equal((await serif(state, options)).statusCode, 403, JSON.stringify(options));
+  }
+});
+
+test('without the font file the serif is a 404, and the page falls back to Georgia', async () => {
+  const state = await fixture();
+  const res = await serif(state, { serifPath: join(tmpdir(), 'no-such-font.ttf') });
+  assert.equal(res.statusCode, 404);
+  assert.match((await getPage(state)).body, /--serif:'Instrument Serif',Georgia,serif/);
+});
+
 // The page's own script, run against a stand-in document.
 async function runScript(body, { value = '', next }) {
   const script = body.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1];
@@ -765,7 +807,7 @@ test('a relay that cannot open a pairing says so instead of failing the page', a
   relay.openPairing = async () => { throw new Error('the relay is <not> running'); };
   const res = await send('open');
   assert.equal(res.statusCode, 503);
-  assert.match(res.body, /the relay is &lt;not&gt; running/);
+  assert.match(res.body, /<p>The relay did not start\. Check that it is set up, then try again\.<\/p><p class="reason">the relay is &lt;not&gt; running<\/p>/);
   assert.ok(res.body.includes(`<style nonce="${nonceOf(res)}">`));
   assert.equal((await get()).statusCode, 200);
 });

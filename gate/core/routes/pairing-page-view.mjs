@@ -2,8 +2,8 @@
  * Everything the pairing page shows: HTML, CSS and the one script. The route
  * (pairing-page.mjs) does the checks and hands over plain facts.
  *
- * Self-contained under a nonce: no outside requests, no web fonts, no inline
- * handlers or style attributes.
+ * Self-contained under a nonce: no outside requests, no inline handlers or
+ * style attributes. The one font comes from this PC (/pair/serif.ttf).
  */
 import { createHash } from 'node:crypto';
 
@@ -147,7 +147,7 @@ function wifiSection(token, { open, code }, relayMissing) {
   const state = open
     ? '<p class="done">The Wi-Fi pairing window is open. The next phone will be granted automatically.</p>'
     : `<p>The Wi-Fi pairing window is closed.</p>${button(token, '/pair/open', 'Open for 5 minutes')}`;
-  return `<details id="wifi" class="wifi grp"${open || relayMissing ? ' open' : ''}><summary>On the same Wi-Fi</summary><div>${state}${shown}</div></details>`;
+  return `<details id="wifi" class="wifi grp"${open || relayMissing ? ' open' : ''}><summary><span>On the same Wi-Fi<small>Pair without the relay</small></span></summary><div>${state}${shown}</div></details>`;
 }
 
 /**
@@ -222,14 +222,16 @@ const SCRIPT = `(function () {
 }());`;
 
 const CSS = `
+@font-face{font-family:'Instrument Serif';src:url(/pair/serif.ttf) format('truetype');font-display:swap}
 :root{color-scheme:dark;--ink:#F5F7FA;--soft:#B4BAC6;--dim:#8A8F98;--night:#0A0A0B;--v:139 124 255;--lit:#A79BFF;--ok:#63D7A6;--no:#E98080;--amber:#D6B76A;--card:rgb(28 28 34/.72);--serif:'Instrument Serif',Georgia,serif}
 *{box-sizing:border-box;margin:0;padding:0;min-width:0}
 body{min-height:100vh;background:radial-gradient(80% 420px at 50% -40px,rgb(var(--v)/.4),transparent 76%) no-repeat,var(--night);color:var(--ink);font:1rem/1.42 system-ui,sans-serif;padding:2rem 1rem;overflow-wrap:anywhere}
 main{max-width:920px;margin:0 auto;display:grid;gap:1.5rem}
 h1,h2{font-family:var(--serif);font-weight:400;letter-spacing:-.01em}
-h1{font-size:clamp(2.25rem,6vw,3.25rem);line-height:1.05}
-h2{font-size:1.6rem;line-height:1.1;margin-bottom:.5rem}
+h1{font-size:clamp(2.5rem,9vw,3.25rem);line-height:1.05}
+h2{font-size:1.75rem;line-height:1.1;margin-bottom:.5rem}
 header,.card,.shown,.norelay,.message{text-align:center}
+p{color:var(--soft)}
 header p,.small,.foot,.steps p{color:var(--soft);font-size:.9rem}
 header p{font-size:1rem;margin-top:.4rem}
 b{font-weight:600;display:block}
@@ -238,7 +240,7 @@ ul,ol{list-style:none}
 .pair{display:grid;grid-template-columns:minmax(0,1fr) 330px;grid-template-rows:auto 1fr;gap:1.25rem 3.4rem;align-items:start}
 .steps{grid-column:1;counter-reset:step;padding:.5rem .25rem}
 .steps li{counter-increment:step;display:flex;gap:.85rem;padding:.8rem .95rem}
-.steps li::before{content:counter(step);font:1.55rem/1 var(--serif);color:var(--lit);width:1.1rem;flex:none;text-align:center}
+.steps li::before{content:counter(step);font:1.5625rem/1 var(--serif);color:var(--lit);width:1.1rem;flex:none;text-align:center}
 .card,.shown{grid-column:2;grid-row:1/span 2;display:grid;gap:.9rem;justify-items:center}
 .card{border-radius:26px;background:var(--card);box-shadow:inset 0 1px 0 #ffffff12,0 0 70px rgb(var(--v)/.22);padding:2rem 1.25rem;align-content:center;min-height:330px}
 .card form{display:grid;gap:.75rem;justify-items:center;width:100%}
@@ -263,22 +265,30 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;border-ra
 .unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .request{display:flex;flex-wrap:wrap;gap:1rem;justify-content:space-between;align-items:flex-start;padding:.9rem 1rem}
 .request>div:first-child{flex:1 1 16rem}
-.actions{display:flex;gap:.6rem;flex-wrap:wrap}
-.grant{margin-top:.4rem;font-weight:600}
+.actions{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
+.actions form{display:flex}
+.actions button{height:44px;min-height:44px;min-width:6.5rem}
+.waiting>.small{margin-bottom:10px}
+.grant{margin-top:.4rem;font-weight:600;color:var(--ink)}
 .scopes{padding-left:1.1rem;list-style:disc;color:var(--soft);font-size:.9rem}
 code{font-family:ui-monospace,monospace;font-size:.92em}
 .refused,.wrong{color:var(--no)}
 .trimmed,.why{color:var(--amber)}
 .done{color:var(--ok);margin-bottom:.5rem}
 .wifi{padding:.25rem 1rem}
-.wifi summary{font:1.4rem var(--serif);gap:.5rem}
+.wifi summary{font:1.75rem/1.2 var(--serif);gap:1rem;list-style:none;padding:.5rem 0}
+.wifi summary::-webkit-details-marker{display:none}
+.wifi summary::after{content:"";flex:none;width:.6rem;height:.6rem;margin:0 .3rem 0 auto;border:solid var(--lit);border-width:0 2px 2px 0;transform:rotate(-45deg)}
+.wifi[open]>summary::after{transform:rotate(45deg)}
+.wifi small{display:block;font:.9rem/1.4 system-ui,sans-serif;color:var(--dim)}
+.wifi[open] small{display:none}
 .wifi>div{display:grid;gap:.75rem;justify-items:start;padding:.5rem 0 .9rem}
 .wificode{display:grid;gap:.6rem;justify-items:start;width:100%}
 .wificode strong{font:700 1.5rem ui-monospace,monospace;letter-spacing:.12em}
 .wificode .qrbox{width:min(214px,100%);box-shadow:none;border-radius:18px}
 .foot{color:var(--dim);padding:0 .25rem}
 .message{max-width:34rem;margin:8vh auto;display:grid;gap:1rem;justify-items:center}
-.message p{color:var(--soft)}
+.message .reason{color:var(--dim);font-size:.9rem}
 a{color:var(--lit);display:inline-flex;align-items:center;min-height:44px;padding:0 .5rem;border-radius:12px}
 @media(max-width:759px){.pair{grid-template-columns:minmax(0,1fr);grid-template-rows:none}.steps,.card,.shown,.paired{grid-column:1;grid-row:auto}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
@@ -293,8 +303,8 @@ export function pairingDocument(nonce, model, { wrong = false } = {}) {
   return htmlDocument(nonce, 'Pair a phone', pairingBody(model, wrong), ` data-view="${pairingView(model)}"`, SCRIPT);
 }
 
-function messageDocument(nonce, heading, text) {
-  return htmlDocument(nonce, escapeHtml(heading), `<main class="message"><h1>${escapeHtml(heading)}</h1>${text ? `<p>${text}</p>` : ''}<a href="/pair">Back to pairing</a></main>`);
+function messageDocument(nonce, heading, text, reason = '') {
+  return htmlDocument(nonce, escapeHtml(heading), `<main class="message"><h1>${escapeHtml(heading)}</h1>${text ? `<p>${text}</p>` : ''}${reason ? `<p class="reason">${escapeHtml(reason)}</p>` : ''}<a href="/pair">Back to pairing</a></main>`);
 }
 
 export function refusalDocument(nonce, entry) {
@@ -303,7 +313,7 @@ export function refusalDocument(nonce, entry) {
 }
 
 export function relayNotReadyDocument(nonce, message) {
-  return messageDocument(nonce, "The relay isn't ready", escapeHtml(message ?? 'The relay did not start.'));
+  return messageDocument(nonce, "The relay isn't ready", 'The relay did not start. Check that it is set up, then try again.', message);
 }
 
 export function notFoundDocument(nonce) {

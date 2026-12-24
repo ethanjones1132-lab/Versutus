@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 
 import { clampGrant } from '../device-scopes.mjs';
 import { gateHostName } from '../gate-identity.mjs';
@@ -59,6 +60,22 @@ async function pageModel({ pairing, relay, host }) {
   return { token: PAGE_TOKEN, host, pending, wifi: { open, code }, relay: relayFacts };
 }
 
+/** The app's own serif, from the repo's packages, so nothing leaves the PC. */
+const SERIF_PATH = new URL('../../../node_modules/@expo-google-fonts/instrument-serif/400Regular/InstrumentSerif_400Regular.ttf', import.meta.url);
+const serifs = new Map();
+
+/** The font's bytes, read once, or null when the file isn't there. */
+async function readSerif(path) {
+  if (!serifs.has(String(path))) {
+    try {
+      serifs.set(String(path), await readFile(path));
+    } catch {
+      return null;
+    }
+  }
+  return serifs.get(String(path));
+}
+
 /** `document` gets this response's own nonce. */
 function writeHtml(res, status, document) {
   const nonce = randomBytes(16).toString('base64');
@@ -66,7 +83,7 @@ function writeHtml(res, status, document) {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'`,
+    'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'`,
   });
   res.end(document(nonce));
 }
@@ -117,7 +134,7 @@ function sameOrigin(req) {
  * Handle the loopback-only operator page before general middleware can read a
  * request body. The token is process-local and never shared with a device.
  */
-export async function handlePairingPage({ req, res, pathname, method, pairing, deviceTokens, relay = null, port, host = gateHostName() }) {
+export async function handlePairingPage({ req, res, pathname, method, pairing, deviceTokens, relay = null, port, host = gateHostName(), serifPath = SERIF_PATH }) {
   if (pathname !== '/pair' && !pathname.startsWith('/pair/')) return false;
 
   if (!isLoopback(req.socket?.remoteAddress)
@@ -126,6 +143,17 @@ export async function handlePairingPage({ req, res, pathname, method, pairing, d
       || Object.keys(req.headers).some((name) => name.startsWith('tailscale-'))) {
     res.writeHead(403);
     res.end('Forbidden');
+    return true;
+  }
+
+  if (method === 'GET' && pathname === '/pair/serif.ttf') {
+    const font = await readSerif(serifPath);
+    if (!font) {
+      writeHtml(res, 404, notFoundDocument);
+      return true;
+    }
+    res.writeHead(200, { 'Content-Type': 'font/ttf', 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+    res.end(font);
     return true;
   }
 
