@@ -576,6 +576,26 @@ test('a reply that ends while you have scrolled up moves nothing', async () => {
   expect(room()).toBe(Math.min(before, Math.max(0, 100 + 700 - (1000 - before))));
 });
 
+test('a send that settles after you have scrolled up to read moves nothing', async () => {
+  const scrollToEnd = await open();
+  let settleSend: (outcome: string) => void = () => undefined;
+  (mockGateway.sendChatInput as jest.Mock).mockImplementationOnce(
+    () => new Promise<string>((resolve) => { settleSend = resolve; }),
+  );
+  // Not awaited: the send stays open for as long as the reply does.
+  await act(async () => find(COMPOSER).props.onChangeText('November?'));
+  await act(async () => { void find(COMPOSER).props.onSend(); });
+  await show([...earlier, asked, answer('Half')], true);
+  await scroll(100, 3000);
+  scrollToEnd.mockClear();
+  const scrollToOffset = jest.fn();
+  (find(FlatList).instance as unknown as { scrollToOffset: unknown }).scrollToOffset = scrollToOffset;
+  await act(async () => settleSend('sent'));
+  await settle(3, 20);
+  expect(scrollToEnd).not.toHaveBeenCalled();
+  expect(scrollToOffset).not.toHaveBeenCalled();
+});
+
 test('a settled reply seen at its end keeps the room in view, and gives it back as you scroll up', async () => {
   await open();
   await send();

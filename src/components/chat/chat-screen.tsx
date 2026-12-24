@@ -1729,8 +1729,12 @@ export function ChatScreen() {
     // put this turn nowhere, so a send this screen refused must not also eat the
     // words the operator typed.
     if (!turnCarriedWords(outcome)) setDraft(text);
-    requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
-  }, [anchorSent, attachments, draft, sendChatInput, setDraft, skillsState.skills]);
+    // The send settles when the whole reply has: whoever has scrolled up to read
+    // by then stays where they are.
+    requestAnimationFrame(() => {
+      if (pinnedRef.current && !draggingRef.current) scrollToLatestEnd(true);
+    });
+  }, [anchorSent, attachments, draft, scrollToLatestEnd, sendChatInput, setDraft, skillsState.skills]);
 
   // ── From the opening into a conversation ──
   const stonePlaceRef = useRef<StonePlace | null>(null);
