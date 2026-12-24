@@ -8,7 +8,11 @@ import {
   forgetRelayGate,
   normalizeRelayUrl,
   parseRelayLink,
+  relayStateOf,
+  replaceRelaySocket,
   resetRelayRegistryForTests,
+  retryRelay,
+  watchRelay,
   withRelay,
 } from '@/lib/relay/registry';
 import { deepLinkTarget } from '@/lib/gateway/deep-link';
@@ -327,5 +331,194 @@ describe('relay registry', () => {
     await forgetRelayGate(baseUrl);
     expect(JSON.parse(store.get('versutus:relay-profiles')!)).toEqual([]);
     resetRelayRegistryForTests();
+  });
+});
+
+describe('how long the relay has been that way', () => {
+  function clocked(mode: { refuse?: boolean } = {}) {
+    let time = 1_000;
+    const timers: { run: () => void; ms: number; off: boolean }[] = [];
+    const made = setup(mode);
+    const client = new RelayClient(made.profile, {
+      WebSocketImpl: FakeSocket,
+      acceptTimeoutMs: 50,
+      now: () => time,
+      setTimer: (run, ms) => { const timer = { run, ms, off: false }; timers.push(timer); return timer; },
+      clearTimer: (handle) => { if (handle) (handle as { off: boolean }).off = true; },
+    });
+    const fire = (ms: number) => {
+      const timer = timers.find((entry) => !entry.off && entry.ms === ms);
+      if (!timer) throw new Error(`no ${ms} ms timer`);
+      timer.off = true;
+      timer.run();
+    };
+    const since = () => { let value = { state: client.state, sinceMs: -1 }; client.subscribe((s) => { value = s; })(); return value.sinceMs; };
+    return { ...made, client, timers, fire, since, at: (next: number) => { time = next; } };
+  }
+
+  it('counts a lost socket from when it was lost, not from each redial', async () => {
+    const { client, since, at, fire } = clocked();
+    client.connect();
+    await until(() => client.state === 'ready');
+    at(5_000);
+    FakeSocket.opened.at(-1)!.close();
+    await until(() => client.state === 'connecting');
+    expect(since()).toBe(5_000);
+    at(9_000);
+    fire(1_000);
+    FakeSocket.opened.at(-1)!.readyState = 3;
+    FakeSocket.opened.at(-1)!.onclose?.({});
+    expect(client.state).toBe('connecting');
+    expect(since()).toBe(5_000);
+    client.close();
+  });
+
+  it('counts an absent PC from the later of the socket opening and the PC last being there', async () => {
+    const { client, roomId, gate, since, at } = clocked();
+    rooms.get(roomId)!.gate = null;
+    at(2_000);
+    client.connect();
+    await until(() => client.state === 'waiting');
+    expect(since()).toBe(2_000);
+    at(8_000);
+    gateJoins(roomId, gate);
+    await until(() => client.state === 'ready');
+    at(20_000);
+    gateLeaves(roomId);
+    expect(client.state).toBe('waiting');
+    expect(since()).toBe(20_000);
+    // A handshake that starts and fails does not restart it.
+    at(25_000);
+    rooms.get(roomId)!.phone!.onmessage!({ data: JSON.stringify({ t: 'peer', present: true }) });
+    expect(client.state).toBe('handshaking');
+    expect(since()).toBe(20_000);
+    at(26_000);
+    gateLeaves(roomId);
+    expect(since()).toBe(20_000);
+    client.close();
+    // Let the abandoned handshake frame land before the next test's Gate exists.
+    await flush();
+    await flush();
+  });
+
+  it('dials now on retryNow, dropping the wait and the backoff', async () => {
+    const { client, fire, timers } = clocked();
+    client.connect();
+    await until(() => client.state === 'ready');
+    FakeSocket.opened.at(-1)!.close();
+    await until(() => client.state === 'connecting');
+    fire(1_000);
+    FakeSocket.opened.at(-1)!.onclose?.({});
+    const waiting = timers.find((entry) => !entry.off && entry.ms === 2_000)!;
+    const opened = FakeSocket.opened.length;
+    client.retryNow();
+    expect(FakeSocket.opened.length).toBe(opened + 1);
+    expect(waiting.off).toBe(true);
+    FakeSocket.opened.at(-1)!.onclose?.({});
+    expect(timers.filter((entry) => !entry.off).map((entry) => entry.ms)).toEqual([1_000]);
+    client.close();
+  });
+
+  it('retryNow replaces the socket of an absent PC, and ignores a live channel', async () => {
+    const { client, roomId, gate } = clocked();
+    client.connect();
+    await until(() => client.state === 'ready');
+    const count = FakeSocket.opened.length;
+    client.retryNow();
+    expect(FakeSocket.opened.length).toBe(count);
+    gateLeaves(roomId);
+    client.retryNow();
+    expect(FakeSocket.opened.length).toBe(count + 1);
+    expect(FakeSocket.opened.at(-2)!.readyState).toBe(3);
+    rooms.get(roomId)!.gate = gate;
+    gate.handshake = null;
+    gate.transport = null;
+    await until(() => client.state === 'ready', 'ready on the new socket');
+    // The old socket's late close must not take the new channel with it.
+    await flush();
+    expect(client.state).toBe('ready');
+    client.close();
+  });
+
+  it('dials again for a PC that refused it', async () => {
+    const { client, fire } = clocked({ refuse: true });
+    client.connect();
+    await until(() => client.state === 'handshaking');
+    for (let i = 0; i < 20; i += 1) await flush();
+    fire(50);
+    expect(client.state).toBe('refused');
+    const count = FakeSocket.opened.length;
+    client.retryNow();
+    expect(FakeSocket.opened.length).toBe(count + 1);
+    expect(client.state).toBe('connecting');
+    client.close();
+  });
+
+  it('replaces the socket under a channel that only claims to be ready', async () => {
+    const { client, gate } = clocked();
+    client.connect();
+    await until(() => client.state === 'ready');
+    const count = FakeSocket.opened.length;
+    gate.handshake = null;
+    gate.transport = null;
+    client.replaceSocket();
+    expect(client.state).toBe('connecting');
+    expect(FakeSocket.opened.length).toBe(count + 1);
+    await until(() => client.state === 'ready', 'ready again');
+    client.close();
+  });
+});
+
+describe('watching a relay Gate', () => {
+  function reset() {
+    const store = new Map<string, string>();
+    resetRelayRegistryForTests({
+      storage: { getItem: async (key) => store.get(key) ?? null, setItem: async (key, value) => { store.set(key, value); } },
+      clientOptions: { WebSocketImpl: FakeSocket, acceptTimeoutMs: 50, readyTimeoutMs: 200, now: () => 7 },
+    });
+    return store;
+  }
+  const link = () => parseRelayLink({
+    r: 'wss://relay.example',
+    k: bytesToBase64Url(generateKeyPair().publicKey),
+    p: bytesToBase64Url(new Uint8Array(16).fill(9)),
+  })!;
+
+  afterEach(() => resetRelayRegistryForTests());
+
+  it('reports each state with its clock until it is removed', async () => {
+    reset();
+    const { baseUrl } = await beginRelayPairing(link());
+    const seen: { state: string; sinceMs: number }[] = [];
+    const stop = watchRelay(baseUrl, (s) => seen.push(s));
+    await until(() => seen.some((s) => s.state === 'waiting'), 'waiting');
+    expect(seen.at(-1)).toEqual({ state: 'waiting', sinceMs: 7 });
+    expect(relayStateOf(baseUrl)).toBe('waiting');
+    stop();
+    const count = seen.length;
+    await retryRelay(baseUrl);
+    replaceRelaySocket(baseUrl);
+    await flush();
+    expect(seen).toHaveLength(count);
+  });
+
+  it('says refused when this phone holds no pairing for the Gate', async () => {
+    reset();
+    const seen: string[] = [];
+    watchRelay(`https://${'0'.repeat(32)}.relay.versutus.invalid`, (s) => seen.push(s.state));
+    await until(() => seen.length > 0, 'a report');
+    expect(seen).toEqual(['refused']);
+  });
+
+  it('does nothing for another address, or when removed before the store is read', async () => {
+    reset();
+    const listener = jest.fn();
+    watchRelay('http://192.168.1.2:8760', listener)();
+    watchRelay(`https://${'0'.repeat(32)}.relay.versutus.invalid`, listener)();
+    await flush();
+    await flush();
+    expect(listener).not.toHaveBeenCalled();
+    expect(relayStateOf('http://192.168.1.2:8760')).toBeNull();
+    await expect(retryRelay('http://192.168.1.2:8760')).resolves.toBeUndefined();
   });
 });

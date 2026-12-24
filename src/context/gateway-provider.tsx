@@ -8,6 +8,8 @@ import { GatewayDiscoveryScanner, isNativeDiscoveryAvailable } from '@/lib/disco
 import { beaconKindForUrl, buildExplicitHostCandidates, buildGatewayCandidates, friendlyPcName, matchSavedGateway, mergeTokenlessTwinGateways, normalizePcAddress, reachableAlternateIpv4 } from '@/lib/gateway/candidates';
 import { createClientForKind, type PortalClient } from '@/lib/portal/adapters';
 import { applyGatewayDownDecision, decideConnectionPhase } from '@/lib/connection/phase';
+import { CONNECTION_WORDS } from '@/lib/gateway/connection-diagnostics';
+import { isRelayUrl, relayStateOf, replaceRelaySocket, retryRelay } from '@/lib/relay/registry';
 import {
   AUTO_RETRY_BASE_DELAY_MS,
   autoRetryDelayMs,
@@ -21,6 +23,7 @@ import { currentWebOrigin, savedAddressUnreachableCopy } from '@/lib/gateway/web
 import { keyValueStorage } from '@/lib/storage/key-value';
 import { captureTurnChange } from '@/lib/chat/turn-change-capture';
 import { getSharedTurnChangeStore } from '@/hooks/use-turn-change-row';
+import { useRelayWatch } from '@/hooks/use-relay-watch';
 import {
   clearRecentBotShortcutsForGateway,
   createBotShortcutRecorder,
@@ -456,6 +459,8 @@ type GatewayContextValue = {
   activeGateway: GatewayProfile | null;
   activeHello: GatewayHelloOk | null;
   status: ConnectionStatus;
+  /** The gateway or its relay refused this phone; only a new key or pairing helps. */
+  authRefused: boolean;
   statusDetail: string;
   connectionPhase: ConnectionPhase;
   probeMessage: string;
@@ -1908,6 +1913,16 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * reaches connect()'s caller, and reset at the start of every attach.
    */
   const authRejectedTokenRef = useRef<string | undefined>(undefined);
+  /**
+   * The flag as something a screen can draw, tied to the gateway that was
+   * refused so it never reads as another one's. The ref stays for the callbacks.
+   */
+  const [refusedGatewayId, setRefusedGatewayId] = useState<string | null>(null);
+  const authRefused = refusedGatewayId !== null && refusedGatewayId === activeGateway?.id;
+  const markAuthRefused = useCallback((refused: boolean, gatewayId?: string) => {
+    authFailureRef.current = refused;
+    setRefusedGatewayId(refused ? gatewayId ?? activeGatewayRef.current?.id ?? null : null);
+  }, []);
 
   const clientRef = useRef<PortalClient | null>(null);
   /** Which gateway `clientRef` talks to; `activeGateway` moves first on a switch. */
@@ -2450,10 +2465,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const reportAutoConnectFailure = useCallback((error: unknown) => {
     setLastError(error instanceof Error ? error.message : String(error));
     if (!isGatewayAuthFailure(error)) return;
-    authFailureRef.current = true;
+    markAuthRefused(true);
     authRejectedTokenRef.current = activeGatewayRef.current?.token;
     setProbeMessage('Gateway rejected the API key. Update it from the gateway settings.');
-  }, []);
+  }, [markAuthRefused]);
 
   const reloadHistoryFor = useCallback(async (gateway: GatewayProfile): Promise<boolean> => {
     const client = clientRef.current;
@@ -3671,7 +3686,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // carrying the same one is the same dead end, and forgetting the flag
       // here is what turned one rejection into an endless retry.
       if (gateway.token !== authRejectedTokenRef.current) {
-        authFailureRef.current = false;
+        markAuthRefused(false);
         authRejectedTokenRef.current = undefined;
       }
       const existing = clientRef.current;
@@ -3950,7 +3965,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             // to be raised here, ahead of the retry decision below: raising it
             // in the catch was one statement too late, and the ladder spent the
             // rest of the session re-trying a key only the operator can change.
-            if (info?.authRejected) authFailureRef.current = true;
+            if (info?.authRejected) markAuthRefused(true, gateway.id);
             applyStatus(nextStatus);
             setStatusDetail(detail ?? '');
             if (manifestReread(nextStatus) && gateway.kind !== 'openclaw') {
@@ -4182,7 +4197,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       try {
         await client.connect();
       } catch (error) {
-        if (isGatewayAuthFailure(error)) authFailureRef.current = true;
+        if (isGatewayAuthFailure(error)) markAuthRefused(true, gateway.id);
         throw error;
       }
 
@@ -4247,7 +4262,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // patchActivityRuns is a useCallback with [] deps, so its identity is stable
     // for the provider's lifetime; listing it satisfies exhaustive-deps without
     // changing when this callback is rebuilt.
-    [reloadHistoryFor, abandonLiveTurn, applyStatus, applyConnectionPhase, patchActivityRuns, persistGateway, reconcileInterrupted, teardownRetiredActiveGateway, resetSessionSelector, cancelConnectedReads, scheduleConnectedRead, noteConnectedFanOut, applyClientScope, reportAutoConnectFailure],
+    [reloadHistoryFor, abandonLiveTurn, applyStatus, applyConnectionPhase, patchActivityRuns, persistGateway, reconcileInterrupted, teardownRetiredActiveGateway, resetSessionSelector, cancelConnectedReads, scheduleConnectedRead, noteConnectedFanOut, applyClientScope, reportAutoConnectFailure, markAuthRefused],
   );
 
   useEffect(() => {
@@ -7637,8 +7652,15 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // pacing starts over at the base interval, and a key the operator may
     // have corrected by hand gets the one attempt the ladder withheld.
     autoRetryFailureStreakRef.current = 0;
-    authFailureRef.current = false;
+    markAuthRefused(false);
     authRejectedTokenRef.current = undefined;
+    const active = activeGatewayRef.current;
+    if (active && isRelayUrl(active.url)) {
+      await retryRelay(active.url).catch(reportAutoConnectFailure);
+      // A client that is still installed only lost its channel: it is verified
+      // again when the relay is ready, not rebuilt or looked for elsewhere.
+      if (clientRef.current?.connectionStatus === 'connected') return;
+    }
     // `runAutoConnect` ends in `finally` with no `catch`, so a connect that
     // ends in a refusal (or any throw) leaves the cycle rejecting. Every
     // automatic entry point already ends in `reportAutoConnectFailure`; this
@@ -7646,7 +7668,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // promise — without this the rejection left the process as an unhandled
     // one and the screen kept the message from before the tap.
     await runAutoConnectCycle().catch(reportAutoConnectFailure);
-  }, [runAutoConnectCycle, reportAutoConnectFailure]);
+  }, [runAutoConnectCycle, reportAutoConnectFailure, markAuthRefused]);
 
   const scheduleAutoRetry = useCallback((floorMs = AUTO_RETRY_BASE_DELAY_MS) => {
     if (!settingsRef.current.autoConnect) return;
@@ -7767,6 +7789,11 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      // A relay socket may have died while the app slept: dial now rather than
+      // waiting out a backoff. A channel that is up is left alone here.
+      const activeUrl = activeGatewayRef.current?.url;
+      if (activeUrl && isRelayUrl(activeUrl)) void retryRelay(activeUrl).catch(reportAutoConnectFailure);
+
       const client = clientRef.current;
       if (!client) {
         if (activeGatewayRef.current) void reconnectLastKnownGateway().catch(reportAutoConnectFailure);
@@ -7787,6 +7814,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
        */
       const healLiveClient = () => {
         if (clientRef.current !== client) return;
+        // A channel that reads ready and answers nothing is half open.
+        if (activeUrl && relayStateOf(activeUrl) === 'ready') replaceRelaySocket(activeUrl);
         if (client.forceReconnect) client.forceReconnect();
         else client.resumeReconnect();
         // An adapter that could not even start a re-verify leaves the fast
@@ -7837,6 +7866,53 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     });
     return () => subscription.remove();
   }, [reconnectLastKnownGateway, reportAutoConnectFailure, hasInterruptedMessage, reconcileInterrupted]);
+
+  // Over the relay a lost PC is known at once, without waiting for two health
+  // samples. The client is left as it is and re-verified when the PC returns.
+  const relayRefusedRef = useRef<string | null>(null);
+  const applyRelayStatus = useCallback((next: 'reconnecting' | 'disconnected') => {
+    applyStatus(next);
+    applyConnectionPhase(decideConnectionPhase(connectionPhaseRef.current, next).phase);
+  }, [applyStatus, applyConnectionPhase]);
+  useRelayWatch(activeGateway?.url, {
+    onLost: () => {
+      if (statusRef.current === 'connected' || statusRef.current === 'connecting') applyRelayStatus('reconnecting');
+    },
+    onRefused: () => {
+      relayRefusedRef.current = activeGatewayRef.current?.id ?? null;
+      markAuthRefused(true);
+      authRejectedTokenRef.current = activeGatewayRef.current?.token;
+      if (autoRetryTimerRef.current) {
+        clearTimeout(autoRetryTimerRef.current);
+        autoRetryTimerRef.current = null;
+        setAutoRetry(null);
+      }
+      clientRef.current?.suspendReconnect();
+      setProbeMessage(CONNECTION_WORDS.refused);
+      setLastError(CONNECTION_WORDS.refused);
+      applyRelayStatus('disconnected');
+    },
+    onBack: () => {
+      if (relayRefusedRef.current && relayRefusedRef.current === activeGatewayRef.current?.id) {
+        relayRefusedRef.current = null;
+        markAuthRefused(false);
+        authRejectedTokenRef.current = undefined;
+        setProbeMessage('');
+        setLastError(null);
+      }
+      // A token the Gate itself refused is not mended by the relay coming back.
+      if (authFailureRef.current) return;
+      const client = clientRef.current;
+      if (!client) {
+        void reconnectLastKnownGateway().catch(reportAutoConnectFailure);
+        return;
+      }
+      // Mid-switch the installed client can still be the previous gateway's.
+      if (clientGatewayIdRef.current !== activeGatewayRef.current?.id) return;
+      if (client.forceReconnect) client.forceReconnect();
+      else client.resumeReconnect();
+    },
+  });
 
   const setAutoConnect = useCallback(async (enabled: boolean) => {
     if (enabled) {
@@ -9595,6 +9671,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       activeGateway,
       activeHello,
       status,
+      authRefused,
       statusDetail,
       connectionPhase,
       probeMessage,
@@ -9734,7 +9811,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       loadEarlierMessages,
     }),
     [
-      gateways, activeGateway, activeHello, status, statusDetail, connectionPhase, probeMessage,
+      gateways, activeGateway, activeHello, status, authRefused, statusDetail, connectionPhase, probeMessage,
       lastError, clearLastError, deviceId, deviceIdState, deviceIdError, reloadDeviceId,
       pairingDetails, submitPairingCode, pendingGatewayAddressUpdate,
       settings, isBootstrapped, needsOnboarding, refreshGateways, addGateway, deleteGateway, renameGateway,

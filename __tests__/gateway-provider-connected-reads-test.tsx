@@ -110,6 +110,25 @@ jest.mock('@/lib/portal/manifest', () => {
   };
 });
 
+// The relay's own socket is not under test here; its reports are.
+const mockRelay = {
+  listeners: new Set<(s: { state: string; sinceMs: number }) => void>(),
+  state: 'ready' as string,
+  retried: [] as string[],
+  replaced: [] as string[],
+};
+
+jest.mock('@/lib/relay/registry', () => ({
+  ...(jest.requireActual('@/lib/relay/registry') as Record<string, unknown>),
+  watchRelay: (_url: string, listener: (s: { state: string; sinceMs: number }) => void) => {
+    mockRelay.listeners.add(listener);
+    return () => { mockRelay.listeners.delete(listener); };
+  },
+  relayStateOf: () => mockRelay.state,
+  retryRelay: async (url: string) => { mockRelay.retried.push(url); },
+  replaceRelaySocket: (url: string) => { mockRelay.replaced.push(url); },
+}));
+
 jest.mock('@/lib/discovery/scanner', () => ({
   isNativeDiscoveryAvailable: () => false,
   GatewayDiscoveryScanner: class {
@@ -1503,5 +1522,116 @@ describe('the day’s turns for the activity feed', () => {
       return [];
     };
     await expect(read()).resolves.toBeNull();
+  });
+});
+
+describe('a gateway reached through the relay', () => {
+  const RELAY_URL = `https://${'a'.repeat(32)}.relay.versutus.invalid`;
+
+  async function relaySays(state: string): Promise<void> {
+    mockRelay.state = state;
+    await act(async () => {
+      for (const listener of [...mockRelay.listeners]) listener({ state, sinceMs: Date.now() });
+    });
+    await settle(2, 0);
+  }
+
+  async function connected() {
+    const alpha = profile({ id: 'alpha', url: RELAY_URL });
+    mockState.gateways = [alpha];
+    mockState.activeId = alpha.id;
+    mockRelay.listeners.clear();
+    mockRelay.retried.length = 0;
+    mockRelay.replaced.length = 0;
+    await mount();
+    await settle(4, 2_000);
+    await relaySays('ready');
+    expect(gatewayApi().status).toBe('connected');
+    const client = mockClients[mockClients.length - 1];
+    client.forceReconnect = jest.fn(() => undefined);
+    client.suspendReconnect = jest.fn(() => undefined);
+    return client;
+  }
+
+  test('a flap under 3 s changes nothing on screen', async () => {
+    const client = await connected();
+    await relaySays('connecting');
+    await advance(2_900);
+    expect(gatewayApi().status).toBe('connected');
+    await relaySays('ready');
+    await advance(5_000);
+    expect(gatewayApi().status).toBe('connected');
+    expect(client.forceReconnect).not.toHaveBeenCalled();
+  });
+
+  test('3 s without the PC is reconnecting, and its return re-verifies once', async () => {
+    const client = await connected();
+    await relaySays('waiting');
+    await advance(3_000);
+    expect(gatewayApi().status).toBe('reconnecting');
+    await relaySays('handshaking');
+    await relaySays('ready');
+    expect(client.forceReconnect).toHaveBeenCalledTimes(1);
+  });
+
+  test('a PC that refuses this phone stops the retries, until it accepts again', async () => {
+    const client = await connected();
+    await relaySays('refused');
+    expect(gatewayApi().status).toBe('disconnected');
+    expect(gatewayApi().authRefused).toBe(true);
+    expect(client.suspendReconnect).toHaveBeenCalled();
+    await advance(600_000);
+    expect(gatewayApi().autoRetry).toBeNull();
+    expect(mockClients).toHaveLength(1);
+
+    await relaySays('ready');
+    expect(gatewayApi().authRefused).toBe(false);
+    expect(client.forceReconnect).toHaveBeenCalledTimes(1);
+  });
+
+  test('a refusal stays with the gateway that was refused', async () => {
+    await connected();
+    await relaySays('refused');
+    expect(gatewayApi().authRefused).toBe(true);
+    // Same token, so nothing but the gateway itself tells the two apart.
+    await act(async () => {
+      await gatewayApi().connectGateway(profile({ id: 'beta', url: 'http://beta.test:8642' }));
+    });
+    await settle(4, 0);
+    expect(gatewayApi().activeGateway?.id).toBe('beta');
+    expect(gatewayApi().authRefused).toBe(false);
+  });
+
+  test('Try again dials the relay now, without rebuilding a live client', async () => {
+    await connected();
+    await relaySays('waiting');
+    await advance(3_000);
+    await act(async () => {
+      await gatewayApi().retryAutoConnect();
+    });
+    expect(mockRelay.retried).toEqual([RELAY_URL]);
+    expect(mockClients).toHaveLength(1);
+  });
+
+  test('coming back to the app dials, and replaces a socket that only claims to be ready', async () => {
+    const client = await connected();
+    client.healthCheck = async () => null;
+    await act(async () => {
+      for (const listener of [...appStateListeners]) listener('active');
+    });
+    await settle(4, 0);
+    expect(mockRelay.retried).toEqual([RELAY_URL]);
+    expect(mockRelay.replaced).toEqual([RELAY_URL]);
+    expect(client.forceReconnect).toHaveBeenCalledTimes(1);
+  });
+
+  test('the listener goes with the gateway', async () => {
+    await connected();
+    expect(mockRelay.listeners.size).toBe(1);
+    await act(async () => {
+      gatewayApi().disconnectGateway();
+    });
+    await settle(2, 0);
+    expect(mockRelay.listeners.size).toBe(0);
   });
 });

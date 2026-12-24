@@ -12,7 +12,7 @@ export type RelayPairingView = {
   busy: boolean;
 };
 
-export function relayPairingView(snapshot: RelaySnapshot, step: 'channel' | 'access' | 'done' = 'channel'): RelayPairingView {
+export function relayPairingView(snapshot: Pick<RelaySnapshot, 'state' | 'code'>, step: 'channel' | 'access' | 'done' = 'channel'): RelayPairingView {
   if (step === 'access') {
     return { title: 'Finishing up', body: 'Asking your PC for this phone’s access.', code: null, busy: true };
   }

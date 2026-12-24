@@ -247,6 +247,7 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       activeGateway: SHOWCASE_GATEWAY,
       activeHello: HELLO,
       status: 'connected',
+      authRefused: false,
       statusDetail: 'Connected to Atlas',
       connectionPhase: 'connected',
       probeMessage: '',

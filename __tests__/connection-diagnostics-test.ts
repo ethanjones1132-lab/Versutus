@@ -3,6 +3,9 @@ import {
   isTailnetAddress,
 } from '@/lib/gateway/connection-diagnostics';
 import type { ProbeResult } from '@/lib/gateway/probe';
+import type { RelayState } from '@/lib/relay/connection';
+
+jest.mock('@react-native-async-storage/async-storage', () => ({}));
 
 describe('connection failure diagnostics', () => {
   const failed = (url: string, code: 'timeout' | 'connect-failed' | 'unreachable' | 'http-error', status?: number): ProbeResult => ({
@@ -56,5 +59,44 @@ describe('connection failure diagnostics', () => {
     expect(isTailnetAddress('http://100.127.255.254')).toBe(true);
     expect(isTailnetAddress('http://100.128.0.1')).toBe(false);
     expect(isTailnetAddress('http://192.168.1.4')).toBe(false);
+  });
+});
+
+describe('connection failures over the relay', () => {
+  const url = 'https://' + 'ab'.repeat(16) + '.relay.versutus.invalid';
+  const failed = (status?: number): ProbeResult => ({
+    ok: false, url, error: 'Network request failed', code: status ? 'http-error' : 'connect-failed', ...(status ? { status } : {}),
+  });
+  const classify = (relayState: RelayState | null, status?: number) =>
+    classifyConnectionFailure({ result: failed(status), url, relayState, recentContact: false });
+
+  test.each([
+    ['connecting', 'relay-unreachable', 'Check this phone’s Wi-Fi or mobile data. Versutus keeps trying.'],
+    ['closed', 'relay-unreachable', 'Check this phone’s Wi-Fi or mobile data. Versutus keeps trying.'],
+    ['waiting', 'pc-not-on-relay', 'Your phone reached the relay, but the PC isn’t there. It may be asleep, or the Gate is stopped.'],
+    ['refused', 'relay-refused', 'It was removed on the PC, or its key changed. Pair it again.'],
+    ['ready', 'gate-not-answering', 'The PC is there, but the Gate isn’t answering properly.'],
+  ] as const)('relay %s is %s', (state, cause, reason) => {
+    expect(classify(state)).toEqual({ cause, reason, tailscaleHints: [] });
+  });
+
+  test('an HTTP 401 through the relay is a refusal in the same words', () => {
+    expect(classify('ready', 401)).toMatchObject({ cause: 'relay-refused' });
+  });
+
+  test('another HTTP error through the relay blames the Gate', () => {
+    expect(classify('ready', 502)).toMatchObject({
+      cause: 'gate-answered-error', reason: 'The PC is there, but the Gate isn’t answering properly.',
+    });
+  });
+
+  test('an offline phone is still said first', () => {
+    expect(classifyConnectionFailure({ result: failed(), url, relayState: 'connecting', deviceNetworkUp: false, recentContact: false }).cause)
+      .toBe('phone-network-unreachable');
+  });
+
+  test('a Tailscale IPv6 address is still a Tailscale one', () => {
+    expect(isTailnetAddress('http://[fd7a:115c:a1e0::1]:8760')).toBe(true);
+    expect(isTailnetAddress('http://[fd00::1]:8760')).toBe(false);
   });
 });

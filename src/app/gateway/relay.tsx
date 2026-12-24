@@ -31,7 +31,7 @@ export default function RelayPairingScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<Record<string, string | string[]>>();
   const { addGateway, connectGateway } = useGateway();
-  const [snapshot, setSnapshot] = useState<RelaySnapshot>({ state: 'connecting', code: null });
+  const [snapshot, setSnapshot] = useState<Pick<RelaySnapshot, 'state' | 'code'>>({ state: 'connecting', code: null });
   const [step, setStep] = useState<'channel' | 'access' | 'done'>('channel');
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);

@@ -1,6 +1,14 @@
 import { base64UrlToBytes, bytesToBase64Url } from '@/lib/encoding';
 
-import { RelayClient, relayBaseUrl, relayHostKey, type RelayClientOptions, type RelayProfile } from './connection';
+import {
+  RelayClient,
+  relayBaseUrl,
+  relayHostKey,
+  type RelayClientOptions,
+  type RelayProfile,
+  type RelaySnapshot,
+  type RelayState,
+} from './connection';
 import { generateKeyPair, roomIdFor } from './noise';
 
 /**
@@ -33,6 +41,9 @@ let clientOptions: RelayClientOptions = {};
 const profiles = new Map<string, RelayProfile>();
 const clients = new Map<string, RelayClient>();
 let loaded: Promise<void> | null = null;
+type RelayWatcher = (snapshot: RelaySnapshot) => void;
+/** Who is watching each Gate, so a client made later (pairing) still reports to them. */
+const watchers = new Map<string, Set<RelayWatcher>>();
 
 export type RelayLink = { relayUrl: string; gatePublicKey: string; pairingId: string; pairingCode?: string };
 
@@ -90,6 +101,9 @@ function clientFor(key: string): RelayClient | null {
   if (!profile) return null;
   const client = new RelayClient(profile, clientOptions);
   clients.set(key, client);
+  client.subscribe((snapshot) => {
+    for (const watcher of [...(watchers.get(key) ?? [])]) watcher(snapshot);
+  });
   client.connect();
   return client;
 }
@@ -124,6 +138,49 @@ export async function relayClientFor(url: string): Promise<RelayClient | null> {
   if (!key) return null;
   await load();
   return clientFor(key);
+}
+
+/**
+ * Follow how one Gate's relay connection is doing. Nothing happens for any other
+ * address. A relay address this phone holds no pairing for can only be paired
+ * again, so it reports `refused`.
+ */
+export function watchRelay(url: string, listener: (s: { state: RelayState; sinceMs: number }) => void): () => void {
+  const key = relayHostKey(url);
+  if (!key) return () => undefined;
+  let removed = false;
+  const watcher: RelayWatcher = ({ state, sinceMs }) => listener({ state, sinceMs });
+  void load().then(() => {
+    if (removed) return;
+    const existing = clients.get(key);
+    const set = watchers.get(key) ?? new Set<RelayWatcher>();
+    watchers.set(key, set);
+    set.add(watcher);
+    // A new client tells every watcher itself; one already there is asked once.
+    if (existing) existing.subscribe(watcher)();
+    else if (!clientFor(key)) listener({ state: 'refused', sinceMs: Date.now() });
+  });
+  return () => {
+    removed = true;
+    watchers.get(key)?.delete(watcher);
+  };
+}
+
+/** The relay state for an address right now; null when it is not a live relay one. */
+export function relayStateOf(url: string): RelayState | null {
+  const key = relayHostKey(url);
+  return (key && clients.get(key)?.state) || null;
+}
+
+/** "Try again" for a relay Gate: dial now. */
+export async function retryRelay(url: string): Promise<void> {
+  (await relayClientFor(url))?.retryNow();
+}
+
+/** Replace the socket under a relay Gate that claims to be ready and does not answer. */
+export function replaceRelaySocket(url: string): void {
+  const key = relayHostKey(url);
+  if (key) clients.get(key)?.replaceSocket();
 }
 
 /** Forget a relay Gate: close its connection and delete this phone's key for it. */
@@ -162,6 +219,7 @@ export function withRelay(base: typeof globalThis.fetch): typeof globalThis.fetc
 export function resetRelayRegistryForTests(options: { storage?: Storage; clientOptions?: RelayClientOptions } = {}): void {
   for (const client of clients.values()) client.close();
   clients.clear();
+  watchers.clear();
   profiles.clear();
   loaded = null;
   storage = options.storage ?? null;

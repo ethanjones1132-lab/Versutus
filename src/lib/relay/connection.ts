@@ -37,7 +37,17 @@ export type RelayProfile = {
   phoneName?: string;
 };
 
-export type RelaySnapshot = { state: RelayState; code: string | null };
+export type RelaySnapshot = {
+  state: RelayState;
+  code: string | null;
+  /**
+   * How long it has been that way, for the words on screen. `connecting`: when
+   * the socket was lost, or first began opening; redials do not restart it.
+   * `waiting` and `handshaking`: the later of the socket opening and the PC
+   * last being ready. Any other state: when it was entered.
+   */
+  sinceMs: number;
+};
 
 type WebSocketLike = {
   binaryType: string;
@@ -58,6 +68,7 @@ export type RelayClientOptions = {
   acceptTimeoutMs?: number;
   setTimer?: (callback: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+  now?: () => number;
 };
 
 export const RELAY_HOST_SUFFIX = '.relay.versutus.invalid';
@@ -175,7 +186,13 @@ export class RelayClient {
   private channel: InitiatorChannel | null = null;
   private readonly keyPair: KeyPair;
   private readonly gateKey: Uint8Array;
-  private snapshot: RelaySnapshot = { state: 'connecting', code: null };
+  private snapshot: RelaySnapshot;
+  /** When the relay socket was last lost, or first began opening. */
+  private offlineSince: number;
+  /** When the PC was last there to be missed; see `RelaySnapshot.sinceMs`. */
+  private pcSince = 0;
+  private socketOpen = false;
+  private readonly now: () => number;
   private readonly listeners = new Set<(snapshot: RelaySnapshot) => void>();
   private readonly streams = new Map<string, Stream>();
   private nextId = 1;
@@ -193,6 +210,9 @@ export class RelayClient {
     this.WebSocketImpl = options.WebSocketImpl ?? (globalThis.WebSocket as unknown as new (url: string) => WebSocketLike);
     this.setTimer = options.setTimer ?? ((callback, ms) => setTimeout(callback, ms));
     this.clearTimer = options.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+    this.now = options.now ?? (() => Date.now());
+    this.offlineSince = this.now();
+    this.snapshot = { state: 'connecting', code: null, sinceMs: this.offlineSince };
   }
 
   get state(): RelayState { return this.snapshot.state; }
@@ -206,7 +226,13 @@ export class RelayClient {
 
   private set(state: RelayState, code: string | null = null) {
     if (this.snapshot.state === state && this.snapshot.code === code) return;
-    this.snapshot = { state, code };
+    if (this.snapshot.state === 'ready') this.pcSince = this.now();
+    const sinceMs = state === 'connecting'
+      ? this.offlineSince
+      : state === 'waiting' || state === 'handshaking'
+        ? this.pcSince
+        : this.now();
+    this.snapshot = { state, code, sinceMs };
     for (const listener of [...this.listeners]) listener(this.snapshot);
   }
 
@@ -223,10 +249,14 @@ export class RelayClient {
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
     socket.onopen = () => {
+      if (this.socket !== socket) return;
+      this.socketOpen = true;
+      this.pcSince = this.now();
       this.delay = RECONNECT_MIN_MS;
       if (this.snapshot.state === 'connecting') this.set('waiting');
     };
     socket.onmessage = (event) => {
+      if (this.socket !== socket) return;
       if (typeof event.data === 'string') {
         this.control(event.data);
         return;
@@ -239,7 +269,10 @@ export class RelayClient {
       if (bytes) this.channel?.receive(bytes);
     };
     socket.onclose = () => {
-      if (this.socket === socket) this.socket = null;
+      // A socket this client already let go of has nothing left to take down.
+      if (this.socket !== socket) return;
+      this.socket = null;
+      this.noteSocketLost();
       this.dropChannel('the relay connection closed');
       if (!this.closed && this.snapshot.state !== 'refused') this.scheduleReconnect();
     };
@@ -253,6 +286,44 @@ export class RelayClient {
     try { this.socket?.close(1000, 'closed by the app'); } catch { /* already closed */ }
     this.socket = null;
     this.set('closed');
+  }
+
+  /**
+   * "Try again": dial now instead of waiting out the backoff. A channel that is
+   * up or being set up is left alone.
+   */
+  retryNow(): void {
+    const { state } = this.snapshot;
+    if (state === 'ready' || state === 'handshaking' || state === 'confirm') return;
+    this.redial();
+  }
+
+  /**
+   * Throw the socket away and dial again, whatever it claims. A phone that slept
+   * can hold a half-open socket that still reads as `ready`.
+   */
+  replaceSocket(): void {
+    this.redial();
+  }
+
+  private redial() {
+    if (this.closed) return;
+    this.clearTimer(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.delay = RECONNECT_MIN_MS;
+    const old = this.socket;
+    this.socket = null;
+    this.noteSocketLost();
+    this.dropChannel('the relay connection was restarted');
+    this.set('connecting');
+    try { old?.close(1000, 'dialling again'); } catch { /* already closed */ }
+    this.connect();
+  }
+
+  private noteSocketLost() {
+    if (!this.socketOpen) return;
+    this.socketOpen = false;
+    this.offlineSince = this.now();
   }
 
   private scheduleReconnect() {
