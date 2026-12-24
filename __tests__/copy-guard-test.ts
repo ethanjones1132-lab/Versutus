@@ -13,6 +13,9 @@ const ROOT = path.join(__dirname, '..');
 /** Screens and copy modules that have been through the voice pass; add to this list as more do. */
 const PRIORITY = [
   'src/components/onboarding/address-form.tsx',
+  'src/components/onboarding/onboarding-screen.tsx',
+  'src/components/onboarding/pair-steps.tsx',
+  'src/lib/relay/pairing-flow.ts',
   'src/components/bots/bots-page.tsx',
   'src/components/bots/bot-card.tsx',
   'src/components/bots/default-bot-card.tsx',

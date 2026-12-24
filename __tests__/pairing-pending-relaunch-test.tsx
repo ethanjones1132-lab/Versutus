@@ -60,6 +60,9 @@ jest.mock('react-native-reanimated', () => {
 });
 
 jest.mock('@/components/brand', () => ({ VersutusLogotype: 'VersutusLogotype' }));
+// First launch draws these before the wait is restored.
+jest.mock('@/components/gateway/gate-line', () => ({ GateLine: 'GateLine' }));
+jest.mock('@/components/tools/top-light', () => ({ TopLight: () => null }));
 jest.mock('@/components/device-id-row', () => ({ DeviceIdRow: 'DeviceIdRow' }));
 jest.mock('@/components/connection-timeline', () => ({
   ConnectionTimeline: 'ConnectionTimeline',
@@ -71,6 +74,7 @@ jest.mock('@/components/ui', () => ({
   Button: 'Button',
   Card: 'Card',
   ErrorCard: 'ErrorCard',
+  Icon: 'Icon',
   PressableScale: 'PressableScale',
   Screen: 'Screen',
   Text: 'Text',
