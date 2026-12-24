@@ -1,4 +1,4 @@
-import { GROUP_SEND_TIMEOUT_MS, ManifestClient } from '@/lib/gateway/manifest-client';
+import { CREATE_BOT_TIMEOUT_MS, GROUP_SEND_TIMEOUT_MS, ManifestClient } from '@/lib/gateway/manifest-client';
 import { DEFAULT_TIMEOUT_MS } from '@/lib/gateway/http-transport';
 import type { GatewayIdentity } from '@/lib/portal/identify';
 import type { GatewayProfile } from '@/lib/gateway/types';
@@ -28,7 +28,7 @@ const IDENTITY: GatewayIdentity = {
     name: 'Test Gate',
     auth: { schemes: ['bearer'], grantPath: '/.well-known/gateway/access' },
     transport: { primary: 'http' },
-    endpoints: { health: '/health', models: '/v1/models', chat: '/v1/chat/completions', botGroups: '/v1/bot-groups' },
+    endpoints: { health: '/health', models: '/v1/models', chat: '/v1/chat/completions', botGroups: '/v1/bot-groups', bots: '/v1/bots' },
     capabilities: { chat: true, models: true },
   },
   source: 'manifest',
@@ -64,6 +64,28 @@ describe('a group round is not cut off by the default request timeout', () => {
       expect(signal?.aborted).toBe(false);
 
       await jest.advanceTimersByTimeAsync(GROUP_SEND_TIMEOUT_MS);
+      expect(signal?.aborted).toBe(true);
+      await assertion;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('making a Bot outlives the default too: Hermes copies a whole profile first', async () => {
+    jest.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      (globalThis as { fetch: unknown }).fetch = jest.fn((_input: unknown, init?: RequestInit) => {
+        signal = init?.signal ?? undefined;
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('canceled')));
+        });
+      });
+      const client = new ManifestClient(PROFILE, IDENTITY, {});
+      const assertion = expect(client.createBot({ name: 'scout' })).rejects.toThrow(/timed out/i);
+      await jest.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS + 60_000);
+      expect(signal?.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(CREATE_BOT_TIMEOUT_MS);
       expect(signal?.aborted).toBe(true);
       await assertion;
     } finally {

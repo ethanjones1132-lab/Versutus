@@ -93,6 +93,11 @@ export function NewAgentSheet({
   const sections = useMemo(() => groupByProvider(matches.slice(0, MODEL_ROW_CAP)), [matches]);
   const hiddenModelCount = Math.max(0, matches.length - MODEL_ROW_CAP);
   const pinned = modelId.trim();
+  const isPinned = (item: BotModelOption) => sameModelId(item.id, pinned) || item.id === pinned;
+  const providerOf = (item: BotModelOption) => item.providerId ?? item.provider ?? '';
+  // Several providers sell a model under one name. A saved Bot can name a
+  // provider the catalogue doesn't list; then the name alone has to do.
+  const providerListed = models.some((item) => isPinned(item) && providerOf(item) === providerId);
 
   // Back to the form's start: create defaults, or — while `initial` still
   // names a Bot — that Bot's current values, mirroring the useState
@@ -227,7 +232,7 @@ export function NewAgentSheet({
                     {section.title}
                   </Text>
                   {section.data.map((item) => {
-                    const selected = sameModelId(item.id, pinned) || item.id === pinned;
+                    const selected = isPinned(item) && (!providerListed || providerOf(item) === providerId);
                     return (
                       <Pressable
                         key={item.id}
@@ -237,7 +242,7 @@ export function NewAgentSheet({
                         disabled={item.available === false}
                         onPress={() => {
                           setModelId(item.modelId ?? item.id);
-                          setProviderId(item.providerId ?? item.provider ?? '');
+                          setProviderId(providerOf(item));
                         }}
                         style={[styles.modelRow, selected && styles.modelRowSelected]}>
                         <Text

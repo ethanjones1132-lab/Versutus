@@ -255,4 +255,25 @@ describe('the still-mounted New Agent sheet resets itself at each reopening', ()
     expect(fieldValue(renderer, 'Reads code and writes findings')).toBe('survives the catalogue');
     await act(async () => renderer.unmount());
   });
+
+  test('one provider\'s model is marked, not every provider that sells it under the same name', async () => {
+    const renderer = await mountSheet({
+      visible: true,
+      onClose: jest.fn(),
+      onSubmit: jest.fn(),
+      models: [
+        { id: 'opencode-go/hy4-flash', providerId: 'opencode-go', modelId: 'hy4-flash', available: true },
+        { id: 'openrouter/hy4-flash', providerId: 'openrouter', modelId: 'hy4-flash', available: true },
+      ],
+    });
+    const rows = () =>
+      renderer.root.findAll(
+        (n) => typeof n.props.onPress === 'function' && String(n.props.accessibilityLabel ?? '').startsWith('Pin model'),
+      );
+    const marked = () => rows().map((r) => r.props.accessibilityState.selected);
+    await act(async () => rows()[0].props.onPress());
+    expect(marked().filter(Boolean)).toHaveLength(marked().length / 2);
+    expect(marked()[0]).toBe(true);
+    await act(async () => renderer.unmount());
+  });
 });

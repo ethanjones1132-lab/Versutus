@@ -214,6 +214,12 @@ const AUTHORIZED_FETCH_HEADER_TIMEOUT_MS = 60_000;
  */
 export const GROUP_SEND_TIMEOUT_MS = 600_000;
 
+/**
+ * Making a Bot copies a whole Hermes profile before the Gate answers: 40 s and
+ * more on a busy PC. The 30 s default gave up on a Bot that was then made.
+ */
+export const CREATE_BOT_TIMEOUT_MS = 180_000;
+
 /** How long the connect-time auth proof waits before it stops asking. */
 const AUTH_PROBE_TIMEOUT_MS = 10_000;
 
@@ -985,7 +991,7 @@ export class ManifestClient implements PortalClient {
     backendId?: string;
   }): Promise<PublicBot> {
     const path = this.requireEndpoint('bots');
-    return this.rootTransport.request('POST', path, input);
+    return this.rootTransport.request('POST', path, input, CREATE_BOT_TIMEOUT_MS);
   }
 
   /**
