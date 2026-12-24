@@ -109,7 +109,7 @@ test('the section is collapsed by default and display-only', () => {
 });
 
 test('the methods block lives beside the capabilities section on the Gateway screen', () => {
-  const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
+  const setup = readSource('src', 'components', 'gateway', 'section-page.tsx');
   expect(setup).toContain('RpcMethodsSection');
   const route = readSource('src', 'app', 'gateway', 'capabilities.tsx');
   expect(route).toContain('RpcMethodsSection');

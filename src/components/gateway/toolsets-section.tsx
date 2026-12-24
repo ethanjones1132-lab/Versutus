@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
-import { Card, ErrorCard, ListRow, Skeleton, Text } from '@/components/ui';
-import { Spacing } from '@/constants/tokens';
+import { SectionHead } from '@/components/tools/section-head';
+import { ErrorCard, ListRow, RowGroup, Skeleton, Text } from '@/components/ui';
 import { useGateway } from '@/context/gateway-provider';
 import {
   applyToolsetsRead,
@@ -62,12 +62,12 @@ export function ToolsetsSection() {
   const copy = toolsetsListCopy(shown);
 
   return (
-    <Card padding={Spacing.three} style={styles.card}>
-      <Text variant="headline">Toolsets</Text>
+    <>
+      <SectionHead title="Toolsets" />
       {!shown.loaded && !shown.failed ? (
         <>
           <Skeleton width="90%" height={44} />
-          <Skeleton width="76%" height={44} style={styles.gap} />
+          <Skeleton width="76%" height={44} />
         </>
       ) : null}
       {error && !shown.loaded ? (
@@ -79,24 +79,27 @@ export function ToolsetsSection() {
         />
       ) : null}
       {copy ? (
-        <Text variant="micro" color="secondary">
+        <Text variant="caption" color="secondary">
           {copy}
         </Text>
       ) : null}
-      {shown.toolsets.map((toolset) => (
-        <ListRow
-          key={toolset.name}
-          title={toolset.name}
-          subtitle={toolset.description || undefined}
-          style={styles.row}
-        />
-      ))}
-    </Card>
+      {shown.toolsets.length > 0 ? (
+        <RowGroup>
+          {shown.toolsets.map((toolset) => (
+            <ListRow
+              key={toolset.name}
+              title={toolset.name}
+              subtitle={toolset.description || undefined}
+              subtitleLines={4}
+              style={styles.row}
+            />
+          ))}
+        </RowGroup>
+      ) : null}
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { gap: Spacing.two },
-  row: { marginBottom: Spacing.one },
-  gap: { marginTop: Spacing.two },
+  row: { paddingHorizontal: 14 },
 });

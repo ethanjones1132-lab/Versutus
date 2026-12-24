@@ -8,7 +8,6 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { DiscoveredGatewayRow } from '@/components/discovered-gateway-row';
 import { CapabilitiesSection } from '@/components/gateway/capabilities-section';
-import { CapabilityHive } from '@/components/gateway/capability-hive';
 import { ChannelStatusRow } from '@/components/gateway/channel-status-row';
 import { EnvironmentsSection } from '@/components/gateway/environments-section';
 import { GatewayCapabilities } from '@/components/gateway/gateway-capabilities';
@@ -21,7 +20,7 @@ import { RpcMethodsSection } from '@/components/gateway/rpc-methods-section';
 import { ToolsetsSection } from '@/components/gateway/toolsets-section';
 import { CameraButton, PairSteps } from '@/components/onboarding/pair-steps';
 import { SectionHead } from '@/components/tools/section-head';
-import { Button, Card, ErrorCard, Icon, PressableScale, RowGroup, RowGroupRow, Screen, Text } from '@/components/ui';
+import { Card, ErrorCard, Icon, PressableScale, RowGroup, RowGroupRow, Screen, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useGatewaySettingsScreen } from '@/hooks/use-gateway-settings-screen';
@@ -170,49 +169,44 @@ function Intro({ children }: { children: string }) {
 function Checks({ reach }: { reach: GateSetupReach }) {
   const router = useRouter();
   const { status, capabilitySnapshot, refreshCapabilities } = useGateway();
-  const tokens = useTokens();
   const gateOnly = reach === 'not-a-gate' || reach === 'reaching-gate';
   return (
     <>
-      <GatewayIdentitySection />
       <HealthChecksPane />
-      <ChannelStatusRow
-        group={capabilitySnapshot.groups.find((group) => group.id === 'channels')}
-        onPress={async () => {
-          await haptics.light();
-          router.push('/chat');
-        }}
-      />
-      <CapabilityHive groups={capabilitySnapshot.groups} status={capabilitySnapshot.status} />
-      <GatewayCapabilities snapshot={capabilitySnapshot} />
-      <Button
-        label="Refresh features"
-        variant="ghost"
-        onPress={async () => {
-          await haptics.light();
+      <GatewayCapabilities
+        snapshot={capabilitySnapshot}
+        onRefresh={() => {
           void refreshCapabilities();
         }}
-        style={{ alignSelf: 'flex-end', borderColor: tokens.border }}
       />
+      <GatewayIdentitySection />
       {gateOnly ? (
         <NotAGate reach={reach} />
       ) : (
-        <View style={styles.panel}>
-          <Intro>Instances of non-provider capability kinds. Providers are managed on Models.</Intro>
-          <CapabilitiesSection />
+        <>
+          <View style={styles.panel}>
+            <Intro>Instances of non-provider capability kinds. Providers are managed on Models.</Intro>
+            <CapabilitiesSection />
+          </View>
           <ToolsetsSection />
           <RpcMethodsSection />
-        </View>
+        </>
       )}
-      <Button
-        label="View your gateways"
-        variant="secondary"
-        disabled={status !== 'connected'}
-        onPress={async () => {
-          await haptics.light();
-          router.push('/fleet');
-        }}
-      />
+      <RowGroup>
+        <ChannelStatusRow
+          group={capabilitySnapshot.groups.find((group) => group.id === 'channels')}
+          onPress={async () => {
+            await haptics.light();
+            router.push('/chat');
+          }}
+        />
+        <RowGroupRow
+          title="View your gateways"
+          icon={{ ios: 'square.grid.2x2', android: 'grid_view', web: 'grid_view' }}
+          muted={status !== 'connected'}
+          onPress={status === 'connected' ? () => router.push('/fleet') : undefined}
+        />
+      </RowGroup>
     </>
   );
 }
@@ -227,21 +221,24 @@ function SectionBody({ section }: { section: Section }) {
     case 'models':
       return (
         <View style={styles.panel}>
-          <Intro>The Gate holds each provider’s key and model list.</Intro>
+          <Intro>Model providers the Gate owns — it holds the key and the catalog.</Intro>
           <ProvidersSection />
         </View>
       );
     case 'agents':
       return (
         <View style={styles.panel}>
-          <Intro>CLI agents on this PC. They never receive your provider keys.</Intro>
+          <Intro>CLI agents attached to this Gate. They never receive your provider keys.</Intro>
           <EnvironmentsSection />
         </View>
       );
     case 'notifications':
       return (
         <View style={styles.panel}>
-          <Intro>Notices from this Gate, even when Versutus is closed.</Intro>
+          <Intro>
+            Push notifications from this Gate — runs, approvals, replies and routines, with the app backgrounded or
+            killed.
+          </Intro>
           <NotificationsSection />
         </View>
       );

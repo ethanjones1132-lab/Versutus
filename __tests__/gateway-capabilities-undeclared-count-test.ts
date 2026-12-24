@@ -9,7 +9,7 @@ jest.mock('@/constants/tokens', () => ({
   Radius: { sm: 4, md: 8 },
   Spacing: { half: 2, one: 4, two: 8, three: 12 },
 }));
-jest.mock('@/components/ui', () => ({ Card: 'Card', Text: 'Text' }));
+jest.mock('@/components/ui', () => ({ ListRow: 'ListRow', RowGroup: 'RowGroup', RowGroupRow: 'RowGroupRow', Text: 'Text' }));
 jest.mock('@/hooks/use-now', () => ({ useNow: () => 100 }));
 jest.mock('@/hooks/use-tokens', () => ({
   useTokens: () => ({
@@ -88,7 +88,12 @@ describe('the not-offered count and the list it expands to exclude undeclared gr
       toggle.props.onPress();
     });
 
-    const expanded = labels();
+    // A group's name is its row's title.
+    const expanded = [
+      ...labels(),
+      ...renderer.root.findAllByType('ListRow' as ElementType).map((node) => String(node.props.title)),
+    ];
+    expect(expanded).toContain('Voice');
     expect(expanded).toContain('Hide unsupported');
     // Expanding shows the counted groups only — an undeclared group is not a
     // capability this gateway lacks, so it never appears as a pill.

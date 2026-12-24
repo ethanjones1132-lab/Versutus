@@ -55,8 +55,8 @@ export function PairedDevicesPane() {
       const payload = await gatewayRequest('device.list');
       const read = pairedDevicesReadFromUnknown(payload);
       fold(read);
-      setReadAt(Date.now());
       if (read.ok) setError(null);
+      setReadAt(Date.now());
     } catch (caught) {
       fold({ ok: false });
       setError(caught instanceof Error ? caught.message : String(caught));

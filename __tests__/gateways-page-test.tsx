@@ -480,7 +480,6 @@ describe('the pages behind it', () => {
       'GatewayIdentitySection',
       'HealthChecksPane',
       'ChannelStatusRow',
-      'CapabilityHive',
       'GatewayCapabilities',
       'CapabilitiesSection',
       'ToolsetsSection',
@@ -488,9 +487,12 @@ describe('the pages behind it', () => {
     ]) {
       expect(all(name)).toHaveLength(1);
     }
-    await press(button('Refresh features'));
+    // The row itself is drawn at the end of the capabilities group.
+    await act(async () => {
+      (all('GatewayCapabilities')[0].props as { onRefresh: () => void }).onRefresh();
+    });
     expect(mockGateway.refreshCapabilities).toHaveBeenCalled();
-    await press(button('View your gateways'));
+    await press(all('RowGroupRow').find((node) => node.props.title === 'View your gateways'));
     expect(mockRouter.push).toHaveBeenCalledWith('/fleet');
   });
 

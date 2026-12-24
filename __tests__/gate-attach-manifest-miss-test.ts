@@ -349,12 +349,11 @@ describe('the same failure, answered honestly where it can still happen', () => 
   });
 
   test('its Gate-only tabs give way to one card off a Gate; Manage stays', () => {
-    const setup = read('app', 'gateway', 'setup.tsx');
-    expect(setup).toContain("const gateOnly = section !== 'management' && (reach === 'not-a-gate' || reach === 'reaching-gate');");
-    for (const section of ['providers', 'environments', 'capabilities', 'notifications']) {
-      expect(setup).toContain(`{section === '${section}' && !gateOnly ? (`);
-    }
-    expect(setup).toContain("{section === 'management' ? (");
+    // The tabs became pages; each Gate-only page is the one card off a Gate.
+    const setup = read('components', 'gateway', 'section-page.tsx');
+    expect(setup).toContain("if (reach === 'not-a-gate' || reach === 'reaching-gate') return <NotAGate reach={reach} />;");
+    // Every Gate-only page comes after that guard.
+    expect(setup.indexOf("case 'models':")).toBeGreaterThan(setup.indexOf('return <NotAGate reach={reach} />;'));
   });
 
   test('no empty claim is drawn under a failed read', () => {

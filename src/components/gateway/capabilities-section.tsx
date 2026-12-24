@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Button, Card, ConfirmSheet, Skeleton, Text, TextField } from '@/components/ui';
+import { SectionHead } from '@/components/tools/section-head';
+import { Button, ConfirmSheet, RowGroup, RowGroupRow, Skeleton, Text, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { looksLikeCredential, isProviderCredentialRef } from '@/lib/gateway/credential-shape';
@@ -253,8 +254,10 @@ export function CapabilitiesSection() {
       ) : null}
 
       {draft && selectedKind ? (
-        <Card padding={Spacing.three} style={styles.card}>
-          <Text variant="headline">{draft.mode === 'create' ? `Add ${selectedKind.label}` : `Edit ${draft.id}`}</Text>
+        <>
+          <SectionHead title={draft.mode === 'create' ? `Add ${selectedKind.label}` : `Edit ${draft.id}`} />
+          <RowGroup>
+          <View style={styles.card}>
           {draft.mode === 'create' ? (
             <TextField
               value={draft.id}
@@ -306,18 +309,20 @@ export function CapabilitiesSection() {
             <Button label="Cancel" variant="ghost" onPress={() => setDraft(null)} disabled={busy} />
             <Button label={busy ? 'Saving…' : 'Save'} onPress={() => void saveDraft()} disabled={busy} />
           </View>
-        </Card>
+          </View>
+          </RowGroup>
+        </>
       ) : (
         <>
-          <Card padding={Spacing.three} style={styles.card}>
-            <Text variant="headline">Configured</Text>
+          <SectionHead title="Configured" />
+          <RowGroup>
             {!loaded && !error ? (
               <>
                 <Skeleton width="90%" height={44} />
                 <Skeleton width="76%" height={44} style={styles.gap} />
               </>
             ) : instances.length === 0 && !error ? (
-              <Text variant="caption" color="secondary">
+              <Text variant="caption" color="secondary" style={styles.line}>
                 No instances yet.
               </Text>
             ) : instances.length === 0 ? null : (
@@ -325,7 +330,7 @@ export function CapabilitiesSection() {
                 <View key={instance.id} style={styles.instanceRow}>
                   <Pressable onPress={() => startEdit(instance)} style={styles.instanceCopy}>
                     <Text>{instance.label}</Text>
-                    <Text variant="caption" color="tertiary">
+                    <Text variant="caption" color="secondary">
                       {instance.kind} · {instance.id}
                     </Text>
                   </Pressable>
@@ -333,30 +338,30 @@ export function CapabilitiesSection() {
                 </View>
               ))
             )}
-          </Card>
+          </RowGroup>
 
-          <Card padding={Spacing.three} style={styles.card}>
-            <Text variant="headline">Add</Text>
+          <SectionHead title="Add" />
+          <RowGroup>
             {!loaded && !error ? (
               <>
                 <Skeleton width="90%" height={44} />
                 <Skeleton width="76%" height={44} style={styles.gap} />
               </>
             ) : kinds.length === 0 ? (
-              <Text variant="caption" color="secondary">
+              <Text variant="caption" color="secondary" style={styles.line}>
                 {error ? 'Capability kinds unavailable.' : 'No capability kinds to add.'}
               </Text>
             ) : (
               kinds.map((kind) => (
-                <Button
+                <RowGroupRow
                   key={kind.id}
-                  label={`Add ${kind.label}`}
-                  variant="secondary"
+                  title={`Add ${kind.label}`}
+                  icon={{ ios: 'plus', android: 'add', web: 'add' }}
                   onPress={() => startCreate(kind)}
                 />
               ))
             )}
-          </Card>
+          </RowGroup>
         </>
       )}
 
@@ -376,6 +381,8 @@ export function CapabilitiesSection() {
 const styles = StyleSheet.create({
   card: {
     gap: Spacing.two,
+    paddingHorizontal: 14,
+    paddingVertical: Spacing.two,
   },
   field: {
     gap: Spacing.one,
@@ -389,9 +396,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
+    minHeight: 52,
+    paddingHorizontal: 14,
   },
   instanceCopy: {
     flex: 1,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   gap: { marginTop: Spacing.two },
+  line: { paddingHorizontal: 14, paddingVertical: Spacing.two },
 });

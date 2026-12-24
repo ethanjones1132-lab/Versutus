@@ -13,6 +13,8 @@ import type { GatewayCapabilityKind } from '@/lib/portal/manifest';
 jest.mock('@/components/ui', () => ({
   Button: 'Button',
   Card: 'Card',
+  RowGroup: 'RowGroup',
+  RowGroupRow: 'RowGroupRow',
   ConfirmSheet: 'ConfirmSheet',
   Skeleton: 'Skeleton',
   Text: 'Text',
@@ -86,7 +88,11 @@ function shown(): string {
 }
 
 function labels(): string[] {
-  return renderer.root.findAllByType(BUTTON).map((node) => String(node.props.label));
+  // Buttons, and the rows that add one of a kind.
+  return [
+    ...renderer.root.findAllByType(BUTTON).map((node) => String(node.props.label)),
+    ...renderer.root.findAllByType('RowGroupRow' as ElementType).map((node) => String(node.props.title)),
+  ];
 }
 
 async function pressInstance(label: string): Promise<void> {

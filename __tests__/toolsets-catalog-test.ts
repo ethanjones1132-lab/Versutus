@@ -58,7 +58,7 @@ test('a rejected read renders the named error, never an empty no-tools story', (
 });
 
 test('the catalog block lives beside the capabilities section on the Gateway screen', () => {
-  const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
+  const setup = readSource('src', 'components', 'gateway', 'section-page.tsx');
   expect(setup).toContain('ToolsetsSection');
   const route = readSource('src', 'app', 'gateway', 'capabilities.tsx');
   expect(route).toContain('ToolsetsSection');

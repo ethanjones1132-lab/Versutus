@@ -122,7 +122,7 @@ describe('the paired-devices pane keeps the thrown message and answers with an E
   test('the skeleton window, the device rows, and the revoke flow stay put', () => {
     const src = devicesPane();
     expect(src).toMatch(/\{!shown\.loaded && !shown\.failed \? \(/);
-    expect(src).toMatch(/shown\.devices\.map\(/);
+    expect(src).toMatch(/phoneRows\(shown\.devices, deviceId, readAt\)\.map\(/);
     expect(src).toContain('pairedDevicesListCopy(shown)');
     expect(src).toMatch(/onConfirm=\{executeRevoke\}/);
     expect(src).toContain("gatewayRequest('device.revoke', { deviceId: target })");

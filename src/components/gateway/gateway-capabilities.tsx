@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Card, Text } from '@/components/ui';
-import { Palette, Radius, Spacing } from '@/constants/tokens';
+import { SectionHead } from '@/components/tools/section-head';
+import { ListRow, RowGroup, RowGroupRow, Text } from '@/components/ui';
 import { useTokens } from '@/hooks/use-tokens';
 import { useNow } from '@/hooks/use-now';
 import type { GatewayCapabilitySnapshot, GatewayCapabilityGroup } from '@/lib/gateway/types';
@@ -10,7 +10,13 @@ import type { GatewayCapabilitySnapshot, GatewayCapabilityGroup } from '@/lib/ga
 const isReadyCapability = (group: GatewayCapabilityGroup) =>
   group.status === 'ready' || group.status === 'available';
 
-export function GatewayCapabilities({ snapshot }: { snapshot: GatewayCapabilitySnapshot }) {
+export function GatewayCapabilities({
+  snapshot,
+  onRefresh,
+}: {
+  snapshot: GatewayCapabilitySnapshot;
+  onRefresh?: () => void;
+}) {
   const { groups, checkedAt, status: snapStatus } = snapshot;
   const [showAll, setShowAll] = useState(false);
 
@@ -29,37 +35,44 @@ export function GatewayCapabilities({ snapshot }: { snapshot: GatewayCapabilityS
   const hiddenCount = Math.max(0, counted.length - visible.length);
 
   return (
-    <Card padding={Spacing.three} style={styles.card}>
-      <View style={styles.header}>
-        <Text variant="caption" style={styles.onGlassPrimary}>Gateway capabilities</Text>
-        <View style={{ alignItems: 'flex-end' }}>
-          <Text variant="caption" style={styles.onGlassSecondary}>
-            {readyGroups.length}/{counted.length} ready
-          </Text>
-          <CapabilityFreshness checkedAt={checkedAt} status={snapStatus} />
-        </View>
+    <>
+      <SectionHead title="What this Gate can do" />
+      <View style={styles.summary}>
+        <Text variant="caption" color="secondary">
+          {readyGroups.length}/{counted.length} ready
+        </Text>
+        <CapabilityFreshness checkedAt={checkedAt} status={snapStatus} />
       </View>
-      <View style={styles.grid}>
+      <RowGroup>
         {visible.map((group) => (
-          <CapabilityPill key={group.id} group={group} />
+          <CapabilityRow key={group.id} group={group} />
         ))}
-      </View>
-      {otherGroups.length > 0 ? (
-        <Pressable
-          onPress={() => setShowAll((value) => !value)}
-          accessibilityRole="button"
-          accessibilityLabel={showAll ? 'Hide unsupported capabilities' : 'Show all capabilities'}
-          accessibilityState={{ expanded: showAll }}>
-          <Text variant="caption" color="accent" style={styles.toggle}>
-            {showAll
-              ? 'Hide unsupported'
-              : hiddenCount > 0
-                ? `Show ${hiddenCount} not offered`
-                : 'Show unsupported'}
-          </Text>
-        </Pressable>
-      ) : null}
-    </Card>
+        {otherGroups.length > 0 ? (
+          <Pressable
+            onPress={() => setShowAll((value) => !value)}
+            accessibilityRole="button"
+            accessibilityLabel={showAll ? 'Hide unsupported capabilities' : 'Show all capabilities'}
+            accessibilityState={{ expanded: showAll }}
+            style={styles.toggleRow}>
+            <Text variant="callout" color="accent" style={styles.toggle}>
+              {showAll
+                ? 'Hide unsupported'
+                : hiddenCount > 0
+                  ? `Show ${hiddenCount} not offered`
+                  : 'Show unsupported'}
+            </Text>
+          </Pressable>
+        ) : null}
+        {onRefresh ? (
+          <RowGroupRow
+            title="Refresh features"
+            icon={{ ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }}
+            chevron={false}
+            onPress={onRefresh}
+          />
+        ) : null}
+      </RowGroup>
+    </>
   );
 }
 
@@ -80,7 +93,7 @@ function CapabilityFreshness({ checkedAt, status }: { checkedAt: number; status:
   );
 }
 
-function CapabilityPill({ group }: { group: GatewayCapabilityGroup }) {
+function CapabilityRow({ group }: { group: GatewayCapabilityGroup }) {
   const tokens = useTokens();
   const status = (group.status as string) || 'unknown';
 
@@ -97,69 +110,26 @@ function CapabilityPill({ group }: { group: GatewayCapabilityGroup }) {
 
   const labelText =
     status === 'ready'
-      ? `${group.availableCount || 0}/${group.totalCount || 1}`
+      ? `Ready · ${group.availableCount || 0}/${group.totalCount || 1}`
       : group.note || status.replace('-', ' ');
+  // A dot is live health only: not offered or experimental is neither.
+  const live = color !== tokens.textTertiary && status !== 'unsupported' && status !== 'experimental';
 
   return (
-    <View style={[styles.pill, { borderColor: tokens.border, backgroundColor: tokens.backgroundInset }]}>
-      <View style={[styles.dot, { backgroundColor: color }]} />
-      <View style={styles.pillText}>
-        <Text variant="caption" numberOfLines={1}>
-          {group.label}
-        </Text>
-        <Text variant="caption" color="tertiary" numberOfLines={1}>
-          {labelText}
-        </Text>
-      </View>
-    </View>
+    <ListRow
+      title={group.label}
+      subtitle={labelText}
+      subtitleLines={3}
+      trailing={live ? <View style={[styles.dot, { backgroundColor: color }]} /> : null}
+      style={styles.row}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderRadius: Radius.md,
-    gap: Spacing.two,
-    borderColor: Palette.border,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
-  toggle: {
-    alignSelf: 'flex-start',
-    marginTop: Spacing.one,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
-  },
-  pill: {
-    minHeight: 36,
-    maxWidth: 140,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.one,
-    paddingHorizontal: Spacing.one,
-    paddingVertical: Spacing.half,
-    borderRadius: Radius.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  pillText: {
-    minWidth: 0,
-  },
-  onGlassPrimary: {
-    color: Palette.textPrimary,
-  },
-  onGlassSecondary: {
-    color: Palette.textSecondary,
-  },
+  summary: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  row: { paddingHorizontal: 14 },
+  toggleRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14 },
+  toggle: { alignSelf: 'flex-start' },
+  dot: { width: 7, height: 7, borderRadius: 4 },
 });

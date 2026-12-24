@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
-import { Badge, Card, ErrorCard, ListRow, Skeleton, Text } from '@/components/ui';
-import { Spacing } from '@/constants/tokens';
+import { HealthDot } from '@/components/gateway/health-dot';
+import { SectionHead } from '@/components/tools/section-head';
+import { ErrorCard, ListRow, RowGroup, Skeleton, Text } from '@/components/ui';
 import { useGateway } from '@/context/gateway-provider';
 import {
   applyDiagnosticsRead,
   EMPTY_DIAGNOSTICS,
   healthCheckRowCopy,
   healthChecksListCopy,
-  healthChecksTitle,
   healthChecksVisibleOn,
   healthCheckTone,
   diagnosticsReadFromUnknown,
@@ -22,6 +22,9 @@ import {
   memoryStatusTone,
   type MemoryStatusState,
 } from '@/lib/gateway/memory-status';
+
+/** A check's state in plain words; one with no known meaning reads as the Gate said it. */
+const WORDS = { success: 'Working', warning: 'Needs attention', danger: 'Not working' } as const;
 
 /**
  * Named checks from GET /health/detailed. This is the gateway's own
@@ -86,13 +89,8 @@ export function HealthChecksPane() {
   const copy = healthChecksListCopy(shown);
 
   return (
-    <Card padding={Spacing.three} style={styles.card}>
-      <View style={styles.header}>
-        <Text variant="headline">{healthChecksTitle(shown)}</Text>
-        {shown.loaded && shown.status ? (
-          <Badge label={shown.status} tone={healthCheckTone(shown.status)} />
-        ) : null}
-      </View>
+    <>
+      <SectionHead title="Health" />
       {!shown.loaded && !shown.failed ? (
         <>
           <Skeleton width="90%" height={44} />
@@ -115,47 +113,46 @@ export function HealthChecksPane() {
         />
       ) : null}
       {!shown.failed && copy ? (
-        <Text variant="micro" color="secondary">
+        <Text variant="caption" color="secondary">
           {copy}
         </Text>
       ) : null}
-      {(() => {
-        const memoryState = memory.gatewayId === gatewayId ? memory.state : undefined;
-        if (!memoryState) return null;
-        return (
-          <View style={styles.memoryRow}>
-            <Badge label={memoryState.loaded ? memoryState.status ?? '' : '?'} tone={memoryStatusTone(memoryState)} />
-            <Text variant="micro" color="secondary" style={{ flexShrink: 1 }}>
-              {memoryStatusCopy(memoryState)}
-            </Text>
-          </View>
-        );
-      })()}
-      {shown.checks.map((check, index) => {
-        const row = healthCheckRowCopy(check);
-        return (
-          <ListRow
-            key={`${check.name}:${index}`}
-            title={row.title}
-            subtitle={row.subtitle}
-            trailing={<Badge label={row.status} tone={row.tone} />}
-            style={styles.row}
-          />
-        );
-      })}
-    </Card>
+      {shown.checks.length > 0 || (memory.gatewayId === gatewayId && memory.state) ? (
+        <RowGroup>
+          {shown.checks.map((check, index) => {
+            const row = healthCheckRowCopy(check);
+            const word = row.tone === 'neutral' ? row.status : WORDS[row.tone];
+            return (
+              <ListRow
+                key={`${check.name}:${index}`}
+                title={row.title}
+                subtitle={row.subtitle ? `${word} · ${row.subtitle}` : word}
+                subtitleLines={3}
+                trailing={row.tone === 'neutral' ? null : <HealthDot ok={row.tone === 'success'} />}
+                style={styles.row}
+              />
+            );
+          })}
+          {(() => {
+            const memoryState = memory.gatewayId === gatewayId ? memory.state : undefined;
+            if (!memoryState) return null;
+            const tone = memoryStatusTone(memoryState);
+            return (
+              <ListRow
+                title="Memory"
+                subtitle={memoryStatusCopy(memoryState)}
+                subtitleLines={4}
+                trailing={tone === 'neutral' ? null : <HealthDot ok={tone === 'success'} />}
+                style={styles.row}
+              />
+            );
+          })()}
+        </RowGroup>
+      ) : null}
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { gap: Spacing.two },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
-  row: { marginBottom: Spacing.one },
-  gap: { marginTop: Spacing.two },
-  memoryRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  row: { paddingHorizontal: 14 },
 });

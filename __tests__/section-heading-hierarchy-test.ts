@@ -83,16 +83,16 @@ describe('section headers sit at headline, never competing with the screen title
 
   test('ToolsetsSection and RpcMethodsSection are headlines under Capabilities', () => {
     const toolsets = toolsetsSection();
-    expect(toolsets).toContain('<Text variant="headline">Toolsets</Text>');
+    expect(toolsets).toContain('<SectionHead title="Toolsets" />');
     expect(countTitles(toolsets)).toBe(0);
     const rpc = rpcMethodsSection();
-    expect(rpc).toContain('<Text variant="headline">Answered RPC methods</Text>');
+    expect(rpc).toContain('<SectionHead title="Answered RPC methods" />');
     expect(countTitles(rpc)).toBe(0);
   });
 
   test('Home pane headings are headlines under the hero gateway title', () => {
     const health = healthChecksPane();
-    expect(health).toContain('<Text variant="headline">{healthChecksTitle(shown)}</Text>');
+    expect(health).toContain('<SectionHead title="Health" />');
     expect(countTitles(health)).toBe(0);
     const paired = pairedDevicesPane();
     expect(paired).toContain('<SectionHead title="Paired phones" />');
@@ -120,7 +120,7 @@ describe('Activity sections use one headline level beneath the page title', () =
 describe('Gate setup child card headings sit at headline under the one screen title', () => {
   test('Gateway identity is a headline, not a second title on Gate setup', () => {
     const src = setupIdentity();
-    expect(src).toContain('<Text variant="headline">Gateway identity</Text>');
+    expect(src).toContain('<SectionHead title="Gateway identity" />');
     expect(countTitles(src)).toBe(0);
   });
 
@@ -168,7 +168,7 @@ describe('keep-working: copy, badges, and mounts under the demoted headings', ()
   });
 
   test('the pane headings still derive their labels from the label helpers', () => {
-    expect(healthChecksPane()).toContain('healthChecksTitle(shown)');
+    expect(healthChecksPane()).toContain('title="Health"');
     expect(pairedDevicesPane()).toContain('title="Paired phones"');
   });
 

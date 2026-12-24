@@ -16,7 +16,8 @@ jest.mock(
       { get: (_target, key) => (typeof key === 'string' && key !== '__esModule' ? key : undefined) },
     ),
 );
-jest.mock('@/constants/tokens', () => ({ Spacing: { half: 2, one: 4, two: 8, three: 12, four: 16 } }));
+jest.mock('@/hooks/use-now', () => ({ useNow: () => 100 }));
+jest.mock('@/constants/tokens', () => ({ Palette: {}, Radius: {}, Spacing: { half: 2, one: 4, two: 8, three: 12, four: 16 } }));
 jest.mock('@/hooks/use-tokens', () => ({ useTokens: () => ({}) }));
 jest.mock('@/components/gateway/environment-actions-sheet', () => ({ EnvironmentActionsSheet: 'EnvironmentActionsSheet' }));
 jest.mock('@/components/gateway/provider-actions-sheet', () => ({ ProviderActionsSheet: 'ProviderActionsSheet' }));
@@ -27,6 +28,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { EnvironmentCard } from '@/components/gateway/environment-card';
 import { EnvironmentRegistrationForm } from '@/components/gateway/environment-registration-form';
 import { agentName, agentsLine } from '@/lib/gateway/on-this-pc';
+import { GatewayCapabilities } from '@/components/gateway/gateway-capabilities';
+import { HealthChecksPane } from '@/components/gateway/health-checks-pane';
 import { NotificationsSection } from '@/components/gateway/notifications-section';
 import { PairedDevicesPane } from '@/components/gateway/paired-devices-pane';
 import { ProviderCard } from '@/components/gateway/provider-card';
@@ -273,5 +276,56 @@ describe('Notifications', () => {
       .findAll((node) => (node.type as unknown) === 'Text' && node.props.variant === 'title')
       .map((node) => node.props.children);
     expect(heads).toEqual(['What arrives', 'Quiet hours', 'Bot filter', 'Test']);
+  });
+});
+
+const heads = () =>
+  renderer!.root
+    .findAll((node) => (node.type as unknown) === 'Text' && node.props.variant === 'title')
+    .map((node) => node.props.children);
+
+describe('Checks and features', () => {
+  test('Health is a group of rows, each with a dot and a plain word', async () => {
+    jest.useFakeTimers();
+    Object.assign(mockGateway, {
+      status: 'connected',
+      activeGateway: { id: 'gate', kind: 'custom' },
+      gatewayRequest: jest.fn(async (method: string) =>
+        method === 'diagnostics.full'
+          ? { status: 'ok', checks: [{ name: 'config', status: 'ok' }, { name: 'disk', status: 'error', detail: 'full' }] }
+          : {},
+      ),
+    });
+    await mount(createElement(HealthChecksPane));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    expect(heads()).toEqual(['Health']);
+    const rows = all('ListRow').filter((row) => row.props.title !== 'Memory');
+    expect(rows.map((row) => row.props.subtitle)).toEqual(['Working', 'Not working · full']);
+    expect(rows.every((row) => row.props.trailing)).toBe(true);
+    expect(all('Card')).toHaveLength(0);
+    expect(all('Badge')).toHaveLength(0);
+    jest.useRealTimers();
+  });
+
+  test('capabilities are rows, and Refresh features closes their group', async () => {
+    const onRefresh = jest.fn();
+    await mount(
+      createElement(GatewayCapabilities, {
+        snapshot: {
+          status: 'ready',
+          checkedAt: 100,
+          groups: [{ id: 'chat', label: 'Chat', status: 'ready', availableCount: 1, totalCount: 1 }],
+        } as never,
+        onRefresh,
+      }),
+    );
+    expect(heads()).toEqual(['What this Gate can do']);
+    expect(all('Card')).toHaveLength(0);
+    expect(one('ListRow').props).toMatchObject({ title: 'Chat', subtitle: 'Ready · 1/1' });
+    expect(one('RowGroupRow').props.title).toBe('Refresh features');
+    await act(async () => one('RowGroupRow').props.onPress());
+    expect(onRefresh).toHaveBeenCalled();
   });
 });

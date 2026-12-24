@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 
-import { Button, Card, ListRow, Text } from '@/components/ui';
-import { Spacing } from '@/constants/tokens';
+import { SectionHead } from '@/components/tools/section-head';
+import { ListRow, RowGroup, RowGroupRow, Text } from '@/components/ui';
 import { useGateway } from '@/context/gateway-provider';
 import { GATEWAY_COMMANDS } from '@/lib/gateway/dashboard';
 import {
@@ -45,26 +45,31 @@ export function RpcMethodsSection() {
   ]);
 
   return (
-    <Card padding={Spacing.three} style={styles.card}>
-      <Text variant="headline">Answered RPC methods</Text>
+    <>
+      <SectionHead title="Answered RPC methods" />
       <Text variant="caption" color="secondary">
         The live dispatch table this gateway judges slash commands by.
       </Text>
-      <Button label={toggleLabel} variant="ghost" onPress={() => setOpenFor(open ? null : (gatewayId ?? null))} />
-      {open ? (
-        copy ? (
-          <Text variant="micro" color="secondary">
-            {copy}
-          </Text>
-        ) : (
-          (methods ?? []).map((method) => <ListRow key={method} title={method} subtitle={rpcMethodSlash(method, slashMap)} style={styles.row} />)
-        )
+      <RowGroup>
+        <RowGroupRow
+          title={toggleLabel}
+          chevron={false}
+          onPress={() => setOpenFor(open ? null : (gatewayId ?? null))}
+          style={styles.row}
+        />
+        {open && !copy
+          ? (methods ?? []).map((method) => <ListRow key={method} title={method} subtitle={rpcMethodSlash(method, slashMap)} style={styles.row} />)
+          : null}
+      </RowGroup>
+      {open && copy ? (
+        <Text variant="caption" color="secondary">
+          {copy}
+        </Text>
       ) : null}
-    </Card>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { gap: Spacing.two },
-  row: { marginBottom: Spacing.one },
+  row: { paddingHorizontal: 14 },
 });

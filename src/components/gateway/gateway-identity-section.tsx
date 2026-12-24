@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 
-import { Card, ListRow, Text } from '@/components/ui';
-import { Spacing } from '@/constants/tokens';
+import { SectionHead } from '@/components/tools/section-head';
+import { ListRow, RowGroup, Text } from '@/components/ui';
 import { useGateway } from '@/context/gateway-provider';
 import {
   gatewayIdentityRows,
@@ -25,29 +25,28 @@ export function GatewayIdentitySection() {
   const note = gatewayIdentityUnknownNote(activeManifest);
 
   return (
-    <Card padding={Spacing.three} style={styles.card}>
-      <Text variant="headline">Gateway identity</Text>
-      <Text variant="caption" color="secondary">
-        The Gate build this screen is reading.
-      </Text>
-      {rows.map((row) => (
-        <ListRow
-          key={row.label}
-          title={row.value}
-          subtitle={row.label}
-          style={styles.row}
-        />
-      ))}
+    <>
+      <SectionHead title="Gateway identity" />
+      <RowGroup>
+        {rows.map((row) => (
+          <ListRow
+            key={row.label}
+            title={row.value}
+            subtitle={row.label}
+            subtitleLines={3}
+            style={styles.row}
+          />
+        ))}
+      </RowGroup>
       {note ? (
-        <Text variant="micro" color="secondary">
+        <Text variant="caption" color="secondary">
           {note}
         </Text>
       ) : null}
-    </Card>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { gap: Spacing.two },
-  row: { marginBottom: Spacing.one },
+  row: { paddingHorizontal: 14 },
 });
