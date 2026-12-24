@@ -44,3 +44,9 @@ test('empty answers and missing turns are distinct', async () => {
   expect(canAskBots({endpoints:{bots:'b',sessions:'s',turns:'t'}})).toBe(true);
   expect(canAskBots({endpoints:{bots:'b',sessions:'s'}})).toBe(false);
 });
+test('only a turn someone stopped is marked as cancelled', async () => {
+  const read = (status: string) => readAsk(jest.fn().mockResolvedValue(reply({ turnId: 'turn', status })), 'turn');
+  expect((await read('cancelled')).cancelled).toBe(true);
+  expect((await read('failed')).cancelled).toBeUndefined();
+  expect((await read('interrupted')).cancelled).toBeUndefined();
+});

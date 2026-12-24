@@ -39,6 +39,7 @@ const BOT_STATES = {
   paused: 'Paused',
   done: 'Done',
   failed: 'Failed',
+  stopped: 'Stopped',
   unknown: 'Not known',
 } as const;
 

@@ -70,7 +70,7 @@ export function Deck({
       if (result.state === 'done') void tools.markSeen(b.id);
       return;
     }
-    if (result.state === 'running' || result.state === 'unknown' || result.state === 'failed')
+    if (['running', 'unknown', 'failed', 'stopped'].includes(result.state))
       return output(result.runId);
     if (!connected) return tools.error(tools.offline);
     const backendId = state(b).bot?.backendId ?? g.selectedBackendId ?? g.backends[0]?.id;

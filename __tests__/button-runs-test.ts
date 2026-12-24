@@ -1,5 +1,5 @@
 import { createButtonRuns } from '@/lib/tools/button-runs';
-import { editButton, type ToolButton } from '@/lib/tools/buttons';
+import { buttonLine, editButton, unsettled, type ToolButton } from '@/lib/tools/buttons';
 import { commandResult } from '@/lib/tools/commands-client';
 const button: ToolButton = {
   id: 'b',
@@ -139,4 +139,16 @@ test('a deleted button cannot return when a lost reply is recovered', async () =
   s.store.press(button);
   await s.store.idle();
   expect(s.last()).toBeUndefined();
+});
+
+// Seen on the A54: a command stopped by hand read "Failed" in red on its button.
+test('a run stopped by hand is stopped, not failed; one cut off at the hour did fail', () => {
+  const run = { name: 'Test', runId: 'r', status: 'stopped' as const, startedAt: 1, finishedAt: 3, exitCode: null };
+  const last = commandResult(run, true);
+  expect(last).toMatchObject({ state: 'stopped', line: 'Stopped', finishedAt: 3 });
+  expect(buttonLine({ ...button, last }, 5, {})).toEqual({ text: 'Stopped', tone: 'soft' });
+  expect(commandResult({ ...run, status: 'failed', reason: 'too_long' }, true).state).toBe('failed');
+});
+test('a stopped button can be pressed again', () => {
+  expect(unsettled({ runId: 'r', startedAt: 1, state: 'stopped' })).toBe(false);
 });

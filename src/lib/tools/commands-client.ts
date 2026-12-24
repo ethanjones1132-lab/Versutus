@@ -47,8 +47,7 @@ export const stopCommand = (f: GateFetch, id: string) =>
   request<{ run: CommandRun }>(f, runs + '/' + encodeURIComponent(id) + '/stop', 'POST', {});
 export function commandResult(run: CommandRun, showLine: boolean): ButtonResult {
   const { status, startedAt, runId, reason } = run;
-  const state =
-    status === 'done' ? (run.exitCode === 0 ? 'done' : 'failed') : status === 'stopped' ? 'failed' : status;
+  const state = status === 'done' && run.exitCode !== 0 ? 'failed' : status;
   const line =
     reason === 'stop_unconfirmed'
       ? 'Stop couldn’t be confirmed. This command may still be running.'

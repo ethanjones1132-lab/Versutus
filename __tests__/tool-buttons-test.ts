@@ -102,3 +102,11 @@ test('a key says Done in one short line and the rest keeps the full wording', ()
   expect(both(done(now - 2 * 1440 * min))).toEqual(['Done 2d', 'Done · 2d ago']);
   expect(both(done(now, { showLastLine: true }))).toEqual(['All passed', 'All passed']);
 });
+test('a stopped result is still readable after a restart', async () => {
+  const last = { runId: 'r', startedAt: 1, finishedAt: 2, state: 'stopped' as const, line: 'Stopped' };
+  await updateToolButtons('stopped-gate', () => [{ ...button, last }]);
+  await clearToolButtonsForGateway('nobody');
+  const saved = await readToolButtons('stopped-gate');
+  expect(saved.unreadable).toBe(false);
+  expect(saved.buttons[0].last?.state).toBe('stopped');
+});

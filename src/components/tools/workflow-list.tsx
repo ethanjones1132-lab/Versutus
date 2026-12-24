@@ -194,7 +194,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
     const line = active
       ? runCopy(active)
       : workflow.runCount
-        ? `${count} · Run ${workflow.runCount} ${workflow.runCount === 1 ? 'time' : 'times'}`
+        ? `${count} · Run ${workflow.runCount === 1 ? 'once' : `${workflow.runCount} times`}`
         : count;
     return (
       <Pressable
@@ -280,7 +280,10 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
             {!turn?.text && active && (
               <Text color={waiting ? 'accentWarm' : 'secondary'}>{waiting ? 'Waiting on you' : 'Working…'}</Text>
             )}
-            {index === run.at && !!run.error && <Text color="statusDisconnected">{run.error}</Text>}
+            {index === run.at && !!run.error && (
+              // Stopping it was the person's own choice, not a fault.
+              <Text color={run.status === 'stopped' ? 'secondary' : 'statusDisconnected'}>{run.error}</Text>
+            )}
             {!!turn?.sessionId && (
               <View style={styles.link}>
                 <QuietLink

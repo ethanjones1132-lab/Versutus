@@ -72,7 +72,7 @@ async function load(id: string) {
       (b.last != null &&
         (typeof b.last.runId !== 'string' ||
           !Number.isFinite(b.last.startedAt) ||
-          !['running', 'paused', 'done', 'failed', 'waiting', 'unknown'].includes(b.last.state) ||
+          !['running', 'paused', 'done', 'failed', 'stopped', 'waiting', 'unknown'].includes(b.last.state) ||
           (b.last.line != null && typeof b.last.line !== 'string')))
     )
       throw new Error('Unreadable button');

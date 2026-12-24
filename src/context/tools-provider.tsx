@@ -134,7 +134,7 @@ function useToolState() {
               };
             if (ask.outcome?.state === 'failed')
               return {
-                state: 'failed',
+                state: ask.outcome.cancelled ? 'stopped' : 'failed',
                 finishedAt: ask.outcome.finishedAt ?? clock(),
                 line: ask.outcome.error ?? 'The Bot couldn’t finish.',
                 sessionId: ask.sessionId,
@@ -172,10 +172,8 @@ function useToolState() {
               : { state: 'unknown' };
           const waiting = needsInput(readState().gateway, run.turns[run.at]);
           const state =
-            run.status === 'stopped'
-              ? 'failed'
-              : run.status === 'stopping'
-                ? 'running'
+            run.status === 'stopping'
+              ? 'running'
               : run.status === 'running' || run.status === 'waiting'
                 ? waiting
                   ? 'waiting'
@@ -188,7 +186,7 @@ function useToolState() {
             step: { at: Math.min(run.steps.length, run.at + 1), of: run.steps.length },
             line: run.error,
             finishedAt:
-              state === 'done' || state === 'failed' || run.status === 'unknown'
+              state === 'done' || state === 'failed' || state === 'stopped' || run.status === 'unknown'
                 ? (run.stepEndedAt ?? clock())
                 : undefined,
           };
@@ -196,6 +194,8 @@ function useToolState() {
         const answer = await readAsk(gatewayFetch, runId);
         if (answer.state === 'gone') return failed('It didn’t start');
         const sessionId = answer.sessionId ?? b.last?.sessionId;
+        if (answer.cancelled)
+          return { state: 'stopped', finishedAt: answer.finishedAt ?? clock(), line: 'Stopped', sessionId };
         if (answer.state === 'failed')
           return { ...failed(answer.error ?? 'The Bot couldn’t finish.'), sessionId };
         if (answer.state === 'answered')

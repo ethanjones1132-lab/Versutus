@@ -8,6 +8,8 @@ export type AskResult = {
   state: 'running' | 'answered' | 'failed' | 'gone';
   text?: string;
   error?: string;
+  /** It ended because someone stopped it, not because it broke. */
+  cancelled?: true;
   sessionId?: string;
   finishedAt?: number;
 };
@@ -78,7 +80,7 @@ export async function readAsk(fetchGate: GateFetch, turnId: string): Promise<Ask
     case 'done': return { ...meta, state: 'answered', text: turn.text ?? '' };
     case 'failed': return { ...meta, state: 'failed', error: humanizeGatewayError(new Error(end.message)).cause };
     case 'interrupted': return { ...meta, state: 'failed', error: end.copy };
-    case 'cancelled': return { ...meta, state: 'failed', error: 'Cancelled' };
+    case 'cancelled': return { ...meta, state: 'failed', error: 'Cancelled', cancelled: true };
     default: throw new Error('Unknown Bot turn status.');
   }
 }

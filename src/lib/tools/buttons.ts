@@ -7,7 +7,7 @@ export type ButtonResult = {
   startedAt: number;
   finishedAt?: number;
   seen?: boolean;
-  state: 'running' | 'paused' | 'done' | 'failed' | 'waiting' | 'unknown';
+  state: 'running' | 'paused' | 'done' | 'failed' | 'stopped' | 'waiting' | 'unknown';
   line?: string;
   step?: { at: number; of: number };
   sessionId?: string;
@@ -82,6 +82,8 @@ export function buttonLine(
       return { text: 'Paused', tone: 'wait' };
     case 'failed':
       return { text: 'Failed', tone: 'bad' };
+    case 'stopped':
+      return { text: 'Stopped', tone: 'soft' };
     case 'done':
       if (!r.finishedAt) break;
       if (b.kind !== 'command' && !r.seen) return { text: 'Read it', tone: 'good' };
@@ -101,7 +103,7 @@ export function keyText(b: ToolButton, line: ButtonLine | null, now: number) {
   if (line.text !== 'Done · ' + ago) return line.text;
   return ago === 'just now' ? 'Done' : 'Done ' + ago.replace(' ago', '');
 }
-export const unsettled = (last?: ButtonResult) => !!last && !last.finishedAt && last.state !== 'failed';
+export const unsettled = (last?: ButtonResult) => !!last && !last.finishedAt && last.state !== 'failed' && last.state !== 'stopped';
 
 export function sameJob(a: ToolButton, b: ToolButton) {
   switch (a.kind) {
