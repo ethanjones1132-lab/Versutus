@@ -101,7 +101,7 @@ describe('the interrupted freeze is taken from the list the reload keeps', () =>
   test('the list handed to the restore is the one the freeze produced', () => {
     const freeze = helper.indexOf('markInterrupted(current, activeRunId, \'Connection lost\')');
     const read = helper.indexOf('let previousMessages: ChatMessage[] = [];');
-    const reload = helper.indexOf('await reloadHistoryFor(gateway);');
+    const reload = helper.indexOf('await reloadHistoryFor(gateway, options);');
     const restore = helper.indexOf('preserveInterruptedAfterReload(history, previousMessages)');
     expect(freeze).toBeGreaterThan(-1);
     expect(read).toBeGreaterThan(-1);
