@@ -1675,16 +1675,19 @@ export class ManifestClient implements PortalClient {
    * provider on the host, and the Gate only knows to stop it when told which
    * turn — the id streamChat now sends. A gate whose manifest advertises no
    * `chatCancel` has no such route (an older Gate), so the call returns
-   * without a request rather than guessing a path. Failures are swallowed: a
-   * cancel is a courtesy, and the turn is already lost to the user either way.
+   * without a request rather than guessing a path. It never throws: for most
+   * callers a cancel is a courtesy. It answers false when the Gate was not told
+   * (an error, or no answer in time), for a caller holding words back until the
+   * PC knows. Any answer counts, `cancelled: false` too: that turn had ended.
    */
-  async cancelTurn(turnId: string): Promise<void> {
+  async cancelTurn(turnId: string): Promise<boolean> {
     const path = this.endpoints.chatCancel;
-    if (!path) return;
+    if (!path) return true;
     try {
       await this.rootTransport.request<unknown>('POST', path, { turnId }, CANCEL_TURN_TIMEOUT_MS);
+      return true;
     } catch {
-      // best effort — the local abort already stopped the user's stream
+      return false;
     }
   }
 

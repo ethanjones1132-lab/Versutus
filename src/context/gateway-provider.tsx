@@ -7555,7 +7555,14 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   /** The Gate's answer to the last Stop, for a caller that must know it landed. */
-  const stopConfirmedRef = useRef<Promise<void> | undefined>(undefined);
+  /** The last turn Stop named to the PC, and whether the PC heard it. */
+  const lastStopRef = useRef<{ turnId: string; heard: Promise<boolean> } | undefined>(undefined);
+  const askToStop = useCallback((turnId: string) => {
+    const answer = Promise.resolve(clientRef.current?.cancelTurn?.(turnId));
+    // A client with no cancel of its own answers nothing: there is no one to tell.
+    lastStopRef.current = { turnId, heard: answer.then((told) => told !== false, () => false) };
+    return lastStopRef.current;
+  }, []);
   const stopStreaming = useCallback(async () => {
     setIsSending(false);
     isSendingRef.current = false;
@@ -7572,9 +7579,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // turn is cancelled server-side first. Fire-and-forget — an older Gate has
     // no cancel route and must not turn Stop into an error.
     const turnId = turnIdRef.current;
-    const cancel = turnId ? clientRef.current?.cancelTurn?.(turnId) : undefined;
-    stopConfirmedRef.current = cancel;
-    void cancel?.catch?.(() => undefined);
+    if (turnId) askToStop(turnId);
+    else lastStopRef.current = undefined;
 
     // A re-attached turn reads its journal on its own controller, so Stop has to
     // reach those as well — and the ladder must not re-attach what was just
@@ -7615,7 +7621,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
       return next;
     });
-  }, [stopTurnFollow]);
+  }, [askToStop, stopTurnFollow]);
 
   const lineUpMessage = useCallback(
     (text: string) => {
@@ -7674,21 +7680,22 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
 
   const sendWaitingNow = useCallback(
     async (id: string) => {
+      let stop = lastStopRef.current;
       if (isSendingRef.current) {
         // Stopped is not "ended well": it goes on the PC's word that it stopped.
         releaseWaiting(id, false);
-        stopConfirmedRef.current = undefined;
         await stopStreaming();
-        try {
-          await stopConfirmedRef.current;
-        } catch {
-          setLastError('The reply may still be running on your PC. Your message is waiting.');
-          return;
-        }
+        stop = lastStopRef.current;
+      } else if (stop && !(await stop.heard)) {
+        stop = askToStop(stop.turnId);
+      }
+      if (stop && !(await stop.heard)) {
+        setLastError('The reply may still be running on your PC. Your message is waiting.');
+        return;
       }
       releaseWaiting(id, true);
     },
-    [releaseWaiting, stopStreaming],
+    [askToStop, releaseWaiting, stopStreaming],
   );
 
   const removeWaitingMessage = useCallback(

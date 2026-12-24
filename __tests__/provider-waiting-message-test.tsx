@@ -35,6 +35,8 @@ const mockState = {
   canManageSessions: true,
   /** True models a Gate too old to host /v1/chat/cancel. */
   cancelTurnRejects: false,
+  /** A real client's `cancelTurn`, for the tests that must not fake it. */
+  realCancel: undefined as ((turnId: string) => Promise<unknown>) | undefined,
   /** True models a Gate whose history read is refused (so a reload changes nothing). */
   historyFails: false,
 };
@@ -245,6 +247,7 @@ function mockMakeClient(callbacks: PortalClientCallbacks, gateway: GatewayProfil
         streamAborted: client.streams.some((stream) => stream.signal?.aborted === true),
       });
       if (mockState.cancelTurnRejects) throw new Error('no cancel route');
+      return mockState.realCancel?.(turnId);
     },
     getModels: async () => [{ id: 'm1', object: 'model' }],
     getCapabilities: async () => ({ chat: true, models: true }),
@@ -373,6 +376,7 @@ beforeEach(async () => {
   mockState.manifests = new Map();
   mockState.canManageSessions = true;
   mockState.cancelTurnRejects = false;
+  mockState.realCancel = undefined;
   streamScripts = [];
   mockState.historyFails = false;
   mockState.history = [
@@ -575,6 +579,108 @@ describe('a message lined up while a reply runs', () => {
     expect(sent()).toHaveLength(1);
     expect(waiting()?.text).toBe('put it in the sheet');
     expect(await rows()).toHaveLength(1);
+  });
+
+  /** The real client's Stop, over a `fetch` that answers as this PC would. */
+  function stopAnsweredBy(answer: () => { status: number; body: string } | Error): jest.Mock {
+    const { ManifestClient } = jest.requireActual(
+      '@/lib/gateway/manifest-client',
+    ) as typeof import('@/lib/gateway/manifest-client');
+    const fetchMock = jest.fn(async () => {
+      const reply = answer();
+      if (reply instanceof Error) throw reply;
+      return {
+        ok: reply.status < 400,
+        status: reply.status,
+        text: async () => reply.body,
+        headers: { get: () => 'application/json' },
+      };
+    });
+    (globalThis as { fetch: unknown }).fetch = fetchMock;
+    const real = new ManifestClient(
+      profile({ id: 'gate', url: 'http://gate.test:8760', kind: 'custom' }),
+      {
+        kind: 'custom',
+        kindLabel: 'Gate',
+        auth: { schemes: ['bearer'], requiresToken: true },
+        manifest: {
+          manifest: 'versutus-gateway/v1',
+          kind: 'versutus-gate',
+          name: 'Gate',
+          auth: { schemes: ['bearer'] },
+          transport: { primary: 'http' },
+          endpoints: { health: '/health', chat: '/v1/chat/completions', chatCancel: '/v1/chat/cancel' },
+          capabilities: { chat: true },
+        },
+        source: 'manifest',
+        identifiedAt: 0,
+      } as never,
+      {},
+    );
+    mockState.realCancel = (turnId) => real.cancelTurn(turnId);
+    return fetchMock;
+  }
+
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    (globalThis as { fetch: unknown }).fetch = realFetch;
+  });
+
+  async function sendNow(): Promise<void> {
+    await then(() => gatewayApi().sendWaitingNow(waiting()!.id));
+    await settle(10, 50);
+  }
+
+  test.each([
+    ['answers with an error', () => ({ status: 500, body: 'boom' })],
+    ['does not answer', () => new Error('Network request failed')],
+  ])('Send now keeps it when the PC %s to the Stop', async (_name, answer) => {
+    stopAnsweredBy(answer);
+    await lineUpBehindAReply();
+
+    await sendNow();
+
+    expect(sent()).toHaveLength(1);
+    expect(waiting()?.text).toBe('put it in the sheet');
+    expect(gatewayApi().lastError).toContain('may still be running');
+  });
+
+  test('a turn that had already ended is fine to send after', async () => {
+    stopAnsweredBy(() => ({ status: 200, body: '{"cancelled":false}' }));
+    await lineUpBehindAReply();
+
+    await sendNow();
+
+    expect(sent()).toHaveLength(2);
+    expect(await rows()).toEqual([]);
+  });
+
+  test('a second Send now asks for the Stop again before it goes', async () => {
+    let heard = false;
+    const fetchMock = stopAnsweredBy(() =>
+      heard ? { status: 200, body: '{"cancelled":true}' } : new Error('Network request failed'),
+    );
+    await lineUpBehindAReply();
+    await sendNow();
+
+    await sendNow();
+    expect(sent()).toHaveLength(1);
+
+    heard = true;
+    await sendNow();
+    expect(sent()).toHaveLength(2);
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('after a plain Stop the PC never heard, Send asks again first', async () => {
+    stopAnsweredBy(() => new Error('Network request failed'));
+    await lineUpBehindAReply();
+    await then(() => gatewayApi().stopStreaming());
+
+    await sendNow();
+
+    expect(sent()).toHaveLength(1);
+    expect(waiting()?.text).toBe('put it in the sheet');
   });
 
   test('removed, it gives the words back and is never sent', async () => {

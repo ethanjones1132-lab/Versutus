@@ -95,7 +95,7 @@ export interface PortalClient {
    * Stop a turn server-side. Optional: a gateway that hosts no cancel route
    * (a direct Hermes) omits it and the caller falls back to aborting locally.
    */
-  cancelTurn?(turnId: string): Promise<void>;
+  cancelTurn?(turnId: string): Promise<boolean | void>;
   /**
    * The Gate's turn journal, so a reopened app can find the turn that is still
    * running and follow it (design spec §4.2). Optional: a gateway with no
