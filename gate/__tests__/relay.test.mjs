@@ -1056,3 +1056,49 @@ test('the eleventh join ends the window and takes its relay code with it', async
   await settle();
   assert.equal(await store.verifyCode(target.code, { viaRelay: true }), false);
 });
+
+test('the page is told the tries left, why a window ended, and that a phone left', async (t) => {
+  const { service, relay } = await serviceFixture(t);
+  const target = parseLink((await service.openPairing()).link);
+  assert.equal(service.pairingOutcome(), null);
+  const first = await joined(service, relay, target);
+  const turn = service.pairingStatus().turn;
+  assert.equal(service.pairingStatus().triesLeft, 3);
+  await service.confirmPairing(wrongFor(first));
+  assert.equal(service.pairingStatus().triesLeft, 2);
+
+  await leave(service, first);
+  assert.equal(service.pairingOutcome(), 'left');
+  const second = await joined(service, relay, target);
+  assert.equal(service.pairingOutcome(), null);
+  assert.ok(service.pairingStatus().turn > turn, 'a new code on the phone');
+  await service.confirmPairing(wrongFor(second));
+  await service.confirmPairing(wrongFor(second));
+  assert.equal(service.pairingOutcome(), 'codes');
+
+  await service.openPairing();
+  assert.equal(service.pairingOutcome(), null);
+  await service.cancelPairing();
+  assert.equal(service.pairingOutcome(), null, 'the operator knows they cancelled');
+});
+
+test('a window that ran out is reported to the page', async (t) => {
+  let clock = 1_700_000_000_000;
+  const { service } = await serviceFixture(t, { now: () => clock });
+  await service.openPairing();
+  clock += 5 * 60 * 1000;
+  assert.equal(service.pairingStatus(), null);
+  assert.equal(service.pairingOutcome(), 'expired');
+});
+
+test('a connected phone is listed as here, and leaving is when it was last seen', async (t) => {
+  let clock = 1_700_000_000_000;
+  const fx = await serviceFixture(t, { now: () => clock });
+  const { phone } = await paired(fx);
+  await until(() => fx.service.listPairings()[0]?.here, { what: 'here' });
+  clock += 60 * 60 * 1000;
+  phone.socket.close();
+  await until(() => !fx.service.listPairings()[0].here, { what: 'gone' });
+  assert.equal(fx.service.listPairings()[0].lastSeenAt, new Date(clock).toISOString());
+  await settle();
+});

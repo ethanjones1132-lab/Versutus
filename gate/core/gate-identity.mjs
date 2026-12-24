@@ -24,9 +24,12 @@ async function load(path) {
   return gateId;
 }
 
+/** The PC's own name. */
+export const gateHostName = () => hostname();
+
 /** @returns {Promise<{ host: string, gateId: string }>} */
 export async function loadGateIdentity(gateHome) {
   const path = join(gateHome, 'gate-id.json');
   if (!loading.has(path)) loading.set(path, load(path).finally(() => loading.delete(path)));
-  return { host: hostname(), gateId: await loading.get(path) };
+  return { host: gateHostName(), gateId: await loading.get(path) };
 }

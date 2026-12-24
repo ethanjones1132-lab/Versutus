@@ -113,6 +113,8 @@ export function createRelayService({
   let gate = null;
   /** { pairingId, roomId, expiresAt, link, phone: { remoteStatic, code, name } | null } */
   let pending = null;
+  /** For the pairing page: 'codes' | 'expired' | 'left', until a new code or a new phone. */
+  let outcome = null;
   const rooms = new Map();
   let stopped = true;
 
@@ -174,6 +176,8 @@ export function createRelayService({
     if (!pending) return;
     const { roomId, pairingCode, timer } = pending;
     pending = null;
+    // Whoever cancelled knows why it stopped.
+    outcome = reason === 'cancelled' ? null : reason;
     clearTimer(timer);
     const room = rooms.get(roomId);
     if (room) {
@@ -185,6 +189,14 @@ export function createRelayService({
     } catch (error) {
       log(`relay: could not close the pairing window: ${error?.message ?? error}`);
     }
+  }
+
+  /** A paired phone's connection ended: that is when it was last here. */
+  function departed(room) {
+    const paired = room.tunnel && pairings.find((entry) => entry.roomId === room.roomId);
+    if (!paired) return;
+    paired.lastSeenAt = new Date(now()).toISOString();
+    void savePairings().catch(() => undefined);
   }
 
   /** Keep one outbound socket open to a room, reconnecting with backoff. */
@@ -225,16 +237,21 @@ export function createRelayService({
           let control;
           try { control = JSON.parse(event.data); } catch { return; }
           if (control?.t === 'peer' && control.present === false) {
+            departed(room);
             resetChannel();
             // A phone that left before it was confirmed gives up the window:
             // the same link takes the next one, with the wrong codes still counted.
-            if (pending?.roomId === room.roomId) pending.phone = null;
+            if (pending?.roomId === room.roomId && pending.phone) {
+              pending.phone = null;
+              outcome = 'left';
+            }
           }
           return;
         }
         void room.channel.receive(Buffer.from(event.data));
       });
       socket.addEventListener('close', () => {
+        departed(room);
         resetChannel();
         if (room.socket === socket) room.socket = null;
         schedule();
@@ -303,7 +320,9 @@ export function createRelayService({
         return false;
       }
       const name = typeof hello?.name === 'string' ? hello.name.replace(/[\u0000-\u001f]/g, '').slice(0, 60) : '';
-      pending.phone = { remoteStatic: Buffer.from(remoteStatic), code: shortAuthenticationCode(handshakeHash), name };
+      // `turn` changes with every code a phone is given to show.
+      pending.phone = { remoteStatic: Buffer.from(remoteStatic), code: shortAuthenticationCode(handshakeHash), name, turn: pending.joins };
+      outcome = null;
       // Nothing passes through until the operator confirms the code on the PC.
       // After this returns the channel switches to transport, so the prompt
       // goes out on the next turn of the event loop.
@@ -353,6 +372,7 @@ export function createRelayService({
       for (const room of [...rooms.values()]) room.close();
       clearTimer(pending?.timer);
       pending = null;
+      outcome = null;
     },
 
     /** Start a five-minute pairing window; returns the link the QR code carries. */
@@ -373,6 +393,7 @@ export function createRelayService({
         phone: null,
       };
       pending = opened;
+      outcome = null;
       opened.timer = setTimer(() => { if (pending === opened) void endPairing('expired'); }, PAIRING_WINDOW_MS);
       opened.timer?.unref?.();
       connectRoom(roomId);
@@ -388,7 +409,14 @@ export function createRelayService({
         expiresAt: pending.expiresAt,
         // The code itself stays out: the operator types it from the phone.
         phone: pending.phone ? { name: pending.phone.name } : null,
+        turn: pending.phone?.turn ?? 0,
+        triesLeft: 3 - (pending.misses ?? 0),
       };
+    },
+
+    /** Why the window stopped by itself, or that its phone left: 'codes' | 'expired' | 'left' | null. */
+    pairingOutcome() {
+      return outcome;
     },
 
     /**
@@ -436,7 +464,10 @@ export function createRelayService({
     },
 
     listPairings() {
-      return pairings.map(({ roomId, name, pairedAt, lastSeenAt }) => ({ roomId, name, pairedAt, lastSeenAt }));
+      // A tunnel exists only while the phone is connected and accepted.
+      return pairings.map(({ roomId, name, pairedAt, lastSeenAt }) => (
+        { roomId, name, pairedAt, lastSeenAt, here: Boolean(rooms.get(roomId)?.tunnel) }
+      ));
     },
 
     /**
