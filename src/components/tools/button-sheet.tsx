@@ -141,9 +141,6 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
   const [error, fail] = useState(''),
     [busy, wait] = useState(false),
     [removing, remove] = useState(false);
-  const fields = JSON.stringify([kind, name, command, selected, prompt, botId, workflowId, pickedSymbol, override, showLastLine]);
-  const [opened] = useState(fields);
-  const guard = useDiscardGuard(fields !== opened);
   const askFirst = kind === 'command' ? shouldConfirm(command, override) : (override ?? false);
   const common = {
     id,
@@ -164,6 +161,10 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
       : kind === 'bot'
         ? { ...common, kind, botId, prompt }
         : { ...common, kind, workflowId };
+  // What leaving would lose: the button as it would save, and what was typed for the other kinds.
+  const fields = JSON.stringify([draft, command, prompt, botId, workflowId, location.environmentId, location.root]);
+  const [opened] = useState(fields);
+  const guard = useDiscardGuard(fields !== opened);
   const exists =
     kind === 'command'
       ? tools.canRunCommands &&

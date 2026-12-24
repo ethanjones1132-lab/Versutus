@@ -221,3 +221,35 @@ test('the name placeholder follows the kind', async () => {
   });
   expect(placeholders).toEqual(['Run tests', 'Morning catch-up', 'Ship a change']);
 });
+
+test('a button left as it opened asks nothing, however it was touched', async () => {
+  const close = jest.fn();
+  mockTools.buttons = [
+    { id: 'x', kind: 'command', name: 'Test', command: 'npm test', location: folder, symbol: 'terminal', askFirst: false, showLastLine: false },
+  ] as ToolButton[];
+  await act(async () => {
+    view = create(<ButtonSheet initial={mockTools.buttons[0]} onClose={close} />);
+  });
+  const chip = (label: string) => view.root.findAllByType(ChoiceChip).find((c) => c.props.label === label)!;
+  const ask = () => view.root.findAllByType(Switch)[0];
+  await act(async () => chip('terminal').props.onPress());
+  await act(async () => ask().props.onValueChange(true));
+  await act(async () => ask().props.onValueChange(false));
+  await act(async () => chip('Project').props.onPress());
+  await change(0, 'Tests');
+  await change(0, 'Test');
+  expect(mockSheet.holdsDraft).toBe(false);
+  await act(async () => mockSheet.onClose());
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+test('text typed for another kind still counts as a change', async () => {
+  await act(async () => {
+    view = create(<ButtonSheet initial={{ kind: 'command', command: 'npm test', location: folder }} onClose={jest.fn()} />);
+  });
+  const kind = (key: string) => act(async () => view.root.findByType(Segments).props.onSelect(key));
+  await kind('bot');
+  await change(1, 'Sort my inbox');
+  await kind('command');
+  expect(mockSheet.holdsDraft).toBe(true);
+});
