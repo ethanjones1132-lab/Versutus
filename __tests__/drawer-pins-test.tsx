@@ -7,8 +7,7 @@ import { BotRosterProvider } from '@/context/bot-roster-provider';
 import { BOT_HOME_KEY, resetBotHomeForTests } from '@/lib/gateway/bot-home-store';
 import type { PublicBot } from '@/lib/gateway/bots';
 
-// The drawer keeps your people: up to four pinned Bots, then the last three you
-// wrote to. These mount the real drawer over the real roster and pin store.
+// The drawer keeps your people: up to four pinned Bots across the top. These mount the real drawer over the real roster and pin store.
 
 jest.mock('react-native-reanimated', () => {
   const chain = (): unknown => {
@@ -32,6 +31,7 @@ jest.mock('react-native-reanimated', () => {
     Easing: easing,
     useSharedValue: (value: unknown) => ({ value }),
     useAnimatedStyle: () => ({}),
+    useReducedMotion: () => false,
     withSpring: (value: unknown) => value,
     withTiming: (value: unknown) => value,
     withRepeat: (value: unknown) => value,
@@ -91,7 +91,15 @@ let mockEnv: {
   push: jest.Mock;
   gateway: Record<string, unknown>;
 };
-jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockEnv.gateway }));
+// The drawer's chats are read too; these tests are about the Bots above them.
+const mockChats = {
+  backends: [],
+  selectSession: async () => true,
+  readScopedSessions: async () => [],
+  rememberedSessions: async () => undefined,
+  deleteSessionById: async () => ({ ok: true }),
+};
+jest.mock('@/context/gateway-provider', () => ({ useGateway: () => ({ ...mockChats, ...mockEnv.gateway }) }));
 
 const bot = (id: string, routable = true) =>
   ({ id, displayName: id[0].toUpperCase() + id.slice(1), routable }) as unknown as PublicBot;
@@ -216,48 +224,42 @@ afterEach(async () => {
   renderer = null;
 });
 
-test('pinned first, then recent without repeats', async () => {
+test('only the pinned Bots sit across the top; the ones last written to are chats now', async () => {
   await mount({ pins: ['writer'], recents: ['coder', 'writer', 'closer'] });
-  expect(names()).toEqual(['Writer', 'Coder', 'Closer']);
+  expect(names()).toEqual(['Writer']);
   expect(section('Pinned')).toEqual(['Writer']);
-  expect(section('Recent')).toEqual(['Coder', 'Closer']);
 });
 
 test('with nothing pinned, the first four Bots stand in and the drawer says how to pin', async () => {
   await mount({ recents: ['sixth', 'closer'] });
-  expect(names()).toEqual(['Closer', 'Coder', 'Writer', 'Fifth', 'Sixth']);
+  expect(names()).toEqual(['Closer', 'Coder', 'Writer', 'Fifth']);
   expect(said()).toContain('Hold a Bot to pin it');
   expect(said()).not.toContain('Pinned');
 });
 
-test('holding a Bot pins it, holding it again unpins it, and a fifth is refused in words', async () => {
-  await mount({ pins: ['writer', 'coder'], recents: ['closer', 'fifth', 'sixth'] });
-  await hold('Closer');
-  expect(section('Pinned')).toContain('Closer');
-  await hold('Fifth');
-  expect(section('Pinned')).toHaveLength(4);
-  await hold('Sixth');
-  expect(said()).toContain('You can pin four Bots. Unpin one first.');
-  expect(section('Pinned')).not.toContain('Sixth');
+test('holding a Bot pins it, and holding it again unpins it', async () => {
+  await mount();
   await hold('Writer');
-  expect(section('Pinned')).toEqual(['Coder', 'Closer', 'Fifth']);
+  expect(section('Pinned')).toEqual(['Writer']);
+  await hold('Writer');
+  expect(section('Your team')).toEqual(['Closer', 'Coder', 'Writer', 'Fifth']);
   expect(openBot).not.toHaveBeenCalled();
 });
 
 test('a screen reader can pin without holding', async () => {
-  await mount({ pins: ['writer'], recents: ['coder'] });
+  await mount();
   const row = control('Chat with Coder');
   expect(row.props.accessibilityActions).toEqual([{ name: 'longpress', label: 'Pin' }]);
   await act(async () => {
     row.props.onAccessibilityAction({ nativeEvent: { actionName: 'longpress' } });
   });
   await settle();
-  expect(section('Pinned')).toEqual(['Writer', 'Coder']);
+  expect(section('Pinned')).toEqual(['Coder']);
   expect(control('Chat with Coder').props.accessibilityActions).toEqual([{ name: 'longpress', label: 'Unpin' }]);
 });
 
-test('a recent Bot reopens its last conversation, not a new one', async () => {
-  await mount({ pins: ['writer'], recents: ['coder'] });
+test('a pinned Bot reopens its last conversation, not a new one', async () => {
+  await mount({ pins: ['coder'] });
   await tap('Chat with Coder');
   expect(openBot).toHaveBeenCalledTimes(1);
   expect(openBot.mock.calls[0]).toEqual(['coder']);
@@ -267,8 +269,7 @@ test('a recent Bot reopens its last conversation, not a new one', async () => {
 
 test('each Bot says what it is doing, and a question counts as waiting on you', async () => {
   await mount({
-    pins: ['writer'],
-    recents: ['coder', 'closer'],
+    pins: ['writer', 'coder', 'closer'],
     gateway: {
       pendingQuestions: [{ questionId: 'q', sessionId: 's', backendId: 'b', botId: 'coder', title: '', prompts: [] }],
       activityRunsForActiveGateway: [
@@ -281,17 +282,6 @@ test('each Bot says what it is doing, and a question counts as waiting on you', 
   expect(control('Chat with Closer').props.accessibilityLabel).toBe('Chat with Closer');
 });
 
-test('a Bot written to since is there the next time the drawer opens', async () => {
-  await mount({ pins: ['writer'], recents: ['coder'] });
-  await redraw({}, 'closed');
-  await AsyncStorage.setItem(
-    'versutus:recent-bot-shortcuts',
-    JSON.stringify({ gateways: { 'gate-1': ['closer', 'coder'] } }),
-  );
-  await redraw({}, 'open');
-  expect(section('Recent')).toEqual(['Closer', 'Coder']);
-});
-
 test('the tabs hold Chat, Activity and Tools; the drawer holds the rest', async () => {
   await mount();
   for (const gone of ['Chats', 'Activity', 'Tools']) {
@@ -300,7 +290,7 @@ test('the tabs hold Chat, Activity and Tools; the drawer holds the rest', async 
   for (const [label, href] of [
     ['Council', '/council'],
     ['Runs', '/runs'],
-    ['Spend', '/gateway/spend'],
+    ['Usage', '/gateway/spend'],
     ['Settings', '/gateway/settings'],
     ['Gate status', '/gateway/setup'],
   ]) {

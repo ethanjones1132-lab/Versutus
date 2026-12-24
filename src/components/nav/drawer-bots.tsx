@@ -1,0 +1,171 @@
+/** Up to four Bots across the top of the drawer, and the line about them. */
+import { memo } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { BotAvatar } from '@/components/chat/bot-avatar';
+import { PressableScale, Text } from '@/components/ui';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
+import { useTokens } from '@/hooks/use-tokens';
+import type { BotState } from '@/lib/activity/bot-state';
+import type { PublicBot } from '@/lib/gateway/bots';
+import { haptics } from '@/lib/haptics';
+
+/** What a press or a hold needs of a Bot. */
+export type DrawerBot = Pick<PublicBot, 'id' | 'displayName'>;
+
+/**
+ * What a press on the line under the Bots does: re-read the roster, or re-open
+ * the Bot whose tap failed. A refused pin has nothing to try again; its words
+ * say what to do instead.
+ */
+export type TeamNoteRetry = { kind: 'read' } | { kind: 'open'; bot: DrawerBot };
+export type TeamNote = { message: string; retry?: TeamNoteRetry };
+
+const SPOKEN: Partial<Record<BotState['kind'], string>> = {
+  waiting: ', waiting on you',
+  working: ', working',
+  setup: ', needs setup',
+};
+
+/** Only what a gem says something about, so a change nobody sees redraws nothing. */
+function shownState(state: BotState | undefined): BotState['kind'] | undefined {
+  return state && SPOKEN[state.kind] ? state.kind : undefined;
+}
+
+/**
+ * One Bot. Its own memo boundary, on names and words rather than the Bot
+ * itself: a change of state redraws the one Bot it is about, and a roster read
+ * again redraws none.
+ */
+const DrawerBotGem = memo(function DrawerBotGem({
+  botId,
+  name,
+  state,
+  pinned,
+  onPress,
+  onHold,
+}: {
+  botId: string;
+  name: string;
+  state: BotState['kind'] | undefined;
+  pinned: boolean;
+  onPress: (bot: DrawerBot) => void;
+  onHold: (botId: string) => void;
+}) {
+  const tokens = useTokens();
+  const { tone } = useBotCrest(botId, name);
+  // Working wears the Bot's own colour; what needs you wears the amber it
+  // wears everywhere else.
+  const dot = state === 'working' ? tone.from : tokens.statusConnecting;
+  const hold = async () => {
+    await haptics.selection();
+    onHold(botId);
+  };
+  return (
+    <PressableScale
+      onPress={async () => {
+        await haptics.selection();
+        onPress({ id: botId, displayName: name });
+      }}
+      onLongPress={hold}
+      accessibilityRole="button"
+      accessibilityLabel={`Chat with ${name}${(state && SPOKEN[state]) ?? ''}`}
+      accessibilityActions={[{ name: 'longpress', label: pinned ? 'Unpin' : 'Pin' }]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'longpress') void hold();
+      }}
+      style={styles.gem}>
+      <View>
+        <BotAvatar botId={botId} name={name} size={56} />
+        {state === 'waiting' || state === 'working' ? (
+          <View style={[styles.dot, { backgroundColor: dot, borderColor: tokens.background }]} />
+        ) : null}
+      </View>
+      <Text variant="caption" color="secondary" numberOfLines={2} style={styles.label}>
+        {name}
+      </Text>
+      {state === 'setup' ? (
+        <Text variant="caption" numberOfLines={2} style={[styles.label, { color: tokens.statusConnecting }]}>
+          Needs setup
+        </Text>
+      ) : null}
+    </PressableScale>
+  );
+});
+
+/**
+ * With nothing pinned the first four stand in, and the drawer says how to
+ * choose. The line under them owns up to a roster that could not be read, a Bot
+ * that would not open, or a fifth pin.
+ */
+export function DrawerBots({
+  bots,
+  hint,
+  states,
+  note,
+  onPressBot,
+  onHoldBot,
+  onRetry,
+}: {
+  bots: readonly PublicBot[];
+  hint: boolean;
+  states: ReadonlyMap<string, BotState>;
+  note: TeamNote | null;
+  onPressBot: (bot: DrawerBot) => void;
+  onHoldBot: (botId: string) => void;
+  onRetry: (retry: TeamNoteRetry) => void;
+}) {
+  const retry = note?.retry;
+  if (bots.length === 0 && !note) return null;
+  return (
+    <View style={styles.section} testID={hint ? 'drawer-Your team' : 'drawer-Pinned'}>
+      {bots.length > 0 ? (
+        <View style={styles.gems}>
+          {bots.map((bot) => (
+            <DrawerBotGem
+              key={bot.id}
+              botId={bot.id}
+              name={bot.displayName}
+              state={shownState(states.get(bot.id))}
+              pinned={!hint}
+              onPress={onPressBot}
+              onHold={onHoldBot}
+            />
+          ))}
+        </View>
+      ) : null}
+      {hint && bots.length > 0 ? (
+        <Text variant="caption" color="secondary">
+          Hold a Bot to pin it
+        </Text>
+      ) : null}
+      {note && retry ? (
+        <PressableScale
+          onPress={() => onRetry(retry)}
+          accessibilityRole="button"
+          accessibilityLabel={`${note.message.replace(/\.$/, '')}. Try again.`}
+          style={styles.note}>
+          <Text variant="caption" color="secondary">
+            {note.message} · Try again
+          </Text>
+        </PressableScale>
+      ) : note ? (
+        <View accessibilityLiveRegion="polite" style={styles.note}>
+          <Text variant="caption" color="secondary">
+            {note.message}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { marginBottom: 22 },
+  gems: { flexDirection: 'row', gap: 4, marginLeft: -6 },
+  // Four across 316; narrower phones share what there is.
+  gem: { flex: 1, maxWidth: 72, minHeight: 44, alignItems: 'center', gap: 8 },
+  dot: { position: 'absolute', top: -3, right: -3, width: 17, height: 17, borderRadius: 9, borderWidth: 3 },
+  label: { textAlign: 'center', alignSelf: 'stretch' },
+  note: { minHeight: 44, justifyContent: 'center' },
+});

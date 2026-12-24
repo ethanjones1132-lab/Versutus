@@ -37,6 +37,7 @@ jest.mock('react-native-reanimated', () => {
     Easing: easing,
     useSharedValue: (value: unknown) => ({ value }),
     useAnimatedStyle: () => ({}),
+    useReducedMotion: () => false,
     withSpring: (value: unknown) => value,
     withTiming: (value: unknown) => value,
     withRepeat: (value: unknown) => value,
@@ -95,7 +96,8 @@ jest.mock('@/lib/cache/swr-store', () => ({
   writeCached: jest.fn(async () => undefined),
 }));
 
-type Renders = { avatar: number; avatarByBot: Record<string, number>; light: number; dot: number };
+/** `avatar` is the gems across the top; `row` is the chats' own, by Bot. */
+type Renders = { avatar: number; avatarByBot: Record<string, number>; row: Record<string, number>; dot: number };
 
 /**
  * One Bot's avatar — the SVG figure the drawer draws per teammate — counted per
@@ -105,37 +107,14 @@ jest.mock('@/components/chat/bot-avatar', () => {
   const react = jest.requireActual<typeof import('react')>('react');
   return {
     BotAvatar: ({ botId, name, size }: { botId: string; name?: string; size?: number }) => {
-      mockRenders.avatar += 1;
-      mockRenders.avatarByBot[botId] = (mockRenders.avatarByBot[botId] ?? 0) + 1;
+      if (size === 38) {
+        mockRenders.row[botId] = (mockRenders.row[botId] ?? 0) + 1;
+      } else {
+        mockRenders.avatar += 1;
+        mockRenders.avatarByBot[botId] = (mockRenders.avatarByBot[botId] ?? 0) + 1;
+      }
       return react.createElement('BotAvatar', { botId, name, size });
     },
-  };
-});
-
-/**
- * The drawer's light, counted through the one node only it draws: a radial
- * gradient. `DrawerLight` takes no props, so nothing about the navigator, the
- * gateway or the roster can legitimately change it.
- */
-jest.mock('react-native-svg', () => {
-  const react = jest.requireActual<typeof import('react')>('react');
-  const counted = (name: string) => {
-    const Node = ({ children, ...props }: { children?: unknown }) => {
-      if (name === 'RadialGradient') mockRenders.light += 1;
-      return react.createElement(name, props, children as never);
-    };
-    return Node;
-  };
-  return {
-    __esModule: true,
-    default: counted('Svg'),
-    Circle: counted('Circle'),
-    Defs: counted('Defs'),
-    LinearGradient: counted('LinearGradient'),
-    Path: counted('Path'),
-    RadialGradient: counted('RadialGradient'),
-    Rect: counted('Rect'),
-    Stop: counted('Stop'),
   };
 });
 
@@ -213,10 +192,12 @@ async function settle(rounds = 4) {
 }
 
 let renderer: ReactTestRenderer | null = null;
+// The read chats outlive a mount, so each test has a PC of its own.
+let gates = 0;
 
 beforeEach(() => {
   jest.useFakeTimers();
-  mockRenders = { avatar: 0, avatarByBot: {}, light: 0, dot: 0 };
+  mockRenders = { avatar: 0, avatarByBot: {}, row: {}, dot: 0 };
   mockEnv = {
     router: { push: (...args: unknown[]) => mockEnv.push(...args) },
     push: jest.fn() as unknown as jest.Mock,
@@ -231,7 +212,7 @@ beforeEach(() => {
   mockEnv.gateway = {
     status: 'connected',
     statusDetail: undefined,
-    activeGateway: { id: 'gate-1', name: 'Studio' },
+    activeGateway: { id: `gate-${(gates += 1)}`, name: 'Studio' },
     gateways: [{ id: 'gate-1', name: 'Studio' }],
     settings: {},
     listBots: () => mockEnv.listBots(),
@@ -242,6 +223,14 @@ beforeEach(() => {
     pendingApprovals: [],
     activityRunsForActiveGateway: [run('r1', 'forge', 'running')],
     sessionList: [],
+    backends: [],
+    pendingQuestions: [],
+    selectSession: async () => true,
+    readScopedSessions: async (_gatewayId: string, scope: { botId?: string }) => [
+      { id: `${scope.botId}-chat`, title: `${scope.botId} notes`, last_active: 1_000 },
+    ],
+    rememberedSessions: async () => undefined,
+    deleteSessionById: async () => ({ ok: true }),
   };
   mockEnv.listBots.mockResolvedValue(TEAM);
 });
@@ -312,12 +301,11 @@ function rowWith(root: ReactTestRenderer, label: string) {
 }
 
 describe('opening the drawer redraws nothing that did not change', () => {
-  test('the gradients, the avatars and the footer survive an OPEN_DRAWER', async () => {
+  test('the gems, the chat rows and the PC line survive an OPEN_DRAWER', async () => {
     await mount();
     const before = { ...mockRenders, avatarByBot: { ...mockRenders.avatarByBot } };
     // The roster is painted, so there is something below to spare.
     expect(before.avatar).toBe(2);
-    expect(before.light).toBeGreaterThan(0);
     expect(before.dot).toBeGreaterThan(0);
 
     // Opening the drawer is a navigator state move and nothing else: the route
@@ -328,11 +316,10 @@ describe('opening the drawer redraws nothing that did not change', () => {
       { history: ['chat', 'chat'], status: 'opened', routes: [{ name: 'chat' }], index: 0 },
     );
 
-    expect(mockRenders.light).toBe(before.light);
     expect(mockRenders.avatar).toBe(before.avatar);
     expect(mockRenders.dot).toBe(before.dot);
     // ...and the drawer is still the same drawer.
-    expect(texts(renderer!)).toContain('Your team');
+    expect(texts(renderer!)).toContain('forge notes');
     expect(texts(renderer!)).toContain('forge');
     expect(texts(renderer!)).toContain('ledger');
   });
@@ -351,7 +338,6 @@ describe('opening the drawer redraws nothing that did not change', () => {
       ],
     });
 
-    expect(mockRenders.light).toBe(before.light);
     expect(mockRenders.avatar).toBe(before.avatar);
     expect(rowWith(renderer!, 'Chat with forge').props.accessibilityLabel).toBe('Chat with forge, working');
   });
@@ -376,6 +362,23 @@ describe('opening the drawer redraws nothing that did not change', () => {
     expect(mockRenders.avatarByBot.ledger).toBe(before.ledger);
     expect(texts(renderer!)).toContain('forge');
   });
+});
+
+test('a list read again redraws no chat row that did not change', async () => {
+  await mount();
+  await redraw({}, { status: 'open' });
+  const before = { ...mockRenders.row };
+  expect(before.forge).toBeGreaterThan(0);
+
+  // Closed and opened again after the freshness window: both lists are read
+  // again and answer with new objects holding the same chats.
+  await redraw();
+  await act(async () => {
+    jest.advanceTimersByTime(31_000);
+  });
+  await redraw({}, { status: 'open' });
+
+  expect(mockRenders.row).toEqual(before);
 });
 
 describe('a change that IS visible still lands', () => {
@@ -417,22 +420,26 @@ describe('a change that IS visible still lands', () => {
   });
 });
 
-test('the drawer reads top to bottom: a new chat, your Bots, the other places, Settings, the Gate', async () => {
+test('the drawer reads top to bottom: search, your Bots, your chats, the places, the PC, a new chat', async () => {
   await mount({
     pendingApprovals: [{ approvalId: 'a1', botId: 'ledger' }],
     activityRunsForActiveGateway: [run('r1', 'forge', 'waiting-approval')],
-  });
+  }, { status: 'open' });
   const labels = renderer!.root
     .findAll((node) => (node.type as unknown) === 'View' && node.props.accessibilityRole === 'button')
     .map((node) => node.props.accessibilityLabel as string);
   expect(labels).toEqual([
-    'New chat',
+    'Find a chat',
     'Chat with forge, waiting on you',
     'Chat with ledger, waiting on you',
+    expect.stringMatching(/^forge notes, forge, /),
+    expect.stringMatching(/^ledger notes, ledger, /),
+    'All chats',
     'Council',
     'Runs',
-    'Spend',
+    'Usage',
     'Settings',
     'Gate status: Connected. Studio. Open Gate details.',
+    'New chat',
   ]);
 });

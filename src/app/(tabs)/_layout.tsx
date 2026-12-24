@@ -1,7 +1,9 @@
 import { Drawer, type DrawerContentComponentProps } from 'expo-router/drawer';
+import type { ReactNode } from 'react';
+import { useWindowDimensions } from 'react-native';
 
+import { DrawerPage, drawerWidthFor } from '@/components/nav/drawer-page';
 import { SideDrawerContent } from '@/components/nav/side-drawer-content';
-import { Palette } from '@/constants/tokens';
 import { BotRosterProvider } from '@/context/bot-roster-provider';
 
 /**
@@ -11,30 +13,39 @@ import { BotRosterProvider } from '@/context/bot-roster-provider';
  */
 const renderDrawerContent = (props: DrawerContentComponentProps) => <SideDrawerContent {...props} />;
 
+/** Every tab's page is the card that slides aside; built once, like the drawer's content. */
+const pageLayout = ({ children, route }: { children: ReactNode; route: { name: string } }) => (
+  <DrawerPage chat={route.name === 'chat'}>{children}</DrawerPage>
+);
+
 /**
  * Navigation per docs/visual-direction-2026-09.md + CHARTER: four bottom tabs
  * (Chat, Bots, Activity, Tools), drawn by our own TabBar inside each screen,
- * and the side drawer over them. The drawer stays the navigator, so it slides
- * over the bar. `/home` is retained only as a legacy redirect to Chat.
+ * and the side drawer behind them. The drawer stays the navigator, so the page,
+ * bar and all, slides aside to show it. `/home` is retained only as a legacy redirect to Chat.
  *
  * The `(tabs)` group name is historical — Expo Router group folders do not
  * affect URLs, so `/chat`, `/activity`, and `/terminal` keep working.
  */
 export default function TabsLayout() {
+  const { width } = useWindowDimensions();
   return (
     <BotRosterProvider>
       <Drawer
         initialRouteName="chat"
         drawerContent={renderDrawerContent}
+        screenLayout={pageLayout}
         screenOptions={{
           headerShown: false,
-          drawerType: 'front',
+          drawerType: 'back',
           swipeEnabled: true,
           swipeEdgeWidth: 44,
-          overlayColor: 'rgba(0, 0, 0, 0.55)',
+          // No scrim and no panel: the page itself says where the drawer ends, and a
+          // tap on what still shows of it closes the drawer.
+          overlayColor: 'transparent',
           drawerStyle: {
-            backgroundColor: Palette.backgroundElevated,
-            width: 300,
+            backgroundColor: 'transparent',
+            width: drawerWidthFor(width),
           },
         }}>
         <Drawer.Screen

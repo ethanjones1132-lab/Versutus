@@ -55,7 +55,7 @@ describe('the drawer says what each teammate is doing', () => {
   });
 
   test('what waits on the operator wears amber, and work wears the Bot’s own colour', () => {
-    const drawer = source('src', 'components', 'nav', 'side-drawer-content.tsx');
+    const drawer = source('src', 'components', 'nav', 'drawer-bots.tsx');
     expect(drawer).toContain("state === 'working' ? tone.from : tokens.statusConnecting");
   });
 });

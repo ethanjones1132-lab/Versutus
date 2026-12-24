@@ -37,6 +37,7 @@ jest.mock('react-native-reanimated', () => {
     Easing: easing,
     useSharedValue: (value: unknown) => ({ value }),
     useAnimatedStyle: () => ({}),
+    useReducedMotion: () => false,
     withSpring: (value: unknown) => value,
     withTiming: (value: unknown) => value,
     withRepeat: (value: unknown) => value,
@@ -119,7 +120,15 @@ let mockEnv: {
   gateway: Record<string, unknown>;
 };
 
-jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockEnv.gateway }));
+// The drawer's chats are read too; these tests are about the Bots above them.
+const mockChats = {
+  backends: [],
+  selectSession: async () => true,
+  readScopedSessions: async () => [],
+  rememberedSessions: async () => undefined,
+  deleteSessionById: async () => ({ ok: true }),
+};
+jest.mock('@/context/gateway-provider', () => ({ useGateway: () => ({ ...mockChats, ...mockEnv.gateway }) }));
 
 function bot(id: string): PublicBot {
   return { id, displayName: id, routable: true } as unknown as PublicBot;
@@ -393,7 +402,7 @@ describe('the drawer roster read', () => {
     mockEnv.listBots.mockRejectedValue(new Error('roster refused'));
     await mount();
 
-    expect(texts(renderer!)).toContain('Your team');
+    expect(renderer!.root.findAll((node) => node.props.testID === 'drawer-Your team').length).toBeGreaterThan(0);
     expect(texts(renderer!)).toContain("Couldn't refresh your team");
   });
 
