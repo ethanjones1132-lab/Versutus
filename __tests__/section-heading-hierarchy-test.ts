@@ -138,14 +138,12 @@ describe('Gate setup child card headings sit at headline under the one screen ti
     expect(countTitles(src)).toBe(0);
   });
 
-  test('setup keeps one screen title and still mounts its three child cards', () => {
-    const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
-    expect(countTitles(setup)).toBe(0);
-    expect((setup.match(/<AppHeader/g) ?? []).length).toBe(1);
-    expect(setup).toContain('title="Gateways"');
-    expect(setup).toContain('<GatewayIdentitySection />');
-    expect(setup).toContain('<ProvidersSection />');
-    expect(setup).toContain('<EnvironmentsSection />');
+  test('the pages behind Gateways keep one title and still mount the three child cards', () => {
+    const pages = readSource('src', 'components', 'gateway', 'section-page.tsx');
+    expect(countTitles(pages)).toBe(1);
+    expect(pages).toContain('<GatewayIdentitySection />');
+    expect(pages).toContain('<ProvidersSection />');
+    expect(pages).toContain('<EnvironmentsSection />');
   });
 
   test('the demoted headings keep their copy and form fields stay wired', () => {

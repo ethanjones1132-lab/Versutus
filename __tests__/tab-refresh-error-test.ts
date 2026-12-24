@@ -23,10 +23,6 @@ function readGatewayStatus(): string {
   return readSource(['src', 'components', 'gateway', 'gateway-status-section.tsx']);
 }
 
-function readGatewaySetup(): string {
-  return readSource(['src', 'app', 'gateway', 'setup.tsx']);
-}
-
 function onRefreshBody(src: string): string {
   const match = src.match(/const onRefresh = async \(\) => \{[\s\S]*?\n  \};/);
   expect(match).not.toBeNull();
@@ -100,15 +96,13 @@ describe('tab pull-to-refresh failure is surfaced', () => {
 
   test('the Gateway status notice stays below the page title and before the dashboard', () => {
     const src = readGatewayStatus();
-    const setup = readGatewaySetup();
-    const headerAt = setup.indexOf('<AppHeader');
-    const statusAt = setup.indexOf('<GatewayStatusSection');
     const errorAt = src.indexOf('refreshError ? (');
     const dashAt = src.indexOf('<GatewayHomeDashboard');
-    expect(headerAt).toBeGreaterThanOrEqual(0);
-    expect(statusAt).toBeGreaterThan(headerAt);
     expect(errorAt).toBeGreaterThanOrEqual(0);
     expect(dashAt).toBeGreaterThan(errorAt);
+    const page = readSource(['src', 'components', 'gateway', 'gateways-page.tsx']);
+    expect(page.indexOf('<GateLine')).toBeGreaterThan(page.indexOf('refreshError ? ('));
+    expect(page.indexOf('refreshError ? (')).toBeGreaterThan(page.indexOf('<PageTop'));
   });
 
   test('all three keep the 400 ms minimum spinner hold', () => {

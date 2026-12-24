@@ -149,7 +149,9 @@ describe('the fleet is a Stack destination with one entry in Gateway status', ()
     const settings = readSource('src', 'app', 'gateway', 'settings.tsx');
     const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
     expect(settings).toContain('href="/gateway/setup"');
-    expect(setup).toContain('<GatewayStatusSection');
+    expect(setup).toContain('<GatewaysPage');
+    // The entry button moved with the page: it is on Checks and features.
+    expect(readSource('src', 'components', 'gateway', 'section-page.tsx')).toContain("router.push('/fleet')");
     expect(fleetRoute()).toContain("router.replace('/chat')");
     expect(fleetRoute()).not.toContain("router.replace('/home')");
   });

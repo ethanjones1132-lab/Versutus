@@ -9,6 +9,9 @@ import type { GatewayProfile } from '@/lib/gateway/types';
 import { rewriteHttpBaseHost } from '@/lib/gateway/host-lookup';
 import { relayStateOf } from '@/lib/relay/registry';
 
+/** The other PC did not answer, in the words the line uses for it. */
+export class NotAnswering extends Error {}
+
 function whyNot(url: string, answer: Extract<ProbeResult, { ok: false }>): string {
   const route = gatewayRoute(url);
   if (answer.status === 401 || answer.status === 403) return CONNECTION_WORDS.refused;
@@ -41,7 +44,7 @@ export async function switchGateway({
     }
     // Any other HTTP answer is a PC that is there; connecting will say the rest.
     if (!answer.ok && (answer.status === undefined || answer.status === 401 || answer.status === 403)) {
-      throw new Error(whyNot(target.url, answer));
+      throw new NotAnswering(whyNot(target.url, answer));
     }
   }
   try {

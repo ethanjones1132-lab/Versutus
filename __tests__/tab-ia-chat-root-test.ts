@@ -43,8 +43,7 @@ describe('Navigation — Chat root, our own tabs, side drawer', () => {
     expect(settings).toContain('title="Gateways"');
     expect(settings).toContain('href="/gateway/setup"');
     const setup = readSource(['src', 'app', 'gateway', 'setup.tsx']);
-    expect(setup).toContain("label: 'Status'");
-    expect(setup).toContain('<GatewayStatusSection');
+    expect(setup).toContain('<GatewaysPage');
   });
 
   test('the (tabs) layout is a Drawer, with no platform tab bar', () => {

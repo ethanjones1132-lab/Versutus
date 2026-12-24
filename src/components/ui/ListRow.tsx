@@ -66,6 +66,10 @@ export type ListRowProps = {
    * title wear the failure red, so it never reads like its quiet neighbours.
    */
   tone?: 'default' | 'danger';
+  /** Quietens a row that cannot be opened just now, without fading its words below reading. */
+  muted?: boolean;
+  /** Lines the subtitle may take; one unless it has to be read whole. */
+  subtitleLines?: number;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -82,6 +86,8 @@ export function ListRow({
   onLongPress,
   chevron,
   tone = 'default',
+  muted = false,
+  subtitleLines = 1,
   accessibilityLabel,
   accessibilityHint,
   selected,
@@ -128,7 +134,7 @@ export function ListRow({
           {tone === 'danger' ? (
             <Icon name={icon} size={16} color="statusDisconnected" />
           ) : (
-            <Icon name={icon} size={16} color="accent" />
+            <Icon name={icon} size={16} color={muted ? 'textTertiary' : 'accent'} />
           )}
         </View>
       ) : null}
@@ -136,11 +142,15 @@ export function ListRow({
         <Text
           variant="body"
           numberOfLines={2}
-          style={[styles.title, tone === 'danger' ? { color: tokens.statusDisconnected } : null]}>
+          style={[
+            styles.title,
+            tone === 'danger' ? { color: tokens.statusDisconnected } : null,
+            muted ? { color: tokens.textTertiary } : null,
+          ]}>
           {title}
         </Text>
         {subtitle ? (
-          <Text variant="caption" color="secondary" numberOfLines={1}>
+          <Text variant="caption" color={muted ? 'tertiary' : 'secondary'} numberOfLines={subtitleLines}>
             {subtitle}
           </Text>
         ) : null}

@@ -5382,7 +5382,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         setGateways(await saveGateWho(gateway.id, who));
       })
       .catch(() => undefined);
-  }, [status, whoGatewayId]);
+    // A late manifest swaps in the client that can ask.
+  }, [status, whoGatewayId, activeManifest]);
 
   const renameGateway = useCallback(async (id: string, name: string) => {
     const next = await renameStoredGateway(id, name);

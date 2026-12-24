@@ -52,29 +52,12 @@ export async function connectThenOpenChat(
   return { ok: true };
 }
 
-export function useGatewaySettingsScreen() {
-  const router = useRouter();
-  const {
-    gateways,
-    activeGateway,
-    status,
-    statusDetail,
-    settings,
-    deviceId,
-    connectGateway,
-    deleteGateway,
-    addGateway,
-    setAutoConnect,
-    refreshGateways,
-  } = useGateway();
-  const discovery = useGatewayDiscovery(true);
-  const reachability = useGatewayReachability({ gateways, activeGateway, status });
+/** Removing a saved gateway, after saying what goes with it. */
+export function useGatewayRemoval(
+  gateways: readonly GatewayProfile[],
+  deleteGateway: (id: string) => Promise<void>,
+) {
   const [deleteCandidateId, setDeleteCandidateId] = useState<string | null>(null);
-  // A refused connect and a remove whose storage write failed both used to
-  // fire a promise nobody handled: no navigation, no dismissal, and no word on
-  // screen. The screen's own surface carries both.
-  const [connectFailure, setConnectFailure] = useState<unknown>(null);
-  const [discoveredSaveFailure, setDiscoveredSaveFailure] = useState<string | null>(null);
   const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
   const [deleteQueueCount, setDeleteQueueCount] = useState<number | null>(0);
@@ -84,30 +67,6 @@ export function useGatewaySettingsScreen() {
   // rendered closure, and `setDeletePending` has not re-rendered anything yet,
   // so the state read alone cannot tell the second press from the first.
   const deletePendingRef = useRef(false);
-
-  // A refused connect is a connection failure and follows the same rule as
-  // every other one (stale-error.ts): a gateway that is answering has refused
-  // nothing. Adjusted while rendering rather than in an effect — an effect that
-  // clears state re-renders for nothing — so the provider's own auto-retry
-  // after an auth refusal is enough to make this card go away on its own.
-  const [failureStatus, setFailureStatus] = useState(status);
-  if (status !== failureStatus) {
-    setFailureStatus(status);
-    if (status === 'connected') setConnectFailure(null);
-  }
-
-  const handleConnect = useCallback(
-    async (gatewayId: string) => {
-      const gateway = gateways.find((item) => item.id === gatewayId);
-      if (!gateway) return;
-      setConnectFailure(null);
-      const outcome = await connectThenOpenChat(gateway, connectGateway, () =>
-        router.push('/chat'),
-      );
-      if (!outcome.ok) setConnectFailure(outcome.error);
-    },
-    [connectGateway, gateways, router],
-  );
 
   const handleDelete = useCallback(async (gatewayId: string) => {
     setDeleteFailure(null);
@@ -159,7 +118,72 @@ export function useGatewaySettingsScreen() {
     setDeleteFailure(null);
   }, []);
 
+  const deleteCandidate = deleteCandidateId
+    ? gateways.find((item) => item.id === deleteCandidateId) ?? null
+    : null;
+
+  return {
+    handleDelete,
+    deleteCandidate,
+    confirmDelete,
+    cancelDelete,
+    deleteFailure,
+    deletePending,
+    deleteQueueCount,
+    deleteQueueRead,
+    deleteQueueReading,
+  };
+}
+
+export function useGatewaySettingsScreen() {
+  const router = useRouter();
+  const {
+    gateways,
+    activeGateway,
+    status,
+    statusDetail,
+    settings,
+    deviceId,
+    connectGateway,
+    deleteGateway,
+    addGateway,
+    setAutoConnect,
+    refreshGateways,
+  } = useGateway();
+  const discovery = useGatewayDiscovery(true);
+  const reachability = useGatewayReachability({ gateways, activeGateway, status });
+  // A refused connect and a remove whose storage write failed both used to
+  // fire a promise nobody handled: no navigation, no dismissal, and no word on
+  // screen. The screen's own surface carries both.
+  const [connectFailure, setConnectFailure] = useState<unknown>(null);
+  const [discoveredSaveFailure, setDiscoveredSaveFailure] = useState<string | null>(null);
+  // A refused connect is a connection failure and follows the same rule as
+  // every other one (stale-error.ts): a gateway that is answering has refused
+  // nothing. Adjusted while rendering rather than in an effect — an effect that
+  // clears state re-renders for nothing — so the provider's own auto-retry
+  // after an auth refusal is enough to make this card go away on its own.
+  const [failureStatus, setFailureStatus] = useState(status);
+  if (status !== failureStatus) {
+    setFailureStatus(status);
+    if (status === 'connected') setConnectFailure(null);
+  }
+
+  const handleConnect = useCallback(
+    async (gatewayId: string) => {
+      const gateway = gateways.find((item) => item.id === gatewayId);
+      if (!gateway) return;
+      setConnectFailure(null);
+      const outcome = await connectThenOpenChat(gateway, connectGateway, () =>
+        router.push('/chat'),
+      );
+      if (!outcome.ok) setConnectFailure(outcome.error);
+    },
+    [connectGateway, gateways, router],
+  );
+
   const clearConnectFailure = useCallback(() => setConnectFailure(null), []);
+
+  const removal = useGatewayRemoval(gateways, deleteGateway);
 
   const handleAddDiscovered = useCallback(
     async (beaconId: string) => {
@@ -187,10 +211,6 @@ export function useGatewaySettingsScreen() {
     [addGateway, connectGateway, discovery.gateways, router],
   );
 
-  const deleteCandidate = deleteCandidateId
-    ? gateways.find((item) => item.id === deleteCandidateId) ?? null
-    : null;
-
   return {
     gateways,
     activeGateway,
@@ -203,19 +223,11 @@ export function useGatewaySettingsScreen() {
     setAutoConnect,
     refreshGateways,
     handleConnect,
-    handleDelete,
     handleAddDiscovered,
-    deleteCandidate,
-    confirmDelete,
-    cancelDelete,
+    ...removal,
     connectFailure,
     clearConnectFailure,
     discoveredSaveFailure,
-    deleteFailure,
-    deletePending,
-    deleteQueueCount,
-    deleteQueueRead,
-    deleteQueueReading,
     router,
   };
 }
