@@ -489,8 +489,9 @@ export function createRelayService({
 
     listPairings() {
       // A tunnel exists only while the phone is connected and accepted.
-      return pairings.map(({ roomId, name, pairedAt, lastSeenAt }) => (
-        { roomId, name, pairedAt, lastSeenAt, here: Boolean(rooms.get(roomId)?.tunnel) }
+      // `known` is whether Remove can take this phone's device key too.
+      return pairings.map(({ roomId, name, pairedAt, lastSeenAt, deviceId }) => (
+        { roomId, name, pairedAt, lastSeenAt, here: Boolean(rooms.get(roomId)?.tunnel), known: Boolean(deviceId) }
       ));
     },
 

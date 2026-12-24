@@ -258,3 +258,29 @@ test('a revoke ends the phone\'s live voice call, and the next phone can call', 
   const next = await call(second, 'voice.session.start', { engine: 'local', thread });
   assert.equal(next.status, 200, JSON.stringify(next.body));
 });
+
+test('Remove says what it cannot take away when the phone\'s device is not known', async (t) => {
+  const words = 'It can’t come through the relay any more. If it also connects over Wi-Fi or Tailscale, remove it in Versutus on another phone: Gateways, then Phones.';
+  let rows = [
+    { roomId: ROOM, name: 'Old phone', pairedAt: new Date().toISOString(), here: false, known: false },
+    { roomId: 'd'.repeat(64), name: 'New phone', pairedAt: new Date().toISOString(), here: false, known: true },
+  ];
+  const relay = {
+    ...stubRelay(null),
+    listPairings: () => rows,
+    revoke: async (roomId) => { rows = rows.filter((row) => row.roomId !== roomId); return true; },
+  };
+  const { url } = await gateWith(t, { relayService: relay });
+  const page = async () => (await fetch(`${url}/pair`)).text();
+  const row = (text, name) => text.split('<li class="phone">').find((part) => part.includes(`<b>${name}</b>`)).split('</li>')[0];
+
+  const before = await page();
+  assert.ok(row(before, 'Old phone').includes(words), 'said on the confirm');
+  assert.ok(!row(before, 'New phone').includes(words));
+  assert.ok(row(before, 'New phone').includes('It loses access until you pair it again.'));
+
+  await removeOnPage(url, 'd'.repeat(64));
+  assert.ok(!(await page()).includes('role="status">It can’t'), 'a known phone needs no such line');
+  await removeOnPage(url, ROOM);
+  assert.ok((await page()).includes(`<p class="done" role="status">${words}</p>`), 'said after it');
+});

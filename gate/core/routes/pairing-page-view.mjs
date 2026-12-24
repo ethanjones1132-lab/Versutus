@@ -124,14 +124,18 @@ function codePanel(token, { status, outcome }, wrong) {
 
 const PHONE_ICON = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg>';
 
-function pairedSection(token, { paired, notice }) {
-  if (!paired.length && !notice) return '';
-  const done = notice ? `<p class="done" role="status">${escapeHtml(notice)} is paired.</p>` : '';
+// Said for a phone whose device is not known: its key cannot be taken with the row.
+const KEY_KEPT = 'It can’t come through the relay any more. If it also connects over Wi-Fi or Tailscale, remove it in Versutus on another phone: Gateways, then Phones.';
+
+function pairedSection(token, { paired, notice, keyKept }) {
+  if (!paired.length && !notice && !keyKept) return '';
+  let done = notice ? `<p class="done" role="status">${escapeHtml(notice)} is paired.</p>` : '';
+  if (keyKept) done = `<p class="done" role="status">${KEY_KEPT}</p>`;
   const rows = paired.map((entry) => {
     const seen = entry.here ? 'Here now' : `Last here ${when(Date.parse(entry.lastSeenAt ?? entry.pairedAt))}`;
     const room = `<input type="hidden" name="roomId" value="${escapeHtml(entry.roomId)}">`;
     const name = escapeHtml(entry.name);
-    return `<li class="phone">${PHONE_ICON}<div><b>${name}</b><p class="small">${escapeHtml(seen)}</p></div><details id="remove-${escapeHtml(entry.roomId.slice(0, 16))}"><summary>Remove<span class="unseen"> ${name}</span></summary><p class="small">It loses access until you pair it again.</p>${button(token, '/pair/relay/revoke', `Remove ${name}`, 'danger', room)}</details></li>`;
+    return `<li class="phone">${PHONE_ICON}<div><b>${name}</b><p class="small">${escapeHtml(seen)}</p></div><details id="remove-${escapeHtml(entry.roomId.slice(0, 16))}"><summary>Remove<span class="unseen"> ${name}</span></summary><p class="small">${entry.known === false ? KEY_KEPT : 'It loses access until you pair it again.'}</p>${button(token, '/pair/relay/revoke', `Remove ${name}`, 'danger', room)}</details></li>`;
   }).join('');
   return `<section class="paired"><h2>Paired phones</h2>${done}${rows ? `<ul class="grp">${rows}</ul>` : ''}</section>`;
 }

@@ -54,7 +54,8 @@ async function pageModel({ pairing, relay, host }) {
       // Read after the status, which may just have found the window expired.
       outcome: relay.pairingOutcome(),
       paired: relay.listPairings(),
-      notice: notice && Date.now() - notice.at < NOTICE_MS ? notice.name : null,
+      notice: notice && Date.now() - notice.at < NOTICE_MS ? notice.name ?? null : null,
+      keyKept: Boolean(notice?.keyKept && Date.now() - notice.at < NOTICE_MS),
     };
   }
   return { token: PAGE_TOKEN, host, pending, wifi: { open, code }, relay: relayFacts };
@@ -223,10 +224,12 @@ export async function handlePairingPage({ req, res, pathname, method, pairing, d
       // Its key too, or it would still get in over Wi-Fi or Tailscale.
       const roomId = form.get('roomId') ?? '';
       const deviceId = relay.deviceFor?.(roomId);
+      const unknown = relay.listPairings?.().find((entry) => entry.roomId === roomId)?.known === false;
       try {
         // The key first: if that fails the phone stays listed, to try again.
         if (deviceId) await removeDevice(deviceId);
         await relay.revoke(roomId);
+        if (unknown) notices.set(relay, { keyKept: true, at: Date.now() });
       } catch (error) {
         console.error(`[gate] could not remove a phone: ${error.message}`);
       }

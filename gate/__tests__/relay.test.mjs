@@ -1220,3 +1220,12 @@ test('a held code outlives its window by the time it was given, and no longer', 
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.equal(await store.verifyCode(lapsed, { viaRelay: true }), false);
 });
+
+test('the page\'s list says which phones have a known device, never which', async (t) => {
+  const fx = await serviceFixture(t);
+  const { target } = await paired(fx);
+  assert.equal(fx.service.listPairings()[0].known, false);
+  await fx.service.noteDevice(target.roomId, 'phone-1');
+  assert.equal(fx.service.listPairings()[0].known, true);
+  assert.ok(!JSON.stringify(fx.service.listPairings()).includes('phone-1'));
+});
