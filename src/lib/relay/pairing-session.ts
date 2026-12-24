@@ -179,6 +179,12 @@ function start(link: RelayLink, api: () => PairingApi, drop: () => void): Pairin
     }
   };
 
+  // Paired is paired: a connect that fails now is said beside it.
+  const connect = (gateway: GatewayProfile) =>
+    api()
+      .connectGateway(gateway)
+      .catch((cause) => set({ error: cause instanceof Error ? cause.message : String(cause) }));
+
   async function finish() {
     const url = baseUrl as string;
     set({ step: 'access' });
@@ -218,10 +224,7 @@ function start(link: RelayLink, api: () => PairingApi, drop: () => void): Pairin
       stopWatching();
       drop();
       set({ step: 'done', gateway, saving: false });
-      // Paired is paired: a connect that fails now is told by the line.
-      await api()
-        .connectGateway(gateway)
-        .catch((cause) => set({ error: cause instanceof Error ? cause.message : String(cause) }));
+      await connect(gateway);
     } catch (cause) {
       fail(cause instanceof Error ? cause.message : String(cause));
     }
@@ -237,6 +240,7 @@ function start(link: RelayLink, api: () => PairingApi, drop: () => void): Pairin
         over = true;
         drop();
         set({ step: 'done', gateway: known, snapshot: { state: 'ready', code: null } });
+        await connect(known);
         return;
       }
       const begun = await beginRelayPairing(link, 'Versutus phone');

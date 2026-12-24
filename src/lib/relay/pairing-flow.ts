@@ -50,7 +50,8 @@ export function relayPairingView(
     name = 'Your PC',
     stopped = false,
     unreachable = false,
-  }: { name?: string; stopped?: boolean; unreachable?: boolean } = {},
+    error = null,
+  }: { name?: string; stopped?: boolean; unreachable?: boolean; error?: string | null } = {},
 ): RelayPairingView {
   if (at === 'done') {
     return step(
@@ -60,6 +61,7 @@ export function relayPairingView(
       false,
     );
   }
+  if (error) return { ...ended('Pairing didn’t finish'), body: error };
   if (snapshot.ended) return ended(ENDED[snapshot.ended]);
   if (snapshot.state === 'refused') return ended('Your PC did not accept this phone');
   if (stopped || snapshot.state === 'closed') return ended('Pairing stopped');

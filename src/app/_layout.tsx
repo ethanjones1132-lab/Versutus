@@ -747,10 +747,11 @@ export default function RootLayout() {
                       name="gateway/relay"
                       options={{
                         presentation: 'modal',
-                        headerShown: true,
-                        title: 'Pair through the relay',
-                        headerStyle: { backgroundColor: VersutusDarkTheme.colors.card },
-                        headerTintColor: VersutusDarkTheme.colors.text,
+                        // The page draws its own top; a swipe would leave without
+                        // cancelling, so Cancel and back are the ways out.
+                        headerShown: false,
+                        gestureEnabled: false,
+                        title: 'Pair with your PC',
                       }}
                     />
                     <Stack.Screen
