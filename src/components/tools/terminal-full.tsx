@@ -181,10 +181,10 @@ export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClo
               ? { ios: 'checkmark', android: 'check', web: 'check' }
               : { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }}
             size={20}
-            color="accent"
+            color={lit.from}
           />
         </Pressable>
-        <Button label="End shell" size="sm" variant="ghost" onPress={()=>typed || shellKind === 'pty' ? setConfirm(true):endShell()} disabled={shell.phase === 'none'} />
+        <Button label="End shell" size="sm" variant="ghost" colors={{ fill: 'transparent', ink: lit.from }} onPress={()=>typed || shellKind === 'pty' ? setConfirm(true):endShell()} disabled={shell.phase === 'none'} />
       </View>
       {shell.keysLost && <TerminalStrip text="Some keys didn’t reach the PC. Check the line before you press Enter."
         action="OK" color={lit.from} onPress={shell.dismiss} />}
@@ -200,7 +200,7 @@ export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClo
 
           {shellKind === 'pty' ? (
             <View style={styles.fullTerminal}>
-              <FullTerminal
+              <FullTerminal tint={lit.from}
                 screen={screen}
                 connected={terminalConnected}
                 offer={offer && onMake && (

@@ -91,7 +91,7 @@ function FilesBody() {
                     {f.path}
                   </Text>
                 </View>
-                <Button variant="ghost" label="Remove" size="sm" onPress={() => confirm(f.path)} />
+                <Button variant="ghost" label="Remove" size="sm" colors={{ fill: 'transparent', ink: tone.from }} onPress={() => confirm(f.path)} />
               </View>
             ))}
             {!!(error || t.folderError) && <Text color="statusDisconnected">{error || t.folderError}</Text>}

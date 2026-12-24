@@ -172,12 +172,12 @@ export function Deck({
                 </Text>
                 {tools.canRunCommands && (
                   <>
-                    <Suggestion
+                    <Suggestion color={tone.from}
                       name="Run tests"
                       job="npm test"
                       onPress={() => edit({ kind: 'command', name: 'Run tests', command: 'npm test' })}
                     />
-                    <Suggestion
+                    <Suggestion color={tone.from}
                       name="What’s changed"
                       job="git status -sb"
                       onPress={() =>
@@ -187,7 +187,7 @@ export function Deck({
                   </>
                 )}
                 {tools.canAsk && frontBot && (
-                  <Suggestion
+                  <Suggestion color={tone.from}
                     name="Morning catch-up"
                     job={frontBot.displayName}
                     onPress={() =>
@@ -261,14 +261,14 @@ export function Deck({
     </View>
   );
 }
-function Suggestion({ name, job, onPress }: { name: string; job: string; onPress: () => void }) {
+function Suggestion({ name, job, color, onPress }: { name: string; job: string; color: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={styles.result}>
       <Text style={{ flex: 1 }}>{name}</Text>
       <Text variant="caption" color="secondary">
         {job}
       </Text>
-      <Text color="accent">＋</Text>
+      <Text style={{ color }}>＋</Text>
     </Pressable>
   );
 }

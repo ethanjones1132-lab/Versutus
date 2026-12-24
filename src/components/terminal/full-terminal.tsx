@@ -107,6 +107,8 @@ export type FullTerminalProps = {
   onResize: (cols: number, rows: number) => void;
   /** Rows that scrolled off the top, oldest first. */
   offer?: React.ReactNode;
+  /** The front Bot's light, for the one key that is a link. */
+  tint?: string;
   loadHistory?: () => Promise<ScreenRun[][]>;
 };
 
@@ -114,7 +116,7 @@ export type FullTerminalProps = {
  * A real terminal: the PC's screen drawn cell for cell, a hidden field that
  * takes the phone keyboard, and a key bar for the keys a phone keyboard lacks.
  */
-export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory, offer }: FullTerminalProps) {
+export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory, offer, tint }: FullTerminalProps) {
   const tokens = useTokens();
   const inputRef = useRef<TextFieldHandle>(null);
   const [fieldText, setFieldText] = useState(KEY_SENTINEL);
@@ -239,7 +241,7 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory,
       <ScrollView horizontal style={styles.keyBarScroll} keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.keyBar}>
         {loadHistory && !screen.alt ? (
           <Pressable style={[styles.key, KEY_FACE]} onPress={() => void showHistory()} accessibilityRole="button" accessibilityLabel={history ? 'Hide earlier output' : 'Show earlier output'}>
-            <Text variant="caption" color="accent" style={styles.keyLabel}>{history ? 'hide earlier' : 'earlier'}</Text>
+            <Text variant="caption" color={tint ? undefined : 'secondary'} style={[styles.keyLabel, !!tint && { color: tint }]}>{history ? 'hide earlier' : 'earlier'}</Text>
           </Pressable>
         ) : null}
         {KEY_BAR.map((item) => {

@@ -50,7 +50,7 @@ describe('Activity and Tools carry quieter weight than Chat', () => {
     // Copy control keeps the brand accent, never the focus tint.
     expect(src).toContain('<AppHeader');
     expect(src).toContain('title="Tools"');
-    expect(src).toContain('color="accent"');
+    expect(src).toContain('color={lit.from}');
     expect(src).not.toContain('Palette.gold');
   });
 

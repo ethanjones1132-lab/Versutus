@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Platform, ScrollView, Switch, View, StyleSheet, useWindowDimensions } from 'react-native';
-import { BaseSheet, Button, ConfirmSheet, Text, TextField } from '@/components/ui';
+import { BaseSheet, ConfirmSheet, Text, TextField } from '@/components/ui';
 import { useTools } from '@/context/tools-provider';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { createTurnId } from '@/lib/gateway/client';
@@ -50,11 +50,11 @@ export function AddFolder({
         autoCorrect={false}
         placeholder={'Full folder path on the PC'}
         accessibilityLabel="Folder path"
+        style={field}
       />
       {!!error && <Text color="statusDisconnected">{error}</Text>}
-      <Button
+      <BigButton
         label={action}
-        variant="secondary"
         disabled={!path.trim() || !connected}
         busy={busy}
         onPress={async () => {
