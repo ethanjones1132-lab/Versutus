@@ -21,10 +21,11 @@ function existsSource(...parts: string[]): boolean {
 }
 
 describe('settings notifications wiring', () => {
-  test('the setup screen has a Notifications tab rendering the section', () => {
-    const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
-    expect(setup).toContain('notifications');
-    expect(setup).toContain('NotificationsSection');
+  test('the Gateways page has a Notifications row whose page renders the section', () => {
+    const rows = readSource('src', 'components', 'gateway', 'on-this-pc.tsx');
+    const page = readSource('src', 'components', 'gateway', 'section-page.tsx');
+    expect(rows).toContain("'notifications'");
+    expect(page).toMatch(/case 'notifications':[\s\S]*?<NotificationsSection \/>/);
   });
 
   test('gateway settings mounts the same section as a second door', () => {

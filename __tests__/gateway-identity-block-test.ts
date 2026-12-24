@@ -105,20 +105,24 @@ test('the section reads the already-held manifest with no new fetch', () => {
   expect(src).not.toContain('backends');
 });
 
-test('the identity block remains visible in the Settings > Gateways status surface', () => {
-  const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
-  const status = readSource('src', 'components', 'gateway', 'gateway-status-section.tsx');
-  expect(setup).toContain('<GatewayStatusSection');
-  expect(status).toContain('<GatewayIdentitySection />');
+test('the identity block remains visible on the Gateways checks page', () => {
+  const page = readSource('src', 'components', 'gateway', 'section-page.tsx');
+  const rows = readSource('src', 'components', 'gateway', 'on-this-pc.tsx');
+  expect(page).toContain('<GatewayIdentitySection />');
+  expect(page).toContain("if (section === 'checks') return <Checks reach={reach} />;");
+  expect(rows).toContain("const ALL: RowKey[] = ['models', 'agents', 'notifications', 'phones', 'checks'];");
 });
 
-test('the backend picker and capability sections stay untouched', () => {
-  const setup = readSource('src', 'app', 'gateway', 'setup.tsx');
-  expect(setup).toContain('selectedBackendId');
-  expect(setup).toContain('const activeBackendId = selectedBackendId;');
-  expect(setup).toContain('ProvidersSection');
-  expect(setup).toContain('CapabilitiesSection');
-  expect(setup).toContain('GatewayManagementSection');
+test('the backend picker and capability sections stay reachable', () => {
+  const page = readSource('src', 'components', 'gateway', 'section-page.tsx');
+  const gateways = readSource('src', 'components', 'gateway', 'gateways-page.tsx');
+  const picker = readSource('src', 'components', 'chat', 'thread-config-sheet.tsx');
+  expect(picker).toContain('selectedBackendId');
+  expect(page).toContain('<ProvidersSection />');
+  expect(page).toContain('<CapabilitiesSection />');
+  // Rename and remove, which the management section used to hold.
+  expect(gateways).toContain('<GatewaySheet');
+  expect(gateways).toContain('<RenameSheet');
 });
 
 test('the provider exposes the held manifest with no new store', () => {
