@@ -272,6 +272,11 @@ function faintEnd(block: MdBlock): MdBlock {
   return block;
 }
 
+/** The blocks already whole, parsed again only when they grow. */
+function useParsed(text: string) {
+  return useMemo(() => (text ? parseMarkdown(text) : []), [text]);
+}
+
 /** Themed markdown renderer for agent chat messages. */
 export const MarkdownText = memo(function MarkdownText({
   text,
@@ -286,10 +291,10 @@ export const MarkdownText = memo(function MarkdownText({
   const live = reply && streaming ? splitLiveReply(text) : undefined;
   const wholeText = live?.whole ?? '';
   const paced = reply && streaming;
-  const whole = useMemo(() => (wholeText ? parseMarkdown(wholeText) : []), [wholeText]);
+  const parsed = live ? parseMarkdown(live.tail) : [];
+  const tail = fade ? parsed.map((block, at) => (at === parsed.length - 1 ? faintEnd(block) : block)) : parsed;
+  const whole = useParsed(wholeText);
   const settled = useMemo(() => (paced ? [] : markdownBlocksForDisplay(text, streaming)), [paced, text, streaming]);
-  const tail = live ? parseMarkdown(live.tail) : [];
-  if (fade && tail.length) tail[tail.length - 1] = faintEnd(tail[tail.length - 1]);
   const blocks = live ? [...whole, ...tail] : settled;
   // Compact rows replaced a `<Text variant="caption">`, which carried a 1.4 cap
   // (ui/Text.tsx:40). Without this the command bubble is uncapped and overflows
