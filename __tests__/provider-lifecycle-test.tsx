@@ -442,7 +442,7 @@ describe('LIFE-2: a key the gateway refuses', () => {
     expect(gatewayApi().autoRetry).toBeNull();
     expect(gatewayApi().lastError).toContain(REFUSAL);
     expect(gatewayApi().probeMessage).toBe(
-      'Gateway rejected the API key. Update it from the gateway settings.',
+      'Gateway rejected the API key. Change it under Gateways.',
     );
   });
 

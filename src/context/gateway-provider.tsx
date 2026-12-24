@@ -2501,7 +2501,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     if (!isGatewayAuthFailure(error)) return;
     markAuthRefused(true);
     authRejectedTokenRef.current = activeGatewayRef.current?.token;
-    setProbeMessage('Gateway rejected the API key. Update it from the gateway settings.');
+    setProbeMessage('Gateway rejected the API key. Change it under Gateways.');
   }, [markAuthRefused]);
 
   const reloadHistoryFor = useCallback(async (gateway: GatewayProfile): Promise<boolean> => {
@@ -4129,7 +4129,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             setProbeMessage(
               canRepairGatePairing
                 ? "This phone's access was reset. Pair it again with this PC."
-                : 'Gateway rejected the API key. Update it from the gateway settings.',
+                : 'Gateway rejected the API key. Change it under Gateways.',
             );
             if (canRepairGatePairing && identityForClient) {
               // The Gate distinguishes a revoked device grant from a bad
@@ -4928,7 +4928,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           setNeedsOnboarding(onboardingNeeded);
           setProbeMessage(
             isGatewayAuthFailure(error)
-              ? 'Gateway rejected the API key. Update it from the gateway settings.'
+              ? 'Gateway rejected the API key. Change it under Gateways.'
               : 'Auto-connect failed. Tap retry or check your gateway address.',
           );
           setLastError(error instanceof Error ? error.message : String(error));
@@ -5453,6 +5453,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
 
   const deleteGateway = useCallback(async (id: string) => {
     const before = gateways;
+    // A reconnect still out must not add the PC being removed back.
+    if (activeGateway?.id === id || activeGateway?.parentId === id) supersedeAutoConnect();
     const next = await removeGateway(id);
     setGateways(next);
 
@@ -5558,13 +5560,14 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // unreachable Gate held the whole teardown for the request timeout while
       // the gateway the operator had just deleted still read as active.
       const leaving = clientRef.current;
+      let deregistered: Promise<unknown> = Promise.resolve();
       // Work in flight is reading through the client this profile's going away
       // from: see abandonLiveTurn. It is the same teardown `disconnectGateway`
       // makes, and without it a run kept polling a client nothing would ever
       // answer and its approval card outlived the profile it belonged to.
       abandonLiveTurn();
       if (leaving && activeGateway?.kind === 'custom') {
-        void Promise.race([
+        deregistered = Promise.race([
           deregisterWithGate(leaving),
           new Promise<void>((resolve) => setTimeout(resolve, DEREGISTER_TIMEOUT_MS)),
         ]).catch(() => {
@@ -5593,11 +5596,14 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           `Could not clear the active gateway: ${error instanceof Error ? error.message : String(error)}`,
         );
       });
-      await forgetRelayPairing();
       applyConnectionPhase('idle');
       if (settings.autoConnect && next.length > 0) {
         void runAutoConnect(settings, next, null).catch(reportAutoConnectFailure);
       }
+      // Over the relay the deregister needs the key and socket this forgets,
+      // so it gets its chance first. Without it the PC keeps sending notices.
+      if (isRelayUrl(activeGateway?.url ?? '')) await deregistered;
+      await forgetRelayPairing();
     }
   }, [activeGateway, abandonLiveTurn, gateways, settings, runAutoConnect, applyStatus, applyConnectionPhase, resetSessionSelector, reportAutoConnectFailure, supersedeAutoConnect, markAuthRefused]);
 
@@ -5605,6 +5611,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // Supersede first: the client emits 'disconnected' synchronously, and the
     // stale handler would otherwise queue an auto-retry the user did not ask for.
     const leaving = clientRef.current;
+    connectAskedRef.current = null;
     clientGenerationRef.current += 1;
     clientGenerationAbortRef.current.abort();
     clientGenerationAbortRef.current = new AbortController();
@@ -7849,7 +7856,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     await runAutoConnect(freshSettings, freshGateways, idToUse);
   }, [activeGateway?.id, runAutoConnect]);
 
+  /** The PC the person pressed Connect for, which stands in for the setting being on. */
+  const connectAskedRef = useRef<string | null>(null);
   const retryAutoConnect = useCallback(async () => {
+    connectAskedRef.current = activeGatewayRef.current?.id ?? null;
     // Human-initiated: whatever streak of failures piled up is forgiven,
     // pacing starts over at the base interval, and a key the operator may
     // have corrected by hand gets the one attempt the ladder withheld.
@@ -8106,7 +8116,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       if (authFailureRef.current) return;
       const client = clientRef.current;
       if (!client) {
-        void reconnectLastKnownGateway().catch(reportAutoConnectFailure);
+        const asked = connectAskedRef.current !== null && connectAskedRef.current === activeGatewayRef.current?.id;
+        if (settingsRef.current.autoConnect || asked) {
+          void reconnectLastKnownGateway().catch(reportAutoConnectFailure);
+        }
         return;
       }
       // Mid-switch the installed client can still be the previous gateway's.
@@ -8121,7 +8134,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // Re-enabling is a human decision — pacing restarts from the base
       // interval instead of inheriting a stale failure streak.
       autoRetryFailureStreakRef.current = 0;
-    } else if (autoRetryTimerRef.current) {
+    } else {
+      connectAskedRef.current = null;
+    }
+    if (!enabled && autoRetryTimerRef.current) {
       // Turning auto-connect OFF cancels anything already queued: a visible
       // cool-down must never promise a retry that will not happen.
       clearTimeout(autoRetryTimerRef.current);

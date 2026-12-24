@@ -32,6 +32,7 @@ const mockState = {
   /** What `GET /v1/gate` answers; null for a client with no authed fetch (not a Gate). */
   who: null as { status: number; body: unknown } | null,
   asked: [] as string[],
+  relayListeners: new Set<(relay: { state: string; sinceMs: number }) => void>(),
 };
 
 const mockForgetRelayGate = jest.fn(async (_url: string) => undefined);
@@ -39,7 +40,10 @@ const mockForgetRelayGate = jest.fn(async (_url: string) => undefined);
 jest.mock('@/lib/relay/registry', () => ({
   ...jest.requireActual<typeof import('@/lib/relay/registry')>('@/lib/relay/registry'),
   forgetRelayGate: (url: string) => mockForgetRelayGate(url),
-  watchRelay: () => () => undefined,
+  watchRelay: (_url: string, listener: (relay: { state: string; sinceMs: number }) => void) => {
+    mockState.relayListeners.add(listener);
+    return () => mockState.relayListeners.delete(listener);
+  },
   retryRelay: jest.fn(async () => undefined),
 }));
 
@@ -246,6 +250,7 @@ beforeEach(() => {
   mockState.connected = [];
   mockState.who = null;
   mockState.asked = [];
+  mockState.relayListeners.clear();
   mockForgetRelayGate.mockReset();
   mockForgetRelayGate.mockImplementation(async () => undefined);
 });
@@ -548,5 +553,100 @@ describe('the same PC paired again through the relay', () => {
     });
 
     expect(mockState.gateways[0]).toMatchObject({ hostName: 'ethanspc', gateId: 'g1' });
+  });
+});
+
+describe('removing the PC in use, and a relay coming back', () => {
+  const RELAY = `https://${'c'.repeat(32)}.relay.versutus.invalid`;
+  const relayPc = pc('relay', { url: RELAY, kind: 'custom', token: 't' });
+  const deregister = () =>
+    (jest.requireMock('@/lib/notifications/push-registration') as { deregisterWithGate: jest.Mock }).deregisterWithGate;
+
+  const relaySays = async (state: string) => {
+    await act(async () => {
+      for (const listener of [...mockState.relayListeners]) listener({ state, sinceMs: Date.now() });
+    });
+    await settle(5);
+  };
+
+  async function mountOnRelay() {
+    mockState.gateways = [relayPc];
+    mockState.activeId = relayPc.id;
+    mockState.reachable = new Set([RELAY]);
+    await mount();
+  }
+
+  test.each(['the Gate answers', 'the Gate never answers'])(
+    'the relay key stays until the push deregister had its chance: %s',
+    async (when) => {
+      let answer = () => {};
+      deregister().mockImplementationOnce(() => new Promise<void>((resolve) => (answer = resolve)));
+      await mountOnRelay();
+
+      await act(async () => {
+        void gatewayApi().deleteGateway('relay');
+      });
+      await settle(2, 100);
+      expect(gatewayApi().activeGateway).toBeNull();
+      expect(mockForgetRelayGate).not.toHaveBeenCalled();
+
+      if (when === 'the Gate answers') await act(async () => answer());
+      await settle(when === 'the Gate answers' ? 2 : 4, when === 'the Gate answers' ? 100 : 1_000);
+      expect(mockForgetRelayGate).toHaveBeenCalledWith(RELAY);
+    },
+  );
+
+  test('a reconnect still out cannot bring back the PC being removed', async () => {
+    let release!: () => void;
+    let removed!: () => void;
+    mockState.reachable.add(DESK.url);
+    mockState.held = { url: DESK.url, wait: new Promise<void>((resolve) => (release = resolve)) };
+    await mount();
+    const storage = jest.requireMock('@/lib/gateway/storage') as { removeGateway: jest.Mock };
+    storage.removeGateway.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (removed = resolve));
+      mockState.gateways = mockState.gateways.filter((item) => item.id !== 'desk');
+      return mockState.gateways;
+    });
+
+    await act(async () => {
+      void gatewayApi().deleteGateway('desk');
+    });
+    await act(async () => release());
+    await settle();
+
+    expect(mockState.connected).not.toContain('desk');
+    await act(async () => removed());
+    await settle();
+  });
+
+  test('with "Connect when Versutus opens" off, the relay coming back connects nothing', async () => {
+    mockState.settings = { ...mockState.settings, autoConnect: false };
+    await mountOnRelay();
+
+    await relaySays('waiting');
+    await settle(5);
+    await relaySays('ready');
+
+    expect(mockState.probed).toEqual([]);
+    expect(mockState.connected).toEqual([]);
+  });
+
+  test('unless the person pressed Connect', async () => {
+    mockState.settings = { ...mockState.settings, autoConnect: false };
+    await mountOnRelay();
+    mockState.reachable.clear();
+    await act(async () => {
+      await gatewayApi().retryAutoConnect();
+    });
+    await settle();
+    expect(mockState.connected).toEqual([]);
+
+    mockState.reachable.add(RELAY);
+    await relaySays('waiting');
+    await settle(5);
+    await relaySays('ready');
+
+    expect(mockState.connected).toEqual(['relay']);
   });
 });
