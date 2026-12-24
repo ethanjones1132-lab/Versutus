@@ -63,6 +63,7 @@ import { voicePaths, voiceStatus, readVoiceConfig, installVoice, uvRunner } from
 import { runBackendTurn, modelReport } from './voice/turn-runner.mjs';
 import { describeTurnFailure } from './voice/turn-failure.mjs';
 import { createRoutineRegistry } from './scheduler/registry.mjs';
+import { createGateUsageService } from './usage/wire.mjs';
 import {
   findSessionEnvironment,
   locateVoiceThread,
@@ -1860,6 +1861,7 @@ export async function createGate(config = {}) {
     // what the previous process left running without waiting for one.
     turnJournal: injectedTurnJournal,
     turnsDir,
+    usageService: injectedUsageService,
   } = config;
 
   await migrateLegacyProviders({ sourceRoot: root, gateHome });
@@ -2065,6 +2067,13 @@ export async function createGate(config = {}) {
         credentials,
       }),
     createServer: backendServerFactory,
+  });
+  const usageService = injectedUsageService ?? createGateUsageService({
+    gateHome,
+    listEnvironments: () => environmentStore.list(),
+    liveCodexRpc: (id) => backendManager.liveStdioRpc(id),
+    credentialsFor: (id) => backendManager.credentialsOf(id),
+    parentEnv: process.env,
   });
   const routineRegistry = createRoutineRegistry({
     directory: join(gateHome, 'routines'),
@@ -3186,6 +3195,7 @@ export async function createGate(config = {}) {
         (pathname === '/v1/gate' && method === 'GET') ||
         (pathname === '/v1/activity' && method === 'GET') ||
         (pathname === '/v1/routines' && method === 'GET') ||
+        (pathname === '/v1/usage' && method === 'GET') ||
         (pathname === '/v1/providers' && method === 'GET') ||
         /^\/v1\/providers\/[^/]+$/.test(pathname) ||
         /^\/p\/[^/]+\/v1\/models$/.test(pathname) ||
@@ -3403,6 +3413,21 @@ export async function createGate(config = {}) {
         } catch (error) {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: error?.message ?? 'Could not read routines', code: 'routines_read_failed' } }));
+        }
+        return;
+      }
+
+      // Plan limits. Same access as routines: a read, no device scope. The
+      // body is percents, times and plan names. Reader failures stay in the
+      // service, which keeps the last good numbers.
+      if (pathname === '/v1/usage' && method === 'GET') {
+        try {
+          const result = await usageService.read({ fresh: url.searchParams.get('fresh') === '1' });
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(result));
+        } catch {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'Could not read usage', code: 'usage_read_failed' } }));
         }
         return;
       }
