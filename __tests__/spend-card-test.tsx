@@ -7,6 +7,7 @@ import { StyleSheet } from 'react-native';
 const mockPush = jest.fn();
 let mockForeground = true;
 const mockGateway: {
+  bot?: string;
   id: string;
   status: string;
   request: jest.Mock;
@@ -39,9 +40,14 @@ jest.mock('@/context/gateway-provider', () => ({
   useGateway: () => ({
     status: mockGateway.status,
     activeGateway: { id: mockGateway.id, token: 'tok' },
+    selectedBotId: mockGateway.bot,
     gatewayRequest: (method: string, params?: unknown) => mockGateway.request(method, params),
     retryAutoConnect: async () => undefined,
   }),
+}));
+
+jest.mock('@/context/bot-roster-provider', () => ({
+  useBotRoster: () => ({ gatewayId: 'gw-1', bots: [{ id: 'b2', displayName: 'Scout' }] }),
 }));
 
 // eslint-disable-next-line import/first
@@ -85,6 +91,7 @@ const pressCard = (renderer: ReactTestRenderer) => card(renderer).props.onPress(
 
 beforeEach(() => {
   mockGateway.id = 'gw-1';
+  mockGateway.bot = undefined;
   mockGateway.status = 'connected';
   mockForeground = true;
   mockPush.mockReset();
@@ -286,5 +293,32 @@ describe('the Spend card', () => {
     expect(painted(renderer)).toContain('$0.40 · 150 tokens');
     expect(painted(renderer)).not.toContain('$9.99 · 150 tokens');
     act(() => renderer.unmount());
+  });
+
+  // The Gate answers for the Bot whose chat is open. Seen on the A54: the total
+  // fell from $14.37 to $0.00 because another Bot's chat had been opened.
+  it('names the Bot it covers, and never shows one Bot the total of another', async () => {
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(createElement(SpendCard, { wanted: true }));
+      await flush();
+    });
+    expect(painted(renderer)).toContain('$1.25');
+    mockGateway.bot = 'b2';
+    let land!: (value: unknown) => void;
+    mockGateway.request = jest.fn(() => new Promise((resolve) => (land = resolve)));
+    await act(async () => {
+      renderer.update(createElement(SpendCard, { wanted: true }));
+      await flush();
+    });
+    expect(painted(renderer)).not.toContain('$1.25');
+    expect(mockGateway.request).toHaveBeenCalled();
+    await act(async () => {
+      land(catalogued('s-2', { actual_cost_usd: 0.5 }));
+      await flush();
+    });
+    expect(painted(renderer)).toContain('Scout');
+    expect(painted(renderer)).toContain('$0.50');
+    await act(async () => renderer.unmount());
   });
 });

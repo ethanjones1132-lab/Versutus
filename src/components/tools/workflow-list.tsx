@@ -33,7 +33,7 @@ type ViewState =
   | { kind: 'run'; runId: string };
 
 /** The line under a workflow's name while it is being looked at or run. */
-const HANDOFF = 'Each Bot starts when the one before it finishes';
+const HANDOFF = 'Each Bot waits for the one before';
 
 export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
   const tools = useTools();
@@ -331,6 +331,17 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
                   ? 'Waiting for the Gate'
                   : `${botFor(run.steps[run.at]?.botId).name} is working`,
             };
+    const again = going ? undefined : workflows.find((w) => w.id === run.workflowId);
+    if (again)
+      return (
+        <BigButton
+          label="Run it again"
+          tone={tone.from}
+          busy={starting}
+          disabled={!online || !supported}
+          onPress={() => start(again)}
+        />
+      );
     return (
       main && (
         <View style={styles.pair}>
@@ -338,6 +349,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
             <BigButton
               label={main.label}
               tone={tone.from}
+              variant={main.press ? 'go' : 'status'}
               disabled={!main.press || !online}
               onPress={() => main.press?.()}
             />

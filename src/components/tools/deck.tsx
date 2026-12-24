@@ -204,9 +204,21 @@ export function Deck({
             )}
             {last && (
               <View style={styles.result}>
-                <Text style={{ flex: 1 }} color="secondary">
-                  {last.name} · {state(last).line?.text}
-                </Text>
+                {fontScale >= 1.5 ? (
+                  <Text style={{ flex: 1 }} color="secondary">
+                    {last.name} · {state(last).line?.text}
+                  </Text>
+                ) : (
+                  // One line: a long name gives way, how it ended does not.
+                  <View style={styles.lastRun}>
+                    <Text style={{ flexShrink: 100, minWidth: 60 }} color="secondary" numberOfLines={1}>
+                      {last.name}
+                    </Text>
+                    <Text style={{ flexShrink: 1 }} color="secondary" numberOfLines={1}>
+                      {` · ${keyText(last, state(last).line, now) ?? ''}`}
+                    </Text>
+                  </View>
+                )}
                 <QuietLink
                   end
                   label={
@@ -285,6 +297,7 @@ const styles = StyleSheet.create({
     padding: 6,
   },
   addWide: { width: '100%', minHeight: 56, borderRadius: 22, flexDirection: 'row' },
+  lastRun: { flex: 1, flexDirection: 'row' },
   result: {
     borderBottomColor: '#ffffff12',
     borderBottomWidth: 1,

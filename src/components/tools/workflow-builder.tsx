@@ -54,15 +54,14 @@ export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onDel
   const taken = workflows.some((w) => w.id !== id && w.name.trim().toLowerCase() === trimmed.toLowerCase());
   const emptyStep = steps.some((step) => !step.prompt.trim());
   const invalid = !trimmed || taken || steps.length < 1 || steps.length > MAX_STEPS || emptyStep;
-  const issue = taken
-    ? 'A workflow already has that name.'
-    : !trimmed
-      ? 'Give the workflow a name.'
-      : steps.length < 1
-        ? 'Add a step.'
-        : emptyStep
-          ? 'Say what each step should do.'
-          : undefined;
+  // What is still to fill in is the button's to say, not an error: nothing is wrong yet.
+  const saveLabel = !trimmed
+    ? 'Name it to save'
+    : steps.length < 1
+      ? 'Add a step to save'
+      : emptyStep
+        ? 'Say what each step does'
+        : 'Save';
 
   const move = (index: number, by: number) =>
     setSteps((list) => {
@@ -121,7 +120,7 @@ export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onDel
         accessibilityLabel="Workflow name"
         style={field}
       />
-      {!!issue && <Text color="statusDisconnected">{issue}</Text>}
+      {taken && <Text color="statusDisconnected">A workflow already has that name.</Text>}
       <Text variant="caption" color="secondary" style={styles.help}>
         Each Bot gets the answer from the step before it. Use {'{{input}}'} to ask for text before it starts. A Bot that asks a question in its answer passes it on.
       </Text>
@@ -214,7 +213,7 @@ export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onDel
       </View>
     </ScrollView>
     <SheetFooter>
-      <BigButton label="Save" tone={tone.from} disabled={invalid} onPress={submit} />
+      <BigButton label={saveLabel} tone={tone.from} disabled={invalid} onPress={submit} />
     </SheetFooter>
     </>
   );

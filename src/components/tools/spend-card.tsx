@@ -16,6 +16,7 @@ import {
 import { spendCostBasis, spendBasisCopy } from '@/lib/gateway/spend-report';
 import { formatCost, formatTokenCount } from '@/lib/format';
 import { useGateway } from '@/context/gateway-provider';
+import { useBotRoster } from '@/context/bot-roster-provider';
 import { FontFamily } from '@/constants/tokens';
 import type { BotCrestTone } from '@/lib/bot-avatar';
 import { hexAlpha } from '@/lib/stage/composer-light';
@@ -35,7 +36,11 @@ function coversWeek(sessions: SessionUsageInput[], rowCount: number, buckets: We
 export function SpendCard({ wanted, tone }: { wanted: boolean; tone?: BotCrestTone }) {
   const foreground = useAppForeground();
   const { state, at } = useSessionSpend(wanted && foreground);
-  const { status } = useGateway();
+  const { status, activeGateway, selectedBotId } = useGateway();
+  const roster = useBotRoster();
+  // The Gate answers for one Bot at a time: the one whose chat was last open.
+  const bot =
+    roster.gatewayId === activeGateway?.id ? roster.bots.find((b) => b.id === selectedBotId)?.displayName : undefined;
   const router = useRouter();
   const large = useWindowDimensions().fontScale >= 1.5;
   const buckets = weekBuckets(state.sessions, at || 1);
@@ -64,7 +69,7 @@ export function SpendCard({ wanted, tone }: { wanted: boolean; tone?: BotCrestTo
         .join(' · ');
   const full = state.loaded
     ? [
-        'Open Spend',
+        bot ? `Open Spend for ${bot}` : 'Open Spend',
         line,
         spendTotalBoundCopy(state.rowCount),
         spendBasisCopy(spendCostBasis(state.sessions)),
@@ -81,7 +86,7 @@ export function SpendCard({ wanted, tone }: { wanted: boolean; tone?: BotCrestTo
     >
       {tone ? <TopLight color={tone.to} above={6} reachX={85} reachY={74} /> : null}
       <View style={large ? styles.words : [styles.words, styles.grow]}>
-        <Text style={styles.title}>Spend</Text>
+        <Text style={styles.title}>{bot ? `Spend · ${bot}` : 'Spend'}</Text>
         <Text color="secondary" variant="caption">
           {line}
         </Text>

@@ -160,7 +160,7 @@ test('the sheet lists workflows as one card each, with the handoff rule', async 
   expect(buttons(view, 'Weekly review, 1 step')).toHaveLength(1);
   await press(view, 'Ship a change, 2 steps');
   expect(sheet(view).title).toBe('Ship a change');
-  expect(sheet(view).note).toBe('Each Bot starts when the one before it finishes');
+  expect(sheet(view).note).toBe('Each Bot waits for the one before');
   expect(words(view)).toContain('Review {{input}}');
   expect(words(view)).toContain('Curator');
   expect(lines(view)).toEqual([0.45]);
@@ -453,4 +453,18 @@ test('leaving a changed workflow asks before Back or close', async () => {
   await act(async () => { ask()[0].props.onConfirm(); });
   expect(onClose).toHaveBeenCalled();
   act(() => view.unmount());
+});
+
+test('a finished run can be run again from where its answers are', async () => {
+  const run = {
+    runId: 'run-1', workflowId: 'w1', name: 'Ship a change', steps: workflows[0].steps, input: 'PR 42', at: 2,
+    status: 'done', turns: [{ turnId: 't1', text: 'Looks good' }, { turnId: 't2', text: 'Shipped' }],
+  };
+  setup(makeOwner({ runs: [run] }));
+  const view = await render({ runId: 'run-1' });
+  expect(buttons(view, 'Stop')).toHaveLength(0);
+  await press(view, 'Run it again');
+  // This one asks for its text first, as any start does.
+  expect(hosts(view, 'TextField').some((f) => f.props.accessibilityLabel === 'Workflow input')).toBe(true);
+  await act(async () => view.unmount());
 });

@@ -244,7 +244,7 @@ describe('a gateway switch starts the council from the new gateway', () => {
     // The old picks cannot become a room on the gateway that never had them,
     // even when the handler is pressed from the render that still shows them.
     await typePrompt('Compare notes.');
-    expect(button('Ask 1 Bot').props.disabled).toBe(true);
+    expect(button('Pick at least two Bots').props.disabled).toBe(true);
     expect(state.botGroups.create).not.toHaveBeenCalled();
   });
 
@@ -287,7 +287,7 @@ describe('a gateway switch starts the council from the new gateway', () => {
 
     expect(chips()).toEqual([]);
     expect(skeletons()).toBeGreaterThan(0);
-    expect(button('Ask 0 Bots').props.disabled).toBe(true);
+    expect(button('Pick at least two Bots').props.disabled).toBe(true);
 
     await flush();
     expect(chips()).toEqual([]);

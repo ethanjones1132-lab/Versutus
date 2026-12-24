@@ -174,7 +174,7 @@ function Panel({ scope, onClose, framed }: Props & { scope?: string }) {
   const unchanged = answered && round.question === question.trim() && picks.length === round.asks.length
     && round.asks.every(a => picks.some(p => p.botId === a.botId));
   const action = !online ? null : pending ? <BigButton label="Stop" onPress={() => run(council.stopRound)} />
-    : !unchanged ? <BigButton label={`Ask ${picks.length} ${picks.length === 1 ? 'Bot' : 'Bots'}`} tone={light}
+    : !unchanged ? <BigButton label={picks.length < 2 ? 'Pick at least two Bots' : `Ask ${picks.length} Bots`} tone={light}
         disabled={!ready || picks.length < 2 || !question.trim() || !!issue}
         onPress={() => run(() => council.startRound(question.trim(), picks))} />
     : !round.summary ? <BigButton label="Sum it up for me" disabled={!ready || !front}

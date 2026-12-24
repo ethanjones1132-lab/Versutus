@@ -38,8 +38,14 @@ test('Save needs a unique name and steps, editor reorders and caps at eight', as
     );
   });
   const disabled = (label: string) => pressables(view, label)[0].props.disabled;
-  expect(disabled('Save')).toBeTruthy();
+  // An untouched form has nothing wrong with it: the button says what comes next.
+  const warnings = () => view.root.findAll((n) => n.props.color === 'statusDisconnected');
+  expect(warnings()).toHaveLength(0);
+  expect(disabled('Name it to save')).toBeTruthy();
+  await edit(view, 0, 'Fresh');
+  expect(disabled('Say what each step does')).toBeTruthy();
   await edit(view, 0, 'taken');
+  expect(warnings().length).toBeGreaterThan(0);
   await edit(view, 1, 'first');
   expect(disabled('Save')).toBeTruthy();
   await edit(view, 0, 'Name');

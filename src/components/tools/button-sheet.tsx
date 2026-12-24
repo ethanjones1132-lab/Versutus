@@ -14,6 +14,7 @@ import {
   type RunLocation,
 } from '@/lib/tools/buttons';
 import { shouldConfirm } from '@/lib/tools/key-actions';
+import type { RunFolder } from '@/lib/terminal/typed-command';
 import { FontFamily, Palette } from '@/constants/tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useBotHome } from '@/lib/gateway/bot-home-store';
@@ -109,6 +110,17 @@ function Toggle({
     </View>
   );
 }
+const samePath = (path: string) => path.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
+/** Agents often share one folder. Offer it once, as the entry already chosen when there is one. */
+function placesFor(folders: RunFolder[], chosen?: RunLocation) {
+  const places = new Map<string, RunFolder>();
+  for (const f of folders) {
+    const key = samePath(f.path);
+    const mine = !!chosen && f.environmentId === chosen.environmentId && f.root === chosen.root;
+    if (mine || !places.has(key)) places.set(key, f);
+  }
+  return [...places.values()];
+}
 const NAME_HINT = { command: 'Run tests', bot: 'Morning catch-up', workflow: 'Ship a change' };
 export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton; onClose: () => void }) {
   const tools = useTools();
@@ -149,7 +161,8 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
     askFirst,
     showLastLine: kind === 'command' && showLastLine,
   };
-  const location = selected ?? { environmentId: '', root: 0, label: '' };
+  const places = placesFor(tools.folders, selected);
+  const location = selected ?? (places.length === 1 ? places[0] : { environmentId: '', root: 0, label: '' });
   const draft: ToolButton =
     kind === 'command'
       ? {
@@ -162,7 +175,10 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
         ? { ...common, kind, botId, prompt }
         : { ...common, kind, workflowId };
   // What leaving would lose: the button as it would save, and what was typed for the other kinds.
-  const fields = JSON.stringify([draft, command, prompt, botId, workflowId, location.environmentId, location.root]);
+  // The place counts only once it is picked: the folders load after the sheet opens.
+  const fields = JSON.stringify([
+    { ...draft, location: undefined }, command, prompt, botId, workflowId, selected?.environmentId, selected?.root,
+  ]);
   const [opened] = useState(fields);
   const guard = useDiscardGuard(fields !== opened);
   const exists =
@@ -267,7 +283,7 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
             )}
             <FieldLabel>Runs in</FieldLabel>
             <ChipRow radios>
-              {tools.folders.map((f) => (
+              {places.map((f) => (
                 <ChoiceChip
                   key={f.environmentId + ':' + f.root}
                   role="radio"
@@ -282,9 +298,9 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
                 <ChoiceChip tone={tone.from} label="Add a folder" selected={adding} onPress={() => add(!adding)} />
               )}
             </ChipRow>
-            {chosenFolder && (
+            {(chosenFolder || places.length > 1) && (
               <Text variant="caption" color="secondary" style={styles.path}>
-                {chosenFolder.path}
+                {chosenFolder?.path ?? 'Pick where it runs.'}
               </Text>
             )}
             {!!tools.folderError && <Text color="statusDisconnected">{tools.folderError}</Text>}

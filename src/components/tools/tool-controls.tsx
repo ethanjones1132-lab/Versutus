@@ -26,7 +26,8 @@ export function BigButton({
   onPress: () => void;
   /** The colour a `go` button is filled with. */
   tone?: string;
-  variant?: 'go' | 'soft' | 'danger';
+  /** `status` says what is going on in the button's place, so it is never dimmed. */
+  variant?: 'go' | 'soft' | 'danger' | 'status';
   disabled?: boolean;
   busy?: boolean;
   icon?: IconName;
@@ -48,8 +49,8 @@ export function BigButton({
         styles.big,
         grow && styles.grow,
         variant === 'go' && { backgroundColor: tone },
-        variant === 'soft' && styles.soft,
-        (disabled || busy) && styles.off,
+        (variant === 'soft' || variant === 'status') && styles.soft,
+        (disabled || busy) && variant !== 'status' && styles.off,
         pressed && styles.pressed,
       ]}
     >

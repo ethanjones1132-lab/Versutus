@@ -253,3 +253,41 @@ test('text typed for another kind still counts as a change', async () => {
   await kind('command');
   expect(mockSheet.holdsDraft).toBe(true);
 });
+
+test('a folder several agents share is offered once, and the only place is already picked', async () => {
+  const before = mockTools.folders;
+  mockTools.folders = [
+    { environmentId: 'claude', root: 0, label: 'Versutus', path: 'C:\\Projects\\Versutus' },
+    { environmentId: 'codex', root: 0, label: 'Versutus', path: 'c:/projects/versutus/' },
+  ];
+  await act(async () => {
+    view = create(<ButtonSheet initial={{ kind: 'command', command: 'git status' }} onClose={jest.fn()} />);
+  });
+  const places = () => view.root.findAllByType(ChoiceChip).filter((c) => c.props.label === 'Versutus');
+  expect(places()).toHaveLength(1);
+  expect(places()[0].props.selected).toBe(true);
+  // Picking it for the person is not a change they made.
+  expect(mockSheet.holdsDraft).toBe(false);
+  await act(async () => view.unmount());
+
+  // A saved button keeps the place it was made with, even when a twin comes first.
+  await act(async () => {
+    view = create(
+      <ButtonSheet
+        initial={{ kind: 'command', command: 'git status', location: { environmentId: 'codex', root: 0, label: 'Versutus' } }}
+        onClose={jest.fn()}
+      />,
+    );
+  });
+  expect(places()).toHaveLength(1);
+  expect(places()[0].props.selected).toBe(true);
+  await act(async () => view.unmount());
+
+  mockTools.folders = [...mockTools.folders, { environmentId: 'x', root: 0, label: 'Reckon', path: 'C:/Projects/Reckon' }];
+  await act(async () => {
+    view = create(<ButtonSheet initial={{ kind: 'command', command: 'git status' }} onClose={jest.fn()} />);
+  });
+  expect(view.root.findAllByType(ChoiceChip).filter((c) => ['Versutus', 'Reckon'].includes(c.props.label) && c.props.selected)).toHaveLength(0);
+  expect(all('Text').some((t) => t.props.children === 'Pick where it runs.')).toBe(true);
+  mockTools.folders = before;
+});
