@@ -37,7 +37,7 @@ describe('gateway and settings sections read the quiet brand stage', () => {
   it('the four section eyebrows are quiet sentence-case labels, never violet capitals', () => {
     const source = management();
     expect(occurrences(source, 'variant="eyebrow" color="tertiary" style={styles.eyebrow}')).toBe(3);
-    expect(notifications()).toContain('variant="eyebrow" color="tertiary" style={styles.eyebrow}');
+    expect(notifications()).toContain('<SectionHead title="Quiet hours" />');
     for (const src of [source, notifications()]) {
       expect(src).not.toContain('color="accent" style={styles.eyebrow}');
       expect(src).not.toContain("textTransform: 'uppercase'");

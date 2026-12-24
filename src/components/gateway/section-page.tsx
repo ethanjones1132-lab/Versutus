@@ -241,10 +241,7 @@ function SectionBody({ section }: { section: Section }) {
     case 'notifications':
       return (
         <View style={styles.panel}>
-          <Intro>
-            Push notifications from this Gate — runs, approvals, replies and routines, with the app backgrounded or
-            killed.
-          </Intro>
+          <Intro>Notices from this Gate, even when Versutus is closed.</Intro>
           <NotificationsSection />
         </View>
       );

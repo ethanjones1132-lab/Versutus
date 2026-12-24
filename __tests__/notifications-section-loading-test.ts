@@ -29,9 +29,8 @@ describe('notifications section loading honesty', () => {
   test('the refusal surfaces above the switch cards, not after them', () => {
     const source = section();
     const errorIdx = source.indexOf('{error ?');
-    // The hero Relay card is the first switch card of the main return (the
-    // disconnected inset card above it has no switches).
-    const firstSwitchCardIdx = source.indexOf('variant="hero"');
+    // The push switch is the first control of the main return.
+    const firstSwitchCardIdx = source.indexOf('accessibilityLabel="Push notifications from this Gate"');
     expect(errorIdx).toBeGreaterThan(-1);
     expect(firstSwitchCardIdx).toBeGreaterThan(-1);
     expect(errorIdx).toBeLessThan(firstSwitchCardIdx);

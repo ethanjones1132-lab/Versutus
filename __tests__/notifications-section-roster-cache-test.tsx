@@ -26,6 +26,7 @@ const mockListBots = jest.fn();
 jest.mock('@/components/ui', () => ({
   Button: 'Button',
   Card: 'Card',
+  RowGroup: 'RowGroup',
   ErrorCard: 'ErrorCard',
   Icon: 'Icon',
   Skeleton: 'Skeleton',

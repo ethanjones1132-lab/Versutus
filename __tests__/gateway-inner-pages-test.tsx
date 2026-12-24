@@ -1,4 +1,12 @@
 /** The pages behind Gateways: rows in groups, one main action, sheets with a fixed foot. */
+jest.mock('@/hooks/use-notification-preferences', () => ({
+  useNotificationPreferences: () => ({
+    prefs: { enabled: true, richBody: false, widgetUpdates: false, botIds: [], quietHours: null, quietHoursAllowApprovals: false },
+    loading: false,
+    connected: true,
+    synced: true,
+  }),
+}));
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
 jest.mock(
   '@/components/ui',
@@ -19,6 +27,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { EnvironmentCard } from '@/components/gateway/environment-card';
 import { EnvironmentRegistrationForm } from '@/components/gateway/environment-registration-form';
 import { agentName, agentsLine } from '@/lib/gateway/on-this-pc';
+import { NotificationsSection } from '@/components/gateway/notifications-section';
 import { PairedDevicesPane } from '@/components/gateway/paired-devices-pane';
 import { ProviderCard } from '@/components/gateway/provider-card';
 import { ProviderRegistrationForm } from '@/components/gateway/provider-registration-form';
@@ -251,5 +260,18 @@ describe('Phones', () => {
     await act(async () => rows[1].props.trailing.props.onPress());
     expect(one('ConfirmSheet').props).toMatchObject({ visible: true, confirmLabel: 'Remove', danger: true });
     jest.useRealTimers();
+  });
+});
+
+describe('Notifications', () => {
+  test('headed groups of rows, with no card or glass panel', async () => {
+    Object.assign(mockGateway, { activeGateway: { id: 'gate' }, listBots: jest.fn(async () => []) });
+    await mount(createElement(NotificationsSection));
+    expect(all('Card')).toHaveLength(0);
+    expect(all('RowGroup').length).toBeGreaterThan(3);
+    const heads = renderer!.root
+      .findAll((node) => (node.type as unknown) === 'Text' && node.props.variant === 'title')
+      .map((node) => node.props.children);
+    expect(heads).toEqual(['What arrives', 'Quiet hours', 'Bot filter', 'Test']);
   });
 });

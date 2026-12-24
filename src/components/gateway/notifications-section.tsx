@@ -6,7 +6,8 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Switch, View } from 'react-native';
 
-import { Button, Card, ErrorCard, Icon, Skeleton, Text, TextField } from '@/components/ui';
+import { SectionHead } from '@/components/tools/section-head';
+import { Button, ErrorCard, Icon, RowGroup, Skeleton, Text, TextField } from '@/components/ui';
 import { useTokens } from '@/hooks/use-tokens';
 import { useNotificationPreferences } from '@/hooks/use-notification-preferences';
 import { useGateway } from '@/context/gateway-provider';
@@ -151,7 +152,7 @@ export function NotificationsSection() {
       // Nothing to set here yet: one quiet line, not a box holding a paragraph.
       <View style={styles.quiet}>
         <Icon name={{ ios: 'bell.slash', android: 'notifications_off', web: 'notifications_off' }} size={15} color="textTertiary" />
-        <Text variant="caption" color="tertiary" style={styles.quietText}>
+        <Text variant="caption" color="secondary" style={styles.quietText}>
           Connect to a Versutus Gate to manage push notifications. Hermes and OpenClaw gateways do not relay them.
         </Text>
       </View>
@@ -192,183 +193,180 @@ export function NotificationsSection() {
         />
       ) : null}
 
-      <Card variant="hero" padding={Spacing.three} style={styles.card}>
-        <View style={styles.row}>
-          <View style={styles.title}>
-            <Text variant="eyebrow" color="tertiary" style={styles.eyebrow}>
-              Relay
-            </Text>
-            <Text variant="headline">Push notifications</Text>
+      <RowGroup>
+        <View style={styles.block}>
+          <View style={styles.row}>
+            <Text variant="body" style={styles.title}>Push notifications</Text>
+            {loading ? (
+              <Skeleton width={51} height={31} radius={16} />
+            ) : (
+              <Switch
+                value={prefs.enabled}
+                onValueChange={(value) => void setEnabled(value)}
+                trackColor={{ true: tokens.accent, false: tokens.controlTrackOff }}
+                thumbColor={tokens.textPrimary}
+                disabled={saving || !synced}
+                accessibilityLabel="Push notifications from this Gate"
+                accessibilityState={{ checked: prefs.enabled }}
+              />
+            )}
           </View>
-          {loading ? (
-            <Skeleton width={51} height={31} radius={16} />
-          ) : (
-            <Switch
-              value={prefs.enabled}
-              onValueChange={(value) => void setEnabled(value)}
-              trackColor={{ true: tokens.accent, false: tokens.controlTrackOff }}
-              thumbColor={tokens.textPrimary}
-              disabled={saving || !synced}
-              accessibilityLabel="Push notifications from this Gate"
-              accessibilityState={{ checked: prefs.enabled }}
-            />
-          )}
+          <Text variant="caption" color="secondary">
+            Runs, approvals, replies and routines arrive with the app backgrounded or killed. Permission is asked
+            here — turning this on — never at launch.
+            {permission === 'denied' ? ' The OS currently reports notifications as denied.' : ''}
+          </Text>
         </View>
-        <Text variant="caption" color="secondary">
-          Runs, approvals, replies and routines arrive with the app backgrounded or killed. Permission is asked
-          here — turning this on — never at launch.
-          {permission === 'denied' ? ' The OS currently reports notifications as denied.' : ''}
-        </Text>
-      </Card>
+      </RowGroup>
 
       {loading ? (
         <>
-          <Card variant="inset" padding={Spacing.three} style={styles.card}>
-            <Skeleton width="90%" height={44} />
-            <Skeleton width="76%" height={44} style={styles.gap} />
-          </Card>
-          <Card variant="inset" padding={Spacing.three} style={styles.card}>
-            <Skeleton width="90%" height={44} />
-            <Skeleton width="76%" height={44} style={styles.gap} />
-          </Card>
-          <Card variant="inset" padding={Spacing.three} style={styles.card}>
-            <Skeleton width="90%" height={44} />
-            <Skeleton width="76%" height={44} style={styles.gap} />
-          </Card>
+          <Skeleton width="90%" height={44} />
+          <Skeleton width="76%" height={44} />
+          <Skeleton width="90%" height={44} />
         </>
       ) : (
         <>
-          <Card variant="inset" padding={Spacing.three} style={styles.card}>
-            <View style={styles.row}>
-              <Text variant="body">Rich message text</Text>
-              <Switch
-                value={prefs.richBody}
-                onValueChange={(value) => void setPatch({ richBody: value })}
-                trackColor={{ true: tokens.accent, false: tokens.controlTrackOff }}
-                thumbColor={tokens.textPrimary}
-                disabled={saving || !synced}
-                accessibilityLabel="Include message text in notifications"
-                accessibilityState={{ checked: prefs.richBody }}
-              />
-            </View>
-            <Text variant="caption" color="secondary">
-              Off means titles only — and the home-screen widget withholds the newest result too.
-            </Text>
-            <View style={styles.row}>
-              <Text variant="body">Home-screen widget updates</Text>
-              <Switch
-                value={prefs.widgetUpdates}
-                onValueChange={(value) => void setPatch({ widgetUpdates: value })}
-                trackColor={{ true: tokens.accent, false: tokens.controlTrackOff }}
-                thumbColor={tokens.textPrimary}
-                disabled={saving || !synced}
-                accessibilityLabel="Send data-only widget updates"
-                accessibilityState={{ checked: prefs.widgetUpdates }}
-              />
-            </View>
-          </Card>
-
-          <Card variant="inset" padding={Spacing.three} style={styles.card}>
-            <Text variant="headline">Quiet hours</Text>
-            <Text variant="caption" color="secondary">
-              No tray notices between these times, in this device&apos;s timezone. Empty clears the window.
-            </Text>
-            <View style={styles.timeRow}>
-              <View style={styles.timeField}>
-                <Text variant="caption" color="secondary">
-                  From
-                </Text>
-                <TextField
-                  value={quietStart}
-                  onChangeText={(text) => {
-                    setQuietStart(text);
-                    setQuietDirty(true);
-                  }}
-                  placeholder="22:00"
-                  accessibilityLabel="Quiet hours start, HH:MM"
-                />
-              </View>
-              <View style={styles.timeField}>
-                <Text variant="caption" color="secondary">
-                  To
-                </Text>
-                <TextField
-                  value={quietEnd}
-                  onChangeText={(text) => {
-                    setQuietEnd(text);
-                    setQuietDirty(true);
-                  }}
-                  placeholder="07:00"
-                  accessibilityLabel="Quiet hours end, HH:MM"
-                />
-              </View>
-            </View>
-            {quietError ? <Text color="secondary">{quietError}</Text> : null}
-            <Button label={saving ? 'Saving…' : 'Save quiet hours'} onPress={saveQuietHours} disabled={saving || !synced} />
-            <View style={styles.row}>
-              <Text variant="body">Approvals pierce quiet hours</Text>
-              <Switch
-                value={prefs.quietHoursAllowApprovals}
-                onValueChange={(value) => void setPatch({ quietHoursAllowApprovals: value })}
-                trackColor={{ true: tokens.accent, false: tokens.controlTrackOff }}
-                thumbColor={tokens.textPrimary}
-                disabled={saving || !synced}
-                accessibilityLabel="Let approval notices through during quiet hours"
-                accessibilityState={{ checked: prefs.quietHoursAllowApprovals }}
-              />
-            </View>
-            <Text variant="caption" color="secondary">
-              An approval waits on you before a run may continue. With this on, only approvals ring during the window —
-              replies, runs and routines stay quiet. Off keeps quiet hours absolute.
-            </Text>
-          </Card>
-
-          <Card variant="inset" padding={Spacing.three} style={styles.card}>
-            <Text variant="headline">Bot filter</Text>
-            <Text variant="caption" color="secondary">
-              Switch a Bot on to let its replies and routines reach this device. With every switch off, every Bot may
-              notify. Approvals and run results always come through.
-            </Text>
-            {filterRows.map((row) => (
-              <View key={row.botId} style={styles.row}>
-                <Text variant="body" style={styles.filterName} numberOfLines={1}>
-                  {row.kind === 'bot' ? row.displayName : row.botId}
-                  {row.kind === 'unknown' ? (
-                    <Text variant="caption" color="secondary">
-                      {' '}
-                      (unknown id)
-                    </Text>
-                  ) : null}
-                </Text>
+          <SectionHead title="What arrives" />
+          <RowGroup>
+            <View style={styles.block}>
+              <View style={styles.row}>
+                <Text variant="body">Rich message text</Text>
                 <Switch
-                  value={row.enabled}
-                  onValueChange={(value) => saveBotFilter(filterRows)(row.botId, value)}
+                  value={prefs.richBody}
+                  onValueChange={(value) => void setPatch({ richBody: value })}
                   trackColor={{ true: tokens.accent, false: tokens.controlTrackOff }}
                   thumbColor={tokens.textPrimary}
                   disabled={saving || !synced}
-                  accessibilityLabel={`Allow ${row.kind === 'bot' ? row.displayName : row.botId} notifications`}
-                  accessibilityState={{ checked: row.enabled }}
+                  accessibilityLabel="Include message text in notifications"
+                  accessibilityState={{ checked: prefs.richBody }}
                 />
               </View>
-            ))}
-          </Card>
+              <Text variant="caption" color="secondary">
+                Off means titles only — and the home-screen widget withholds the newest result too.
+              </Text>
+              <View style={styles.row}>
+                <Text variant="body">Home-screen widget updates</Text>
+                <Switch
+                  value={prefs.widgetUpdates}
+                  onValueChange={(value) => void setPatch({ widgetUpdates: value })}
+                  trackColor={{ true: tokens.accent, false: tokens.controlTrackOff }}
+                  thumbColor={tokens.textPrimary}
+                  disabled={saving || !synced}
+                  accessibilityLabel="Send data-only widget updates"
+                  accessibilityState={{ checked: prefs.widgetUpdates }}
+                />
+              </View>
+            </View>
+          </RowGroup>
+
+          <SectionHead title="Quiet hours" />
+          <RowGroup>
+            <View style={styles.block}>
+              <Text variant="caption" color="secondary">
+                No tray notices between these times, in this device&apos;s timezone. Empty clears the window.
+              </Text>
+              <View style={styles.timeRow}>
+                <View style={styles.timeField}>
+                  <Text variant="caption" color="secondary">
+                    From
+                  </Text>
+                  <TextField
+                    value={quietStart}
+                    onChangeText={(text) => {
+                      setQuietStart(text);
+                      setQuietDirty(true);
+                    }}
+                    placeholder="22:00"
+                    accessibilityLabel="Quiet hours start, HH:MM"
+                  />
+                </View>
+                <View style={styles.timeField}>
+                  <Text variant="caption" color="secondary">
+                    To
+                  </Text>
+                  <TextField
+                    value={quietEnd}
+                    onChangeText={(text) => {
+                      setQuietEnd(text);
+                      setQuietDirty(true);
+                    }}
+                    placeholder="07:00"
+                    accessibilityLabel="Quiet hours end, HH:MM"
+                  />
+                </View>
+              </View>
+              {quietError ? <Text color="secondary">{quietError}</Text> : null}
+              <Button label={saving ? 'Saving…' : 'Save quiet hours'} onPress={saveQuietHours} disabled={saving || !synced} />
+              <View style={styles.row}>
+                <Text variant="body">Approvals pierce quiet hours</Text>
+                <Switch
+                  value={prefs.quietHoursAllowApprovals}
+                  onValueChange={(value) => void setPatch({ quietHoursAllowApprovals: value })}
+                  trackColor={{ true: tokens.accent, false: tokens.controlTrackOff }}
+                  thumbColor={tokens.textPrimary}
+                  disabled={saving || !synced}
+                  accessibilityLabel="Let approval notices through during quiet hours"
+                  accessibilityState={{ checked: prefs.quietHoursAllowApprovals }}
+                />
+              </View>
+              <Text variant="caption" color="secondary">
+                An approval waits on you before a run may continue. With this on, only approvals ring during the window —
+                replies, runs and routines stay quiet. Off keeps quiet hours absolute.
+              </Text>
+            </View>
+          </RowGroup>
+
+          <SectionHead title="Bot filter" />
+          <RowGroup>
+            <View style={styles.block}>
+              <Text variant="caption" color="secondary">
+                Switch a Bot on to let its replies and routines reach this device. With every switch off, every Bot may
+                notify. Approvals and run results always come through.
+              </Text>
+              {filterRows.map((row) => (
+                <View key={row.botId} style={styles.row}>
+                  <Text variant="body" style={styles.filterName} numberOfLines={1}>
+                    {row.kind === 'bot' ? row.displayName : row.botId}
+                    {row.kind === 'unknown' ? (
+                      <Text variant="caption" color="secondary">
+                        {' '}
+                        (unknown id)
+                      </Text>
+                    ) : null}
+                  </Text>
+                  <Switch
+                    value={row.enabled}
+                    onValueChange={(value) => saveBotFilter(filterRows)(row.botId, value)}
+                    trackColor={{ true: tokens.accent, false: tokens.controlTrackOff }}
+                    thumbColor={tokens.textPrimary}
+                    disabled={saving || !synced}
+                    accessibilityLabel={`Allow ${row.kind === 'bot' ? row.displayName : row.botId} notifications`}
+                    accessibilityState={{ checked: row.enabled }}
+                  />
+                </View>
+              ))}
+            </View>
+          </RowGroup>
         </>
       )}
 
-      <Card variant="inset" padding={Spacing.three} style={styles.card}>
-        <Text variant="headline">Test</Text>
-        <Text variant="caption" color="secondary">
-          The Gate sends one notice to this device. Background or kill the app first — a notice arriving
-          while the app is open is deliberately not shown.
-        </Text>
-        <Button
-          label={sendingTest ? 'Sending…' : 'Send test notification'}
-          onPress={() => void sendTest()}
-          disabled={sendingTest || saving}
-          busy={sendingTest}
-        />
-        {testResult ? <Text color="secondary">{testResult}</Text> : null}
-      </Card>
+      <SectionHead title="Test" />
+      <RowGroup>
+        <View style={styles.block}>
+          <Text variant="caption" color="secondary">
+            The Gate sends one notice to this device. Background or kill the app first — a notice arriving
+            while the app is open is deliberately not shown.
+          </Text>
+          <Button
+            label={sendingTest ? 'Sending…' : 'Send test notification'}
+            onPress={() => void sendTest()}
+            disabled={sendingTest || saving}
+            busy={sendingTest}
+          />
+          {testResult ? <Text color="secondary">{testResult}</Text> : null}
+        </View>
+      </RowGroup>
     </View>
   );
 }
@@ -377,12 +375,10 @@ const styles = StyleSheet.create({
   container: { gap: Spacing.two },
   quiet: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two, paddingHorizontal: Spacing.two },
   quietText: { flex: 1 },
-  card: { gap: Spacing.two },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
-  title: { flex: 1, gap: 2 },
-  eyebrow: { flexShrink: 1 },
+  block: { gap: Spacing.two, paddingHorizontal: 14, paddingVertical: Spacing.two },
+  row: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  title: { flex: 1 },
   timeRow: { flexDirection: 'row', gap: Spacing.two },
   timeField: { flex: 1, gap: 4 },
   filterName: { flex: 1 },
-  gap: { marginTop: Spacing.two },
 });
