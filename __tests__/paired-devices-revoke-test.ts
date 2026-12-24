@@ -64,7 +64,7 @@ describe('paired-devices revoke', () => {
     // tap also clears any refusal left over from a previous device, so the
     // next sheet never shows the last device's error.
     expect(src).toMatch(
-      /onPress=\{\(\) => \{\s*setRevokeError\(null\);\s*setRevokeTarget\(device\.deviceId\);\s*\}\}/,
+      /onPress=\{\(\) => \{\s*setRevokeError\(null\);\s*setRevokeTarget\(row\.deviceId\);\s*\}\}/,
     );
 
     // The ConfirmSheet confirms into gatewayRequest('device.revoke', { deviceId: ... }).
@@ -78,7 +78,7 @@ describe('paired-devices revoke', () => {
 
     // ConfirmSheet is wired with danger semantics so a Warning haptic fires.
     expect(src).toMatch(/danger\b/);
-    expect(src).toMatch(/confirmLabel="Revoke"/);
+    expect(src).toMatch(/confirmLabel="Remove"/);
   });
 
   test('a revoked row never renders a Revoke action', () => {
@@ -89,13 +89,12 @@ describe('paired-devices revoke', () => {
 
     // The Revoke button is gated on !row.revoked, so a revoked row gets no
     // button. The button is wrapped in a trailing View alongside the badge.
-    expect(src).toMatch(/!\s*row\.revoked\s*\?\s*\([\s\S]*?Revoke[\s\S]*?\)\s*:\s*null/);
-    // The badge is still rendered for the non-revoked branch.
-    expect(src).toMatch(/Badge label="active"/);
-    expect(src).toMatch(/Badge label="revoked"/);
+    expect(src).toMatch(/!\s*row\.revoked\s*\?\s*\([\s\S]*?Remove[\s\S]*?\)\s*:\s*null/);
+    // A removed phone says so in words (phoneRows), not in a badge.
+    expect(src).not.toContain('Badge');
     // The button label and tone are pinned — anything else would let a
     // regression drift toward a non-destructive verb or a different colour.
-    expect(src).toMatch(/label="Revoke"/);
+    expect(src).toMatch(/label="Remove"/);
   });
 
   test('a successful revoke re-reads device.list so the row drops to "revoked"', () => {

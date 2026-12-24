@@ -19,6 +19,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { EnvironmentCard } from '@/components/gateway/environment-card';
 import { EnvironmentRegistrationForm } from '@/components/gateway/environment-registration-form';
 import { agentName, agentsLine } from '@/lib/gateway/on-this-pc';
+import { PairedDevicesPane } from '@/components/gateway/paired-devices-pane';
 import { ProviderCard } from '@/components/gateway/provider-card';
 import { ProviderRegistrationForm } from '@/components/gateway/provider-registration-form';
 
@@ -214,5 +215,41 @@ describe('Agents', () => {
     expect(all('Chip')).toHaveLength(0);
     await act(async () => all('RowGroupRow')[1].props.onPress());
     expect(all('RowGroupRow')[1].props.selected).toBe(true);
+  });
+});
+
+describe('Phones', () => {
+  test('a row per phone, this phone first, with a day in plain words and Remove in red', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 11, 24, 12) });
+    Object.assign(mockGateway, {
+      status: 'connected',
+      deviceId: 'mine',
+      activeGateway: { id: 'gate', kind: 'custom' },
+      gatewayRequest: jest.fn(async () => ({
+        devices: [
+          { deviceId: 'abcdef1234567890', issuedAtMs: new Date(2026, 11, 12).getTime() },
+          { deviceId: 'mine', issuedAtMs: Date.now() - 1000 },
+          { deviceId: 'gone', revoked: true, issuedAtMs: 0 },
+        ],
+      })),
+    });
+    await mount(createElement(PairedDevicesPane));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    const rows = all('RowGroupRow');
+    expect(rows.map((row) => row.props.title)).toEqual(['This phone', 'Phone', 'Phone']);
+    expect(rows.map((row) => row.props.subtitle)).toEqual([
+      'Paired just now',
+      'Paired 12 Dec · abcdef12',
+      'Removed · gone',
+    ]);
+    expect(rows.map((row) => row.props.trailing?.props.label)).toEqual(['Remove', 'Remove', undefined]);
+    expect(all('Badge')).toHaveLength(0);
+    expect(all('Card')).toHaveLength(0);
+    expect(one('ConfirmSheet').props.visible).toBe(false);
+    await act(async () => rows[1].props.trailing.props.onPress());
+    expect(one('ConfirmSheet').props).toMatchObject({ visible: true, confirmLabel: 'Remove', danger: true });
+    jest.useRealTimers();
   });
 });

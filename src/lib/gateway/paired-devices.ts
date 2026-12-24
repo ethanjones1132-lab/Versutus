@@ -128,3 +128,31 @@ export function pairedDeviceRowCopy(device: PairedDevice): {
     revoked: device.revoked,
   };
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** When a phone paired, in plain words; nothing when the Gate did not say. */
+function pairedWhen(issuedAtMs: number, now: number): string {
+  if (!issuedAtMs) return 'Paired';
+  if (now - issuedAtMs < 60 * 60_000) return 'Paired just now';
+  const day = new Date(issuedAtMs);
+  const year = day.getFullYear() === new Date(now).getFullYear() ? '' : ` ${day.getFullYear()}`;
+  return `Paired ${day.getDate()} ${MONTHS[day.getMonth()]}${year}`;
+}
+
+/**
+ * One row per phone, this one first. The Gate keeps no names and no last visit,
+ * so another phone is told apart by the day it paired and the start of its id.
+ */
+export function phoneRows(devices: readonly PairedDevice[], thisDevice: string | null | undefined, now: number) {
+  const own = (device: PairedDevice) => device.deviceId === thisDevice;
+  return [...devices.filter(own), ...devices.filter((device) => !own(device))].map((device) => {
+    const when = device.revoked ? 'Removed' : pairedWhen(device.issuedAtMs, now);
+    return {
+      deviceId: device.deviceId,
+      title: own(device) ? 'This phone' : 'Phone',
+      subtitle: own(device) ? when : `${when} · ${device.deviceId.slice(0, 8)}`,
+      revoked: device.revoked,
+    };
+  });
+}

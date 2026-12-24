@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
-import { Badge, Button, Card, ConfirmSheet, ErrorCard, ListRow, Skeleton, Text } from '@/components/ui';
-import { Spacing } from '@/constants/tokens';
+import { SectionHead } from '@/components/tools/section-head';
+import { Button, ConfirmSheet, ErrorCard, RowGroup, RowGroupRow, Skeleton, Text } from '@/components/ui';
 import { useGateway } from '@/context/gateway-provider';
+import { useTokens } from '@/hooks/use-tokens';
 import {
   applyPairedDevicesRead,
   EMPTY_PAIRED_DEVICES,
-  pairedDeviceRowCopy,
   pairedDevicesListCopy,
   pairedDevicesReadFromUnknown,
-  pairedDevicesToggleLabel,
   pairedDevicesVisibleOn,
+  phoneRows,
   type PairedDevicesRead,
   type PairedDevicesState,
 } from '@/lib/gateway/paired-devices';
@@ -23,7 +23,10 @@ import {
  * list so the row drops to "revoked" without a remount.
  */
 export function PairedDevicesPane() {
-  const { status, gatewayRequest, activeGateway } = useGateway();
+  const { status, gatewayRequest, activeGateway, deviceId } = useGateway();
+  const tokens = useTokens();
+  // The time the list was read: what "just now" is measured from.
+  const [readAt, setReadAt] = useState(0);
   const [state, setState] = useState<PairedDevicesState & { gatewayId?: string }>(EMPTY_PAIRED_DEVICES);
   // The thrown message from the device.list read, kept for the ErrorCard
   // cause — a junk envelope parses as a failed read with no throw and falls
@@ -52,6 +55,7 @@ export function PairedDevicesPane() {
       const payload = await gatewayRequest('device.list');
       const read = pairedDevicesReadFromUnknown(payload);
       fold(read);
+      setReadAt(Date.now());
       if (read.ok) setError(null);
     } catch (caught) {
       fold({ ok: false });
@@ -97,12 +101,12 @@ export function PairedDevicesPane() {
   const copy = pairedDevicesListCopy(shown);
 
   return (
-    <Card padding={Spacing.three} style={styles.card}>
-      <Text variant="headline">{pairedDevicesToggleLabel(shown, false)}</Text>
+    <>
+      <SectionHead title="Paired phones" />
       {!shown.loaded && !shown.failed ? (
         <>
           <Skeleton width="90%" height={44} />
-          <Skeleton width="76%" height={44} style={styles.gap} />
+          <Skeleton width="76%" height={44} />
         </>
       ) : null}
       {/* Any failure — first-read or stale re-read — surfaces through the
@@ -121,47 +125,44 @@ export function PairedDevicesPane() {
         />
       ) : null}
       {!shown.failed && copy ? (
-        <Text variant="micro" color="secondary">
+        <Text variant="caption" color="secondary">
           {copy}
         </Text>
       ) : null}
-      {shown.devices.map((device) => {
-        const row = pairedDeviceRowCopy(device);
-        return (
-          <ListRow
-            key={device.deviceId}
-            title={row.title}
-            subtitle={row.subtitle || undefined}
-            trailing={
-              <View style={styles.trailing}>
-                {row.revoked ? (
-                  <Badge label="revoked" tone="danger" />
-                ) : (
-                  <Badge label="active" tone="success" />
-                )}
-                {!row.revoked ? (
+      {shown.devices.length > 0 ? (
+        <RowGroup>
+          {phoneRows(shown.devices, deviceId, readAt).map((row) => (
+            <RowGroupRow
+              key={row.deviceId}
+              title={row.title}
+              subtitle={row.subtitle}
+              subtitleLines={2}
+              icon={{ ios: 'iphone', android: 'smartphone', web: 'smartphone' }}
+              trailing={
+                !row.revoked ? (
                   <Button
-                    label="Revoke"
+                    label="Remove"
                     variant="ghost"
                     size="sm"
+                    colors={{ fill: 'transparent', ink: tokens.statusDisconnected }}
+                    style={styles.remove}
                     onPress={() => {
                       setRevokeError(null);
-                      setRevokeTarget(device.deviceId);
+                      setRevokeTarget(row.deviceId);
                     }}
                     accessibilityHint="Opens a confirmation, then removes this device's token from the Gate. Other paired devices keep working."
                   />
-                ) : null}
-              </View>
-            }
-            style={styles.row}
-          />
-        );
-      })}
+                ) : null
+              }
+            />
+          ))}
+        </RowGroup>
+      ) : null}
       <ConfirmSheet
         visible={revokeTarget !== null}
-        title="Revoke device?"
+        title="Remove phone?"
         message={revokeError || "This device's token will be removed from the Gate. Any other paired device keeps working."}
-        confirmLabel="Revoke"
+        confirmLabel="Remove"
         danger
         onCancel={() => {
           setRevokeTarget(null);
@@ -170,13 +171,10 @@ export function PairedDevicesPane() {
         onConfirm={executeRevoke}
         busy={revokePending}
       />
-    </Card>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { gap: Spacing.two },
-  row: { marginBottom: Spacing.one },
-  gap: { marginTop: Spacing.two },
-  trailing: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  remove: { minHeight: 44 },
 });

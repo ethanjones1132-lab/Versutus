@@ -65,7 +65,7 @@ describe('paired-devices revoke hint', () => {
     // The hint must live on the Revoke button block specifically — not
     // on the Retry button or the row. Pin the call-site adjacency.
     expect(src).toMatch(
-      /label="Revoke"[\s\S]*?accessibilityHint="Opens a confirmation, then removes this device's token from the Gate\./,
+      /label="Remove"[\s\S]*?accessibilityHint="Opens a confirmation, then removes this device's token from the Gate\./,
     );
   });
 
@@ -97,12 +97,10 @@ describe('paired-devices revoke hint', () => {
     const src = readPaneSource();
     expect(src).toMatch(/!\s*row\.revoked\s*\?/);
     expect(src).toMatch(
-      /!\s*row\.revoked\s*\?\s*\([\s\S]*?Revoke[\s\S]*?\)\s*:\s*null/,
+      /!\s*row\.revoked\s*\?\s*\([\s\S]*?Remove[\s\S]*?\)\s*:\s*null/,
     );
-    // The active/revoked badges are untouched — they are still the only
-    // visual signal of state.
-    expect(src).toMatch(/Badge label="active"/);
-    expect(src).toMatch(/Badge label="revoked"/);
+    // State is in the row's words; no badges are left.
+    expect(src).not.toContain('Badge');
   });
 
   test('the destructive ConfirmSheet stays byte-identical', () => {
@@ -110,11 +108,11 @@ describe('paired-devices revoke hint', () => {
     // users. The hint is for screen-reader users *before* the tap; the
     // ConfirmSheet itself must not change wording, copy, or semantics.
     const src = readPaneSource();
-    expect(src).toMatch(/title="Revoke device\?"/);
+    expect(src).toMatch(/title="Remove phone\?"/);
     expect(src).toMatch(
       /"This device's token will be removed from the Gate\. Any other paired device keeps working\."/,
     );
-    expect(src).toMatch(/confirmLabel="Revoke"/);
+    expect(src).toMatch(/confirmLabel="Remove"/);
     expect(src).toMatch(/danger\s*\n\s*onCancel=/);
   });
 });

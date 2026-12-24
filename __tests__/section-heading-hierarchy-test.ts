@@ -95,7 +95,7 @@ describe('section headers sit at headline, never competing with the screen title
     expect(health).toContain('<Text variant="headline">{healthChecksTitle(shown)}</Text>');
     expect(countTitles(health)).toBe(0);
     const paired = pairedDevicesPane();
-    expect(paired).toContain('<Text variant="headline">{pairedDevicesToggleLabel(shown, false)}</Text>');
+    expect(paired).toContain('<SectionHead title="Paired phones" />');
     expect(countTitles(paired)).toBe(0);
   });
 });
@@ -169,7 +169,7 @@ describe('keep-working: copy, badges, and mounts under the demoted headings', ()
 
   test('the pane headings still derive their labels from the label helpers', () => {
     expect(healthChecksPane()).toContain('healthChecksTitle(shown)');
-    expect(pairedDevicesPane()).toContain('pairedDevicesToggleLabel(shown, false)');
+    expect(pairedDevicesPane()).toContain('title="Paired phones"');
   });
 
   test('the screens mount their current sections after the composition change', () => {

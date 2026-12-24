@@ -3,15 +3,17 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
 jest.mock('@/constants/tokens', () => ({ Spacing: { one: 4, two: 8, three: 12 } }));
+jest.mock('@/hooks/use-tokens', () => ({ useTokens: () => ({}) }));
+jest.mock('@/components/tools/section-head', () => ({ SectionHead: 'SectionHead' }));
 jest.mock('@/components/ui', () => ({
-  Badge: 'Badge',
   Button: 'Button',
   Card: 'Card',
   ConfirmSheet: 'ConfirmSheet',
   ErrorCard: 'ErrorCard',
-  // ListRow paints its trailing node; the mock keeps the Revoke button in
+  // A row paints its trailing node; the mock keeps the Remove button in
   // the tree so the test can tap it.
-  ListRow: (props: any) => props.trailing ?? null,
+  RowGroup: 'RowGroup',
+  RowGroupRow: (props: any) => props.trailing ?? null,
   Skeleton: 'Skeleton',
   Text: 'Text',
 }));
@@ -83,7 +85,7 @@ describe('a second confirm cannot revoke twice', () => {
 
     const revokeButton = renderer!.root
       .findAllByType(BUTTON)
-      .find((button) => button.props.label === 'Revoke');
+      .find((button) => button.props.label === 'Remove');
     expect(revokeButton).toBeDefined();
     await act(async () => {
       revokeButton!.props.onPress();
