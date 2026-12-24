@@ -48,3 +48,29 @@ test('headings are the serif, body is 16.5 on 25.5, and code reaches the edges',
   expect(code.props.bleed).toBe(20);
   expect(render('```ts\na\n```', false).root.findAll((n) => (n.type as unknown) === 'CodeBlock')[0].props.bleed).toBeUndefined();
 });
+
+const alphas = (r: ReactTestRenderer) =>
+  r.root
+    .findAll((n) => (n.type as unknown) === 'Text')
+    .map((n) => [n.props.children, /rgba\([^)]*, ([\d.]+)\)/.exec(String(StyleSheet.flatten(n.props.style)?.color))?.[1]])
+    .filter(([, alpha]) => alpha);
+function live(text: string, fade = true): ReactTestRenderer {
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(createElement(MarkdownText, { text, reply: true, streaming: true, fade }));
+  });
+  return renderer;
+}
+
+test('while live, whole blocks are read as markdown and the last three words are faint', () => {
+  const r = live('## Total\n\nIt was your lowest month since July');
+  expect(r.root.findAll((n) => n.props.accessibilityRole === 'header').length).toBeGreaterThan(0);
+  expect(alphas(r)).toEqual([['month ', '0.72'], ['since ', '0.44'], ['July', '0.2']]);
+});
+
+test('nothing is faint in code, or when the fade is off', () => {
+  const r = live('Run this:\n\n```ts\nconst a = 1;\n\nconst b = 2;');
+  expect(alphas(r)).toEqual([]);
+  expect(r.root.findAll((n) => (n.type as unknown) === 'CodeBlock')[0].props.code).toBe('const a = 1;\n\nconst b = 2;');
+  expect(alphas(live('one two three', false))).toEqual([]);
+});

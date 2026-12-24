@@ -1,5 +1,5 @@
 import * as WebBrowser from 'expo-web-browser';
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { ScrollView, StyleSheet, Text as RNText, useWindowDimensions, View } from 'react-native';
 
 import { Divider } from '@/components/ui';
@@ -8,7 +8,7 @@ import { hexAlpha } from '@/lib/stage/composer-light';
 
 import { CodeBlock } from './code-block';
 import { MarkdownImage } from './markdown-image';
-import { markdownBlocksForDisplay, type MdBlock, type MdInline } from './parser';
+import { fadeTail, markdownBlocksForDisplay, parseMarkdown, splitLiveReply, type MdBlock, type MdInline } from './parser';
 
 export type MarkdownTextProps = {
   text: string;
@@ -33,6 +33,8 @@ export type MarkdownTextProps = {
   reply?: boolean;
   /** The Bot's light, for a reply's total line and code edge. */
   lit?: string;
+  /** A reply still being written: draw its last words faint. */
+  fade?: boolean;
 };
 
 /** The transcript's side padding, which a reply's code reaches across. */
@@ -75,7 +77,12 @@ function InlineSpans({ spans, baseColor, maxFontSizeMultiplier, reply }: { spans
         <RNText
           key={index}
           maxFontSizeMultiplier={maxFontSizeMultiplier}
-          style={[spanStyle(span), span.link || span.code ? null : { color: baseColor }, reply && span.bold ? styles.replyStrong : null]}
+          style={[
+            spanStyle(span),
+            span.link || span.code ? null : { color: baseColor },
+            reply && span.bold ? styles.replyStrong : null,
+            span.alpha ? { color: hexAlpha(span.link ? Palette.accent : span.bold ? '#FFFFFF' : baseColor, span.alpha) } : null,
+          ]}
           onPress={span.link ? () => openLink(span.link!) : undefined}
           accessibilityRole={span.link ? 'link' : undefined}>
           {span.text}
@@ -170,7 +177,7 @@ function OpenRows({ block, baseColor, lit, maxFontSizeMultiplier }: { block: Ext
   );
 }
 
-function BlockView({ block, baseColor, compact, maxFontSizeMultiplier, reply, lit }: { block: MdBlock; baseColor: string; compact: boolean; maxFontSizeMultiplier?: number; reply: boolean; lit: string }) {
+function Block({ block, baseColor, compact, maxFontSizeMultiplier, reply, lit }: { block: MdBlock; baseColor: string; compact: boolean; maxFontSizeMultiplier?: number; reply: boolean; lit: string }) {
   const plain = compact ? styles.bodyCompact : styles.body;
   const body = reply && !compact ? styles.bodyReply : plain;
   switch (block.type) {
@@ -240,8 +247,33 @@ function BlockView({ block, baseColor, compact, maxFontSizeMultiplier, reply, li
   }
 }
 
+type BlockProps = Parameters<typeof Block>[0] & { signature: string };
+
+// A block that is already whole keeps what it drew while later words arrive.
+const BlockView = memo(
+  Block as (props: BlockProps) => ReturnType<typeof Block>,
+  (was, now) =>
+    was.signature === now.signature &&
+    was.baseColor === now.baseColor &&
+    was.compact === now.compact &&
+    was.reply === now.reply &&
+    was.lit === now.lit &&
+    was.maxFontSizeMultiplier === now.maxFontSizeMultiplier,
+);
+
+/** The last block with its newest words faint. */
+function faintEnd(block: MdBlock): MdBlock {
+  if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'quote') {
+    return { ...block, spans: fadeTail(block.spans) };
+  }
+  if (block.type === 'list' && block.items.length) {
+    return { ...block, items: [...block.items.slice(0, -1), fadeTail(block.items[block.items.length - 1])] };
+  }
+  return block;
+}
+
 /** Themed markdown renderer for agent chat messages. */
-export function MarkdownText({
+export const MarkdownText = memo(function MarkdownText({
   text,
   color,
   reply = false,
@@ -249,8 +281,16 @@ export function MarkdownText({
   streaming = false,
   compact = false,
   maxFontSizeMultiplier,
+  fade = false,
 }: MarkdownTextProps) {
-  const blocks = useMemo(() => markdownBlocksForDisplay(text, streaming), [text, streaming]);
+  const live = reply && streaming ? splitLiveReply(text) : undefined;
+  const wholeText = live?.whole ?? '';
+  const paced = reply && streaming;
+  const whole = useMemo(() => (wholeText ? parseMarkdown(wholeText) : []), [wholeText]);
+  const settled = useMemo(() => (paced ? [] : markdownBlocksForDisplay(text, streaming)), [paced, text, streaming]);
+  const tail = live ? parseMarkdown(live.tail) : [];
+  if (fade && tail.length) tail[tail.length - 1] = faintEnd(tail[tail.length - 1]);
+  const blocks = live ? [...whole, ...tail] : settled;
   // Compact rows replaced a `<Text variant="caption">`, which carried a 1.4 cap
   // (ui/Text.tsx:40). Without this the command bubble is uncapped and overflows
   // at large system font sizes. `undefined` at body scale is deliberate: RNText
@@ -260,11 +300,11 @@ export function MarkdownText({
   return (
     <View style={[styles.root, reply ? styles.replyRoot : null]}>
       {blocks.map((block, index) => (
-        <BlockView key={index} block={block} baseColor={color ?? (reply ? SAY_INK : Palette.textPrimary)} compact={compact} maxFontSizeMultiplier={fontCap} reply={reply} lit={lit} />
+        <BlockView key={index} signature={JSON.stringify(block)} block={block} baseColor={color ?? (reply ? SAY_INK : Palette.textPrimary)} compact={compact} maxFontSizeMultiplier={fontCap} reply={reply} lit={lit} />
       ))}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   root: {

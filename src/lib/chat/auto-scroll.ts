@@ -88,3 +88,27 @@ export function nextAutoScroll(state: AutoScrollState, event: AutoScrollEvent): 
     scroll: { animated: event.animated },
   };
 }
+
+// ─── Room under a sent message ──────────────────────────────────────
+// A sent message glides to just under the header and empty room is kept below
+// it, so the reply fills the space without the page moving. `viewport` is the
+// list's height, `top` where the message sits in it, `tail` the height of that
+// message and everything after it.
+
+export function roomBelow(viewport: number, top: number, tail: number): number {
+  return Math.max(0, viewport - top - tail);
+}
+
+/**
+ * What may stay once the reply has settled: only the room still in view, so
+ * taking the rest away moves nothing. `content` includes `room`.
+ */
+export function roomKept(room: number, offset: number, viewport: number, content: number): number {
+  return Math.min(room, Math.max(0, offset + viewport - (content - room)));
+}
+
+/** What the button down to the newest message says; nothing means a plain arrow. */
+export function jumpLabel(writing: boolean, unseen: boolean): 'Still writing' | 'New answer' | undefined {
+  if (writing) return 'Still writing';
+  return unseen ? 'New answer' : undefined;
+}

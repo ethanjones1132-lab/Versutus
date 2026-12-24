@@ -4,7 +4,7 @@
 
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { MarkdownText } from '@/components/chat/markdown/markdown-text';
 import { BotFigureAt } from '@/components/chat/reply/reply-figure';
@@ -15,6 +15,7 @@ import { WorkingNow } from '@/components/chat/reply/working-now';
 import { TurnChangeRow } from '@/components/chat/turn-change-row';
 import { Badge, PressableScale, Text } from '@/components/ui';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
+import { useWordPace } from '@/hooks/use-word-pace';
 import { buildReply, replyText } from '@/lib/chat/reply-blocks';
 import { interruptedSendAgainLabel } from '@/lib/gateway/interrupted-copy';
 import type { ChatMessage } from '@/lib/gateway/types';
@@ -117,6 +118,15 @@ export const ReplyView = memo(function ReplyView({
   const workingIndex = working && tail?.type === 'steps' ? reply.parts.length - 1 : -1;
   const lastWords = reply.parts.reduce((found, part, index) => (part.type === 'words' ? index : found), -1);
 
+  const newest = reply.parts[lastWords];
+  const paced = useWordPace(
+    newest?.type === 'words' ? `${newest.messageId}:${lastWords}` : undefined,
+    newest?.type === 'words' ? newest.text : '',
+    streaming && lastWords === reply.parts.length - 1,
+  );
+  // Absent from some test doubles of Reanimated.
+  const reducedMotion = useReducedMotion?.() ?? false;
+
   const open = (index: number) => {
     setOpened(index);
     setSheetUp(true);
@@ -145,8 +155,9 @@ export const ReplyView = memo(function ReplyView({
             return (
               <View key={`words-${index}`} style={styles.words}>
                 <MarkdownText
-                  text={pacedText !== undefined && index === lastWords ? pacedText : part.text}
+                  text={index === lastWords ? (pacedText ?? paced) : part.text}
                   streaming={streaming && index === lastWords}
+                  fade={streaming && index === lastWords && !reducedMotion}
                   reply
                   lit={lit}
                 />

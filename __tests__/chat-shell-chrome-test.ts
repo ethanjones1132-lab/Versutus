@@ -85,8 +85,8 @@ describe('Chat shell chrome resolves flat stage + brand violet', () => {
 
   it('the jump pill and attach notice sit on cool hairlines with brand accents', () => {
     const src = readSource('src', 'components', 'chat', 'chat-screen.tsx');
-    expect(src).toContain('{ backgroundColor: tokens.backgroundRaised, borderColor: tokens.border }');
-    expect(src).toContain('size={13} color="accent"');
+    // The pill took the design’s shape: its hairline is the Bot’s light.
+    expect(readSource('src', 'components', 'chat', 'jump-pill.tsx')).toContain('borderTopColor: hexAlpha(lit, 0.6)');
     expect(src).toContain('color="accent" style={styles.attachNoticeText}');
   });
 
