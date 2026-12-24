@@ -241,3 +241,17 @@ test('Disconnect only asks', async () => {
   expect(onClose).not.toHaveBeenCalled();
   expect(text()).toContain('Disconnect gateway?');
 });
+
+test('the default title reads as a chat with the Bot, and the note is only the count', async () => {
+  await mount({ sessionLabel: 'Bot Chat' });
+  expect(sheet().title).toBe('Chat with Forge');
+  expect(sheet().note).toBe('42 messages');
+});
+
+test('a count of nothing is not said', async () => {
+  await mount({ session: { messageCount: 0 } });
+  expect(sheet().note).toBe('With Forge');
+  act(() => view.unmount());
+  await mount({ sessionLabel: 'Bot Chat', session: { messageCount: 0 } });
+  expect(sheet().note).toBeUndefined();
+});

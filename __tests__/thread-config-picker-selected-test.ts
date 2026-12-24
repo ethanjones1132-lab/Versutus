@@ -58,8 +58,9 @@ describe('Thread-config picker-card screen-reader state', () => {
     // plain view).
     const roles = src.match(/accessibilityRole="button"/g) ?? [];
     // Session card, session-delete button, session Pin, session Rename,
-    // model card, section header, model-lock Clear (2026-09-16).
-    expect(roles.length).toBe(8);
+    // model card, section header, model-lock Clear (2026-09-16), and Look for
+    // new models, which is the sheet’s own row rather than a kit Button.
+    expect(roles.length).toBe(9);
   });
 
   test('both picker labels stay byte-identical', () => {

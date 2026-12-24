@@ -204,6 +204,7 @@ import {
   type RunEventSequenceMark,
   type RunTranscriptPage,
 } from '@/lib/gateway/runs';
+import type { ApprovalDetail } from '@/lib/gateway/approval-detail';
 import { routineJobsFromList } from '@/lib/gateway/routines';
 import type { ActivityFeed, RoutineFeed, RoutineScope } from '@/lib/gateway/activity-feed';
 import { beginFleetRoutineRead, fleetRoutineRead, type FleetRoutineRead } from '@/lib/fleet/routine-read';
@@ -740,7 +741,7 @@ type GatewayContextValue = {
   pendingConfirmation: GatewayActionPreview | null;
   confirmPendingAction: () => void;
   cancelPendingConfirmation: () => void;
-  pendingRunApproval: { runId: string; prompt: string } | null;
+  pendingRunApproval: { runId: string; prompt: string; detail?: ApprovalDetail } | null;
   resolveRunApproval: (approved: boolean, feedback?: string) => void;
   /** D1: the Gate's pending CLI-environment approvals, with their class. */
   pendingApprovals: ApprovalRow[];
@@ -1794,7 +1795,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   // from the time the sheet was raised, so it must not be written twice.
   const confirmationResendRef = useRef(false);
   const [recentCommands, setRecentCommands] = useState<string[]>([]);
-  const [pendingRunApproval, setPendingRunApproval] = useState<{ runId: string; prompt: string } | null>(null);
+  const [pendingRunApproval, setPendingRunApproval] = useState<{ runId: string; prompt: string; detail?: ApprovalDetail } | null>(null);
   const [pendingApprovals, setPendingApprovals] = useState<ApprovalRow[]>([]);
   const [pendingApprovalsState, setPendingApprovalsState] = useState<'loading' | 'ready' | 'failed' | 'unavailable'>('loading');
   const [pendingApprovalsError, setPendingApprovalsError] = useState<string | null>(null);
@@ -1924,7 +1925,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * the card would only make it vanish.
    */
   const pendingRunApprovalIdRef = useRef<string | null>(null);
-  const setRunApproval = useCallback((next: { runId: string; prompt: string } | null) => {
+  const setRunApproval = useCallback((next: { runId: string; prompt: string; detail?: ApprovalDetail } | null) => {
     pendingRunApprovalIdRef.current = next?.runId ?? null;
     setPendingRunApproval(next);
   }, []);
@@ -6622,7 +6623,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               timestamp: event.timestamp,
             });
           },
-          onApprovalRequired: async (runId, _prompt, approvalClass) => {
+          onApprovalRequired: async (runId, _prompt, approvalClass, detail) => {
             // D1 policy: the class comes from the Gate, never the run prompt.
             // Only a read-only class for an opted-in Bot is auto-approved;
             // anything else — including an absent/unknown class — asks.
@@ -6645,7 +6646,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               return { approved: true };
             }
             patchRun(trackedId.current, { status: 'waiting-approval' });
-            setRunApproval({ runId, prompt });
+            setRunApproval({ runId, prompt, detail });
             void notifyApprovalRequired(prompt, runId, activeGatewayRef.current?.id ?? '');
             onApprovalWaiting?.();
             return new Promise<{ approved: boolean; feedback?: string }>((resolve) => {

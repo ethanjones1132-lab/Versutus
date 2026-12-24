@@ -2,8 +2,9 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Switch, View } from 'react-native';
 
-import { Button, Icon, ListRow, PressableScale, Text } from '@/components/ui';
-import { Radius, Spacing } from '@/constants/tokens';
+import { SheetLine } from '@/components/chat/sheet-line';
+import { Button, ListRow, Text } from '@/components/ui';
+import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useTokens } from '@/hooks/use-tokens';
 import {
@@ -114,42 +115,15 @@ export function CommandHistorySection() {
 
   return (
     <View style={styles.block}>
-      {/* One disclosure row: the name, how many are held, and a chevron that
-          turns — not a heading, a sentence and a button that repeats it. */}
-      <PressableScale
-        onPress={async () => {
-          await haptics.selection();
-          setOpen(!open);
-        }}
-        accessibilityRole="button"
+      <SheetLine
+        label="Command history"
+        value={commandTranscripts.length > 0 ? String(commandTranscripts.length) : undefined}
+        icon={{ ios: 'terminal', android: 'terminal', web: 'terminal' }}
+        expanded={open}
         accessibilityLabel={commandHistoryToggleLabel(open, commandTranscripts.length)}
         accessibilityHint="Slash commands run in this chat, newest first."
-        accessibilityState={{ expanded: open }}
-        style={styles.disclosure}>
-        <View style={[styles.iconTile, { backgroundColor: tokens.backgroundRaised }]}>
-          <Icon name={{ ios: 'terminal', android: 'terminal', web: 'terminal' }} size={16} color="accent" />
-        </View>
-        <View style={styles.disclosureText}>
-          <Text variant="body">Command history</Text>
-          <Text variant="caption" color="secondary" numberOfLines={1}>
-            Slash commands run in this chat, newest first.
-          </Text>
-        </View>
-        {commandTranscripts.length > 0 ? (
-          <Text variant="caption" color="tertiary">
-            {String(commandTranscripts.length)}
-          </Text>
-        ) : null}
-        <Icon
-          name={
-            open
-              ? { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }
-              : { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }
-          }
-          size={14}
-          color="textTertiary"
-        />
-      </PressableScale>
+        onPress={() => setOpen(!open)}
+      />
       {open ? (
         rows.length === 0 ? (
           <Text variant="caption" color="secondary" style={styles.empty}>
@@ -210,20 +184,6 @@ export function CommandHistorySection() {
 const styles = StyleSheet.create({
   block: {
     gap: Spacing.two,
-  },
-  disclosure: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three - 4,
-    minHeight: 56,
-  },
-  disclosureText: { flex: 1, minWidth: 0 },
-  iconTile: {
-    width: 32,
-    height: 32,
-    borderRadius: Radius.sm + 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   empty: { paddingBottom: Spacing.two },
   rawToggle: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },

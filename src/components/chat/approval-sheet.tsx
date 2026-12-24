@@ -15,6 +15,8 @@ export function ApprovalSheet({
   runId,
   prompt,
   command,
+  summary,
+  file,
   bot,
   gatewayName,
   onApprove,
@@ -25,6 +27,10 @@ export function ApprovalSheet({
   prompt?: string;
   /** The command to be run, when the request carries one. */
   command?: string;
+  /** The gateway's one line on what the request does. */
+  summary?: string;
+  /** The file it touches, when the request names one. */
+  file?: string;
   /** The Bot that asks. */
   bot?: { id: string; name: string };
   gatewayName?: string;
@@ -37,13 +43,20 @@ export function ApprovalSheet({
   const [feedback, setFeedback] = useState('');
   const [noting, setNoting] = useState(false);
   // What was asked is kept through the exit, when the request is already gone.
-  const [held, setHeld] = useState({ runId, prompt, command });
-  if (runId && (runId !== held.runId || prompt !== held.prompt || command !== held.command)) {
+  const [held, setHeld] = useState({ runId, prompt, command, summary, file });
+  if (
+    runId &&
+    (runId !== held.runId ||
+      prompt !== held.prompt ||
+      command !== held.command ||
+      summary !== held.summary ||
+      file !== held.file)
+  ) {
     if (runId !== held.runId) {
       setFeedback('');
       setNoting(false);
     }
-    setHeld({ runId, prompt, command });
+    setHeld({ runId, prompt, command, summary, file });
   }
 
   const open = visible && !!runId;
@@ -53,10 +66,9 @@ export function ApprovalSheet({
     if (open) decided.current = false;
   }, [open, runId]);
 
-  const shownRunId = runId ?? held.runId;
-  if (!shownRunId) return null;
-  const shownCommand = runId ? command : held.command;
-  const request = shownCommand || (runId ? prompt : held.prompt) || 'The agent is requesting permission to proceed.';
+  const shown = runId ? { runId, prompt, command, summary, file } : held;
+  if (!shown.runId) return null;
+  const shownCommand = shown.command;
 
   const decide = async (act: (note?: string) => void, haptic?: () => Promise<unknown>) => {
     if (decided.current) return;
@@ -98,13 +110,31 @@ export function ApprovalSheet({
         contentContainerStyle={styles.scroll}>
         <View style={[styles.request, { backgroundColor: hexAlpha(tokens.background, 0.45) }]}>
           <ScrollView style={styles.requestScroll} nestedScrollEnabled>
-            <Text variant="mono" selectable>
-              {request}
-            </Text>
+            {shownCommand ? (
+              <Text variant="mono" selectable>
+                {shownCommand}
+              </Text>
+            ) : (
+              <>
+                <Text variant="body" selectable>
+                  {shown.summary ?? 'The agent is requesting permission to proceed.'}
+                </Text>
+                {shown.file ? (
+                  <Text variant="callout" color="secondary" selectable>
+                    {shown.file}
+                  </Text>
+                ) : null}
+              </>
+            )}
           </ScrollView>
+          {!shownCommand && shown.prompt ? (
+            <Text variant="callout" color="secondary" numberOfLines={2}>
+              {`You asked: ${shown.prompt}`}
+            </Text>
+          ) : null}
           {gatewayName ? (
             <Text variant="caption" color="tertiary">
-              On {gatewayName} · run {shownRunId.slice(0, 12)}…
+              On {gatewayName}
             </Text>
           ) : null}
         </View>

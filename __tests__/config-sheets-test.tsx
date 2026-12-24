@@ -204,3 +204,16 @@ test('picking the current backend only closes; two taps on another switch once',
   expect(onSelectBackend).toHaveBeenCalledTimes(1);
   expect(onSelectBackend).toHaveBeenCalledWith('cc');
 });
+
+test('Model asks for new models in plain words, lit by the sheet, not a house button', async () => {
+  const onRefresh = jest.fn();
+  for (const over of [{}, { models: [] }]) {
+    await mount({ mode: 'models', onRefreshModels: onRefresh, ...over });
+    expect(text()).toContain('Look for new models');
+    expect(text()).not.toContain('Refresh catalog');
+    await act(async () => byLabel('Look for new models').props.onPress());
+    act(() => view.unmount());
+  }
+  expect(onRefresh).toHaveBeenCalledTimes(2);
+  await mount({ mode: 'models' });
+});

@@ -112,6 +112,38 @@ test('the Bot that asks leads it, and only a command is called one', async () =>
   expect(sheet().title).toBe('Forge wants to run this on your PC');
 });
 
+const said = () =>
+  view.root
+    .findAll((n) => typeof n.type === 'string')
+    .flatMap((n) => n.children.filter((c): c is string => typeof c === 'string'))
+    .join('');
+const textNode = (words: string) =>
+  view.root.findAll((n) => typeof n.type === 'string' && n.children.join('') === words)[0];
+
+test('a command is shown in mono, and nothing is said to have been asked', async () => {
+  await mount({ bot: forge, command: 'git push', summary: 'Push the branch', gatewayName: 'EthansPC' });
+  expect(said()).toContain('git push');
+  expect(said()).not.toContain('You asked');
+  expect(said()).not.toContain('fix the build');
+  expect(said()).toContain('On EthansPC');
+  expect(said()).not.toContain('run-a');
+});
+
+test('without a command the summary is plain, and the request is under it in two lines', async () => {
+  await mount({ bot: forge, summary: 'This task can modify files.', file: 'src/a.ts' });
+  expect(sheet().title).toBe('Forge needs your OK');
+  expect(textNode('This task can modify files.')).toBeDefined();
+  expect(JSON.stringify(textNode('This task can modify files.').props.style)).not.toMatch(/Mono/i);
+  expect(textNode('src/a.ts')).toBeDefined();
+  expect(textNode('You asked: fix the build').props.numberOfLines).toBe(2);
+});
+
+test('with no detail at all it says so and still shows what was asked', async () => {
+  await mount();
+  expect(textNode('The agent is requesting permission to proceed.')).toBeDefined();
+  expect(textNode('You asked: fix the build')).toBeDefined();
+});
+
 test('with no Bot it is your agent, under the Versutus mark', async () => {
   await mount();
   expect(sheet().title).toBe('Your agent needs your OK');

@@ -3384,6 +3384,9 @@ export function ChatScreen() {
         visible={!!pendingRunApproval}
         runId={pendingRunApproval?.runId}
         prompt={pendingRunApproval?.prompt}
+        command={pendingRunApproval?.detail?.command}
+        summary={pendingRunApproval?.detail?.summary}
+        file={pendingRunApproval?.detail?.file}
         bot={askingBotId ? { id: askingBotId, name: askingBotRow?.bot.displayName ?? askingBotId } : undefined}
         gatewayName={gatewayLabel}
         onApprove={(feedback) => resolveRunApproval(true, feedback)}

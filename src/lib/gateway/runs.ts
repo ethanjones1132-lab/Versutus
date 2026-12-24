@@ -6,6 +6,7 @@
 // string matching across run statuses and event types.
 
 import { GatewayHttpError, isConnectionError } from '@/lib/gateway/errors';
+import { approvalDetail, type ApprovalDetail } from '@/lib/gateway/approval-detail';
 import type { RunEvent, RunResponse, RunStatus } from '@/lib/gateway/types';
 
 export type RunCapableClient = {
@@ -49,6 +50,8 @@ export type RunTaskOptions = {
     runId: string,
     prompt: string,
     commandClass?: string,
+    /** What the gateway says is being approved, when it says. Display only. */
+    detail?: ApprovalDetail,
   ) => Promise<{ approved: boolean; feedback?: string }>;
   /** Delay between status polls after a stream closes without progress. */
   pollDelayMs?: number;
@@ -448,13 +451,22 @@ export async function executeRun(
   // status string alone names no class, so it stays undefined until an event
   // carries a `risk`/`action`/`class`, and the policy fails closed on it.
   let commandClass: string | undefined;
+  // What is being approved, from the event and from the last status read. The
+  // status wins: it is the gateway's answer for right now.
+  let eventDetail: ApprovalDetail | undefined;
+  let statusDetail: ApprovalDetail | undefined;
+  const readStatus = async (): Promise<string> => {
+    const read = await readStatusWithRetry(client, runId, sleep);
+    statusDetail = approvalDetail(read?.approval);
+    return safeStatus(read);
+  };
 
   // Initial status read after startRun — a failure here means we have an
   // accepted runId but cannot learn its state. Return unresolved so the
   // reconnect settle path can re-read it.
   let status: string;
   try {
-    status = safeStatus(await readStatusWithRetry(client, runId, sleep));
+    status = await readStatus();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {
@@ -474,7 +486,11 @@ export async function executeRun(
     }
 
     if (runNeedsApproval(status)) {
-      const decision = await options.onApprovalRequired(runId, prompt, commandClass);
+      const detail = statusDetail ?? eventDetail;
+      const decision = await (detail
+        ? options.onApprovalRequired(runId, prompt, commandClass, detail)
+        : options.onApprovalRequired(runId, prompt, commandClass));
+      eventDetail = undefined;
       approved = decision.approved;
       // The decision is posted even when it arrived as an abort: the provider's
       // abort listener resolves a parked approval as `approved: false`, and the
@@ -490,7 +506,7 @@ export async function executeRun(
         return { runId, status: 'cancelled', cancelled: true, approved, ...stop };
       }
       try {
-        status = safeStatus(await readStatusWithRetry(client, runId, sleep));
+        status = await readStatus();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return {
@@ -538,6 +554,7 @@ export async function executeRun(
               if (runNeedsApproval(event.type) || (eventStatus && runNeedsApproval(eventStatus))) {
                 const klass = data?.risk ?? data?.action ?? data?.class;
                 if (typeof klass === 'string' && klass) commandClass = klass;
+                eventDetail = approvalDetail(event) ?? eventDetail;
                 return;
               }
               options.onEvent?.(event);
@@ -573,7 +590,7 @@ export async function executeRun(
 
     const previousStatus = status;
     try {
-      status = safeStatus(await readStatusWithRetry(client, runId, sleep));
+      status = await readStatus();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return {

@@ -435,6 +435,10 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   'meta-llama': 'Meta',
   moonshotai: 'Moonshot',
   huggingface: 'Hugging Face',
+  opencode: 'OpenCode',
+  'opencode-go': 'OpenCode Go',
+  'opencode-zen': 'OpenCode Zen',
+  'openai-codex': 'OpenAI Codex',
 };
 
 /**
@@ -449,7 +453,7 @@ export function providerDisplayName(provider: string): string {
   // inherited Object.prototype members ("constructor", "toString",
   // "__proto__") as if they were known spellings. Only the table's own keys
   // may match; anything else falls through to the ordinary unknown-id path.
-  const key = trimmed.toLowerCase();
+  const key = trimmed.toLowerCase().replaceAll('_', '-');
   const known = Object.hasOwn(PROVIDER_NAMES, key) ? PROVIDER_NAMES[key] : undefined;
   if (known) return known;
   if (trimmed !== trimmed.toLowerCase()) return trimmed;

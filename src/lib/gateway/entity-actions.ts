@@ -31,12 +31,16 @@ const STATE_WORDS: Record<string, string> = {
   incompatible: 'This version isn’t supported',
   degraded: 'Not working properly',
   unavailable: 'Not available right now',
+  starting: 'Starting',
+  needs_auth: 'Sign in on your PC',
 };
 
 /** What to say about an agent's state; no state is not "ready". */
 export function environmentStateWord(state?: string): string {
   if (!state) return 'Not checked yet';
-  return STATE_WORDS[state] ?? state.replaceAll('_', ' ');
+  // `needs-auth` and `needs_auth` are one state.
+  const key = state.replaceAll('-', '_');
+  return STATE_WORDS[key] ?? key.replaceAll('_', ' ');
 }
 
 /**

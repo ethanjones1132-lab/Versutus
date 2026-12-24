@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { VersutusMark } from '@/components/brand/versutus-mark';
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { CommandHistorySection } from '@/components/chat/command-history-section';
+import { SheetLine } from '@/components/chat/sheet-line';
 import { SessionAnalytics } from '@/components/chat/session-analytics';
 import { statusColor, statusLabel } from '@/components/connection-badge';
 import { BaseSheet, ConfirmSheet, Icon, PressableScale, SheetKey, Text, type IconName } from '@/components/ui';
@@ -11,6 +12,7 @@ import { Spacing } from '@/constants/tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
 import { formatRelativeTime } from '@/lib/format';
+import { BOT_CHAT_TITLE } from '@/lib/gateway/bots';
 import type { ConnectionStatus } from '@/lib/gateway/types';
 import type { SessionUsageInput } from '@/lib/gateway/session-analytics';
 import { haptics } from '@/lib/haptics';
@@ -122,9 +124,12 @@ export function ChatOverflowSheet({
   const lastActive = session?.lastActive ?? spendSession?.last_active;
   const count = session?.messageCount;
   const withName = bot?.name ?? backendLabel;
+  // A Bot's own chat is stored under a fixed title; say whose it is instead.
+  const defaultNamed = !!bot && sessionLabel === BOT_CHAT_TITLE;
+  const title = defaultNamed ? `Chat with ${bot.name}` : (sessionLabel ?? 'This chat');
   const note = [
-    withName ? `With ${withName}` : undefined,
-    typeof count === 'number' ? `${count} ${count === 1 ? 'message' : 'messages'}` : undefined,
+    withName && !defaultNamed ? `With ${withName}` : undefined,
+    count ? `${count} ${count === 1 ? 'message' : 'messages'}` : undefined,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -146,7 +151,7 @@ export function ChatOverflowSheet({
     <>
       <BaseSheet
         visible={visible}
-        title={sessionLabel ?? 'This chat'}
+        title={title}
         note={note || undefined}
         tone={tone}
         hero={
@@ -221,7 +226,7 @@ export function ChatOverflowSheet({
           </View>
 
           {onModelPress ? (
-            <Line
+            <SheetLine
               first
               label="Model"
               value={modelLabel}
@@ -230,7 +235,7 @@ export function ChatOverflowSheet({
             />
           ) : null}
           {onRunsOnPress ? (
-            <Line
+            <SheetLine
               label="Runs on"
               value={backendLabel}
               icon={{ ios: 'terminal', android: 'terminal', web: 'terminal' }}
@@ -238,31 +243,31 @@ export function ChatOverflowSheet({
             />
           ) : null}
           {used !== undefined ? (
-            <Line
+            <SheetLine
               label="Memory used"
               value={`${Math.round(used * 100)}%`}
               icon={{ ios: 'clock', android: 'schedule', web: 'schedule' }}>
               <View style={[styles.bar, { backgroundColor: tokens.backgroundRaised }]}>
                 <View style={[styles.barFill, { width: `${Math.round(used * 100)}%`, backgroundColor: tone?.from ?? tokens.accent }]} />
               </View>
-            </Line>
+            </SheetLine>
           ) : null}
           {onEditAgent ? (
-            <Line
+            <SheetLine
               label={`Edit ${bot?.name ?? 'Bot'}`}
               icon={{ ios: 'pencil', android: 'edit', web: 'edit' }}
               onPress={leave(onEditAgent)}
             />
           ) : null}
           {pcName ? (
-            <Line
+            <SheetLine
               label="PC"
               value={pcValue}
               icon={{ ios: 'desktopcomputer', android: 'monitor', web: 'monitor' }}
               onPress={onSettingsPress ? leave(onSettingsPress) : undefined}
             />
           ) : null}
-          <Line
+          <SheetLine
             label="More"
             icon={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }}
             expanded={more}
@@ -290,7 +295,7 @@ export function ChatOverflowSheet({
                 </Text>
               ) : null}
               {runsSupported && onStartRun ? (
-                <Line
+                <SheetLine
                   label="Run a task"
                   icon={{ ios: 'bolt.fill', android: 'bolt', web: 'bolt' }}
                   onPress={leave(onStartRun)}
@@ -298,7 +303,7 @@ export function ChatOverflowSheet({
               ) : null}
               <CommandHistorySection />
               {onSettingsPress ? (
-                <Line
+                <SheetLine
                   label="Settings"
                   icon={{ ios: 'gearshape', android: 'settings', web: 'settings' }}
                   onPress={leave(onSettingsPress)}
@@ -322,66 +327,6 @@ export function ChatOverflowSheet({
         }}
       />
     </>
-  );
-}
-
-/** One row: glyph, name, what it holds, and a chevron when it opens something. */
-function Line({
-  label,
-  value,
-  icon,
-  first,
-  expanded,
-  onPress,
-  children,
-}: {
-  label: string;
-  value?: string;
-  icon: IconName;
-  first?: boolean;
-  /** Present on a row that opens in place. */
-  expanded?: boolean;
-  onPress?: () => void;
-  children?: React.ReactNode;
-}) {
-  const tokens = useTokens();
-  return (
-    <PressableScale
-      disabled={!onPress}
-      accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityLabel={value ? `${label}, ${value}` : label}
-      accessibilityState={expanded === undefined ? undefined : { expanded }}
-      onPress={
-        onPress
-          ? async () => {
-              await haptics.selection();
-              onPress();
-            }
-          : undefined
-      }
-      style={[styles.line, first ? null : [styles.ruled, { borderTopColor: tokens.border }]]}>
-      <Icon name={icon} size={20} color="textSecondary" />
-      <Text variant="body" color="secondary" style={styles.lineName}>
-        {label}
-      </Text>
-      {children}
-      {value ? (
-        <Text variant="callout" numberOfLines={2} style={styles.lineValue}>
-          {value}
-        </Text>
-      ) : null}
-      {onPress ? (
-        <Icon
-          name={
-            expanded
-              ? { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }
-              : { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }
-          }
-          size={16}
-          color="textTertiary"
-        />
-      ) : null}
-    </PressableScale>
   );
 }
 
@@ -432,10 +377,6 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 14,
   },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 58, paddingVertical: 8 },
-  ruled: { borderTopWidth: StyleSheet.hairlineWidth },
-  lineName: { flexGrow: 1, flexShrink: 1 },
-  lineValue: { flexShrink: 1, textAlign: 'right', fontWeight: '500' },
   bar: { width: 92, height: 5, borderRadius: 3, overflow: 'hidden' },
   barFill: { height: 5 },
   aside: { paddingBottom: Spacing.two },

@@ -919,8 +919,6 @@ function ModelsSection({
               ? undefined
               : 'The gateway has not reported a model catalog yet. Refresh to ask again.'
           }
-          actionLabel={onRefresh ? 'Refresh catalog' : undefined}
-          onAction={onRefresh}
         />
       ) : visibleModels.length === 0 ? (
         <EmptyState
@@ -949,17 +947,19 @@ function ModelsSection({
         />
       )}
 
-      {onRefresh && models.length > 0 ? (
-        <Button
-          label="Refresh catalog"
-          variant="ghost"
-          size="sm"
+      {onRefresh && (models.length > 0 || modelsLoaded || modelsError) ? (
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="Look for new models"
           onPress={async () => {
             await haptics.light();
             onRefresh();
           }}
-          style={styles.refresh}
-        />
+          style={styles.refresh}>
+          <Text variant="callout" style={{ color: tone }}>
+            Look for new models
+          </Text>
+        </PressableScale>
       ) : null}
     </>
   );
@@ -1266,6 +1266,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   refresh: {
+    minHeight: 44,
+    justifyContent: 'center',
     alignSelf: 'flex-end',
     marginTop: Spacing.one,
   },
