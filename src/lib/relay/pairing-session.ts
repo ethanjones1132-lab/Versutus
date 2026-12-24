@@ -130,6 +130,8 @@ function start(link: RelayLink, drop: () => void): PairingSession {
   let unsubscribe: (() => void) | null = null;
   let over = false;
   let finishing = false;
+  /** The write of the PC, once it has started. */
+  let written: Promise<unknown> | null = null;
   /** The PC has been in the room. */
   let met = false;
   let held: RelaySnapshot | null = null;
@@ -161,7 +163,20 @@ function start(link: RelayLink, drop: () => void): PairingSession {
     stopWatching();
     drop();
     client?.close();
-    if (baseUrl) void forgetRelayGate(baseUrl).catch(() => undefined);
+    const url = baseUrl;
+    if (!url) return;
+    const forget = () => forgetRelayGate(url).catch(() => undefined);
+    if (!written) {
+      void forget();
+      return;
+    }
+    // The PC is being saved: once it is, the saved entry needs this key.
+    void written
+      .catch(() => undefined)
+      .then(async () => {
+        if (!(await loadGateways()).some((item) => item.url === url)) await forget();
+      })
+      .catch(() => undefined);
   };
   const fail = (error: string) => {
     if (over) return;
@@ -246,13 +261,15 @@ function start(link: RelayLink, drop: () => void): PairingSession {
       };
       const route = { url, kind: identity.kind, token: connectToken(result.token, ''), ...who };
       const same = await savedForKey(link.gatePublicKey);
-      const gateway = same
-        ? await api().replaceGatewayRoute(same.id, route)
-        : await api().addGateway({
+      const write = same
+        ? api().replaceGatewayRoute(same.id, route)
+        : api().addGateway({
             ...route,
             name: told.host ? told.host.charAt(0).toUpperCase() + told.host.slice(1) : 'Home PC',
             discoverySource: 'relay',
           });
+      written = write;
+      const gateway = await write;
       over = true;
       stopWatching();
       drop();

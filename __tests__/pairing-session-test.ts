@@ -293,3 +293,39 @@ test('a refusal from the access request is told and the key forgotten', async ()
   expect(session.getState().error).toBe('Not this time.');
   expect(mockForget).toHaveBeenCalledTimes(1);
 });
+
+test.each(['while the save is still running', 'once the save is done'])(
+  'a refusal %s keeps the key of the PC just saved',
+  async (when) => {
+    let finishSave = () => {};
+    api.addGateway.mockImplementationOnce(
+      (input) =>
+        new Promise((resolve) => {
+          finishSave = () => {
+            const gateway = { ...input, id: 'added', createdAt: 0 } as GatewayProfile;
+            mockSaved = [gateway];
+            resolve(gateway);
+          };
+        }),
+    );
+    open();
+    await tick();
+    client().emit('ready');
+    await tick();
+    if (when === 'once the save is done') mockSaved = [saved({ id: 'added', url: 'https://new.relay' })];
+    client().emit('refused');
+    await tick();
+    finishSave();
+    await tick();
+    expect(mockForget).not.toHaveBeenCalled();
+  },
+);
+
+test('a save that fails still forgets the key', async () => {
+  api.addGateway.mockRejectedValueOnce(new Error('disk full'));
+  open();
+  await tick();
+  client().emit('ready');
+  await tick();
+  expect(mockForget).toHaveBeenCalledWith('https://new.relay');
+});
