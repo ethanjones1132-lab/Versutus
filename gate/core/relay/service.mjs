@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { writeFileAtomic } from '../atomic-file.mjs';
+import { loadGateIdentity } from '../gate-identity.mjs';
 import { createResponderChannel } from './channel.mjs';
 import { generateKeyPair, keyPairFromSecret, roomIdFor, shortAuthenticationCode } from './noise.mjs';
 import { createTunnel } from './tunnel.mjs';
@@ -18,11 +19,15 @@ import { createTunnel } from './tunnel.mjs';
  * its five-minute pairing window answers a new phone only after the operator
  * confirms, on the PC, that both screens show the same six-digit code.
  *
+ * A phone is told how that ended: paired, ended (wrong codes, cancelled,
+ * expired) or, for 30 days after it was removed, revoked.
+ *
  * Tailscale and same-Wi-Fi access are untouched: this is one more way in,
  * off unless VERSUTUS_RELAY_URL names a relay.
  */
 
 export const PAIRING_WINDOW_MS = 5 * 60 * 1000;
+const REVOKED_MEMORY_MS = 30 * 24 * 60 * 60 * 1000;
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 60_000;
 
@@ -99,6 +104,10 @@ export function createRelayService({
 
   let identity = null;
   let pairings = [];
+  /** Removed phones, kept a while so each can be told: { roomId, phoneKey, revokedAt } */
+  let revoked = [];
+  /** { host, gateId }, told to a phone this Gate accepts. */
+  let gate = null;
   /** { pairingId, roomId, expiresAt, link, phone: { remoteStatic, code, name } | null } */
   let pending = null;
   const rooms = new Map();
@@ -119,14 +128,60 @@ export function createRelayService({
     }, null, 2), { encoding: 'utf8', mode: 0o600 });
   }
 
-  async function savePairings() {
-    await writeFileAtomic(pairingsPath, JSON.stringify({ pairings }, null, 2), { encoding: 'utf8', mode: 0o600 });
+  // One write at a time, each of the lists as they are when it starts: an older
+  // save landing last would bring a removed phone back.
+  let saving = Promise.resolve();
+  function savePairings() {
+    const write = () => writeFileAtomic(pairingsPath, JSON.stringify({ pairings, revoked }, null, 2), { encoding: 'utf8', mode: 0o600 });
+    const run = saving.then(write, write);
+    saving = run.catch(() => undefined);
+    return run;
   }
 
   function sameKey(left, right) {
     const a = Buffer.from(left);
     const b = Buffer.from(right);
     return a.length === b.length && timingSafeEqual(a, b);
+  }
+
+  const remembered = (entry) => now() - Date.parse(entry.revokedAt) < REVOKED_MEMORY_MS;
+
+  /** Say one last thing to the phone in this room, then drop it. */
+  function dismiss(room, message) {
+    room.tunnel?.closeAll();
+    room.tunnel = null;
+    if (!room.channel?.established) return;
+    try { room.channel.sendMessage(message); } catch { /* the phone left */ }
+    room.channel.reset();
+  }
+
+  /**
+   * A removed phone proved its key again: accept the handshake only to say it
+   * was removed. Any other key hears nothing, as in a room that never paired.
+   */
+  function answerRevoked(room, entry, remoteStatic) {
+    if (!remembered(entry) || !sameKey(fromB64u(entry.phoneKey), remoteStatic)) return false;
+    // After this returns the channel switches to transport.
+    setImmediate(() => dismiss(room, { t: 'pair', state: 'revoked' }));
+    return true;
+  }
+
+  /** Close the pairing window, telling a joined phone why. */
+  async function endPairing(reason) {
+    if (!pending) return;
+    const { roomId, pairingCode, timer } = pending;
+    pending = null;
+    clearTimer(timer);
+    const room = rooms.get(roomId);
+    if (room) {
+      dismiss(room, { t: 'pair', state: 'ended', reason });
+      room.close();
+    }
+    try {
+      await pairing?.closeWindow?.(pairingCode);
+    } catch (error) {
+      log(`relay: could not close the pairing window: ${error?.message ?? error}`);
+    }
   }
 
   /** Keep one outbound socket open to a room, reconnecting with backoff. */
@@ -166,7 +221,12 @@ export function createRelayService({
           // The relay's own word on whether the phone is there.
           let control;
           try { control = JSON.parse(event.data); } catch { return; }
-          if (control?.t === 'peer' && control.present === false) resetChannel();
+          if (control?.t === 'peer' && control.present === false) {
+            resetChannel();
+            // A phone that left before it was confirmed gives up the window:
+            // the same link takes the next one, with the wrong codes still counted.
+            if (pending?.roomId === room.roomId) pending.phone = null;
+          }
           return;
         }
         void room.channel.receive(Buffer.from(event.data));
@@ -199,6 +259,8 @@ export function createRelayService({
 
   /** A phone finished the handshake. Decide whether this room may talk to it. */
   async function established(room, { remoteStatic, handshakeHash, hello }) {
+    const gone = revoked.find((entry) => entry.roomId === room.roomId);
+    if (gone) return answerRevoked(room, gone, remoteStatic);
     const paired = pairings.find((entry) => entry.roomId === room.roomId);
     if (paired) {
       if (!sameKey(fromB64u(paired.phoneKey), remoteStatic)) {
@@ -207,11 +269,18 @@ export function createRelayService({
       }
       paired.lastSeenAt = new Date(now()).toISOString();
       await savePairings().catch(() => undefined);
+      // Removed while that was being written.
+      const removed = revoked.find((entry) => entry.roomId === room.roomId);
+      if (removed) return answerRevoked(room, removed, remoteStatic);
       room.tunnel = createTunnel({ port: getPort(), send: (message) => room.channel.sendMessage(message) });
       // Tell the phone it may send: without this it cannot tell a Gate that
       // accepted it from one that silently dropped an unknown key.
       setImmediate(() => {
-        try { room.channel?.sendMessage({ t: 'ready' }); } catch { /* the phone left */ }
+        if (!pairings.includes(paired)) {
+          dismiss(room, { t: 'pair', state: 'revoked' });
+          return;
+        }
+        try { room.channel?.sendMessage({ t: 'ready', ...gate }); } catch { /* the phone left */ }
       });
       return true;
     }
@@ -240,6 +309,7 @@ export function createRelayService({
       room.tunnel.handle(message);
       return;
     }
+    if (revoked.some((entry) => entry.roomId === room.roomId)) return;
     // Not paired yet: only the pairing conversation is allowed.
     if (message?.t === 'req') {
       try {
@@ -257,15 +327,20 @@ export function createRelayService({
       if (!stopped) return;
       stopped = false;
       await loadIdentity();
+      gate = await loadGateIdentity(home);
       const stored = await readJson(pairingsPath, { pairings: [] });
       pairings = Array.isArray(stored?.pairings) ? stored.pairings : [];
-      for (const entry of pairings) connectRoom(entry.roomId);
+      const kept = Array.isArray(stored?.revoked) ? stored.revoked : [];
+      revoked = kept.filter(remembered);
+      if (revoked.length !== kept.length) await savePairings().catch(() => undefined);
+      for (const entry of [...pairings, ...revoked]) connectRoom(entry.roomId);
       log(`relay: on, ${pairings.length} paired phone${pairings.length === 1 ? '' : 's'} via ${new URL(base).host}`);
     },
 
     async stop() {
       stopped = true;
       for (const room of [...rooms.values()]) room.close();
+      clearTimer(pending?.timer);
       pending = null;
     },
 
@@ -276,7 +351,9 @@ export function createRelayService({
       const pairingId = randomBytes(16);
       const roomId = roomIdFor(identity.publicKey, pairingId);
       const pairingCode = pairing ? await pairing.openWindow(PAIRING_WINDOW_MS) : null;
-      pending = {
+      // A second Open may have got here first; only one window can be live.
+      void endPairing('cancelled');
+      const opened = {
         pairingId: b64u(pairingId),
         roomId,
         pairingCode,
@@ -284,13 +361,16 @@ export function createRelayService({
         link: pairingLink({ relayUrl: base, gatePublicKey: identity.publicKey, pairingId, pairingCode }),
         phone: null,
       };
+      pending = opened;
+      opened.timer = setTimer(() => { if (pending === opened) void endPairing('expired'); }, PAIRING_WINDOW_MS);
+      opened.timer?.unref?.();
       connectRoom(roomId);
-      return { link: pending.link, expiresAt: pending.expiresAt };
+      return { link: opened.link, expiresAt: opened.expiresAt };
     },
 
     /** What the pairing page shows: the open window, and the code once a phone has joined. */
     pairingStatus() {
-      if (pending && now() >= pending.expiresAt && !pending.phone) service.cancelPairing();
+      if (pending && now() >= pending.expiresAt) void endPairing('expired');
       if (!pending) return null;
       return {
         link: pending.link,
@@ -307,60 +387,59 @@ export function createRelayService({
      * Three wrong codes end the pairing window.
      */
     async confirmPairing(code) {
+      if (pending && now() >= pending.expiresAt) await endPairing('expired');
       if (!pending?.phone) return false;
       const expected = Buffer.from(pending.phone.code);
       const typed = String(code ?? '').replace(/\s+/g, '');
       const supplied = Buffer.from(typed.padEnd(expected.length).slice(0, expected.length));
       if (typed.length !== expected.length || !timingSafeEqual(expected, supplied)) {
         pending.misses = (pending.misses ?? 0) + 1;
-        if (pending.misses >= 3) await service.cancelPairing();
+        if (pending.misses >= 3) await endPairing('codes');
         return false;
       }
+      // Taken before the first await, so a second Confirm, Cancel or the
+      // expiry cannot act on a window that is already decided.
+      const window = pending;
+      pending = null;
+      clearTimer(window.timer);
       const entry = {
-        roomId: pending.roomId,
-        phoneKey: b64u(pending.phone.remoteStatic),
-        name: pending.phone.name || 'Phone',
+        roomId: window.roomId,
+        phoneKey: b64u(window.phone.remoteStatic),
+        name: window.phone.name || 'Phone',
         pairedAt: new Date(now()).toISOString(),
         lastSeenAt: new Date(now()).toISOString(),
       };
       pairings = [...pairings.filter((existing) => existing.roomId !== entry.roomId), entry];
       await savePairings();
       const room = rooms.get(entry.roomId);
-      pending = null;
       if (room?.channel?.established) {
         room.tunnel = createTunnel({ port: getPort(), send: (message) => room.channel.sendMessage(message) });
-        try { room.channel.sendMessage({ t: 'pair', state: 'paired' }); } catch { /* the phone left; it pairs on reconnect */ }
+        try { room.channel.sendMessage({ t: 'pair', state: 'paired', ...gate }); } catch { /* the phone left; it pairs on reconnect */ }
       }
       return true;
     },
 
-    /**
-     * The link also carries the Gate's access code, which grants a phone on the
-     * same network without the 6-digit check, so that window ends here too.
-     */
+    /** The operator ended the window. The code in the link ends with it. */
     async cancelPairing() {
-      if (!pending) return;
-      const { roomId, pairingCode } = pending;
-      pending = null;
-      if (!pairings.some((entry) => entry.roomId === roomId)) rooms.get(roomId)?.close();
-      try {
-        await pairing?.closeWindow?.(pairingCode);
-      } catch (error) {
-        log(`relay: could not close the pairing window: ${error?.message ?? error}`);
-      }
+      await endPairing('cancelled');
     },
 
     listPairings() {
       return pairings.map(({ roomId, name, pairedAt, lastSeenAt }) => ({ roomId, name, pairedAt, lastSeenAt }));
     },
 
-    /** Forget a phone: its room closes and its key is no longer accepted anywhere. */
+    /**
+     * Forget a phone: nothing it sends passes again. The Gate stays in its room
+     * for 30 days to tell it so, now if it is connected, otherwise when it is.
+     */
     async revoke(roomId) {
-      const before = pairings.length;
-      pairings = pairings.filter((entry) => entry.roomId !== roomId);
-      if (pairings.length === before) return false;
+      const entry = pairings.find((existing) => existing.roomId === roomId);
+      if (!entry) return false;
+      pairings = pairings.filter((existing) => existing !== entry);
+      revoked = [...revoked, { roomId, phoneKey: entry.phoneKey, revokedAt: new Date(now()).toISOString() }];
+      const room = rooms.get(roomId);
+      if (room) dismiss(room, { t: 'pair', state: 'revoked' });
       await savePairings();
-      rooms.get(roomId)?.close();
       return true;
     },
   };

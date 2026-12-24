@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 
@@ -16,7 +16,7 @@ import {
 import { qrMatrix, qrSvg } from '../core/relay/qr-encode.mjs';
 import { createInitiatorChannel, createResponderChannel, FRAME_TRANSPORT } from '../core/relay/channel.mjs';
 import { createTunnel, RELAY_HOST } from '../core/relay/tunnel.mjs';
-import { createRelayService, normalizeRelayUrl, pairingLink } from '../core/relay/service.mjs';
+import { createRelayService, normalizeRelayUrl, PAIRING_WINDOW_MS, pairingLink } from '../core/relay/service.mjs';
 import { createGate } from '../core/server.mjs';
 import { PairingStore } from '../core/pairing.mjs';
 import { parseRoute, MAX_FRAME_BYTES } from '../../relay/src/rules.mjs';
@@ -457,10 +457,12 @@ function fakeRelay() {
       this.readyState = 0;
       opened.push(this);
       queueMicrotask(() => {
+        if (this.readyState === 3) return; // closed while still connecting
         const room = rooms.get(this.roomId) ?? {};
         rooms.set(this.roomId, room);
-        room[this.role]?.close(4000);
+        const replaced = room[this.role];
         room[this.role] = this;
+        replaced?.close(4000);
         this.readyState = 1;
         this.dispatchEvent(new Event('open'));
         announce(room);
@@ -478,7 +480,8 @@ function fakeRelay() {
       const room = rooms.get(this.roomId);
       if (room?.[this.role] === this) delete room[this.role];
       queueMicrotask(() => this.dispatchEvent(new Event('close')));
-      if (room) announce(room);
+      // As the worker does: a replaced socket closing tells the other side nothing.
+      if (room && !room[this.role]) announce(room);
     }
   }
   function announce(room) {
@@ -523,7 +526,7 @@ function parseLink(link) {
   return { relayUrl: url.searchParams.get('r'), gatePublicKey: k, roomId: roomIdFor(k, p), code: url.searchParams.get('c') };
 }
 
-async function serviceFixture(t, { home, pairing = { openWindow: async () => 'ABCD-2345' } } = {}) {
+async function serviceFixture(t, { home, pairing = { openWindow: async () => 'ABCD-2345' }, ...options } = {}) {
   const upstream = await upstreamServer();
   t.after(() => upstream.server.close());
   const relay = fakeRelay();
@@ -536,6 +539,7 @@ async function serviceFixture(t, { home, pairing = { openWindow: async () => 'AB
     pairing,
     WebSocketImpl: relay.RelaySocket,
     log: (line) => logs.push(line),
+    ...options,
   });
   const service = make();
   t.after(() => service.stop());
@@ -654,7 +658,8 @@ test('a paired room answers only its pinned phone, survives a restart and closes
   assert.equal(await service.revoke(target.roomId), true);
   assert.equal(await service.revoke(target.roomId), false);
   assert.deepEqual(service.listPairings(), []);
-  await until(() => !relay.rooms.get(target.roomId)?.gate, { what: 'room closed' });
+  await until(() => back.messages.some((m) => m.t === 'pair' && m.state === 'revoked'), { what: 'told at once' });
+  assert.ok(relay.rooms.get(target.roomId)?.gate, 'the Gate stays in the room to say so again');
 });
 
 test('opening a pairing needs a running relay, and cancel closes the unpaired room', async (t) => {
@@ -706,4 +711,190 @@ test('a Gate keeps its relay key in the Gate home, never in the code folder', as
   }
   assert.equal(existsSync(join(root, 'relay')), false, 'the relay wrote into the code folder');
   assert.equal(existsSync(identity), true, 'no relay identity in the Gate home');
+});
+
+// ---------------------------------------------------------------- how pairing ends, and who the PC is
+
+const said = (phone, state) => phone.messages.find((m) => m.t === 'pair' && m.state === state);
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+const wrongFor = (phone) => (shortAuthenticationCode(phone.handshakeHash) === '123456' ? '654321' : '123456');
+
+async function joined(service, relay, target, options = {}) {
+  const phone = fakePhone(relay, { ...target, ...options });
+  await until(() => said(phone, 'confirm'), { what: 'confirm prompt' });
+  return phone;
+}
+
+async function paired(fixtureResult, keyPair = generateKeyPair()) {
+  const { service, relay } = fixtureResult;
+  const target = parseLink((await service.openPairing()).link);
+  const phone = await joined(service, relay, target, { keyPair });
+  assert.equal(await service.confirmPairing(shortAuthenticationCode(phone.handshakeHash)), true);
+  await until(() => said(phone, 'paired'), { what: 'paired' });
+  return { target, phone, keyPair };
+}
+
+test('paired and ready say who the PC is', async (t) => {
+  const fx = await serviceFixture(t);
+  const { target, phone, keyPair } = await paired(fx);
+  const { gateId } = JSON.parse(await readFile(join(fx.dir, 'gate-id.json'), 'utf8'));
+  assert.match(gateId, /^[0-9a-f]{32}$/);
+  assert.deepEqual(said(phone, 'paired'), { t: 'pair', state: 'paired', host: hostname(), gateId });
+
+  phone.socket.close();
+  const back = fakePhone(fx.relay, { ...target, keyPair });
+  await until(() => back.messages.some((m) => m.t === 'ready'), { what: 'ready' });
+  assert.deepEqual(back.messages.find((m) => m.t === 'ready'), { t: 'ready', host: hostname(), gateId });
+});
+
+test('three wrong codes and Cancel each tell the phone why, then close the room', async (t) => {
+  const { service, relay } = await serviceFixture(t);
+  for (const reason of ['codes', 'cancelled']) {
+    const target = parseLink((await service.openPairing()).link);
+    const phone = await joined(service, relay, target);
+    if (reason === 'codes') {
+      for (let attempt = 0; attempt < 3; attempt += 1) await service.confirmPairing(wrongFor(phone));
+    } else await service.cancelPairing();
+    await until(() => said(phone, 'ended'), { what: reason });
+    assert.deepEqual(said(phone, 'ended'), { t: 'pair', state: 'ended', reason });
+    await until(() => !relay.rooms.get(target.roomId)?.gate, { what: 'room closed' });
+    phone.socket.close();
+  }
+});
+
+test('an expired window tells the joined phone, whether the clock or a confirm finds it', async (t) => {
+  let clock = Date.now();
+  const timers = [];
+  const fx = await serviceFixture(t, {
+    now: () => clock,
+    setTimer: (run, delay) => { const timer = setTimeout(run, delay); timers.push({ run, delay }); return timer; },
+  });
+  const { service, relay } = fx;
+
+  const byTimer = parseLink((await service.openPairing()).link);
+  const first = await joined(service, relay, byTimer);
+  timers.filter((timer) => timer.delay === PAIRING_WINDOW_MS).at(-1).run();
+  await until(() => said(first, 'ended'), { what: 'expired by timer' });
+  assert.equal(said(first, 'ended').reason, 'expired');
+  assert.equal(service.pairingStatus(), null);
+  await until(() => !relay.rooms.get(byTimer.roomId)?.gate, { what: 'room closed' });
+
+  const late = parseLink((await service.openPairing()).link);
+  const second = await joined(service, relay, late);
+  clock += PAIRING_WINDOW_MS;
+  assert.equal(await service.confirmPairing(shortAuthenticationCode(second.handshakeHash)), false);
+  await until(() => said(second, 'ended'), { what: 'expired at confirm' });
+  assert.equal(said(second, 'ended').reason, 'expired');
+  assert.deepEqual(service.listPairings(), []);
+});
+
+test('a phone that leaves unconfirmed frees the window, and the wrong codes still count', async (t) => {
+  const { service, relay } = await serviceFixture(t);
+  const target = parseLink((await service.openPairing()).link);
+  const first = await joined(service, relay, target);
+  assert.equal(await service.confirmPairing(wrongFor(first)), false);
+  assert.equal(await service.confirmPairing(wrongFor(first)), false);
+
+  first.socket.close();
+  await until(() => service.pairingStatus() && !service.pairingStatus().phone, { what: 'window freed' });
+  assert.equal(await service.confirmPairing(shortAuthenticationCode(first.handshakeHash)), false, 'nobody to confirm');
+  assert.deepEqual(service.listPairings(), []);
+
+  const second = await joined(service, relay, target, { name: 'Second' });
+  assert.deepEqual(service.pairingStatus().phone, { name: 'Second' });
+  assert.equal(await service.confirmPairing(wrongFor(second)), false);
+  assert.equal(service.pairingStatus(), null, 'the third miss of the window ends it');
+  await until(() => said(second, 'ended'), { what: 'ended' });
+});
+
+test('a paired room that is confirmed once stays with that phone', async (t) => {
+  const { service, relay } = await serviceFixture(t);
+  const target = parseLink((await service.openPairing()).link);
+  const phone = await joined(service, relay, target);
+  const code = shortAuthenticationCode(phone.handshakeHash);
+  // Confirm tapped twice, and Cancel landing while the first is still saving.
+  const results = await Promise.all([service.confirmPairing(code), service.confirmPairing(code), service.cancelPairing()]);
+  assert.deepEqual(results.slice(0, 2), [true, false]);
+  await until(() => said(phone, 'paired'), { what: 'paired' });
+  await settle();
+  assert.equal(phone.messages.filter((m) => m.state === 'paired').length, 1);
+  assert.equal(said(phone, 'ended'), undefined);
+});
+
+test('two Open taps leave one pairing room', async (t) => {
+  const { service, relay } = await serviceFixture(t);
+  const [one, two] = await Promise.all([service.openPairing(), service.openPairing()]);
+  await settle();
+  const live = [one, two].map((opened) => parseLink(opened.link).roomId).filter((roomId) => relay.rooms.get(roomId)?.gate);
+  assert.deepEqual(live, [parseLink(service.pairingStatus().link).roomId]);
+});
+
+test('a removed phone is told so, and only it, and nothing it sends passes', async (t) => {
+  const fx = await serviceFixture(t);
+  const { service, relay, upstream, dir } = fx;
+  const { target, phone, keyPair } = await paired(fx);
+  assert.equal(await service.revoke(target.roomId), true);
+  await until(() => said(phone, 'revoked'), { what: 'revoked while connected' });
+  assert.deepEqual(said(phone, 'revoked'), { t: 'pair', state: 'revoked' });
+  const before = upstream.seen.length;
+  phone.request('after', '/v1/status');
+  await settle();
+  phone.socket.close();
+
+  const stranger = fakePhone(relay, target);
+  await settle();
+  assert.deepEqual(stranger.messages, [], 'a key that was never paired learns nothing');
+  stranger.socket.close();
+
+  await service.stop();
+  const restarted = fx.make();
+  t.after(() => restarted.stop());
+  await restarted.start();
+  assert.deepEqual(restarted.listPairings(), []);
+  await until(() => relay.rooms.get(target.roomId)?.gate, { what: 'gate back in the removed room' });
+  const back = fakePhone(relay, { ...target, keyPair });
+  await until(() => said(back, 'revoked'), { what: 'revoked on reconnect' });
+  back.request('again', '/v1/status');
+  await settle();
+  assert.deepEqual(back.messages.map((m) => m.state ?? m.t), ['revoked']);
+  assert.equal(upstream.seen.length, before, 'nothing reached the Gate');
+
+  const saved = JSON.parse(await readFile(join(dir, 'relay', 'pairings.json'), 'utf8'));
+  assert.deepEqual(Object.keys(saved.revoked[0]).sort(), ['phoneKey', 'revokedAt', 'roomId']);
+});
+
+test('a phone removed while it is still connecting never gets through', async (t) => {
+  const fx = await serviceFixture(t);
+  const { service, relay, upstream } = fx;
+  const { target, phone, keyPair } = await paired(fx);
+  phone.socket.close();
+  await settle();
+
+  const back = fakePhone(relay, { ...target, keyPair });
+  // Remove lands in the same turn as the phone's last handshake frame.
+  await until(() => back.handshakeHash, { what: 'handshake' });
+  await service.revoke(target.roomId);
+  await settle();
+  back.request('raced', '/v1/status');
+  await settle();
+  assert.equal(upstream.seen.length, 0);
+  assert.equal(back.messages.some((m) => m.id === 'raced'), false);
+});
+
+test('a removal is forgotten after 30 days', async (t) => {
+  let clock = Date.now();
+  const fx = await serviceFixture(t, { now: () => clock });
+  const { target } = await paired(fx);
+  await fx.service.revoke(target.roomId);
+  await fx.service.stop();
+
+  clock += 30 * 24 * 60 * 60 * 1000 + 1;
+  fx.relay.rooms.delete(target.roomId);
+  const restarted = fx.make();
+  t.after(() => restarted.stop());
+  await restarted.start();
+  await settle();
+  assert.equal(fx.relay.rooms.get(target.roomId)?.gate, undefined);
+  const saved = JSON.parse(await readFile(join(fx.dir, 'relay', 'pairings.json'), 'utf8'));
+  assert.deepEqual(saved.revoked, []);
 });

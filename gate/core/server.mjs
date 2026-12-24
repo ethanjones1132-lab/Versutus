@@ -73,6 +73,7 @@ import { verifySignedAccessRequest, ReplayCache } from './signature.mjs';
 import { handlePublicRoute } from './routes/public.mjs';
 import { handlePairingPage } from './routes/pairing-page.mjs';
 import { createRelayService } from './relay/service.mjs';
+import { loadGateIdentity } from './gate-identity.mjs';
 import { handleProviderRoute } from './routes/providers.mjs';
 import { describeAuthFailure } from './auth-failure.mjs';
 import { selectDefaultBackend, unresolvedBackendResponse } from './backend-resolution.mjs';
@@ -3150,6 +3151,7 @@ export async function createGate(config = {}) {
       const isKnownAuthenticatedRoute =
         !!commandRoute ||
         (pathname === '/v1/models' && method === 'GET') ||
+        (pathname === '/v1/gate' && method === 'GET') ||
         (pathname === '/v1/activity' && method === 'GET') ||
         (pathname === '/v1/routines' && method === 'GET') ||
         (pathname === '/v1/providers' && method === 'GET') ||
@@ -3256,6 +3258,12 @@ export async function createGate(config = {}) {
       }
 
       // Authenticated endpoints
+
+      if (pathname === '/v1/gate' && method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(await loadGateIdentity(gateHome)));
+        return;
+      }
 
       if (pathname === '/v1/activity' && method === 'GET') {
         const parsedSince = parseActivitySince(url.searchParams.get('since'));
@@ -5876,6 +5884,7 @@ export async function createGate(config = {}) {
   const closeVoiceHandoff = voiceHandoff.start();
 
   // Start listening immediately
+  let relayStarting = null;
   const gateObj = {
     token,
     get providers() {
@@ -5902,7 +5911,7 @@ export async function createGate(config = {}) {
           // The relay needs the port it replays requests into, so it starts
           // only now. A relay that cannot start is logged, never fatal: the
           // Gate still serves Tailscale and the local network.
-          relay?.start().catch((error) => console.error(`[gate] relay did not start: ${error.message}`));
+          relayStarting = relay?.start().catch((error) => console.error(`[gate] relay did not start: ${error.message}`));
           resolve(actualPort);
         });
         // The listener outlives the promise it was made for. Once the Gate is
@@ -5923,6 +5932,8 @@ export async function createGate(config = {}) {
       });
     },
     async close() {
+      // It writes its files as it starts: let it finish before letting go of the home.
+      await relayStarting;
       await relay?.stop().catch(() => undefined);
       environmentService.approvals.close();
       questions.close();
