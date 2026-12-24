@@ -36,14 +36,10 @@ const RESIDUALS = [
     keep: ['constellationSummaryCopy', 'onPressApproval', 'relativeLastSeenCopy'],
   },
   {
-    label: 'gateway capability pill',
+    // The pills are rows now: no border of their own.
+    label: 'gateway capability rows',
     parts: ['src', 'components', 'gateway', 'gateway-capabilities.tsx'],
-    borders: [
-      {
-        needle: 'borderColor: tokens.border, backgroundColor: tokens.backgroundInset',
-        count: 1,
-      },
-    ],
+    borders: [],
     keep: ['status === \'ready\'', 'accessibilityState={{ expanded: showAll }}', 'setShowAll'],
   },
   {
