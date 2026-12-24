@@ -139,7 +139,7 @@ function Panel({ scope, onClose, framed }: Props & { scope?: string }) {
     : !unchanged ? <BigButton label={`Ask ${picks.length} ${picks.length === 1 ? 'Bot' : 'Bots'}`} tone={light}
         disabled={!ready || picks.length < 2 || !question.trim() || !!issue}
         onPress={() => run(() => council.startRound(question.trim(), picks))} />
-    : !round.summary ? <BigButton label="Sum it up for me" tone={light} disabled={!ready || !front}
+    : !round.summary ? <BigButton label="Sum it up for me" disabled={!ready || !front}
         onPress={() => front && run(() => council.sumUp({ botId: front.id, label: front.displayName }))} />
     : null;
   return (
