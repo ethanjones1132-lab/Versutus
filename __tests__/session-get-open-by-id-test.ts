@@ -35,7 +35,7 @@ describe('open session by exact id', () => {
   test('an empty id fails without firing a request', async () => {
     const request = jest.fn(async () => ({}));
     const result = await openSessionById(request, '   ');
-    expect(result).toEqual({ ok: false, error: 'Enter a session id' });
+    expect(result).toEqual({ ok: false, error: 'Enter a chat id' });
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -57,56 +57,23 @@ describe('open session by exact id', () => {
 
   test('the failure copy names the typed id', () => {
     expect(openSessionByIdFailureText('ses_9', 'Session not found: ses_9')).toBe(
-      'Session ses_9 could not be opened: Session not found: ses_9',
+      'Chat ses_9 could not be opened: Session not found: ses_9',
     );
   });
 
-  test('the sessions section owns an Open-by-id id field', () => {
-    expect(readSheet()).toContain('accessibilityLabel="Session id"');
-  });
-
-  test('the Open button announces its in-flight read', () => {
-    const src = readSheet();
-    expect(src).toContain("label={opening ? 'Opening…' : 'Open'}");
-    expect(src).toContain('busy={opening}');
-  });
-
-  test('the section switches only after the read resolves', () => {
-    const src = readSheet();
-    const submitIdx = src.indexOf('const submitOpenById');
-    expect(submitIdx).toBeGreaterThan(-1);
-    const submit = src.slice(submitIdx, submitIdx + 1200);
-    expect(submit).toContain('await reader(id)');
-    expect(submit).toContain('if (result.ok)');
-    expect(submit).toContain('onSelect?.(id)');
-  });
-
-  test('a failed read names the miss inline and never switches', () => {
-    const src = readSheet();
-    expect(src).toContain('openSessionByIdFailureText(id, result.error)');
-    const submitIdx = src.indexOf('const submitOpenById');
-    const submit = src.slice(submitIdx, submitIdx + 1200);
-    // The only onSelect in the submit path sits inside the ok branch.
-    expect(submit.indexOf('onSelect?.(id)') > submit.indexOf('if (result.ok)')).toBe(true);
-  });
-
-  test('the row hides where no gateway read exists', () => {
-    const src = readSheet();
+  // The field, its refusal and its rejection are behaviour in bot-chats-sheet-test.tsx.
+  test('the chats sheet switches only after the read resolves, and hides the field without one', () => {
+    const src = readSource(['src', 'components', 'chat', 'bot-chats-sheet.tsx']);
+    const submit = src.slice(src.indexOf('const openById'), src.indexOf('const openById') + 900);
+    expect(submit.indexOf('await onOpenById(wanted)')).toBeGreaterThan(-1);
+    expect(submit).toContain('if (result.ok) await selectSession(wanted);');
     expect(src).toContain('{onOpenById ? (');
   });
 
   test('the chat screen reads session.get through the live gateway request', () => {
     const src = readChatScreen();
     expect(src).toContain('openSessionById(gatewayRequest, sessionId)');
-    expect(src).toContain('onOpenSessionById={handleOpenSessionById}');
-  });
-
-  test('row switch, delete, create, and search stay untouched', () => {
-    const src = readSheet();
-    expect(src).toContain('onSelect?.(item.id)');
-    expect(src).toContain('onDeleteSession?.(deleteCandidate.id)');
-    expect(src).toContain('onNewSession?.(sessionCreateTitle(nameDraft))');
-    expect(src).toContain('accessibilityLabel="Search sessions"');
+    expect(src).toContain('onOpenById={handleOpenSessionById}');
   });
 
   test('the slash path still answers /session get', () => {

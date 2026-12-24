@@ -780,7 +780,7 @@ describe('an already-open sheet settles when the selector is reset', () => {
 
     expect(gatewayApi().sessionSelector.visible).toBe(true);
     expect(gatewayApi().sessionList).toEqual([]);
-    expect(gatewayApi().sessionListError).toBe('Sessions could not be read.');
+    expect(gatewayApi().sessionListError).toBe('Chats could not be read.');
     // The sheet renders "Reading sessions…" only for empty + unloaded + no error.
     expect(gatewayApi().sessionListLoaded).toBe(false);
     expect(gatewayApi().sessionListError).toBeTruthy();

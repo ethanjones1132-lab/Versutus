@@ -34,7 +34,7 @@ export async function openSessionById(
   sessionId: string,
 ): Promise<ThreadSwitchValidation> {
   const id = normalizeSessionIdInput(sessionId);
-  if (!id) return { ok: false, error: 'Enter a session id' };
+  if (!id) return { ok: false, error: 'Enter a chat id' };
   if (!request) return { ok: true };
   try {
     await request('session.get', { sessionId: id });
@@ -50,5 +50,5 @@ export async function openSessionById(
  * miss, not a broken button.
  */
 export function openSessionByIdFailureText(sessionId: string, error: string): string {
-  return `Session ${sessionId} could not be opened: ${error}`;
+  return `Chat ${sessionId} could not be opened: ${error}`;
 }

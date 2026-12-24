@@ -27,10 +27,10 @@ test('a partial window is the whole catalogue and needs no note', () => {
 
 test('a filled window names its bound instead of reading as the catalogue', () => {
   expect(sessionListWindowCopy(SESSION_LIST_MAX)).toBe(
-    `Showing newest ${SESSION_LIST_MAX} sessions`,
+    `Showing newest ${SESSION_LIST_MAX} chats`,
   );
   expect(sessionListWindowCopy(SESSION_LIST_MAX + 50)).toContain(
-    `newest ${SESSION_LIST_MAX} sessions`,
+    `newest ${SESSION_LIST_MAX} chats`,
   );
 });
 
@@ -39,23 +39,20 @@ test('an unreadable count never claims the bound', () => {
   expect(sessionListWindowCopy(-1)).toBeUndefined();
 });
 
-test('the selector renders the window copy when the cap binds', () => {
-  const src = readSource('src', 'components', 'chat', 'thread-config-sheet.tsx');
-  expect(src).toContain('sessionListWindowCopy');
+test('the chats sheet renders the window copy when the cap binds', () => {
+  const src = readSource('src', 'components', 'chat', 'bot-chats-sheet.tsx');
   expect(src).toContain('sessionListWindowCopy(sessions.length)');
-  // Micro copy under the list, in the slot the Show-older button vacates.
-  expect(src).toMatch(/variant="micro"[^>]*>[\s\S]*?\{windowCopy\}/);
-  const olderIdx = src.indexOf('Show older sessions');
+  // In the slot the Show-older row vacates.
+  const olderIdx = src.indexOf("'Show older'}");
   const copyIdx = src.indexOf('{windowCopy}');
   expect(olderIdx).toBeGreaterThan(-1);
-  expect(copyIdx).toBeGreaterThan(-1);
   expect(copyIdx).toBeGreaterThan(olderIdx);
 });
 
 test('page-widening below the cap is untouched', () => {
-  const src = readSource('src', 'components', 'chat', 'thread-config-sheet.tsx');
-  expect(src).toContain('Show older sessions');
-  expect(src).toContain('onShowOlder && hasMoreSessions');
+  const src = readSource('src', 'components', 'chat', 'bot-chats-sheet.tsx');
+  expect(src).toContain('sessionListHasOlder');
+  expect(src).toContain('loadOlderSessions');
   expect(nextSessionListLimit(20)).toBe(40);
   expect(nextSessionListLimit(200)).toBe(200);
   expect(SESSION_LIST_PAGE_SIZE).toBe(20);
@@ -64,9 +61,9 @@ test('page-widening below the cap is untouched', () => {
   expect(sessionListMayHaveOlder(200, 200)).toBe(false);
 });
 
-test('the confirm-gated session delete is untouched', () => {
-  const src = readSource('src', 'components', 'chat', 'thread-config-sheet.tsx');
+test('delete from a list is still confirm-gated', () => {
+  const src = readSource('src', 'components', 'chat', 'chat-actions.tsx');
   expect(src).toContain('<ConfirmSheet');
-  expect(src).toContain('Delete session?');
-  expect(src).toContain('confirmLabel="Delete session"');
+  expect(src).toContain('title="Delete chat?"');
+  expect(src).toContain('confirmLabel="Delete"');
 });

@@ -151,6 +151,7 @@ jest.mock('@/components/chat/bot-chrome', () => ({ BotChrome: 'BotChrome' }));
 jest.mock('@/components/chat/bot-panel-sheet', () => ({ BotPanelSheet: passthrough('BotPanelSheet') }));
 jest.mock('@/components/chat/handsfree-call-sheet', () => ({ HandsfreeCallSheet: 'HandsfreeCallSheet' }));
 jest.mock('@/components/chat/chat-overflow-sheet', () => ({ ChatOverflowSheet: 'ChatOverflowSheet' }));
+jest.mock('@/components/chat/bot-chats-sheet', () => ({ BotChatsSheet: 'BotChatsSheet' }));
 jest.mock('@/components/chat/thread-config-sheet', () => ({ ThreadConfigSheet: 'ThreadConfigSheet' }));
 jest.mock('@/components/chat/new-agent-sheet', () => ({ NewAgentSheet: 'NewAgentSheet' }));
 jest.mock('@/components/chat/approval-sheet', () => ({ ApprovalSheet: 'ApprovalSheet' }));

@@ -25,18 +25,6 @@ function readThreadConfigSource(): string {
 // per card, mirroring the run-card.tsx:135 / gateway-capabilities.tsx:48 /
 // environment-card.tsx:53 expanded pattern with `selected` instead.
 describe('Thread-config picker-card screen-reader state', () => {
-  test('the session card declares accessibilityState.selected bound to isCurrent', () => {
-    const src = readThreadConfigSource();
-    // Anchor on the session card's unique label so the match cannot land on
-    // the model card or the section header (which use different labels). The
-    // label names the row through `sessionLabelTitle`, so a row the operator
-    // renamed is announced by the name they gave it — the same name the row
-    // prints (see session-pin-rename-sheet-test.ts).
-    expect(src).toMatch(
-      /accessibilityLabel=\{`Switch to session \$\{sessionLabelTitle\(item\.title, label\)\}`\}[\s\S]*?accessibilityState=\{\{\s*selected:\s*isCurrent\s*\}\}/,
-    );
-  });
-
   test('the model card declares accessibilityState.selected bound to isCurrent', () => {
     const src = readThreadConfigSource();
     // Anchor on the model card's unique label so the match cannot land on
@@ -52,26 +40,15 @@ describe('Thread-config picker-card screen-reader state', () => {
   test('both cards keep accessibilityRole="button" byte-identical', () => {
     const src = readThreadConfigSource();
     // Both cards are tappable rows; the role is what the screen reader uses
-    // for the control verb. accessibilityState supplements it. The session
-    // row's own controls count too: the delete button, and the Pin and
-    // Rename buttons P3 added (a control without a role is announced as a
-    // plain view).
+    // for the control verb. accessibilityState supplements it.
     const roles = src.match(/accessibilityRole="button"/g) ?? [];
-    // Session card, session-delete button, session Pin, session Rename,
-    // model card, section header, model-lock Clear (2026-09-16), and Look for
-    // new models, which is the sheet’s own row rather than a kit Button.
-    expect(roles.length).toBe(9);
+    // Model card, section header, model-lock Clear (2026-09-16), Look for new
+    // models, and the backend row.
+    expect(roles.length).toBe(5);
   });
 
-  test('both picker labels stay byte-identical', () => {
+  test('the picker label stays byte-identical', () => {
     const src = readThreadConfigSource();
-    // The session card names the row the way the row prints it — through
-    // `sessionLabelTitle`, which prefers the operator's own rename. That is
-    // the one deliberate change to this line; the model card's label is
-    // untouched.
-    expect(src).toContain(
-      'accessibilityLabel={`Switch to session ${sessionLabelTitle(item.title, label)}`}',
-    );
     expect(src).toContain('accessibilityLabel={`Apply model ${name}`}');
   });
 
@@ -83,19 +60,10 @@ describe('Thread-config picker-card screen-reader state', () => {
     expect(src).toContain('disabled={item.available === false || locked}');
   });
 
-  test('the session-delete gate stays byte-identical', () => {
+  test('exactly three accessibilityState props exist in the file', () => {
     const src = readThreadConfigSource();
-    // The delete affordance must never appear on the current session; the new
-    // selected state must not change which rows offer deletion.
-    expect(src).toContain('onDeleteSession && !isCurrent');
-    expect(src).toContain('accessibilityLabel={`Delete session ${sessionListTitle(item.title)}`}');
-  });
-
-  test('exactly four accessibilityState props exist in the file', () => {
-    const src = readThreadConfigSource();
-    // Session card + model card (this item) + the section-header expanded
-    // state (iter-145). The session-delete button must not grow one.
+    // Model card, section-header expanded state (iter-145) and backend row.
     const states = src.match(/accessibilityState=/g) ?? [];
-    expect(states.length).toBe(4);
+    expect(states.length).toBe(3);
   });
 });

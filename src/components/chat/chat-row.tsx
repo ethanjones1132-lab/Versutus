@@ -52,6 +52,12 @@ type ChatRowProps = {
   held?: boolean;
   /** The Bot's name; a chat with no Bot says where it runs instead. */
   botName?: string;
+  /** The second line, where every row is the same Bot's; '' for none. */
+  detail?: string;
+  /** No gem: the list already says whose chats these are. */
+  bare?: boolean;
+  /** The light under the open chat, when it takes a Bot's colour. */
+  tone?: string;
   when: string;
   /** Both are handed the row's key, so a row never holds on to an old chat. */
   onPress: (key: string) => void;
@@ -75,11 +81,11 @@ function Working({ botId, name }: { botId?: string; name?: string }) {
 }
 
 export const ChatRow = memo(
-  function ChatRow({ chat, state, lit, held, botName, when, onPress, onHold, onAction }: ChatRowProps) {
+  function ChatRow({ chat, state, lit, held, botName, detail, bare, tone, when, onPress, onHold, onAction }: ChatRowProps) {
     const tokens = useTokens();
     const key = chatKey(chat);
     const botId = chat.scope.botId;
-    const second = state === 'waiting' ? 'Needs your answer' : state === 'working' ? 'Working' : (botName ?? 'Direct chat');
+    const second = state === 'waiting' ? 'Needs your answer' : state === 'working' ? 'Working' : (detail ?? botName ?? 'Direct chat');
     const hold = async () => {
       await haptics.selection();
       onHold(key);
@@ -102,28 +108,28 @@ export const ChatRow = memo(
           lit &&
             !held && [
               glow(
-                `radial-gradient(70% 160% at 0% 50%, ${hexAlpha(tokens.accentDeep, 0.28)} 0%, ${hexAlpha(tokens.accentDeep, 0.06)} 90%)`,
+                `radial-gradient(70% 160% at 0% 50%, ${hexAlpha(tone ?? tokens.accentDeep, 0.28)} 0%, ${hexAlpha(tone ?? tokens.accentDeep, 0.06)} 90%)`,
               ),
               styles.lip,
-              { borderTopColor: hexAlpha(tokens.accent, 0.3) },
+              { borderTopColor: hexAlpha(tone ?? tokens.accent, 0.3) },
             ],
           held && [styles.held, styles.lip, { backgroundColor: hexAlpha(tokens.accentDeep, 0.24), borderTopColor: hexAlpha(tokens.accent, 0.4) }],
         ]}>
-        {botId ? <BotGem botId={botId} name={botName} /> : <VersutusMark size={38} />}
+        {bare ? null : botId ? <BotGem botId={botId} name={botName} /> : <VersutusMark size={38} />}
         <View style={styles.words}>
           <Text variant="callout" numberOfLines={held ? 2 : 1} style={styles.title}>
             {chat.title}
           </Text>
           {state === 'working' ? (
             <Working botId={botId} name={botName} />
-          ) : (
+          ) : second ? (
             <Text
               variant="caption"
               color={state === 'waiting' ? 'statusConnecting' : 'tertiary'}
               numberOfLines={1}>
               {second}
             </Text>
-          )}
+          ) : null}
         </View>
         {when ? (
           <Text variant="caption" color="tertiary">
@@ -144,6 +150,9 @@ export const ChatRow = memo(
     a.lit === b.lit &&
     a.held === b.held &&
     a.botName === b.botName &&
+    a.detail === b.detail &&
+    a.bare === b.bare &&
+    a.tone === b.tone &&
     a.when === b.when &&
     a.onPress === b.onPress &&
     a.onHold === b.onHold &&

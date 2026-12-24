@@ -104,7 +104,7 @@ export async function readSessionPage<T extends SessionListEntry>(
  */
 export function sessionListWindowCopy(sessionCount: number): string | undefined {
   if (Number.isFinite(sessionCount) && sessionCount >= SESSION_LIST_MAX) {
-    return `Showing newest ${SESSION_LIST_MAX} sessions`;
+    return `Showing newest ${SESSION_LIST_MAX} chats`;
   }
   return undefined;
 }
@@ -139,8 +139,8 @@ export function applySessionListRead<T extends SessionListEntry>(
 }
 
 export function sessionListCopy(state: SessionListState): string | undefined {
-  if (!state.loaded && state.failed) return 'Sessions could not be read.';
-  if (state.failed) return 'Could not re-read sessions — showing the last list.';
+  if (!state.loaded && state.failed) return 'Chats could not be read.';
+  if (state.failed) return 'Could not re-read chats — showing the last list.';
   return undefined;
 }
 
@@ -188,3 +188,15 @@ export function filterSessions<T extends SessionSearchable>(
     ),
   );
 }
+
+/** A chat of the Bot or backend on screen, with what its row and its held state tell. */
+export type SessionItem = {
+  id: string;
+  title?: string;
+  preview?: string;
+  status?: string;
+  updatedAt?: number;
+  numMessages?: number;
+  totalTokens?: number;
+  costUsd?: number | null;
+};

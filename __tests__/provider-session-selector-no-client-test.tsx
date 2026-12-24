@@ -416,7 +416,7 @@ describe('PROV-4: the Sessions sheet settles when there is no client to ask', ()
     // The sheet reads `sessions.length === 0 && !sessionsLoaded && !sessionsError`
     // as "Reading sessions…". With an error the row cannot be taken for a read
     // that is still coming.
-    expect(gatewayApi().sessionListError).toBe('Sessions could not be read.');
+    expect(gatewayApi().sessionListError).toBe('Chats could not be read.');
     expect(gatewayApi().sessionSelector.visible).toBe(true);
   });
 });

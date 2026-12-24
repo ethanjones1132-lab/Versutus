@@ -871,7 +871,7 @@ type GatewayContextValue = {
     scope?: { backendId: string; botId?: string; gatewayId: string },
   ) => Promise<{ ok: boolean; reason?: string }>;
   /** One Bot's or backend's newest chats; the app's scope does not move. */
-  readScopedSessions: (gatewayId: string, scope: { backendId: string; botId?: string }) => Promise<HermesSession[]>;
+  readScopedSessions: (gatewayId: string, scope: { backendId: string; botId?: string }, limit?: number) => Promise<HermesSession[]>;
   /** The page this device remembers for that scope. */
   rememberedSessions: (
     gatewayId: string,
@@ -8656,10 +8656,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // backend A would reconnect into A asking for a thread A does not hold.
     // The model goes with it too, restored the same way, so a send after the
     // tap does not carry the previous backend's model id.
-    const scopedModel = scope && activeGateway && activeGateway.backendId !== scope.backendId
+    const scopedModel = scope?.backendId && activeGateway && activeGateway.backendId !== scope.backendId
       ? effectiveModel(activeGateway, scope.backendId)
       : undefined;
-    const scopedGateway = scope && activeGateway && activeGateway.backendId !== scope.backendId
+    const scopedGateway = scope?.backendId && activeGateway && activeGateway.backendId !== scope.backendId
       ? {
           ...activeGateway,
           backendId: scope.backendId,
@@ -9855,7 +9855,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // the sheet up with no new thread and no word said; close it and name
       // the connection instead (OPEN-2).
       closeSessionSelector();
-      setLastError('Not connected — a new session could not be opened.');
+      setLastError('Not connected — a new chat could not be opened.');
       return;
     }
     // The thread is being replaced under the ladder's feet; its windows reload
@@ -9891,13 +9891,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   }, [createNewSession]);
 
   const readScopedSessions = useCallback(
-    async (gatewayId: string, scope: { backendId: string; botId?: string }) => {
+    async (gatewayId: string, scope: { backendId: string; botId?: string }, limit = SESSION_LIST_PAGE_SIZE) => {
       const client = clientRef.current;
       const gateway = activeGatewayRef.current;
       if (!client || gateway?.id !== gatewayId) throw new Error('Not connected');
       const sessions = client.listScopedSessions
-        ? await client.listScopedSessions(scope, SESSION_LIST_PAGE_SIZE, ALL_CHATS_READ_TIMEOUT_MS)
-        : await client.getSessions(SESSION_LIST_PAGE_SIZE);
+        ? await client.listScopedSessions(scope, limit, ALL_CHATS_READ_TIMEOUT_MS)
+        : await client.getSessions(limit);
       // A switch during the read: these rows belong to the PC left behind.
       if (clientRef.current !== client || activeGatewayRef.current?.id !== gatewayId) {
         throw new Error('The gateway changed');

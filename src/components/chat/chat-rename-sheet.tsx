@@ -20,7 +20,12 @@ export function ChatRenameSheet({
     onClose();
   };
   return (
-    <BaseSheet visible title="Rename chat" onClose={onClose} holdsDraft={value !== title}>
+    <BaseSheet
+      visible
+      title="Rename chat"
+      note="Kept on this phone. Clear it to use your PC’s own name."
+      onClose={onClose}
+      holdsDraft={value !== title}>
       <View style={styles.body}>
         <TextField
           accessibilityLabel="Name for this chat"

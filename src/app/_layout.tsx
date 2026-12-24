@@ -734,6 +734,7 @@ export default function RootLayout() {
                         title: 'Runs',
                       }}
                     />
+                    <Stack.Screen name="chats" options={{ headerShown: false, title: 'Chats' }} />
                     <Stack.Screen name="onboarding" options={{ headerShown: false }} />
                     <Stack.Screen
                       name="gateway/add"

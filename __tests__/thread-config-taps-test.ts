@@ -8,13 +8,13 @@ const file = [__dirname, '..', 'src', 'components', 'chat', 'thread-config-sheet
 const src = nodeFs.readFileSync(file, 'utf8');
 
 describe('thread config sheet tap handling', () => {
-  test('sessions FlatList has keyboardShouldPersistTaps handled', () => {
+  test('both lists have keyboardShouldPersistTaps handled', () => {
     const count = (src.match(/keyboardShouldPersistTaps="handled"/g) || []).length;
-    expect(count).toBeGreaterThanOrEqual(3);
+    expect(count).toBeGreaterThanOrEqual(2);
   });
 
   test('models SectionList has keyboardShouldPersistTaps handled', () => {
-    // Should appear on SectionList (models) as well as both FlatLists
+    // Should appear on SectionList (models) as well as the FlatList
     expect(src).toContain('keyboardShouldPersistTaps="handled"');
     const sectionIdx = src.indexOf('<SectionList');
     const afterSection = src.slice(sectionIdx, sectionIdx + 800);
@@ -29,14 +29,16 @@ describe('thread config sheet tap handling', () => {
 
   test('each list also has keyboardDismissMode interactive', () => {
     const count = (src.match(/keyboardDismissMode="interactive"/g) || []).length;
-    expect(count).toBeGreaterThanOrEqual(3);
+    expect(count).toBeGreaterThanOrEqual(2);
   });
 
-  test('sessions list keyboardDismissMode sits on same FlatList as data={visibleSessions}', () => {
-    const sessionsIdx = src.indexOf('data={visibleSessions}');
-    const afterSessions = src.slice(sessionsIdx, sessionsIdx + 600);
-    expect(afterSessions).toContain('keyboardShouldPersistTaps="handled"');
-    expect(afterSessions).toContain('keyboardDismissMode="interactive"');
+  test('the chats list keeps taps while the keyboard is up', () => {
+    const chats = nodeFs.readFileSync(
+      [__dirname, '..', 'src', 'components', 'chat', 'bot-chats-sheet.tsx'].join(SEP),
+      'utf8',
+    );
+    expect(chats).toContain('keyboardShouldPersistTaps="handled"');
+    expect(chats).toContain('keyboardDismissMode="interactive"');
   });
 
   test('matches transcript fix at chat-screen.tsx:1183', () => {

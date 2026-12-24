@@ -32,7 +32,7 @@ test('a failed FIRST read claims zero knowledge — not "No sessions yet"', () =
   expect(next.sessions).toEqual([]);
   expect(next.loaded).toBe(false);
   expect(next.failed).toBe(true);
-  expect(sessionListCopy(next)).toBe('Sessions could not be read.');
+  expect(sessionListCopy(next)).toBe('Chats could not be read.');
   expect(sessionListCopy(next)).not.toContain('No sessions');
 });
 
@@ -44,7 +44,7 @@ test('a failed first read still keeps sessions that were already on screen', () 
   expect(next.sessions).toEqual([CREW]);
   expect(next.loaded).toBe(false);
   expect(next.failed).toBe(true);
-  expect(sessionListCopy(next)).toBe('Sessions could not be read.');
+  expect(sessionListCopy(next)).toBe('Chats could not be read.');
 });
 
 test('a failed RE-read keeps the last good list and names the staleness', () => {
@@ -53,7 +53,7 @@ test('a failed RE-read keeps the last good list and names the staleness', () => 
   expect(stale.sessions).toEqual([CREW, LAB]);
   expect(stale.loaded).toBe(true);
   expect(stale.failed).toBe(true);
-  expect(sessionListCopy(stale)).toBe('Could not re-read sessions — showing the last list.');
+  expect(sessionListCopy(stale)).toBe('Could not re-read chats — showing the last list.');
 });
 
 test('a failed re-read of an empty-ok list stays empty and still names the failure', () => {
@@ -62,7 +62,7 @@ test('a failed re-read of an empty-ok list stays empty and still names the failu
   expect(next.sessions).toEqual([]);
   expect(next.loaded).toBe(true);
   expect(next.failed).toBe(true);
-  expect(sessionListCopy(next)).toBe('Could not re-read sessions — showing the last list.');
+  expect(sessionListCopy(next)).toBe('Could not re-read chats — showing the last list.');
 });
 
 test('a successful EMPTY read is believed — the gateway really has none now', () => {

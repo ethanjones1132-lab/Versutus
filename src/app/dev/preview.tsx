@@ -7,7 +7,7 @@ import { MessageBubble } from '@/components/chat/message-bubble';
 import { PreviewScenarioChip } from '@/components/dev/preview-scenario-chip';
 import { SlashCommandPalette } from '@/components/chat/slash-command-palette';
 import { TlsFingerprintChangeSheet } from '@/components/gateway/tls-fingerprint-change-sheet';
-import { ThreadConfigSheet } from '@/components/chat/thread-config-sheet';
+import { BotChatsSheet } from '@/components/chat/bot-chats-sheet';
 import { GlassCollapsible } from '@/components/glass-collapsible';
 import { HomeStatusCard } from '@/components/home-status-card';
 import { PairingPanel } from '@/components/pairing-panel';
@@ -160,13 +160,10 @@ export default function DevPreviewScreen() {
         onSelect={() => undefined}
       />
 
-      <ThreadConfigSheet
-        mode={sessionsVisible ? 'sessions' : null}
+      <BotChatsSheet
+        visible={sessionsVisible}
         onClose={() => setSessionsVisible(false)}
         sessions={PREVIEW_SESSIONS}
-        currentSessionId={PREVIEW_SESSIONS[0]?.id}
-        onSelectSession={() => setSessionsVisible(false)}
-        onNewSession={() => setSessionsVisible(false)}
       />
 
       <TlsFingerprintChangeSheet

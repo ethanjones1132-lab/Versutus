@@ -39,7 +39,9 @@ import { MessageActionsSheet } from '@/components/chat/message-actions-sheet';
 import { MessageBubble } from '@/components/chat/message-bubble';
 import { TurnChangeRow } from '@/components/chat/turn-change-row';
 import { PairingSheet } from '@/components/chat/pairing-sheet';
-import { ThreadConfigSheet, type SessionItem } from '@/components/chat/thread-config-sheet';
+import { BotChatsSheet } from '@/components/chat/bot-chats-sheet';
+import { ThreadConfigSheet } from '@/components/chat/thread-config-sheet';
+import type { SessionItem } from '@/lib/gateway/session-list';
 import { SlashCommandPalette } from '@/components/chat/slash-command-palette';
 import { Button, Card, EmptyState, ErrorCard, Icon, PressableScale, Screen, Skeleton, Text, type IconName, type TextFieldHandle } from '@/components/ui';
 import { Motion, Radius, Spacing } from '@/constants/tokens';
@@ -3504,8 +3506,8 @@ export function ChatScreen() {
         onDelete={deleteLocalMessage}
       />
 
-      <ThreadConfigSheet
-        mode={threadConfigMode}
+      <BotChatsSheet
+        visible={threadConfigMode === 'sessions'}
         bot={chatBot}
         keepDrafts={overflowVisible}
         onBack={trail.fromThisChat
@@ -3516,18 +3518,21 @@ export function ChatScreen() {
           : undefined}
         onClose={closeThreadConfig}
         sessions={sessions}
-        sessionsError={sessionListError}
-        sessionsLoaded={sessionListLoaded}
+        onOpenById={handleOpenSessionById}
+      />
+
+      <ThreadConfigSheet
+        mode={threadConfigMode === 'sessions' ? null : threadConfigMode}
+        bot={chatBot}
+        keepDrafts={overflowVisible}
+        onBack={trail.fromThisChat
+          ? () => {
+              closeThreadConfig();
+              setOverflowVisible(true);
+            }
+          : undefined}
+        onClose={closeThreadConfig}
         gatewayId={activeGateway.id}
-        currentSessionId={currentSessionId}
-        onSelectSession={selectSession}
-        onRefreshSessions={() => void openSessionSelector()}
-        hasMoreSessions={sessionListHasOlder}
-        loadingOlderSessions={loadingOlderSessions}
-        onShowOlderSessions={() => void loadOlderSessions()}
-        onNewSession={(title) => void createNewSession(title)}
-        onDeleteSession={(sessionId) => void deleteSessionById(sessionId)}
-        onOpenSessionById={handleOpenSessionById}
         models={modelRows}
         modelsError={modelCatalogError}
         modelsLoaded={modelCatalogLoaded}

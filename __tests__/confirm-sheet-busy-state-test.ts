@@ -107,7 +107,7 @@ describe('confirm sheet busy state', () => {
     // device.revoke calls (paired-devices-revoke-in-flight-test.ts). Each is
     // the named follow-up its kit half was shipped for.
     const others = [
-      ['src', 'components', 'chat', 'thread-config-sheet.tsx'],
+      ['src', 'components', 'chat', 'chat-actions.tsx'],
       ['src', 'components', 'chat', 'group-room-action-sheet.tsx'],
       ['src', 'components', 'gateway', 'environment-actions-sheet.tsx'],
       ['src', 'components', 'gateway', 'capabilities-section.tsx'],

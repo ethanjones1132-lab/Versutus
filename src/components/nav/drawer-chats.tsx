@@ -1,27 +1,14 @@
 /** Every Bot's chats in the drawer, by day, with what a held one can do. */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { ChatRenameSheet } from '@/components/chat/chat-rename-sheet';
-import { ChatRow, chatKey, chatWhen, type ChatAction, type ChatRowState } from '@/components/chat/chat-row';
-import { ConfirmSheet, Icon, PressableScale, Text } from '@/components/ui';
+import { HeldActions, SaidLine, unreadLine, useChatActions, useListNow } from '@/components/chat/chat-actions';
+import { ChatRow, chatKey, chatWhen, type ChatRowState } from '@/components/chat/chat-row';
+import { PressableScale, Text } from '@/components/ui';
 import type { useAllChats } from '@/hooks/use-all-chats';
-import { useTokens } from '@/hooks/use-tokens';
-import { findChats, groupChats, type AllChat } from '@/lib/gateway/all-chats';
-import { haptics } from '@/lib/haptics';
-import { hexAlpha } from '@/lib/stage/composer-light';
+import { chatSections, findChats, type AllChat } from '@/lib/gateway/all-chats';
 
 /** What the drawer shows before "All chats". */
 export const DRAWER_CHATS = 30;
-
-function unreadLine(missing: string[]): string {
-  if (missing.length === 1) return `Couldn’t reach ${missing[0]}’s chats.`;
-  if (missing.length === 2) return `Couldn’t reach ${missing[0]}’s or ${missing[1]}’s chats.`;
-  return 'Couldn’t reach some of your chats.';
-}
-
-type Asked = { gatewayId: string; chat: AllChat };
-type Said = { gatewayId: string; key: string; words: string };
 
 export function DrawerChats({
   open,
@@ -50,82 +37,21 @@ export function DrawerChats({
   onAllChats: () => void;
 }) {
   const { chats, reading, missing } = list;
-  const [renaming, setRenaming] = useState<Asked | null>(null);
-  const [deleting, setDeleting] = useState<Asked | null>(null);
-  const [said, setSaid] = useState<Said | null>(null);
-  const opening = useRef(false);
-  // Days and times are told from when the list last changed or the drawer opened.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const tick = setTimeout(() => setNow(Date.now()), 0);
-    return () => clearTimeout(tick);
-  }, [chats, open]);
-
-  // The rows' handlers never change, so they read the chats from here.
-  const latest = useRef({ chats, list, heldKey, gatewayId, onOpen, onHeld });
-  useEffect(() => {
-    latest.current = { chats, list, heldKey, gatewayId, onOpen, onHeld };
+  const now = useListNow(chats, open);
+  const { act, hold, press, dialogs, said: words } = useChatActions({
+    gatewayId,
+    chats,
+    heldKey,
+    onHeld,
+    onOpen,
+    rename: list.rename,
+    togglePin: list.togglePin,
+    remove: list.remove,
   });
-  const find = (key: string) => latest.current.chats.find((chat) => chatKey(chat) === key);
-
-  const act = useCallback((key: string, action: ChatAction) => {
-    const chat = find(key);
-    if (!chat) return;
-    latest.current.onHeld(null);
-    const asked = { gatewayId: latest.current.gatewayId, chat };
-    if (action === 'pin') latest.current.list.togglePin(chat);
-    else if (action === 'rename') setRenaming(asked);
-    else setDeleting(asked);
-  }, []);
-  const hold = useCallback((key: string) => latest.current.onHeld(key), []);
-  const press = useCallback(async (key: string) => {
-    // A press while one is held lets go of it, wherever it lands.
-    if (latest.current.heldKey) return latest.current.onHeld(null);
-    const chat = find(key);
-    if (!chat || opening.current) return;
-    opening.current = true;
-    const asked = latest.current.gatewayId;
-    setSaid(null);
-    await haptics.selection();
-    const opened = await latest.current.onOpen(chat);
-    opening.current = false;
-    if (!opened) setSaid({ gatewayId: asked, key, words: 'Couldn’t open that chat.' });
-  }, []);
-
-  useEffect(() => {
-    if (!heldKey) return undefined;
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      onHeld(null);
-      return true;
-    });
-    return () => back.remove();
-  }, [heldKey, onHeld]);
 
   const newest = findChats(chats, '').slice(0, DRAWER_CHATS);
-  const pinned = newest.filter((chat) => chat.pinned);
-  const groups = [
-    ...(pinned.length > 0 ? [{ title: 'Pinned', chats: pinned }] : []),
-    ...groupChats(
-      newest.filter((chat) => !chat.pinned),
-      now,
-    ),
-  ];
-  const remove = async ({ chat }: Asked) => {
-    setDeleting(null);
-    const asked = latest.current.gatewayId;
-    const outcome = await latest.current.list.remove(chat);
-    if (!outcome.ok) {
-      setSaid({ gatewayId: asked, key: chatKey(chat), words: outcome.reason ?? 'Couldn’t delete that chat.' });
-    }
-  };
-  const words = said && said.gatewayId === gatewayId ? said : null;
-  const line = words ? (
-    <View accessible accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.line}>
-      <Text variant="caption" color="statusDisconnected">
-        {words.words}
-      </Text>
-    </View>
-  ) : null;
+  const groups = chatSections(newest, now);
+  const line = words ? <SaidLine words={words.words} /> : null;
 
   return (
     <View>
@@ -189,51 +115,7 @@ export function DrawerChats({
         </PressableScale>
       ) : null}
 
-      {renaming && renaming.gatewayId === gatewayId ? (
-        <ChatRenameSheet
-          title={renaming.chat.title}
-          onSave={(name) => list.rename(renaming.chat, name)}
-          onClose={() => setRenaming(null)}
-        />
-      ) : null}
-      <ConfirmSheet
-        visible={deleting !== null && deleting.gatewayId === gatewayId}
-        title="Delete chat?"
-        message={`“${deleting?.chat.title ?? ''}” will be deleted from your PC.`}
-        confirmLabel="Delete"
-        onCancel={() => setDeleting(null)}
-        onConfirm={() => deleting && void remove(deleting)}
-      />
-    </View>
-  );
-}
-
-/** Pin, Rename and Delete, under the chat that is held. */
-function HeldActions({ pinned, onAction }: { pinned: boolean; onAction: (action: ChatAction) => void }) {
-  const tokens = useTokens();
-  const actions = [
-    { action: 'pin', label: pinned ? 'Unpin' : 'Pin', icon: { ios: 'pin', android: 'keep', web: 'keep' } },
-    { action: 'rename', label: 'Rename', icon: { ios: 'pencil', android: 'edit', web: 'edit' } },
-    { action: 'delete', label: 'Delete', icon: { ios: 'trash', android: 'delete', web: 'delete' } },
-  ] as const;
-  return (
-    <View style={styles.acts}>
-      {actions.map(({ action, label, icon }) => {
-        const ink = action === 'delete' ? tokens.statusDisconnected : tokens.textPrimary;
-        return (
-          <PressableScale
-            key={action}
-            onPress={() => onAction(action)}
-            accessibilityRole="button"
-            accessibilityLabel={`${label} chat`}
-            style={[styles.act, { backgroundColor: hexAlpha(tokens.accentDeep, 0.24) }]}>
-            <Icon name={icon} size={21} color={ink} />
-            <Text variant="caption" style={{ color: ink }}>
-              {label}
-            </Text>
-          </PressableScale>
-        );
-      })}
+      {dialogs}
     </View>
   );
 }
@@ -243,6 +125,4 @@ const styles = StyleSheet.create({
   far: { opacity: 0.3 },
   line: { paddingVertical: 10, alignSelf: 'flex-start' },
   more: { minHeight: 44, justifyContent: 'center' },
-  acts: { flexDirection: 'row', gap: 6, marginTop: 6, marginBottom: 12, marginLeft: -12 },
-  act: { flex: 1, minHeight: 70, borderRadius: 20, alignItems: 'center', justifyContent: 'center', gap: 6 },
 });

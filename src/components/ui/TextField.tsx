@@ -11,6 +11,8 @@ import type { TextFieldProps } from './types';
 type TextFieldSharedProps = Omit<TextFieldProps, 'style'> & {
   /** `submit` hands the text over and keeps the keyboard up. */
   submitBehavior?: 'submit' | 'blurAndSubmit' | 'newline';
+  /** Put the cursor here, keyboard up, as the field appears. */
+  autoFocus?: boolean;
   style?: StyleProp<TextStyle>;
   /**
    * The input's own handle, for a host that has to drive the field (a Bot Chat
@@ -47,6 +49,7 @@ export function TextField({
   accessibilityLabel,
   style,
   inputRef,
+  autoFocus,
 }: TextFieldSharedProps) {
   const tokens = useTokens();
   const borderColor =
@@ -60,6 +63,7 @@ export function TextField({
   return (
     <TextInput
       ref={inputRef}
+      autoFocus={autoFocus}
       style={[
         styles.input,
         {
