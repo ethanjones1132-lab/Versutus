@@ -316,7 +316,14 @@ import {
 import { approvalRowsFromUnknown, type ApprovalRow } from '@/lib/gateway/approvals';
 import { parseQuestions, type AgentQuestion, type QuestionAnswer } from '@/lib/gateway/questions';
 import { buildChatContent, type ChatAttachment } from '@/lib/gateway/chat-parts';
-import type { Workflow } from '@/lib/gateway/workflows';
+import { workflowStorage, type Workflow } from '@/lib/gateway/workflows';
+import { createAutomationClient, transportFromFetch } from '@/lib/routines/automation-client';
+import {
+  phoneRunInProgress,
+  readMovedIds,
+  runWorkflowOnGate,
+  workflowRunTarget,
+} from '@/lib/routines/workflow-import';
 import { canAskBots } from '@/lib/gateway/ask-bot';
 import { deviceScope } from '@/lib/tools/device-scope';
 import { useWorkflowOwner } from '@/lib/tools/workflow-owner';
@@ -7046,16 +7053,38 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         if (!client || statusRef.current !== 'connected') throw new Error('Gateway not connected');
 
         // Execute gateway slash command — stream agent-transport output live.
-        if (/^\/workflow(?:\s|$)/i.test(trimmed)) await workflowTools.load();
+        const workflowCommand = /^\/workflow(?:\s|$)/i.test(trimmed);
+        if (workflowCommand) await workflowTools.load();
         const stored = workflowTools.snapshot();
+        const hiddenWorkflowIds = workflowCommand && activeGateway?.id
+          ? new Set(await readMovedIds(workflowStorage, activeGateway.id))
+          : undefined;
         const response = await executeGatewaySlashCommand(trimmed, {
           hello: activeHello,
           workflows: stored.workflows,
+          hiddenWorkflowIds,
           runWorkflow: async (workflow, input) => {
             const controller = new AbortController();
             workflowAbort.current = controller;
             try {
-              return await workflowTools.chat(workflow, input, controller.signal);
+              const onPhone = workflowRunTarget({
+                automations: Boolean(activeManifest?.endpoints?.automations),
+                phoneRunInProgress: phoneRunInProgress(stored.runs, workflow.id),
+              }) === 'phone';
+              if (onPhone) return await workflowTools.chat(workflow, input, controller.signal);
+              const gatewayId = activeGateway?.id;
+              if (!gatewayId) throw new Error('Gateway not connected');
+              const routines = createAutomationClient(transportFromFetch(gatewayFetch));
+              const done = await runWorkflowOnGate({
+                workflow,
+                text: input,
+                client: routines,
+                store: workflowStorage,
+                gatewayId,
+                signal: controller.signal,
+                follow: true,
+              });
+              return done.reply ?? 'The routine did not finish.';
             } finally {
               if (workflowAbort.current === controller) workflowAbort.current = null;
             }
@@ -7221,6 +7250,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       queueOfflineInput,
       recentBotShortcutRecorder,
       workflowTools,
+      activeManifest,
+      gatewayFetch,
     ],
   );
 

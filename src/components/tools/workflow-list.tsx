@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { BaseSheet, Button, ConfirmSheet, EmptyState, Skeleton, Text, TextField } from '@/components/ui';
@@ -8,7 +8,9 @@ import { useTokens } from '@/hooks/use-tokens';
 import { haptics } from '@/lib/haptics';
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { useGateway } from '@/context/gateway-provider';
+import { useRoutines } from '@/context/routines-provider';
 import { useTools } from '@/context/tools-provider';
+import { MOVED_LIST_COPY, visibleWorkflows } from '@/lib/routines/workflow-import';
 import { canAskBots } from '@/lib/gateway/ask-bot';
 import { applyWorkflowInput, workflowNeedsInput, type Workflow } from '@/lib/gateway/workflow-model';
 import { inProgress, type WorkflowRun } from '@/lib/tools/workflow-runner';
@@ -60,7 +62,15 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
 
   const online = botsOnline && tools.connected;
   const runs = owner.runs;
-  const workflows = owner.workflows;
+  const routines = useRoutines();
+  const phoneRunning = useMemo(
+    () => new Set(runs.filter((run) => inProgress(run)).map((run) => run.workflowId)),
+    [runs],
+  );
+  const workflows = useMemo(
+    () => visibleWorkflows(owner.workflows, new Set(routines.movedIds), phoneRunning),
+    [owner.workflows, routines.movedIds, phoneRunning],
+  );
   const selectedRun = view.kind === 'run' ? runs.find((item) => item.runId === view.runId) : undefined;
   const supported = canAskBots(gateway.activeManifest);
 
@@ -438,7 +448,10 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
                 <Skeleton height={64} />
               </>
             )}
-            {owner.ready && !workflows.length && (
+            {owner.ready && owner.workflows.length > 0 && workflows.length === 0 && (
+              <Text color="secondary">{MOVED_LIST_COPY}</Text>
+            )}
+            {owner.ready && !owner.workflows.length && (
               <EmptyState
                 icon={{ ios: 'flowchart', android: 'account_tree', web: 'account_tree' }}
                 title="No workflows yet"

@@ -35,6 +35,9 @@ jest.mock('@/components/ui', () => ({
 }));
 jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
 jest.mock('@/context/tools-provider', () => ({ useTools: jest.fn() }));
+jest.mock('@/context/routines-provider', () => ({
+  useRoutines: () => ({ movedIds: [] as string[] }),
+}));
 jest.mock('@/context/gateway-provider', () => ({ useGateway: jest.fn() }));
 jest.mock('@/components/tools/use-tool-bots', () => ({ useToolBots: jest.fn() }));
 const mockNavigate = jest.fn();

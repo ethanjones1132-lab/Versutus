@@ -35,6 +35,7 @@ import {
   workflowSummaryCopy,
   type Workflow,
 } from '@/lib/gateway/workflow-model';
+import { listedWorkflows, MOVED_LIST_COPY } from '@/lib/routines/workflow-import';
 import { providerUiState } from '@/lib/gateway/provider-state';
 import type { ProviderSnapshot } from '@/lib/gateway/provider-types';
 import { toolsetsReadFromUnknown } from '@/lib/gateway/toolsets';
@@ -98,6 +99,11 @@ type SlashCommandContext = {
   agentRunsStatus?: 'ready' | 'unsupported' | 'unknown';
   /** This device's stored workflows, for `/workflow`. */
   workflows?: Workflow[];
+  /**
+   * Phone copies already confirmed on this PC. The empty `/workflow` list
+   * hides them. A named run still searches `workflows`.
+   */
+  hiddenWorkflowIds?: ReadonlySet<string>;
   runWorkflow?: (workflow: Workflow, input: string) => Promise<string>;
   /**
    * Persist a `/workflow` create/rename/delete. A rejection means the save did
@@ -889,10 +895,12 @@ async function runWorkflowCommand(
     if (workflows.length === 0) {
       return textResult('No workflows yet. Define one with a name and its steps.', '/workflow');
     }
+    const listed = listedWorkflows(workflows, context.hiddenWorkflowIds);
+    if (listed.length === 0) return textResult(MOVED_LIST_COPY, '/workflow');
     return textResult(
       [
         'Workflows:',
-        ...workflows.map((workflow) => {
+        ...listed.map((workflow) => {
           const tally = workflowRunTallyCopy(workflow);
           return `- ${workflowSummaryCopy(workflow)}${tally ? ` — ${tally.toLowerCase()}` : ''}`;
         }),

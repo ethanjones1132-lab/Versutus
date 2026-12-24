@@ -616,6 +616,29 @@ describe('/workflow runs stored step sequences', () => {
     expect(result.text).toContain('Digest: 2 steps');
   });
 
+  test('a moved backup stays out of the empty list and still runs by name', async () => {
+    const runWorkflow = jest.fn(async () => 'done');
+    const hidden = await executeGatewaySlashCommand('/workflow', {
+      hello: null,
+      gatewayRequest: jest.fn(),
+      runAgentCommand: jest.fn(),
+      workflows,
+      hiddenWorkflowIds: new Set(['w1']),
+      runWorkflow,
+    });
+    expect(hidden.text).toBe('These routines are on your PC now. Open Routines to run them.');
+    const ran = await executeGatewaySlashCommand('/workflow Digest', {
+      hello: null,
+      gatewayRequest: jest.fn(),
+      runAgentCommand: jest.fn(),
+      workflows,
+      hiddenWorkflowIds: new Set(['w1']),
+      runWorkflow,
+    });
+    expect(runWorkflow).toHaveBeenCalled();
+    expect(ran.text).toContain('Digest');
+  });
+
   test('runs a named workflow step by step with the input substituted', async () => {
     const calls: string[] = [];
     const runTask = jest.fn().mockImplementation(async (prompt: string) => {

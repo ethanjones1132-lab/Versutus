@@ -26,6 +26,9 @@ jest.mock('react-native-reanimated', () => ({
   Easing: { bezier: () => (value: number) => value, elastic: () => (value: number) => value },
 }));
 jest.mock('@/context/tools-provider', () => ({ useTools: () => mockTools }));
+jest.mock('@/context/routines-provider', () => ({
+  useRoutines: () => ({ movedIds: [] as string[] }),
+}));
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => ({ activeGateway: { id: 'g' } }) }));
 jest.mock('@/context/bot-roster-provider', () => ({
   useBotRoster: () => ({
