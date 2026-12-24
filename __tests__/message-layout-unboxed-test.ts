@@ -73,27 +73,22 @@ describe('message layout: assistant unboxed, yours in the Bot colour, work on a 
  * user turns violet — the hero rule has to hold on both.
  */
 describe('group room transcript carries the same message layout', () => {
-  test('the user pill is the same soft grey as Bot Chat, never the violet tint', () => {
-    expect(room).toContain('{ backgroundColor: tokens.backgroundRaised }');
+  test('yours is the same lit glass as in a chat, never a bordered pill', () => {
+    expect(room).toContain('<View style={[styles.userBubble, yoursGlass]}>');
     expect(room).not.toContain('tokens.accentMuted');
     const at = room.indexOf('userBubble: {');
     expect(at).toBeGreaterThan(-1);
     expect(room.slice(at, room.indexOf('},', at))).not.toMatch(/border(?:Width|Color)/);
   });
 
-  test('bot replies sit full-width on the stage and the byline carries who spoke', () => {
-    expect(room).toContain('<View style={styles.botEntry}>');
-    expect(room).toContain('{botByline(displayNameOf(item.botId), item.at)}');
-    expect(room).toContain('<MarkdownText text={item.text} />');
+  test('bot replies sit full-width on the stage, under the Bot’s name', () => {
+    expect(room).toContain('<RoomReply');
+    expect(room).toContain('name={displayNameOf(item.botId)}');
     // No avatar rail and no card fill: the reply is text on the stage.
     expect(room).not.toContain('BotAvatar botId={item.botId}');
     expect(room).not.toContain('botBubble');
     expect(room).not.toMatch(/backgroundColor: tokens\.backgroundElevated\s*\]/);
     expect(room).toContain('progressBackgroundColor={tokens.backgroundElevated}');
-    const at = room.indexOf('botEntry: {');
-    expect(at).toBeGreaterThan(-1);
-    const block = room.slice(at, room.indexOf('},', at));
-    expect(block).not.toMatch(/background|border|Radius|padding/);
   });
 
   test('the answering footer is a quiet line, not a second card', () => {

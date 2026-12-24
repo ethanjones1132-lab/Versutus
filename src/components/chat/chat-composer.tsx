@@ -73,6 +73,8 @@ type ChatComposerProps = {
   onLineUp?: () => void;
   /** The words waiting, drawn above the field with Send and remove. */
   waiting?: string;
+  /** The waiting words are cleared to go, and go by themselves. */
+  waitingSends?: boolean;
   onSendWaiting?: () => void;
   onRemoveWaiting?: () => void;
   canSend: boolean;
@@ -141,6 +143,7 @@ export const ChatComposer = memo(function ChatComposer({
   isStreaming,
   onLineUp,
   waiting,
+  waitingSends,
   onSendWaiting,
   onRemoveWaiting,
   canSend,
@@ -674,6 +677,7 @@ export const ChatComposer = memo(function ChatComposer({
         <NextLine
           waiting={waiting}
           running={isStreaming}
+          offline={waitingSends && status !== 'connected'}
           lit={tone.to}
           onSend={onSendWaiting}
           onRemove={onRemoveWaiting}

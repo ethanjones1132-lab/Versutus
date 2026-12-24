@@ -116,6 +116,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
           styles.bubbleColumn,
           isUser ? styles.bubbleColumnUser : styles.bubbleColumnAssistant,
           isUser ? { maxWidth: columnMaxWidth } : null,
+          message.queued ? styles.waiting : null,
         ]}>
         <PressableScale
           onLongPress={() => void handleLongPress()}
@@ -164,10 +165,6 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
                   ]
                 : null,
             ]}>
-          {message.queued ? (
-            <Badge label="Queued" tone="warning" dot={false} />
-          ) : null}
-
           {isCommand ? (
             <View style={styles.commandHeader}>
               <View style={styles.commandTitle}>
@@ -305,12 +302,19 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
           {message.streaming || commandStatus === 'running' ? <StreamingIndicator /> : null}
           </View>
         </PressableScale>
+        {message.queued ? (
+          <Text variant="caption" color="secondary" style={styles.waitingCopy}>
+            Sends when you’re back
+          </Text>
+        ) : null}
       </View>
     </Animated.View>
   );
 });
 
 const styles = StyleSheet.create({
+  waiting: { opacity: 0.72 },
+  waitingCopy: { textAlign: 'right', fontSize: 13.5, marginTop: 4 },
   attachments: {
     flexDirection: 'row',
     flexWrap: 'wrap',

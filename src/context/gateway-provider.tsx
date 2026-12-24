@@ -712,8 +712,10 @@ type GatewayContextValue = {
     },
   ) => Promise<SendChatInputOutcome>;
   stopStreaming: () => Promise<void>;
+  /** Whether this gateway keeps a reply running, and keeps it, once the phone is gone. */
+  gateHoldsTurns: () => boolean;
   /** The message lined up behind a reply in the chat in front. */
-  waitingMessage?: { id: string; text: string };
+  waitingMessage?: { id: string; text: string; sends?: boolean };
   /**
    * Line words up behind the running reply, adding to what already waits. False
    * when they were not taken, so the caller keeps them.
@@ -7700,6 +7702,14 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     [persistOfflineQueue],
   );
 
+  // Kept from the last client seen: it is asked for when there is none.
+  const holdsTurnsRef = useRef(false);
+  const gateHoldsTurns = useCallback(() => {
+    const client = clientRef.current;
+    if (client) holdsTurnsRef.current = Boolean(client.listTurns) && !client.turnsUnsupported;
+    return holdsTurnsRef.current;
+  }, []);
+
   const activeGatewayId = activeGateway?.id;
   const waitingMessage = useMemo(() => {
     const row = linedRows.find(
@@ -7709,7 +7719,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         item.sessionId === currentSessionId &&
         item.backendId === selectedBackendId,
     );
-    return row ? { id: row.id, text: row.text } : undefined;
+    return row ? { id: row.id, text: row.text, sends: row.lined?.release } : undefined;
   }, [activeGatewayId, currentSessionId, linedRows, selectedBackendId, selectedBotId]);
 
   const reloadHistory = useCallback(async () => {
@@ -10179,6 +10189,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       disconnectGateway,
       sendChatInput,
       stopStreaming,
+      gateHoldsTurns,
       waitingMessage,
       lineUpMessage,
       sendWaitingNow,
@@ -10305,7 +10316,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       pairingDetails, submitPairingCode, pendingGatewayAddressUpdate,
       settings, isBootstrapped, needsOnboarding, refreshGateways, addGateway, replaceGatewayRoute, deleteGateway, renameGateway,
       connectGateway, disconnectGateway, sendChatInput, stopStreaming, reloadHistory,
-      waitingMessage, lineUpMessage, sendWaitingNow, removeWaitingMessage,
+      gateHoldsTurns, waitingMessage, lineUpMessage, sendWaitingNow, removeWaitingMessage,
       cron, activityFeed, gatewayRequest, gatewayFetch, backends, activeManifest, selectedBackendId, selectBackend, selectedBotId, listBots, canReadBotSessions, readBotSessions, createBot, updateBot, hasBotManagement, hasGroupRooms, openBot, openDirectChat, clearBot, requestedSurface, requestSurface, clearRequestedSurface, requestedComposerFocus, requestComposerFocus, clearRequestedComposerFocus, requestedComposeRequest, requestComposeRequest, clearRequestedComposeRequest, requestedRunFocus, requestRunFocus, clearRequestedRunFocus, botJobs, routineJobs, routineRead, botGroups, runAgentCommand, setupFromPcAddress, acceptGatewayAddressUpdate, pendingGatewayAddressUpdate, retryAutoConnect, autoRetry,
       setAutoConnect, recentCommands, commandTranscripts, retryCommand, cancelCommand, capabilitySnapshot,
       refreshCapabilities, pendingConfirmation, confirmPendingAction, cancelPendingConfirmation,

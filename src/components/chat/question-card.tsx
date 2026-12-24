@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { plainCause } from '@/lib/gateway/error-humanizer';
-import { Button, Card, PressableScale, Text, TextField } from '@/components/ui';
+import { BaseSheet, Button, Card, Icon, PressableScale, Text, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
 import type { BotCrestTone } from '@/lib/bot-avatar';
@@ -273,7 +273,164 @@ export function QuestionCard({
   );
 }
 
+/**
+ * A question asked in a chat: the Bot on the sheet's edge and its questions one
+ * at a time. Closing puts it away and answers nothing; what was chosen is kept.
+ */
+export function QuestionSheet({
+  visible,
+  question,
+  hero,
+  tone,
+  onAnswer,
+  onDecline,
+  onClose,
+}: {
+  visible: boolean;
+  question: AgentQuestion;
+  /** The Bot who asks, on the sheet's edge. */
+  hero?: ReactNode;
+  tone?: BotCrestTone;
+  onAnswer: (answer: QuestionAnswer) => void | Promise<void>;
+  onDecline: () => void | Promise<void>;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<QuestionDraft>(() => emptyDraft(question));
+  const [at, setAt] = useState(0);
+  const [error, setError] = useState<string | undefined>();
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const prompts = question.prompts;
+  const prompt = prompts[Math.min(at, prompts.length - 1)];
+  if (!prompt) return null;
+  const entry = draft[prompt.key] ?? { selected: [], typed: '' };
+  const last = at >= prompts.length - 1;
+  const multiple = prompt.mode === 'multiple';
+  const answered = (next: QuestionDraft) => buildAnswer({ ...question, prompts: [prompt] }, next) !== null;
+
+  const run = async (work: () => void | Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await work();
+    } catch (caught) {
+      setError(plainCause(caught));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+  const forward = (next: QuestionDraft) => {
+    if (!answered(next)) return;
+    if (!last) {
+      setAt(at + 1);
+      return;
+    }
+    const answer = buildAnswer(question, next);
+    if (answer) void run(() => onAnswer(answer));
+  };
+  const put = (selected: string[], typed: string) => {
+    const next = { ...draft, [prompt.key]: { selected, typed } };
+    setDraft(next);
+    return next;
+  };
+  const choose = (label: string) => {
+    if (busyRef.current) return;
+    if (!multiple) {
+      forward(put([label], ''));
+      return;
+    }
+    put(
+      entry.selected.includes(label) ? entry.selected.filter((value) => value !== label) : [...entry.selected, label],
+      entry.typed,
+    );
+  };
+  // A single choice answers on its tap; the key is for ticks and typed words.
+  const needsKey = prompt.mode !== 'single' || entry.typed.trim().length > 0;
+
+  return (
+    <BaseSheet
+      visible={visible}
+      title={prompt.text || prompt.header || question.title}
+      note={prompts.length > 1 ? `${at + 1} of ${prompts.length}` : undefined}
+      tone={tone}
+      hero={hero}
+      onClose={onClose}
+      closeLabel="Answer later">
+      <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+        {prompt.options.map((option) => {
+          const selected = entry.selected.includes(option.label);
+          return (
+            <PressableScale
+              key={option.label}
+              onPress={() => choose(option.label)}
+              accessibilityRole={multiple ? 'checkbox' : 'button'}
+              accessibilityState={multiple ? { checked: selected } : undefined}
+              accessibilityLabel={option.label}
+              style={[styles.choice, selected && tone ? { backgroundColor: hexAlpha(tone.from, 0.22) } : null]}>
+              <View style={styles.optionText}>
+                <Text variant="body">{option.label}</Text>
+                {option.description && option.description !== option.label ? (
+                  <Text variant="caption" color="secondary">
+                    {option.description}
+                  </Text>
+                ) : null}
+              </View>
+              <Icon
+                name={
+                  multiple
+                    ? selected
+                      ? { ios: 'checkmark.square.fill', android: 'check_box', web: 'check_box' }
+                      : { ios: 'square', android: 'check_box_outline_blank', web: 'check_box_outline_blank' }
+                    : { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }
+                }
+                size={18}
+                color="textSecondary"
+              />
+            </PressableScale>
+          );
+        })}
+        {prompt.mode === 'text' || prompt.allowCustom ? (
+          <TextField
+            value={entry.typed}
+            onChangeText={(typed) => put(multiple ? entry.selected : [], typed)}
+            placeholder={prompt.mode === 'text' ? 'Type your answer…' : 'Or answer in your own words'}
+            multiline={prompt.mode === 'text'}
+            editable={!busy}
+            accessibilityLabel="Your answer"
+            style={styles.bareField}
+          />
+        ) : null}
+        {error ? (
+          <Text variant="caption" color="statusDisconnected">
+            {error}
+          </Text>
+        ) : null}
+        {needsKey ? (
+          <Button label={last ? 'Send' : 'Next'} onPress={() => forward(draft)} disabled={!answered(draft) || busy} busy={busy} />
+        ) : null}
+        <Button label="Decline" variant="ghost" onPress={() => void run(onDecline)} disabled={busy} />
+      </ScrollView>
+    </BaseSheet>
+  );
+}
+
 const styles = StyleSheet.create({
+  sheetScroll: { flexGrow: 0, flexShrink: 1 },
+  sheetBody: { gap: 8, paddingTop: 12 },
+  choice: {
+    minHeight: 66,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 10,
+    paddingLeft: 18,
+    paddingRight: 14,
+    borderRadius: 22,
+    backgroundColor: BARE_GROUND,
+  },
   dock: {
     flexGrow: 0,
     paddingHorizontal: Spacing.three,

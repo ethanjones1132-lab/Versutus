@@ -61,3 +61,9 @@ test('a failure notice keeps the thread of the work before it', () => {
   const renderer = render({ id: 'a', role: 'assistant', text: 'Error: nope', synthetic: 'error', toolCalls: [{ name: 'shell', status: 'error' }] });
   expect(renderer.root.findAll((n) => (n.type as unknown) === 'ThreadWithSteps')).toHaveLength(1);
 });
+
+test('one waiting for the signal is dimmed and says when it goes', () => {
+  const tree = JSON.stringify(render({ id: 'q', role: 'user', text: 'Skip the stairs', queued: true }).toJSON());
+  expect(tree).toContain('Sends when you’re back');
+  expect(tree).toContain('"opacity":0.72');
+});

@@ -79,16 +79,19 @@ export const ReplyView = memo(function ReplyView({
   const [sheetUp, setSheetUp] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const sawStreaming = useRef(false);
+  // Gone once the reply settles, so it is kept for the measure.
+  const began = useRef(reply.since);
   const announcedWriting = useRef(false);
 
   const hasWords = !!text;
-  const { streaming, interrupted, id, at } = reply;
+  const { streaming, interrupted, id, at, since } = reply;
   // Held in state as well as the map, so settling draws the time at once.
   const [took, setTook] = useState(() => ({ id, ms: measured.get(id) }));
   // A screen reader hears that writing began, then the finished answer: never
   // each new word.
   useEffect(() => {
     if (streaming) {
+      began.current = since;
       sawStreaming.current = true;
       if (hasWords && !announcedWriting.current) {
         announcedWriting.current = true;
@@ -100,20 +103,21 @@ export const ReplyView = memo(function ReplyView({
     sawStreaming.current = false;
     announcedWriting.current = false;
     if (text) AccessibilityInfo.announceForAccessibility(text);
-    if (at && !interrupted) {
-      const ms = Date.now() - at;
+    if (began.current && !interrupted) {
+      const ms = Date.now() - began.current;
       setTook({ id, ms });
       measured.set(id, ms);
       if (measured.size > MEASURED_LIMIT) measured.delete(measured.keys().next().value!);
     }
-  }, [streaming, interrupted, hasWords, text, id, at]);
+  }, [streaming, interrupted, hasWords, text, id, since]);
 
   // One thread in the reply carries the measured time; several keep their own sums.
   const threads = reply.parts.filter((part) => part.type === 'steps').length;
   const elapsed = !streaming && threads === 1 ? (took.id === id ? took.ms : measured.get(id)) : undefined;
 
   const tail = reply.parts[reply.parts.length - 1];
-  const working = streaming && tail?.type !== 'words';
+  // With the signal gone nothing is being watched, so no clock and no step.
+  const working = streaming && !signal && tail?.type !== 'words';
   const workingSteps = working && tail?.type === 'steps' ? tail.steps : [];
   const workingIndex = working && tail?.type === 'steps' ? reply.parts.length - 1 : -1;
   const lastWords = reply.parts.reduce((found, part, index) => (part.type === 'words' ? index : found), -1);
@@ -172,7 +176,7 @@ export const ReplyView = memo(function ReplyView({
             botId={botId}
             lit={lit}
             steps={workingSteps}
-            since={at}
+            since={since}
             onOpen={workingIndex >= 0 ? () => open(workingIndex) : undefined}
           />
         ) : null}
@@ -189,7 +193,7 @@ export const ReplyView = memo(function ReplyView({
         <TurnChangeRow key={turnId} turnId={turnId} sessionId={sessionId} backendId={backendId} lit={lit} />
       ))}
 
-      {interrupted ? (
+      {interrupted && !signal ? (
         <View style={styles.cut}>
           <Badge label="Interrupted" tone="warning" dot={false} />
           {last.interruptedReason ? (
@@ -214,7 +218,7 @@ export const ReplyView = memo(function ReplyView({
         </View>
       ) : null}
 
-      {!streaming && !interrupted && (text || threads > 0) ? (
+      {!streaming && !signal && (text || (!interrupted && threads > 0)) ? (
         <ReplyFoot
           id={id}
           text={text}
@@ -224,7 +228,8 @@ export const ReplyView = memo(function ReplyView({
           callActive={callActive}
           open={!!latest || actionsOpen}
           onOpen={() => setActionsOpen(true)}
-          onAskAgain={asked && onAskAgain ? () => onAskAgain(asked) : undefined}
+          // A cut-off reply offers Send again above; not the same thing twice.
+          onAskAgain={asked && onAskAgain && !interrupted ? () => onAskAgain(asked) : undefined}
         />
       ) : null}
 

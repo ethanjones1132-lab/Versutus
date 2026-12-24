@@ -21,6 +21,8 @@ export type Reply = {
   interrupted: boolean;
   /** When the reply began. */
   at?: number;
+  /** When the message now being written began, where that is known. */
+  since?: number;
 };
 
 /** The Bot's own words and work: not commands, notes or failure notices. */
@@ -129,6 +131,7 @@ export function buildReply(messages: ChatMessage[]): Reply {
   const lastMessage = messages[messages.length - 1];
   const streaming = messages.some((message) => message.streaming);
   const interrupted = !!lastMessage?.interrupted;
+  const live = messages.find((message) => message.streaming);
   const parts: ReplyPart[] = [];
   let thread: Draft[] = [];
 
@@ -181,5 +184,7 @@ export function buildReply(messages: ChatMessage[]): Reply {
     streaming,
     interrupted,
     ...(messages[0]?.timestamp ? { at: messages[0].timestamp } : {}),
+    // Never an older message's: that would count from before this turn.
+    ...(live?.timestamp && !live.startUnknown ? { since: live.timestamp } : {}),
   };
 }

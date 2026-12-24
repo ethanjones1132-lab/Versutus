@@ -244,6 +244,11 @@ export type ChatMessage = {
   /** Set when the connection drops mid-stream; the bubble may be reconciled later. */
   interrupted?: boolean;
   /**
+   * The bubble was raised by joining a turn already running, so its timestamp is
+   * when this phone joined, not when the turn began.
+   */
+  startUnknown?: boolean;
+  /**
    * The GATE's own id for the run this bubble is streaming, when the turn is one
    * the gateway tracks as a run.
    *

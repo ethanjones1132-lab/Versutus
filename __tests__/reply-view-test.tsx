@@ -128,9 +128,9 @@ describe('a finished reply', () => {
     expect(texts()).toEqual(expect.arrayContaining([
       'Thought it through', 'Check the receipts first.', 'Read a.pdf', 'Couldn’t read a file', 'It needs a password',
     ]));
-    expect(texts()).not.toContain('{"path":"a.pdf"}');
+    expect(texts()).not.toContain('path: a.pdf');
     await press('Show details for Read a.pdf');
-    expect(texts()).toContain('{"path":"a.pdf"}');
+    expect(texts()).toContain('path: a.pdf');
   });
 
   test('a huge tool result stays in a bounded, scrolling box', async () => {
@@ -206,7 +206,6 @@ describe('a finished reply', () => {
     expect(texts()).toContain('Connection lost');
     await press('Send again');
     expect(onResume).toHaveBeenCalledWith(cut);
-    expect(labels()).not.toContain('Copy');
   });
 
   test('leaves room for what a later round draws under the words', async () => {
@@ -267,4 +266,69 @@ describe('a live reply', () => {
     await update({ messages: [live({ text: 'Most of it.', streaming: false })] });
     expect(announce.mock.calls).toEqual([['Writing'], ['Most of it.']]);
   });
+});
+
+describe('a cut-off reply', () => {
+  const at = new Date(2026, 11, 24, 14, 17).getTime();
+  const cut = (patch: Partial<ChatMessage> = {}) =>
+    assistant('a', { text: 'half', interrupted: true, timestamp: at, ...patch });
+
+  test('with words has its time, Copy and Listen, and nothing to ask again', async () => {
+    await render({ messages: [cut()], latest: true, asked: assistant('u', { role: 'user', text: 'q' }), onAskAgain: jest.fn() });
+    expect(labels()).toEqual(expect.arrayContaining(['Copy', 'Listen']));
+    expect(labels()).not.toContain('Ask again');
+    expect(texts()).toContain(new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
+  });
+
+  test('with no words has no foot', async () => {
+    await render({ messages: [cut({ text: '', toolCalls: [read('1', 'a')] })], latest: true });
+    expect(labels()).not.toContain('Copy');
+  });
+
+  test('under a lost signal shows the signal in place of Interrupted and the foot', async () => {
+    await render({ messages: [cut()], latest: true, onResume: jest.fn(), signal: createElement('Signal') });
+    expect(hosts('Signal')).toHaveLength(1);
+    expect(hosts('Badge')).toHaveLength(0);
+    expect(labels()).not.toContain('Send again');
+    expect(labels()).not.toContain('Copy');
+  });
+});
+
+describe('the time so far on a chat reopened mid-reply', () => {
+  const old = assistant('old', { text: '', toolCalls: [read('1', 'a')], timestamp: 1_000 });
+
+  test('counts from the live message, not an older one', async () => {
+    jest.useFakeTimers({ now: 1_018_000 });
+    await render({ messages: [old, assistant('run-1', { streaming: true, timestamp: 1_000_000 })] });
+    expect(texts()).toContain('18 s so far');
+  });
+
+  test('shows no time when its start is not known', async () => {
+    jest.useFakeTimers({ now: 1_018_000 });
+    await render({ messages: [old, assistant('run-1', { streaming: true, startUnknown: true, timestamp: 1_018_000 })] });
+    expect(texts().join(' ')).not.toContain('so far');
+  });
+});
+
+test('the line between steps stops at the last one, open or shut', async () => {
+  await render({ messages: finished });
+  await press('3 steps');
+  const lines = () => renderer.root.findAll((n) => n.props.testID === 'step-line' && typeof n.type === 'string');
+  expect(lines()).toHaveLength(2);
+  await press('Show details for Read a.pdf');
+  expect(lines()).toHaveLength(2);
+});
+
+test('details that are a flat object read as name and value lines; anything else stays raw', async () => {
+  const call = (id: string, detail: string) => ({ id, name: 'terminal', status: 'complete' as const, detail });
+  await render({ messages: [assistant('a', { text: 'ok', toolCalls: [call('1', '{"command":"ls","timeout":5,"quiet":true}')] })] });
+  await press('Ran a command');
+  await press('Show details for Ran a command');
+  expect(texts()).toContain('command: ls\ntimeout: 5\nquiet: true');
+
+  await act(async () => renderer.unmount());
+  await render({ messages: [assistant('b', { text: 'ok', toolCalls: [call('2', '{"args":["a"]}')] })] });
+  await press('Ran a command');
+  await press('Show details for Ran a command');
+  expect(texts()).toContain('{"args":["a"]}');
 });

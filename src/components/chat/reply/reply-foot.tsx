@@ -134,7 +134,7 @@ export function ReplyFoot({ botId, at, open, onOpen, ...keys }: {
   open: boolean;
   onOpen: () => void;
 }) {
-  const time = at ? formatClockTime(at) : undefined;
+  const time = at ? formatClockTime(at, 'numeric') : undefined;
   const who = (
     <>
       <BotFigureAt botId={botId} size={28} />

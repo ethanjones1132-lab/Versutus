@@ -145,8 +145,8 @@ describe('stream-batching — coalescing deltas', () => {
     expect(s.callCount).toBe(0);
   });
 
-  test('STREAM_BATCH_MS is 16ms (one frame)', () => {
-    expect(STREAM_BATCH_MS).toBe(16);
+  test('STREAM_BATCH_MS holds writes to twenty a second', () => {
+    expect(STREAM_BATCH_MS).toBe(50);
   });
 
   test('createStreamBatch starts empty', () => {

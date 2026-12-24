@@ -17,15 +17,27 @@ export type StepsSheetBot = {
   tone?: { from: string; to: string };
 };
 
+/** A flat saved object reads as "name: value" lines; anything else stays raw. */
+function readable(detail: string | undefined): string | undefined {
+  if (!detail?.trimStart().startsWith('{')) return detail;
+  try {
+    const entries = Object.entries(JSON.parse(detail) as Record<string, unknown>);
+    if (!entries.length || entries.some(([, value]) => value !== null && typeof value === 'object')) return detail;
+    return entries.map(([name, value]) => `${name}: ${value}`).join('\n');
+  } catch {
+    return detail;
+  }
+}
+
 function rawDetail(step: Step): string | undefined {
   if (step.kind === 'thought') {
     return step.detail && step.detail.length > LONG_THOUGHT ? step.detail : undefined;
   }
-  const raw = step.calls.map((call) => call.detail).filter(Boolean).join('\n\n');
+  const raw = step.calls.map((call) => readable(call.detail)).filter(Boolean).join('\n\n');
   return raw ? raw.slice(0, RAW_LIMIT) : undefined;
 }
 
-function StepRow({ step, lit }: { step: Step; lit: string }) {
+function StepRow({ step, lit, last }: { step: Step; lit: string; last: boolean }) {
   const [open, setOpen] = useState(false);
   const failed = step.state === 'failed';
   const thought = step.kind === 'thought';
@@ -33,6 +45,8 @@ function StepRow({ step, lit }: { step: Step; lit: string }) {
   const colour = failed ? Palette.statusConnecting : lit;
   return (
     <View style={styles.step}>
+      {/* Down to the next bead, so the line ends at the last one however tall it is. */}
+      {last ? null : <View testID="step-line" style={[styles.thread, { backgroundColor: hexAlpha(lit, 0.5) }]} />}
       <View style={[styles.dot, thought ? { backgroundColor: Palette.backgroundInset, borderColor: lit, borderWidth: 2 } : { backgroundColor: colour }]} />
       <View style={styles.body}>
         <Text style={styles.label}>{step.label}</Text>
@@ -93,9 +107,8 @@ export function StepsSheet({
   return (
     <BaseSheet visible={visible} title={`How ${botName ?? 'it'} got there`} note={note} tone={tone} onClose={onClose}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.list}>
-        <View style={[styles.thread, { backgroundColor: hexAlpha(lit, 0.5) }]} />
-        {steps.map((step) => (
-          <StepRow key={step.key} step={step} lit={lit} />
+        {steps.map((step, index) => (
+          <StepRow key={step.key} step={step} lit={lit} last={index === steps.length - 1} />
         ))}
       </ScrollView>
     </BaseSheet>
@@ -105,7 +118,7 @@ export function StepsSheet({
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
   list: { paddingTop: 14, paddingBottom: 4 },
-  thread: { position: 'absolute', left: 5, top: 26, bottom: 34, width: 2 },
+  thread: { position: 'absolute', left: 5, top: 11, bottom: -11, width: 2 },
   step: { flexDirection: 'row', gap: 10, paddingBottom: 19 },
   dot: { width: 12, height: 12, borderRadius: 6, marginTop: 5, marginRight: 10 },
   body: { flex: 1 },

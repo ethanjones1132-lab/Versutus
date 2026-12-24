@@ -14,7 +14,7 @@ import { BotPanelSheet } from '@/components/chat/bot-panel-sheet';
 import { BotSheets, type BotSheetsHandle } from '@/components/bots/bot-sheets';
 import { ThreadWelcome } from '@/components/chat/thread-welcome';
 import { ChatComposer } from '@/components/chat/chat-composer';
-import { QuestionCard, QuestionDock } from '@/components/chat/question-card';
+import { QuestionSheet } from '@/components/chat/question-card';
 import { HandsfreeCallSheet } from '@/components/chat/handsfree-call-sheet';
 import { OpeningView, type InFrame } from '@/components/opening/opening-view';
 import { StoneTravel, type StonePlace } from '@/components/opening/stone-travel';
@@ -39,6 +39,8 @@ import { ConfirmationSheet } from '@/components/chat/confirmation-sheet';
 import { MessageActionsSheet } from '@/components/chat/message-actions-sheet';
 import { MessageBubble } from '@/components/chat/message-bubble';
 import { stopListening } from '@/components/chat/reply/reply-foot';
+import { SignalLost } from '@/components/chat/reply/signal-lost';
+import { BotFigureAt } from '@/components/chat/reply/reply-figure';
 import { ReplyView } from '@/components/chat/reply/reply-view';
 import { PairingSheet } from '@/components/chat/pairing-sheet';
 import { ThreadConfigSheet, type SessionItem } from '@/components/chat/thread-config-sheet';
@@ -238,6 +240,7 @@ import { chatTranscriptContentPaddingBottom } from '@/lib/motion/chat-transcript
 import { chatJumpBottom } from '@/lib/motion/chat-jump-inset';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 import { reconnectChoice } from '@/lib/gateway/reconnect-choice';
+import { isConnectionError } from '@/lib/gateway/errors';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 
 /** The order the sheet's one-tap Change walks. */
@@ -443,6 +446,12 @@ const QUESTION_REFRESH_INTERVAL_MS = 3_000;
 /** How far below the top of the list a sent message comes to rest. */
 const SENT_TOP = 8;
 
+/** Still being written, or cut off by the connection and not ended by the PC. */
+function cutBySignal(message: ChatMessage): boolean {
+  if (message.streaming) return true;
+  return Boolean(message.interrupted && message.interruptedReason && isConnectionError(message.interruptedReason));
+}
+
 export function ChatScreen() {
   const router = useRouter();
   const navigation = useNavigation();
@@ -498,6 +507,7 @@ export function ChatScreen() {
     resumeThreadSession,
     pendingRunApproval,
     resolveRunApproval,
+    gateHoldsTurns,
     waitingMessage,
     lineUpMessage,
     sendWaitingNow,
@@ -2944,14 +2954,6 @@ export function ChatScreen() {
     setRefreshing(false);
   }, [hasMoreHistory, loadEarlierMessages, loadingEarlierHistory, reloadHistory]);
 
-  // Day dividers are decided here, once per message-array change, instead of
-  // inside renderItem — renderMessage then depends on the stable callback set
-  // only and keeps one identity for the whole streamed turn.
-  // The row fold is pure and lives in `@/lib/chat/transcript-items`: it carries
-  // an untouched bubble's row object forward, so a streamed flush gives
-  // `renderItem` a new object only for the bubble it changed. The ref mirrors
-  // the last folded list for that carry, the same way `messagesRef` mirrors the
-  // messages (the memo itself stays pure).
   // What the header says in place of the model.
   const asksYou =
     Boolean(pendingRunApproval) ||
@@ -2967,6 +2969,14 @@ export function ChatScreen() {
           ? 'Writing'
           : undefined;
 
+  // Day dividers are decided here, once per message-array change, instead of
+  // inside renderItem — renderMessage then depends on the stable callback set
+  // only and keeps one identity for the whole streamed turn.
+  // The row fold is pure and lives in `@/lib/chat/transcript-items`: it carries
+  // an untouched bubble's row object forward, so a streamed flush gives
+  // `renderItem` a new object only for the bubble it changed. The ref mirrors
+  // the last folded list for that carry, the same way `messagesRef` mirrors the
+  // messages (the memo itself stays pure).
   const transcriptItemsRef = useRef<TranscriptItem[]>([]);
   const transcriptItems = useMemo<TranscriptItem[]>(
     () => stableTranscriptItems(transcriptMessages, formatDayDividerCached, transcriptItemsRef.current),
@@ -2997,6 +3007,8 @@ export function ChatScreen() {
 
   // Each row on screen, so a held one can be lifted from where it sits.
   const rowRefs = useRef(new Map<string, View>());
+  /** The question put away without an answer. */
+  const [awayQuestion, setAwayQuestion] = useState<string | undefined>();
   const [actionAnchor, setActionAnchor] = useState<number | undefined>();
   const handleHold = useCallback((message: ChatMessage) => {
     setActionAnchor(undefined);
@@ -3006,6 +3018,9 @@ export function ChatScreen() {
 
   // The Bot this chat is with, for its colour and name on what it draws.
   const chatBotName = botSurfaceId ? activeBotRow?.displayName ?? botSurfaceId : undefined;
+  // While the signal is gone the newest reply says so under its own words.
+  const signalGone = status !== 'connected';
+  const phoneOffline = /phone is offline/i.test(`${statusDetail ?? ''} ${probeMessage ?? ''}`);
   const renderMessage = useCallback(
     ({ item }: { item: TranscriptItem }) => {
       return (
@@ -3032,6 +3047,20 @@ export function ChatScreen() {
               callActive={handsfreeActive}
               sessionId={currentSessionId}
               backendId={selectedBackendId}
+              signal={
+                signalGone && item.latest && item.messages.some(cutBySignal) ? (
+                  <SignalLost
+                    botId={botSurfaceId}
+                    botName={chatBotName}
+                    pcName={gatewayLabel}
+                    // A turn id alone proves nothing: every send mints one.
+                    held={Boolean(item.messages[item.messages.length - 1].turnId) && (gateHoldsTurns?.() ?? false)}
+                    phoneOffline={phoneOffline}
+                    lit={composerTone.to}
+                    onSendAgain={canResumeTurn ? () => handleResumeMessage(item.messages[item.messages.length - 1]) : undefined}
+                  />
+                ) : undefined
+              }
             />
           ) : (
             <MessageBubble
@@ -3048,7 +3077,7 @@ export function ChatScreen() {
         </View>
       );
     },
-    [botSurfaceId, botVoice, cancelCommand, canResumeTurn, chatBotName, currentSessionId, gatewayLabel, handleAskAgain, handleHold, handleResumeMessage, handsfreeActive, measureRow, retryCommand, selectedBackendId],
+    [botSurfaceId, botVoice, cancelCommand, canResumeTurn, chatBotName, currentSessionId, gatewayLabel, handleAskAgain, handleHold, handleResumeMessage, handsfreeActive, measureRow, retryCommand, selectedBackendId, signalGone, phoneOffline, gateHoldsTurns, composerTone],
   );
 
   /** Your earlier words, where the held message is a reply. */
@@ -3462,15 +3491,31 @@ export function ChatScreen() {
           onDecline={declineQuestion}
           onDecide={decideWaiting}
         />
-      ) : openQuestion ? (
-        <QuestionDock>
-          <QuestionCard
-            key={openQuestion.questionId}
-            question={openQuestion}
-            onAnswer={(answer) => answerQuestion(openQuestion.questionId, answer)}
-            onDecline={() => declineQuestion(openQuestion.questionId)}
-          />
-        </QuestionDock>
+      ) : openQuestion && awayQuestion === openQuestion.questionId ? (
+        <PressableScale
+          onPress={() => setAwayQuestion(undefined)}
+          accessibilityRole="button"
+          accessibilityLabel="Show the question"
+          style={styles.askLine}>
+          <Text variant="callout" color="secondary" numberOfLines={1} style={styles.askLineText}>
+            {`${chatBotName ?? 'It'} is waiting for your answer`}
+          </Text>
+          <Text variant="callout" style={[styles.askLineKey, { color: composerTone.to }]}>
+            Answer
+          </Text>
+        </PressableScale>
+      ) : null}
+      {openQuestion && !onOpening ? (
+        <QuestionSheet
+          key={openQuestion.questionId}
+          visible={awayQuestion !== openQuestion.questionId}
+          question={openQuestion}
+          hero={botSurfaceId ? <BotFigureAt botId={botSurfaceId} size={96} /> : undefined}
+          tone={composerTone}
+          onAnswer={(answer) => answerQuestion(openQuestion.questionId, answer)}
+          onDecline={() => declineQuestion(openQuestion.questionId)}
+          onClose={() => setAwayQuestion(openQuestion.questionId)}
+        />
       ) : null}
       {attachNotice ? (
         <PressableScale
@@ -3491,6 +3536,7 @@ export function ChatScreen() {
         onSend={onOpening ? handleOpeningSend : handleSend}
         onLineUp={threadSurface && typeof lineUpMessage === 'function' ? handleLineUp : undefined}
         waiting={threadSurface ? waitingMessage?.text : undefined}
+        waitingSends={waitingMessage?.sends}
         onSendWaiting={handleSendWaiting}
         onRemoveWaiting={handleRemoveWaiting}
         onStop={stopStreaming}
@@ -3737,6 +3783,9 @@ export function ChatScreen() {
 }
 
 const styles = StyleSheet.create({
+  askLine: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 30 },
+  askLineText: { flex: 1 },
+  askLineKey: { fontWeight: '600' },
   bannerWrap: {
     marginHorizontal: Spacing.four,
     marginBottom: Spacing.two,

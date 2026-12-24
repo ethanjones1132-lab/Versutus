@@ -138,7 +138,11 @@ export function markTurnStreaming(
   replayFromStart = false,
 ): ChatMessage[] {
   const idx = findTurnIndex(messages, turnId);
-  if (idx < 0) return addStreamingPlaceholder([...messages], turnId, turnId);
+  if (idx < 0) {
+    const raised = addStreamingPlaceholder([...messages], turnId, turnId);
+    raised[raised.length - 1] = { ...raised[raised.length - 1], startUnknown: true };
+    return raised;
+  }
   const copy = [...messages];
   const bubble = copy[idx];
   // Stop settled this bubble on its own terms; a re-attach must not reopen it,

@@ -10,6 +10,7 @@ import { haptics } from '@/lib/haptics';
 export function NextLine({
   waiting,
   running,
+  offline,
   lit,
   onSend,
   onRemove,
@@ -19,6 +20,8 @@ export function NextLine({
   waiting?: string;
   /** A reply is being written, so sending now stops it. */
   running: boolean;
+  /** It is cleared to go and only the signal is missing. */
+  offline?: boolean;
   lit: string;
   onSend?: () => void;
   onRemove?: () => void;
@@ -33,7 +36,7 @@ export function NextLine({
       ) : (
         <View style={styles.words}>
           <Text variant="caption" color="secondary" style={styles.label}>
-            Next
+            {offline ? 'Sends when you’re back' : 'Next'}
           </Text>
           <Text numberOfLines={1} style={styles.text}>
             {waiting}

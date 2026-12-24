@@ -237,3 +237,8 @@ test('after the reply, a held message keeps its line, with Send', async () => {
   await press(renderer, 'Send waiting message');
   expect(on.onSendWaiting).toHaveBeenCalledTimes(1);
 });
+
+test('one cleared to go says it sends when you are back', async () => {
+  const renderer = await mount({ ...spies(), isStreaming: false, status: 'disconnected', draft: '', onChangeText: jest.fn(), waiting: 'held', waitingSends: true });
+  expect(JSON.stringify(renderer.toJSON())).toContain('Sends when you’re back');
+});

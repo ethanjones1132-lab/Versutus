@@ -29,19 +29,21 @@ describe('group room markdown', () => {
     return { user: body.slice(0, split), bot: body.slice(split) };
   }
 
+  const reply = () =>
+    nodeFs.readFileSync([__dirname, '..', 'src', 'components', 'chat', 'room-reply.tsx'].join(SEP), 'utf8');
+
   test('MarkdownText is imported from the chat markdown renderer', () => {
-    const src = readGroupRoomViewSource();
-    expect(src).toMatch(
+    expect(reply()).toMatch(
       /import \{ MarkdownText \} from '@\/components\/chat\/markdown\/markdown-text';/,
     );
   });
 
   test('the bot reply branch renders MarkdownText so soul-driven markdown shows formatted', () => {
     const { bot } = renderItemBranches();
-    expect(bot).toMatch(/<MarkdownText text=\{item\.text\}\s*\/>/);
-    // The raw-text renderer is gone from the bot bubble; the byline stays a Text.
+    expect(bot).toMatch(/<RoomReply[\s\S]*?text=\{item\.text\}/);
+    // The raw-text renderer is gone from the bot bubble; the name stays a Text.
     expect(bot).not.toMatch(/<Text variant="body" color="primary">/);
-    expect(bot).toMatch(/botByline/);
+    expect(reply()).toMatch(/<MarkdownText text=\{text\} reply/);
   });
 
   test('the user branch keeps its plain Text — operator input is not parsed', () => {
