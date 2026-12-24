@@ -99,7 +99,12 @@ beforeEach(() => {
 });
 
 describe('the Spend card', () => {
+  // The bars are the last seven days, so "today" is held at the fixture's day.
+  beforeEach(() => {
+    jest.spyOn(Date, 'now').mockReturnValue(FIXED);
+  });
   afterEach(() => {
+    jest.restoreAllMocks();
     jest.useRealTimers();
   });
 
