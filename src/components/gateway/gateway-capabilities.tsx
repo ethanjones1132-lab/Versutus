@@ -87,7 +87,7 @@ function CapabilityFreshness({ checkedAt, status }: { checkedAt: number; status:
   const now = useNow(60_000, true);
   const staleMinutes = Math.max(0, Math.floor((now - checkedAt) / 60000));
   return (
-    <Text variant="caption" color="secondary">
+    <Text variant="caption" color="secondary" style={styles.freshness}>
       {`· ${status === 'fresh' ? '' : `${status}, `}read ${staleMinutes === 0 ? 'just now' : `${staleMinutes}m ago`}`}
     </Text>
   );
@@ -128,6 +128,8 @@ function CapabilityRow({ group }: { group: GatewayCapabilityGroup }) {
 
 const styles = StyleSheet.create({
   summary: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 4 },
+  // Fills the row: in one that can wrap, Android measures words a hair short and drops the last.
+  freshness: { flexGrow: 1 },
   row: { paddingHorizontal: 14 },
   toggleRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14 },
   toggle: { alignSelf: 'flex-start' },
