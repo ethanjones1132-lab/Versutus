@@ -568,6 +568,8 @@ export function preserveInterruptedAfterReload(
 ): ChatMessage[] {
   const restored = previous.filter((message, index) => {
     if (!message.interrupted || message.role !== 'assistant') return false;
+    // The re-read may have carried this very bubble over already.
+    if (history.some((candidate) => candidate.id === message.id)) return false;
     return !answeredInHistory(history, previous, index, message);
   });
   if (restored.length === 0) return [...history];

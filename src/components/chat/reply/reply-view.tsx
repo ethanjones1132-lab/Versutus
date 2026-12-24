@@ -17,10 +17,11 @@ import { Badge, PressableScale, Text } from '@/components/ui';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useWordPace } from '@/hooks/use-word-pace';
 import { buildReply, replyText } from '@/lib/chat/reply-blocks';
-import { interruptedSendAgainLabel } from '@/lib/gateway/interrupted-copy';
+import { interruptedLine, interruptedSendAgainLabel } from '@/lib/gateway/interrupted-copy';
 import type { ChatMessage } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
 import { entering } from '@/lib/motion/presets';
+import { readableInk } from '@/lib/stage/composer-light';
 import { BRAND_TONE } from '@/lib/stage/lamp';
 import type { ReplyVoice } from '@/lib/voice/speech';
 
@@ -198,7 +199,7 @@ export const ReplyView = memo(function ReplyView({
           <Badge label="Interrupted" tone="warning" dot={false} />
           {last.interruptedReason ? (
             <Text variant="caption" color="tertiary">
-              {last.interruptedReason}
+              {interruptedLine(last.interruptedReason)}
             </Text>
           ) : null}
           {onResume ? (
@@ -210,7 +211,7 @@ export const ReplyView = memo(function ReplyView({
               accessibilityRole="button"
               accessibilityLabel={interruptedSendAgainLabel()}
               style={styles.again}>
-              <Text variant="caption" color="accent">
+              <Text variant="caption" style={{ color: readableInk(lit) }}>
                 {interruptedSendAgainLabel()}
               </Text>
             </PressableScale>

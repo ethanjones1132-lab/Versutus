@@ -14,7 +14,7 @@ import { bubbleMaxWidth } from '@/lib/motion/bubble-width';
 import { CHIP_HIT_SLOP } from '@/lib/motion/chip-hit-slop';
 import { entering } from '@/lib/motion/presets';
 import { useTokens } from '@/hooks/use-tokens';
-import { interruptedSendAgainLabel } from '@/lib/gateway/interrupted-copy';
+import { interruptedLine, interruptedSendAgainLabel } from '@/lib/gateway/interrupted-copy';
 import type { ChatMessage, CommandTranscriptEntry } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
 import { glow } from '@/lib/motion/glow';
@@ -193,7 +193,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
           ) : null}
           {isInterrupted && message.interruptedReason ? (
             <Text variant="caption" color="tertiary" style={styles.interruptedReason}>
-              {message.interruptedReason}
+              {interruptedLine(message.interruptedReason)}
             </Text>
           ) : null}
 

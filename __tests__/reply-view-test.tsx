@@ -203,7 +203,7 @@ describe('a finished reply', () => {
     const cut = assistant('a', { text: 'half', interrupted: true, interruptedReason: 'Connection lost' });
     await render({ messages: [cut], onResume });
     expect(hosts('Badge')[0].props.label).toBe('Interrupted');
-    expect(texts()).toContain('Connection lost');
+    expect(texts()).toContain('The connection dropped before this finished.');
     await press('Send again');
     expect(onResume).toHaveBeenCalledWith(cut);
   });
