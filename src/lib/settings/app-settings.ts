@@ -1,3 +1,4 @@
+import { RELAY_HOST_SUFFIX } from '@/lib/relay/connection';
 import { keyValueStorage } from '@/lib/storage/key-value';
 
 const SETTINGS_KEY = 'versutus:app-settings';
@@ -51,6 +52,25 @@ function enqueueSettingsMutation<T>(task: () => Promise<T>): Promise<T> {
   return result;
 }
 
+/**
+ * A relay gateway’s host is made up (`….relay.versutus.invalid`): nothing can
+ * probe it and nobody can type it, so it is not the PC’s address or its name.
+ */
+function isRelayHost(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const host = value.trim().toLowerCase().replace(/^\w+:\/\//, '').split(/[/:?#]/)[0];
+  return host.endsWith(RELAY_HOST_SUFFIX);
+}
+
+/** The settings without a relay host, and the name that was made from it. */
+function withoutRelayHost<T extends Partial<AppSettings>>(settings: T): T {
+  if (!isRelayHost(settings.tailscaleHost)) return settings;
+  const rest = { ...settings };
+  delete rest.tailscaleHost;
+  delete rest.pcName;
+  return rest;
+}
+
 /** Loose read: a store refusal or corrupt blob is answered with defaults. */
 async function readAppSettings(): Promise<AppSettings> {
   try {
@@ -80,7 +100,7 @@ export async function readAppSettingsForWrite(): Promise<AppSettings> {
   const obj = parsed as Partial<AppSettings>;
   return {
     ...DEFAULT_SETTINGS,
-    ...obj,
+    ...withoutRelayHost(obj),
     voiceEngine: normalizeVoiceEngine(obj.voiceEngine),
   };
 }
@@ -101,7 +121,7 @@ export async function loadAppSettings(): Promise<AppSettings> {
 export async function saveAppSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
   return enqueueSettingsMutation(async () => {
     const current = await readAppSettingsForWrite();
-    const next = { ...current, ...patch };
+    const next = { ...current, ...withoutRelayHost(patch) };
     next.voiceEngine = normalizeVoiceEngine(next.voiceEngine);
     await keyValueStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
     return next;
