@@ -170,6 +170,8 @@ export interface PortalClient {
    */
   getActivityFeed?(since: string, backendId?: string): Promise<import('@/lib/gateway/activity-feed').ActivityFeed>;
   getRoutineFeed?(backendId?: string): Promise<import('@/lib/gateway/activity-feed').RoutineFeed>;
+  /** Plan limits. Omitted on a host that has no Usage route; the caller then says so. */
+  readUsage?(options?: { fresh?: boolean }): Promise<import('@/lib/usage/types').UsageReading>;
   listJobs?(): Promise<{ id: string; name?: string; paused?: boolean }[]>;
   createJob?(
     input: { name: string; prompt: string; schedule: string },

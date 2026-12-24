@@ -5,6 +5,7 @@ import {
   type RoutineFeed,
   type RoutineScope,
 } from '@/lib/gateway/activity-feed';
+import { parseUsageReading, type UsageReading } from '@/lib/usage/types';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { VOICE_POLICY_REQUIRED } from '@/lib/gateway/chat-input-source';
 import type { ChatContentPart } from '@/lib/gateway/chat-parts';
@@ -664,6 +665,16 @@ export class ManifestClient implements PortalClient {
     const query = backendId?.trim() ? `?backendId=${encodeURIComponent(backendId)}` : '';
     const raw = await this.rootTransport.request<unknown>('GET', `/v1/routines${query}`);
     return parseRoutineFeed(raw);
+  }
+
+  /**
+   * Plan limits for this PC. `fresh` asks the Gate to skip its minute cache.
+   * The parse keeps percents, times and plan names, and drops anything else.
+   */
+  async readUsage(options?: { fresh?: boolean }): Promise<UsageReading> {
+    const query = options?.fresh ? '?fresh=1' : '';
+    const raw = await this.rootTransport.request<unknown>('GET', `/v1/usage${query}`);
+    return parseUsageReading(raw);
   }
 
   /**
