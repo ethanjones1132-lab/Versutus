@@ -158,6 +158,15 @@ const NO_ANSWER =
   /fetch failed|failed to fetch|network request failed|failed to connect to|econnrefused|econnreset|unable to resolve host|timeout|timed out|socket hang up|software caused connection abort|^aborted\.?$/i;
 
 /**
+ * Whether this error only says the PC could not be reached. That is a claim
+ * about now, so any answer from the PC disproves it; what the PC itself said
+ * (a refused key, a failed turn) stands until it is dealt with.
+ */
+export function saysPcUnreachable(message: string): boolean {
+  return humanizeGatewayError(message).action === 'reconnect' && (NO_ANSWER.test(message) || isHostLookupFailure(message));
+}
+
+/**
  * The line for a surface that has room for the cause only. What the Gate
  * answered is left as it wrote it.
  */

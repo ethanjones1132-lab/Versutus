@@ -193,3 +193,34 @@ test('a Gate counts as read in full only after a whole answer of its own', async
   await patch({ activeGateway: { id: 'g2' } });
   expect(roster().fullRead).toBe(false);
 });
+
+test('a read that timed out is tried again on its own', async () => {
+  listBots.mockRejectedValueOnce(new Error('Request timed out: GET /v1/bots'));
+  await mount();
+  expect(roster().error).toContain('timed out');
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(3_000);
+  });
+  expect(listBots).toHaveBeenCalledTimes(2);
+  expect(roster().error).toBeUndefined();
+  expect(ids()).toEqual(['a', 'b']);
+});
+
+test('it stops after three more tries, and never repeats a refusal', async () => {
+  const minutes = async () => {
+    for (let index = 0; index < 12; index += 1) {
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30_000);
+      });
+    }
+  };
+  listBots.mockRejectedValue(new Error('Request timed out: GET /v1/bots'));
+  await mount();
+  await minutes();
+  expect(listBots).toHaveBeenCalledTimes(4);
+  act(() => renderer?.unmount());
+  listBots.mockReset().mockRejectedValue(new Error('Not allowed'));
+  await mount();
+  await minutes();
+  expect(listBots).toHaveBeenCalledTimes(1);
+});

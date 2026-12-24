@@ -14,6 +14,7 @@ import { registerCrestFleet } from '@/lib/bot-avatar';
 import { writeCached } from '@/lib/cache/swr-store';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { gateManifestCacheKey, saveCachedGateManifest } from '@/lib/portal/attach-manifest';
+import { APP_SESSION_SOURCE } from '@/lib/gateway/messages';
 import { saveWorkflows } from '@/lib/gateway/workflows';
 import { keyValueStorage } from '@/lib/storage/key-value';
 import { removeGatewayIds } from '@/lib/gateway/storage';
@@ -1633,5 +1634,134 @@ describe('a gateway reached through the relay', () => {
     });
     await settle(2, 0);
     expect(mockRelay.listeners.size).toBe(0);
+  });
+});
+
+describe('a thread read that timed out just after a reconnect', () => {
+  const TIMED_OUT = 'Request timed out: GET /v1/sessions/live-session/messages';
+
+  /** Connected, then reconnected to a Gate that has only just started. */
+  async function reconnectedTo(read: () => Promise<unknown>) {
+    const alpha = profile({ id: 'alpha', url: 'http://alpha.test:8642', kind: 'custom' });
+    mockState.gateways = [alpha];
+    mockState.activeId = alpha.id;
+    mockState.manifests.set(alpha.url, GATE_MANIFEST);
+    await mount();
+    await settle(4, 0);
+    const client = mockClients[0];
+    const reads = jest.fn(read);
+    // Only a thread this app opened is resumed.
+    client.getSessions = (async () => [{ ...SESSION, source: APP_SESSION_SOURCE }]) as typeof client.getSessions;
+    client.getSessionMessages = reads as unknown as typeof client.getSessionMessages;
+    await act(async () => {
+      client.forceReconnect?.();
+    });
+    await act(async () => {
+      await client.connect();
+    });
+    await settle(4, 0);
+    return { client, reads };
+  }
+
+  test('is read again, and its error goes when the Gate answers', async () => {
+    let answers = false;
+    const { reads } = await reconnectedTo(async () => {
+      if (!answers) throw new Error(TIMED_OUT);
+      return HISTORY;
+    });
+    expect(gatewayApi().status).toBe('connected');
+    expect(gatewayApi().lastError).toContain(TIMED_OUT);
+    const before = reads.mock.calls.length;
+
+    answers = true;
+    await advance(3_000);
+    await settle(4, 0);
+    expect(reads.mock.calls.length).toBe(before + 1);
+    expect(gatewayApi().lastError).toBeNull();
+    expect(observed.chat?.messages.map((message) => message.text)).toEqual(['ping', 'pong']);
+  });
+
+  test('stops after three more tries, and a dismissed error stays dismissed', async () => {
+    const { reads } = await reconnectedTo(async () => {
+      throw new Error(TIMED_OUT);
+    });
+    const before = reads.mock.calls.length;
+    await act(async () => {
+      gatewayApi().clearLastError();
+    });
+    for (let index = 0; index < 12; index += 1) await advance(30_000);
+    expect(reads.mock.calls.length).toBe(before + 3);
+    expect(gatewayApi().lastError).toBeNull();
+  });
+
+  test('is left alone when the Gate answered with a refusal', async () => {
+    const { reads } = await reconnectedTo(async () => {
+      throw new Error('That chat is gone.');
+    });
+    const before = reads.mock.calls.length;
+    await advance(60_000);
+    expect(reads.mock.calls.length).toBe(before);
+    expect(gatewayApi().lastError).toContain('That chat is gone.');
+  });
+
+  test('is not repeated once the gateway is left', async () => {
+    const { reads } = await reconnectedTo(async () => {
+      throw new Error(TIMED_OUT);
+    });
+    const before = reads.mock.calls.length;
+    await act(async () => {
+      gatewayApi().disconnectGateway();
+    });
+    await advance(60_000);
+    expect(reads.mock.calls.length).toBe(before);
+  });
+});
+
+describe('a card that says the PC did not answer', () => {
+  const LATE = 'Request timed out: GET /v1/capabilities';
+
+  /** Connected, then a request from before the reconnect gives up. */
+  async function lateFailure(message: string, health: unknown) {
+    const alpha = profile({ id: 'alpha', url: 'http://alpha.test:8642', kind: 'custom' });
+    mockState.gateways = [alpha];
+    mockState.activeId = alpha.id;
+    mockState.manifests.set(alpha.url, GATE_MANIFEST);
+    let callbacks: PortalClientCallbacks | null = null;
+    connectScript = async (given, setStatus) => {
+      callbacks = given;
+      await CONNECT_OK(given, setStatus);
+    };
+    await mount();
+    await settle(4, 0);
+    const answer = { health };
+    mockClients[0].healthCheck = (async () => answer.health) as typeof mockClients[0]['healthCheck'];
+    await act(async () => {
+      callbacks?.onError?.(message);
+    });
+    expect(gatewayApi().status).toBe('connected');
+    expect(gatewayApi().lastError).toBe(message);
+    return answer;
+  }
+
+  test('goes once the PC has answered a check', async () => {
+    await lateFailure(LATE, HEALTHY);
+    await advance(15_000);
+    expect(gatewayApi().lastError).toBeNull();
+  });
+
+  test('stays while the PC is silent, and goes when it answers', async () => {
+    const answer = await lateFailure(LATE, null);
+    await advance(15_000);
+    expect(gatewayApi().lastError).toBe(LATE);
+    answer.health = HEALTHY;
+    await advance(15_000);
+    expect(gatewayApi().lastError).toBeNull();
+  });
+
+  test('is the only kind that goes: what the Gate said stays', async () => {
+    const refused = 'Gateway rejected the API key';
+    await lateFailure(refused, HEALTHY);
+    await advance(60_000);
+    expect(gatewayApi().lastError).toBe(refused);
   });
 });

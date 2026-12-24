@@ -19,6 +19,7 @@ import {
 } from '@/lib/connection/retry-ladder';
 import { abortAndClear } from '@/lib/gateway/abort';
 import { serverSideCancelForCommand } from '@/lib/gateway/cancel';
+import { saysPcUnreachable } from '@/lib/gateway/error-humanizer';
 import { isAuthRejection, isConnectionError, isUserAbort } from '@/lib/gateway/errors';
 import { currentWebOrigin, savedAddressUnreachableCopy } from '@/lib/gateway/web-origin';
 import { keyValueStorage } from '@/lib/storage/key-value';
@@ -914,6 +915,9 @@ const DEREGISTER_TIMEOUT_MS = 3000;
  * ladder stops the moment the reply is home.
  */
 const INTERRUPTED_RECOVERY_DELAYS_MS = [2_000, 8_000, 20_000];
+
+/** How long an "unreachable" card stands before the PC is asked whether it is still true. */
+const UNREACHABLE_CARD_CHECK_MS = 12_000;
 
 /**
  * How long a re-attach waits for the thread's own history load to land before
@@ -2506,7 +2510,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     setProbeMessage('Gateway rejected the API key. Change it under Gateways.');
   }, [markAuthRefused]);
 
-  const reloadHistoryFor = useCallback(async (gateway: GatewayProfile): Promise<boolean> => {
+  /** Why the newest thread read failed, or null once one succeeds. */
+  const historyFailureRef = useRef<string | null>(null);
+  /** `quiet` leaves a failure unsaid: it was said the first time, and may have been dismissed. */
+  const reloadHistoryFor = useCallback(async (gateway: GatewayProfile, options?: { quiet?: boolean }): Promise<boolean> => {
     const client = clientRef.current;
     // No client means no read and nothing to fail; a caller must not roll back
     // a switch it never attempted.
@@ -2693,7 +2700,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // Superseded: a newer reload owns the thread and reports on it.
       if (requestId !== historyRequestRef.current) return true;
       if (!historyRead.ok) {
-        setLastError(`Session history could not be read: ${historyRead.error}`);
+        historyFailureRef.current = historyRead.error;
+        if (!options?.quiet) setLastError(`Session history could not be read: ${historyRead.error}`);
         // The caller may have pinned a new thread ahead of this read. Reporting
         // the refusal is not enough: the caller must be able to put the
         // identity back so the header never names a thread it could not load.
@@ -2716,11 +2724,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           gatewayHistory.slice(-HISTORY_CACHE_TURNS),
         ).catch(() => undefined);
       }
+      historyFailureRef.current = null;
       setLastError(null);
       return true;
     } catch (error) {
       if (requestId !== historyRequestRef.current) return true;
-      setLastError(error instanceof Error ? error.message : String(error));
+      historyFailureRef.current = error instanceof Error ? error.message : String(error);
+      if (!options?.quiet) setLastError(historyFailureRef.current);
       return false;
     } finally {
       if (requestId === historyRequestRef.current) {
@@ -2753,7 +2763,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * up on the stream).
    */
   const reconcileInterrupted = useCallback(
-    async (gateway: GatewayProfile) => {
+    async (gateway: GatewayProfile, options?: { quiet?: boolean }) => {
       // A turn in flight owns the message list: `reloadHistoryFor` replaces it
       // wholesale, so reconciling on top of a live stream destroys the
       // placeholder the deltas are still being written into, and every one of
@@ -2780,7 +2790,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           : current;
         return previousMessages;
       });
-      await reloadHistoryFor(gateway);
+      await reloadHistoryFor(gateway, options);
       setMessages((history) => preserveInterruptedAfterReload(history, previousMessages));
 
       // Settle interrupted bubbles from their own run, not just from
@@ -2846,6 +2856,64 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     },
     [reloadHistoryFor, patchActivityRuns],
   );
+
+  const threadRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * The thread read every connect makes. A Gate that has only just started
+   * answers its health check before it can answer this, so a read that timed
+   * out is tried again; it used to be asked once, and its error card stood over
+   * a working connection until the operator closed it.
+   */
+  const readThreadOnConnect = useCallback(
+    async (gateway: GatewayProfile, read: typeof reconcileInterrupted | typeof reloadHistoryFor) => {
+      if (threadRetryTimerRef.current) clearTimeout(threadRetryTimerRef.current);
+      threadRetryTimerRef.current = null;
+      const generation = clientGenerationRef.current;
+      historyFailureRef.current = null;
+      await read(gateway);
+      const retry = (attempt: number) => {
+        const failure = historyFailureRef.current;
+        if (attempt >= INTERRUPTED_RECOVERY_DELAYS_MS.length || !failure || !isConnectionError(failure)) return;
+        const request = historyRequestRef.current;
+        if (threadRetryTimerRef.current) clearTimeout(threadRetryTimerRef.current);
+        threadRetryTimerRef.current = setTimeout(() => {
+          threadRetryTimerRef.current = null;
+          // Another client, another read or a live turn owns the thread now; a
+          // connection that dropped again makes this read when it is back.
+          if (generation !== clientGenerationRef.current || request !== historyRequestRef.current) return;
+          if (statusRef.current !== 'connected' || isSendingRef.current || abortControllerRef.current) return;
+          void reconcileInterrupted(gateway, { quiet: true }).then(() => retry(attempt + 1));
+        }, INTERRUPTED_RECOVERY_DELAYS_MS[attempt]);
+      };
+      retry(0);
+    },
+    [reconcileInterrupted],
+  );
+  useEffect(
+    () => () => {
+      if (threadRetryTimerRef.current) clearTimeout(threadRetryTimerRef.current);
+    },
+    [],
+  );
+
+  // "Your PC did not answer" is only true until it does. A request from before a
+  // reconnect can give up long after it, so the card is checked, not believed.
+  useEffect(() => {
+    if (status !== 'connected' || !lastError || !saysPcUnreachable(lastError)) return undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    let cancelled = false;
+    const check = async () => {
+      const health = await clientRef.current?.healthCheck(6_000).catch(() => null);
+      if (cancelled) return;
+      if (health) setLastError((shown) => (shown === lastError ? null : shown));
+      else timer = setTimeout(() => void check(), UNREACHABLE_CARD_CHECK_MS);
+    };
+    timer = setTimeout(() => void check(), UNREACHABLE_CARD_CHECK_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [status, lastError]);
 
   const loadEarlierMessages = useCallback(async () => {
     const client = clientRef.current;
@@ -4184,13 +4252,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             if (!isCurrent()) return;
             const firstConnect = historyLoadedForRef.current !== gateway.id;
             if (firstConnect) {
-              void reloadHistoryFor(gateway);
+              void readThreadOnConnect(gateway, reloadHistoryFor);
               return;
             }
             // Reconnect: freeze any still-streaming placeholder as interrupted,
             // reload history, and reconcile interrupted bubbles with authoritative
             // turns so a mid-stream disconnect does not leave a ghost message.
-            void reconcileInterrupted(gateway);
+            void readThreadOnConnect(gateway, reconcileInterrupted);
           },
           onError: (message) => {
             if (isCurrent()) setLastError(message);
@@ -4304,7 +4372,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // patchActivityRuns is a useCallback with [] deps, so its identity is stable
     // for the provider's lifetime; listing it satisfies exhaustive-deps without
     // changing when this callback is rebuilt.
-    [reloadHistoryFor, abandonLiveTurn, applyStatus, applyConnectionPhase, patchActivityRuns, persistGateway, reconcileInterrupted, teardownRetiredActiveGateway, resetSessionSelector, cancelConnectedReads, scheduleConnectedRead, noteConnectedFanOut, applyClientScope, reportAutoConnectFailure, markAuthRefused],
+    [reloadHistoryFor, abandonLiveTurn, applyStatus, applyConnectionPhase, patchActivityRuns, persistGateway, reconcileInterrupted, readThreadOnConnect, teardownRetiredActiveGateway, resetSessionSelector, cancelConnectedReads, scheduleConnectedRead, noteConnectedFanOut, applyClientScope, reportAutoConnectFailure, markAuthRefused],
   );
 
   useEffect(() => {

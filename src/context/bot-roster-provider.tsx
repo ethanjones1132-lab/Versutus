@@ -11,6 +11,7 @@ import { useGateway } from '@/context/gateway-provider';
 import { ensureBotLooksLoaded } from '@/lib/avatar/look-store';
 import { registerCrestFleet } from '@/lib/bot-avatar';
 import { readCached, writeCached } from '@/lib/cache/swr-store';
+import { isConnectionError } from '@/lib/gateway/errors';
 import { buildRoster, type PublicBot, type RosterRow } from '@/lib/gateway/bots';
 import {
   applyGroupRead,
@@ -30,6 +31,12 @@ import { rosterRowsAfterRead, rosterRowsForGateway, rosterRowsFromCache } from '
  * an explicit pull-to-refresh always reads.
  */
 export const ROSTER_REVALIDATE_MS = 20_000;
+
+/**
+ * When a read the Gate never answered is tried again. A Gate that has only just
+ * started answers its health check before it can answer this.
+ */
+const ROSTER_RETRY_MS = [2_000, 8_000, 20_000];
 
 /** The same for the rooms, so moving between two tabs does not ask twice. */
 const ROOMS_REVALIDATE_MS = 2_000;
@@ -106,6 +113,8 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
   // When the roster mount read last ran, and for which gateway. A `status`
   // flip re-runs the effect below; it must not re-read every time.
   const rosterReadAtRef = useRef<{ gatewayId: string; at: number } | null>(null);
+  // How many times the current connection has tried an unanswered read again.
+  const rosterRetriesRef = useRef(0);
   // Which gateway the rows on screen came from. Every read below is for the
   // gateway that was active when it started, so this is stamped when the active
   // gateway changes and stays true for the lifetime of those rows.
@@ -133,6 +142,7 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
     // Leaving the stamp behind meant a switch back inside 20s read nothing AND
     // refused the remembered copy, which is an empty roster.
     rosterReadAtRef.current = null;
+    rosterRetriesRef.current = 0;
     rosterAnsweredRef.current = undefined;
     // The room list is keyed to the gateway it was read from above; only the
     // in-flight reads need re-pointing, so an answer for a gateway the operator
@@ -178,7 +188,10 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
 
   useEffect(() => {
     const gatewayId = activeGateway?.id;
-    if (status !== 'connected' || !gatewayId) return;
+    if (status !== 'connected' || !gatewayId) {
+      rosterRetriesRef.current = 0;
+      return;
+    }
     const lastRead = rosterReadAtRef.current;
     if (lastRead && lastRead.gatewayId === gatewayId && Date.now() - lastRead.at < ROSTER_REVALIDATE_MS) return;
     const stamp = { gatewayId, at: Date.now() };
@@ -192,10 +205,12 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
     // either, which is how the roster ended up a permanent skeleton: no rows,
     // no error, no refresh control, no retry (ROSTER-1).
     let answered = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     void listBots()
       .then((bots) => {
         if (cancelled) return;
         answered = true;
+        rosterRetriesRef.current = 0;
         rosterAnsweredRef.current = gatewayId;
         setRosterRows(buildRoster(bots));
         if (!rosterIsPartial(bots)) setFullReadFor(gatewayId);
@@ -213,14 +228,26 @@ export function BotRosterProvider({ children }: { children?: ReactNode }) {
         setRosterRows((previous) => rosterRowsAfterRead(previous, previousGatewayId, gatewayId, { ok: false }));
         setRosterError(error instanceof Error ? error.message : String(error));
         setRosterLoading(false);
+        const delay = ROSTER_RETRY_MS[rosterRetriesRef.current];
+        if (delay === undefined || !isConnectionError(error)) return;
+        retry = setTimeout(() => {
+          retry = undefined;
+          // Someone else has read it since, by pulling to refresh.
+          if (rosterReadAtRef.current !== stamp) return;
+          rosterRetriesRef.current += 1;
+          rosterReadAtRef.current = null;
+          setReadTick((tick) => tick + 1);
+        }, delay);
       });
     return () => {
       cancelled = true;
       // Refund only a stamp nobody answered, and only while this read still
       // owns it: a read that reached the screen keeps the window it earned, and
       // an explicit refresh that re-stamped it (or a later read that replaced
-      // it) is never clobbered by a cancelled older one.
-      if (!answered && rosterReadAtRef.current === stamp) rosterReadAtRef.current = null;
+      // it) is never clobbered by a cancelled older one. A retry cut short is
+      // owed its read too.
+      if ((!answered || retry) && rosterReadAtRef.current === stamp) rosterReadAtRef.current = null;
+      clearTimeout(retry);
     };
   }, [status, listBots, activeGateway?.id, readTick]);
 
