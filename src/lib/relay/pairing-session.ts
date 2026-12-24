@@ -1,13 +1,21 @@
 import { connectToken } from '@/lib/gateway/connect-token';
 import { PC_ABSENT_MS, RELAY_REACH_MS } from '@/lib/gateway/line-state';
-import { loadGateways } from '@/lib/gateway/storage';
+import { loadActiveGatewayId, loadGateways } from '@/lib/gateway/storage';
 import type { GatewayProfile } from '@/lib/gateway/types';
 import { requestGatewayAccess } from '@/lib/portal/access';
 import { identifyGateway } from '@/lib/portal/identify';
+import { loadAppSettings } from '@/lib/settings/app-settings';
 
 import type { RelayClient, RelaySnapshot } from './connection';
 import type { PairingSnapshot, PairingStep } from './pairing-flow';
-import { beginRelayPairing, forgetRelayGate, isRelayUrl, relayRoomUrl, type RelayLink } from './registry';
+import {
+  beginRelayPairing,
+  forgetRelayGate,
+  isRelayUrl,
+  relayGateKeyOf,
+  relayRoomUrl,
+  type RelayLink,
+} from './registry';
 
 /**
  * One pairing per scanned link. It runs by itself, so the screen coming down
@@ -86,6 +94,24 @@ export function openPairing(link: RelayLink): PairingSession {
     sessions.set(key, session);
   }
   return session;
+}
+
+/**
+ * The relay entry for the PC that holds this key, which the handshake has just
+ * proven. A `gateId` is only a claim, so it replaces nothing. Of several: the
+ * active one, else the one last connected to, else the newest.
+ */
+async function savedForKey(gatePublicKey: string): Promise<GatewayProfile | undefined> {
+  const relayed = (await loadGateways()).filter((item) => !item.parentId && isRelayUrl(item.url));
+  const keys = await Promise.all(relayed.map((item) => relayGateKeyOf(item.url).catch(() => null)));
+  const matches = relayed.filter((_item, index) => keys[index] === gatePublicKey);
+  if (matches.length < 2) return matches[0];
+  const [activeId, settings] = await Promise.all([loadActiveGatewayId(), loadAppSettings()]);
+  return (
+    matches.find((item) => item.id === activeId) ??
+    matches.find((item) => item.url === settings.lastSuccessfulUrl) ??
+    matches.reduce((newest, item) => (item.createdAt > newest.createdAt ? item : newest))
+  );
 }
 
 function start(link: RelayLink, drop: () => void): PairingSession {
@@ -219,11 +245,7 @@ function start(link: RelayLink, drop: () => void): PairingSession {
         ...(told.gateId ? { gateId: told.gateId } : {}),
       };
       const route = { url, kind: identity.kind, token: connectToken(result.token, ''), ...who };
-      const same = told.gateId
-        ? (await loadGateways()).find(
-            (item) => !item.parentId && item.gateId === told.gateId && isRelayUrl(item.url),
-          )
-        : undefined;
+      const same = await savedForKey(link.gatePublicKey);
       const gateway = same
         ? await api().replaceGatewayRoute(same.id, route)
         : await api().addGateway({

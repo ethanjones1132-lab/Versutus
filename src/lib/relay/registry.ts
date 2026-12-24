@@ -171,6 +171,17 @@ export function watchRelay(url: string, listener: (s: { state: RelayState; since
   };
 }
 
+/**
+ * The public key of the Gate a saved relay address was paired with; null when
+ * there is none to read. Only the public key leaves the registry.
+ */
+export async function relayGateKeyOf(url: string): Promise<string | null> {
+  const key = relayHostKey(url);
+  if (!key) return null;
+  await load();
+  return profiles.get(key)?.gatePublicKey ?? null;
+}
+
 /** The relay state for an address right now; null when it is not a live relay one. */
 export function relayStateOf(url: string): RelayState | null {
   const key = relayHostKey(url);

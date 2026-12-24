@@ -39,8 +39,18 @@ jest.mock('@/lib/relay/registry', () => ({
   forgetRelayGate: (url: string) => mockForget(url),
   relayRoomUrl: () => 'https://new.relay',
   isRelayUrl: (url: string) => url.endsWith('.relay'),
+  relayGateKeyOf: async (url: string) => mockKeys[url] ?? null,
 }));
-jest.mock('@/lib/gateway/storage', () => ({ loadGateways: async () => mockSaved }));
+let mockActive: string | null = null;
+let mockLastUrl: string | undefined;
+let mockKeys: Record<string, string> = {};
+jest.mock('@/lib/gateway/storage', () => ({
+  loadGateways: async () => mockSaved,
+  loadActiveGatewayId: async () => mockActive,
+}));
+jest.mock('@/lib/settings/app-settings', () => ({
+  loadAppSettings: async () => ({ lastSuccessfulUrl: mockLastUrl }),
+}));
 jest.mock('@/lib/portal/identify', () => ({ identifyGateway: async () => ({ kind: 'custom' }) }));
 const mockAccess = jest.fn(async (): Promise<unknown> => ({ status: 'granted', token: 'device-token' }));
 jest.mock('@/lib/portal/access', () => ({ requestGatewayAccess: () => mockAccess() }));
@@ -68,6 +78,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockClients.length = 0;
   mockSaved = [];
+  mockActive = null;
+  mockLastUrl = undefined;
+  mockKeys = {};
   resetPairingSessionsForTests();
   setPairingApi(api);
 });
@@ -104,18 +117,60 @@ test('an old Gate tells nothing: the PC is "Home PC"', async () => {
   expect(api.addGateway).toHaveBeenCalledWith(expect.objectContaining({ name: 'Home PC' }));
 });
 
-test('a PC already saved by relay has its route and token replaced', async () => {
-  mockSaved = [saved({ id: 'tail', url: 'http://100.82.1.5:8760', gateId: 'g1' }), saved({ gateId: 'g1' })];
+const pairAs = async (identity: { host?: string; gateId?: string } | null) => {
   open();
   await tick();
-  client().identity = { host: 'ethanspc', gateId: 'g1' };
+  client().identity = identity;
   client().emit('ready');
   await tick();
+};
+const replaced = () => api.replaceGatewayRoute.mock.calls.map(([id]) => id);
+
+test.each([
+  ['a Gate that tells its id', { host: 'ethanspc', gateId: 'g1' }],
+  ['an old Gate that tells nothing', null],
+])('the same key is the same PC: %s', async (_name, identity) => {
+  mockSaved = [saved({ id: 'tail', url: 'http://100.82.1.5:8760', gateId: 'g1' }), saved({})];
+  mockKeys = { 'https://old.relay': link.gatePublicKey };
+  await pairAs(identity);
   expect(api.addGateway).not.toHaveBeenCalled();
   expect(api.replaceGatewayRoute).toHaveBeenCalledWith(
     'old',
     expect.objectContaining({ url: 'https://new.relay', token: 'device-token' }),
   );
+});
+
+test.each([
+  ['another key', { 'https://old.relay': 'another' }],
+  ['no key that can be read', {}],
+])('a claimed gateId with %s is another PC', async (_name, keys) => {
+  mockSaved = [saved({ gateId: 'g1' })];
+  mockKeys = keys as Record<string, string>;
+  await pairAs({ gateId: 'g1' });
+  expect(api.replaceGatewayRoute).not.toHaveBeenCalled();
+  expect(api.addGateway).toHaveBeenCalledTimes(1);
+});
+
+test('of several entries with the key: the active one, else the last used, else the newest', async () => {
+  const three = [
+    saved({ id: 'a', url: 'https://a.relay', createdAt: 1 }),
+    saved({ id: 'b', url: 'https://b.relay', createdAt: 3 }),
+    saved({ id: 'c', url: 'https://c.relay', createdAt: 2 }),
+  ];
+  for (const [active, lastUrl, expected] of [
+    ['c', 'https://a.relay', 'c'],
+    ['elsewhere', 'https://a.relay', 'a'],
+    [null, undefined, 'b'],
+  ] as const) {
+    jest.clearAllMocks();
+    resetPairingSessionsForTests();
+    mockSaved = three;
+    mockKeys = Object.fromEntries(three.map((item) => [item.url, link.gatePublicKey]));
+    mockActive = active;
+    mockLastUrl = lastUrl;
+    await pairAs(null);
+    expect(replaced()).toEqual([expected]);
+  }
 });
 
 test('a link for a PC this phone already holds pairs nothing again', async () => {
