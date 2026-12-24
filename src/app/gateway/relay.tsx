@@ -11,7 +11,7 @@ import { useTokens } from '@/hooks/use-tokens';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 import { glow } from '@/lib/motion/glow';
 import { relayPairingView } from '@/lib/relay/pairing-flow';
-import { openPairing } from '@/lib/relay/pairing-session';
+import { openPairing, setPairingApi } from '@/lib/relay/pairing-session';
 import { parseRelayLink, type RelayLink } from '@/lib/relay/registry';
 import { hexAlpha } from '@/lib/stage/composer-light';
 
@@ -94,12 +94,10 @@ function Pairing({ link }: { link: RelayLink }) {
   const router = useRouter();
   const tokens = useTokens();
   const gateway = useGateway();
-  // The session outlives renders, and calls the provider as it is by then.
-  const api = useRef(gateway);
   useEffect(() => {
-    api.current = gateway;
+    setPairingApi(gateway);
   });
-  const [session] = useState(() => openPairing(link, () => api.current));
+  const [session] = useState(() => openPairing(link));
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
 
   const paired = state.step === 'done';

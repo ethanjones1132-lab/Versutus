@@ -62,22 +62,33 @@ export type PairingSession = {
 };
 
 const sessions = new Map<string, PairingSession>();
+let provider: PairingApi | null = null;
+
+/** The provider as it is now: a session outlives the renders that made it. */
+export function setPairingApi(api: PairingApi): void {
+  provider = api;
+}
+
+function api(): PairingApi {
+  if (!provider) throw new Error('Versutus isn’t ready to save this PC.');
+  return provider;
+}
 
 export function resetPairingSessionsForTests(): void {
   sessions.clear();
 }
 
-export function openPairing(link: RelayLink, api: () => PairingApi): PairingSession {
+export function openPairing(link: RelayLink): PairingSession {
   const key = `${link.gatePublicKey}:${link.pairingId}`;
   let session = sessions.get(key);
   if (!session) {
-    session = start(link, api, () => sessions.delete(key));
+    session = start(link, () => sessions.delete(key));
     sessions.set(key, session);
   }
   return session;
 }
 
-function start(link: RelayLink, api: () => PairingApi, drop: () => void): PairingSession {
+function start(link: RelayLink, drop: () => void): PairingSession {
   let state: PairingState = {
     snapshot: { state: 'connecting', code: null },
     step: 'channel',

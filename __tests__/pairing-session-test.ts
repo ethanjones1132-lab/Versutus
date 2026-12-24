@@ -1,7 +1,7 @@
 /** One pairing per scanned link: it runs itself, whichever screen is watching. */
 import type { GatewayProfile } from '@/lib/gateway/types';
 import type { RelaySnapshot } from '@/lib/relay/connection';
-import { openPairing, resetPairingSessionsForTests, type PairingApi } from '@/lib/relay/pairing-session';
+import { openPairing, resetPairingSessionsForTests, setPairingApi, type PairingApi } from '@/lib/relay/pairing-session';
 
 type Listener = (snapshot: RelaySnapshot) => void;
 const mockClients: {
@@ -60,7 +60,7 @@ const api: jest.Mocked<PairingApi> = {
   connectGateway: jest.fn(async (_gateway) => undefined),
 };
 const tick = (ms = 0) => jest.advanceTimersByTimeAsync(ms);
-const open = () => openPairing(link, () => api);
+const open = () => openPairing(link);
 const client = () => mockClients[mockClients.length - 1];
 
 beforeEach(() => {
@@ -69,6 +69,7 @@ beforeEach(() => {
   mockClients.length = 0;
   mockSaved = [];
   resetPairingSessionsForTests();
+  setPairingApi(api);
 });
 afterEach(() => jest.useRealTimers());
 

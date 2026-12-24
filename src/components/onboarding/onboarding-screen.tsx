@@ -21,9 +21,14 @@ const DARK = { phoneCable: 'off', pcCable: 'off', pcLit: false } as const;
 export function OnboardingScreen() {
   const router = useRouter();
   const tokens = useTokens();
-  const { connectionPhase } = useGateway();
+  const { connectionPhase, settings, gateways } = useGateway();
   const [form, setForm] = useState<{ shown: boolean } | null>(null);
-  const opensItself = Platform.OS === 'web' || connectionPhase === 'failed' || connectionPhase === 'pairing';
+  // A clean install's search also ends "failed": only a saved address that
+  // failed has a retry and words worth opening the form for.
+  const savedFailed =
+    connectionPhase === 'failed' &&
+    Boolean(settings?.tailscaleHost || settings?.lastSuccessfulUrl || gateways?.length);
+  const opensItself = Platform.OS === 'web' || connectionPhase === 'pairing' || savedFailed;
   // Once, and never closed by the phase moving on: a retry must not take the
   // form, and what is typed in it, off the screen.
   if (form === null && opensItself) setForm({ shown: true });

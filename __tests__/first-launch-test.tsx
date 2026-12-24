@@ -18,7 +18,11 @@ jest.mock('@/components/ui', () => ({ Icon: 'Icon', PressableScale: 'PressableSc
 jest.mock('@/components/gateway/gate-line', () => ({ GateLine: 'GateLine' }));
 jest.mock('@/components/tools/top-light', () => ({ TopLight: () => null }));
 jest.mock('@/components/onboarding/address-form', () => ({ AddressForm: 'AddressForm' }));
-const mockGateway = { connectionPhase: 'idle' };
+const mockGateway = {
+  connectionPhase: 'idle',
+  settings: {} as { tailscaleHost?: string; lastSuccessfulUrl?: string },
+  gateways: [] as unknown[],
+};
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
 
 const os = Platform.OS;
@@ -37,6 +41,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockRouter.canGoBack.mockReturnValue(false);
   mockGateway.connectionPhase = 'idle';
+  mockGateway.settings = {};
+  mockGateway.gateways = [];
   Platform.OS = 'android';
 });
 afterEach(async () => {
@@ -112,8 +118,15 @@ test('the address form opens in place and closes back, keeping what it holds', a
   expect(forms()).toHaveLength(1);
 });
 
+test('a clean install whose search finds nothing stays on the camera steps', async () => {
+  mockGateway.connectionPhase = 'failed';
+  await draw();
+  expect(forms()).toHaveLength(0);
+});
+
 test.each(['failed', 'pairing'])('a launch that is %s opens the form by itself and stays', async (phase) => {
   mockGateway.connectionPhase = phase;
+  mockGateway.settings = { tailscaleHost: 'pc.tailnet.ts.net' };
   await draw();
   expect(forms()).toHaveLength(1);
   mockGateway.connectionPhase = 'searching';

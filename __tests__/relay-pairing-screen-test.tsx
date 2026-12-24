@@ -46,7 +46,10 @@ const mockSession = {
   retry: jest.fn(),
 };
 const mockOpen = jest.fn((..._args: unknown[]) => mockSession);
-jest.mock('@/lib/relay/pairing-session', () => ({ openPairing: (...args: unknown[]) => mockOpen(...args) }));
+jest.mock('@/lib/relay/pairing-session', () => ({
+  openPairing: (...args: unknown[]) => mockOpen(...args),
+  setPairingApi: () => undefined,
+}));
 
 const base: PairingState = {
   snapshot: { state: 'connecting', code: null },
@@ -65,7 +68,7 @@ const put = (patch: Partial<PairingState>) =>
 
 let renderer: ReactTestRenderer;
 let announce: jest.SpyInstance;
-let back: (() => boolean | null | undefined) | undefined;
+let back: (() => unknown) | undefined;
 const draw = () => act(async () => void (renderer = create(createElement(RelayPairingScreen))));
 const words = () =>
   JSON.stringify(renderer.root.findAllByType('Text' as never).map((node) => node.props.children));
@@ -85,7 +88,7 @@ beforeEach(() => {
   };
   announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
   jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
-    back = handler;
+    back = handler as unknown as () => unknown;
     return { remove: () => undefined };
   });
 });
