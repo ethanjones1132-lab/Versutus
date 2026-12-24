@@ -752,7 +752,7 @@ export function GroupRoomView({
 
       <BaseSheet
         visible={renameVisible}
-        eyebrow="GROUP ROOMS"
+        title="Rename room"
         onClose={() => {
           if (renaming) return;
           setRenameVisible(false);
@@ -764,7 +764,6 @@ export function GroupRoomView({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.sheetScroll}>
-          <Text variant="title">Rename room</Text>
           <Text variant="caption" color="secondary" style={styles.hint}>
             The room keeps its members and history — only the name changes.
           </Text>
@@ -802,7 +801,7 @@ export function GroupRoomView({
 
       <BaseSheet
         visible={addVisible}
-        eyebrow="GROUP ROOMS"
+        title="Add members"
         onClose={() => {
           if (adding) return;
           setAddVisible(false);
@@ -814,7 +813,6 @@ export function GroupRoomView({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.sheetScroll}>
-          <Text variant="title">Add members</Text>
           <Text variant="caption" color="secondary" style={styles.hint}>
             New members join future sends — history stays as it was.
           </Text>
@@ -931,7 +929,7 @@ const styles = StyleSheet.create({
   hint: { marginBottom: Spacing.two },
   sheetError: { marginBottom: Spacing.two },
   sheetActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.two },
-  sheetScroll: { paddingHorizontal: Spacing.two, paddingBottom: Spacing.two, gap: Spacing.one },
+  sheetScroll: { paddingBottom: Spacing.two, gap: Spacing.one },
   renameField: { minHeight: 0, marginBottom: Spacing.one },
   dock: {
     gap: Spacing.two,

@@ -401,8 +401,7 @@ export function EnvironmentRunLauncher({
   const badge = detached ? { label: 'Detached', tone: 'neutral' as const } : environmentRunBadge(view, { starting: running && events.length === 0 });
 
   return (
-    <BaseSheet visible={visible} onClose={dismiss}>
-      <Text variant="title">{environment ? `Run · ${agentName(environment)}` : 'Run'}</Text>
+    <BaseSheet visible={visible} title={environment ? `Run · ${agentName(environment)}` : 'Run'} onClose={dismiss}>
       {environment ? (
         <Text variant="caption">
           {environment.workspacePolicy.defaultSandbox} · {environment.workspacePolicy.defaultRoot}

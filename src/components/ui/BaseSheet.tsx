@@ -25,10 +25,10 @@ import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Motion, Palette, Radius } from '@/constants/tokens';
-import { sentenceCase } from '@/lib/copy/sentence-case';
 import { haptics } from '@/lib/haptics';
 import { glow } from '@/lib/motion/glow';
 import { hexAlpha } from '@/lib/stage/composer-light';
+import { SHEET_LIGHT_HALF, SHEET_LIGHT_HEIGHT, sheetLightPeak } from '@/lib/stage/sheet-light';
 import {
   edgeSheetFrame,
   sheetAnchoredEdgeMargin,
@@ -36,6 +36,7 @@ import {
   sheetContentPaddingBottom,
   sheetMaxHeight,
   sheetMaxWidth,
+  SHEET_SIDE,
 } from '@/lib/motion/sheet-height';
 import {
   SHEET_SWIPE,
@@ -73,17 +74,17 @@ export function useKeyboardHeight(): number {
 interface BaseSheetProps {
   visible: boolean;
   title?: string;
-  eyebrow?: string;
   onClose?: () => void;
   closeLabel?: string;
-  /**
-   * A colour the sheet is lit in from its top edge. A toned sheet centres its
-   * title and drops the eyebrow.
-   */
+  /** The colour the sheet is lit in from its top edge; the house violet without one. */
   tone?: { from: string; to: string };
-  /** One line under a toned sheet's title. */
+  /** One line under the title. */
   note?: string;
-  /** A toned sheet's round button at the top left, the twin of its close. */
+  /** A figure 96 dp across standing half above the top edge, in place of the handle. */
+  hero?: ReactNode;
+  /** The content pads itself, so sideways rows reach the sheet's edges. */
+  flush?: boolean;
+  /** A round button at the top left, the twin of the close. */
   onBack?: () => void;
   /** Something unsaved is inside: a swipe settles back and leaves `onClose` to ask. */
   holdsDraft?: boolean;
@@ -101,14 +102,23 @@ interface BaseSheetProps {
   glass?: boolean;
 }
 
+/** The light a sheet has when nothing lends it a colour. */
+export function houseSheetTone(tokens: { accent: string; accentDeep: string }): {
+  from: string;
+  to: string;
+} {
+  return { from: tokens.accent, to: tokens.accentDeep };
+}
+
 export function BaseSheet({
   visible,
   title,
-  eyebrow = 'ACTION',
   onClose,
   closeLabel,
   tone,
   note,
+  hero,
+  flush = false,
   onBack,
   holdsDraft = false,
   footer,
@@ -135,9 +145,9 @@ export function BaseSheet({
     keyboardHeight,
   });
   const maxWidth = sheetMaxWidth({ windowWidth });
-  // A toned sheet reaches the window's edges instead of floating inside them.
+  // A bottom sheet reaches the window's edges; a top one floats below the status bar.
   const edge =
-    tone && position === 'bottom'
+    position === 'bottom'
       ? edgeSheetFrame({ windowWidth, windowHeight, insetTop: insets.top, keyboardHeight })
       : undefined;
   const hiddenOffset = position === 'bottom' ? 400 : -400;
@@ -254,39 +264,19 @@ export function BaseSheet({
     }
   };
 
-  // The eyebrow names what kind of sheet this is, quietly: sentence case,
-  // tertiary, never the violet capitals the card stacks used to shout in.
-  // Closing is one round control; its name (Close / Cancel / Dismiss) is what
-  // a screen reader hears.
-  const header = (
-    <View style={styles.header}>
-      <Text variant="eyebrow" color="tertiary" style={styles.eyebrow}>
-        {sentenceCase(eyebrow)}
-      </Text>
-      {onClose ? (
-        <PressableScale
-          onPress={async () => {
-            await haptics.light();
-            onClose();
-          }}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel={closeLabel || 'Close'}
-          style={styles.close}>
-          <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} size={14} color="textSecondary" />
-        </PressableScale>
-      ) : null}
-    </View>
-  );
+  const light = tone ?? houseSheetTone(Palette);
+  const peak = sheetLightPeak(light.to, Palette.backgroundInset, Palette.textTertiary);
+  const grab = onClose ? panResponder.panHandlers : null;
 
-  // A toned sheet: the handle, a round close at the top right, and the title
-  // centred with its note. The same drag zone, so it still swipes away.
-  const tonedHeader = (
-    <View {...(onClose ? panResponder.panHandlers : null)} style={styles.grabZone}>
-      {onClose ? <View style={styles.grabHandle} /> : null}
-      <View style={styles.tonedHead}>
+  // The handle (a hero stands in its place), a round close at the top right,
+  // and the title centred with its note. Closing is one round control; its name
+  // (Close / Cancel / Dismiss) is what a screen reader hears.
+  const header = (
+    <View {...grab} style={styles.grabZone}>
+      {onClose && !hero ? <View testID="sheet-handle" style={styles.grabHandle} /> : null}
+      <View testID="sheet-head" style={[styles.head, hero ? styles.headUnderHero : null]}>
         {title ? (
-          <Text variant="title" style={styles.tonedTitle}>
+          <Text variant="title" style={styles.title}>
             {title}
           </Text>
         ) : null}
@@ -304,8 +294,8 @@ export function BaseSheet({
           }}
           accessibilityRole="button"
           accessibilityLabel="Back"
-          style={styles.tonedBack}>
-          <View style={styles.close}>
+          style={styles.back}>
+          <View style={styles.round}>
             <Icon
               name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }}
               size={18}
@@ -322,8 +312,8 @@ export function BaseSheet({
           }}
           accessibilityRole="button"
           accessibilityLabel={closeLabel || 'Close'}
-          style={styles.tonedClose}>
-          <View style={styles.close}>
+          style={styles.close}>
+          <View style={styles.round}>
             <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} size={14} color="textSecondary" />
           </View>
         </PressableScale>
@@ -331,24 +321,12 @@ export function BaseSheet({
     </View>
   );
 
-  const plainHeader = (
-    <>
-      {onClose ? (
-        <View {...panResponder.panHandlers} style={styles.grabZone}>
-          <View style={styles.grabHandle} />
-          {header}
-        </View>
-      ) : (
-        header
-      )}
-    </>
-  );
-
   return (
     <Modal visible={mounted} transparent animationType="none" onRequestClose={onBack ?? onClose} statusBarTranslucent>
       <View style={[styles.overlay, isBottom ? styles.overlayBottom : styles.overlayTop]}>
         <Pressable style={styles.backdrop} onPress={handleBackdrop} accessibilityLabel="Dismiss sheet" />
         <Animated.View
+          pointerEvents="box-none"
           style={[
             isBottom ? styles.bottom : styles.top,
             {
@@ -371,37 +349,42 @@ export function BaseSheet({
                 ? 0
                 : sheetAnchoredEdgeMargin({ position: 'top', inset: insets.top }),
             },
+            // Room for the hero's upper half, inside the ceiling.
+            hero ? styles.heroRoom : null,
             animatedStyle,
           ]}>
           <GlassSurface
             variant="hero"
             glass={glass}
             padding={0}
-            style={edge ? [styles.sheetSurface, styles.edgeSurface] : styles.sheetSurface}>
-            {tone ? (
-              <View
-                testID="sheet-light"
-                pointerEvents="none"
-                style={[
-                  styles.light,
-                  glow(
-                    `radial-gradient(74% 100% at 50% 0%, ${hexAlpha(tone.to, 0.85)} 0%, ${hexAlpha(tone.to, 0)} 100%)`,
-                  ),
-                ]}
-              />
-            ) : null}
-            {tone ? tonedHeader : plainHeader}
-
-            {title && !tone ? (
-              <Text variant="title" style={styles.title}>
-                {title}
-              </Text>
-            ) : null}
+            style={[styles.sheetSurface, edge ? styles.edgeSurface : null]}>
+            <View
+              testID="sheet-light"
+              pointerEvents="none"
+              style={[
+                styles.light,
+                glow(
+                  `radial-gradient(92% 100% at 50% 0%, ${hexAlpha(light.to, peak)} 0%, ${hexAlpha(light.to, peak / 2)} ${SHEET_LIGHT_HALF * 100}%, ${hexAlpha(light.to, 0)} 100%)`,
+                ),
+              ]}
+            />
+            <View
+              testID="sheet-lip"
+              pointerEvents="none"
+              style={[
+                styles.lip,
+                glow(
+                  `linear-gradient(90deg, ${hexAlpha(light.from, 0.05)} 0%, ${hexAlpha(light.from, 0.95)} 50%, ${hexAlpha(light.from, 0.05)} 100%)`,
+                ),
+              ]}
+            />
+            {header}
 
             <View
+              testID="sheet-content"
               style={[
                 styles.content,
-                tone && styles.tonedContent,
+                flush && styles.flush,
                 {
                   paddingBottom: sheetContentPaddingBottom({
                     position,
@@ -414,6 +397,13 @@ export function BaseSheet({
               {footer ? <SheetFooter>{footer}</SheetFooter> : null}
             </View>
           </GlassSurface>
+          {hero ? (
+            <View pointerEvents="box-none" style={styles.heroSlot}>
+              <View testID="sheet-hero" {...grab} style={styles.hero}>
+                {hero}
+              </View>
+            </View>
+          ) : null}
         </Animated.View>
       </View>
     </Modal>
@@ -438,12 +428,13 @@ const styles = StyleSheet.create({
   // inset; these remain for anything reading the base style.
   bottom: {},
   top: {},
-  // A floating pane of the raised step. Its only edge is light catching the
-  // top lip (the inset highlight); the drop shadow separates it from the scrim.
+  // A stage of its own: near-black, lit from its top edge; the drop shadow
+  // separates it from the scrim.
   sheetSurface: {
-    borderRadius: 28,
+    backgroundColor: Palette.backgroundInset,
+    borderRadius: 36,
     borderWidth: 0,
-    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), 0 -12px 48px rgba(0,0,0,0.5)',
+    boxShadow: '0 -30px 80px rgba(0,0,0,0.55)',
     overflow: 'hidden',
     // Never taller than the sheet: the header stays put and the content area
     // below it is what gives way.
@@ -452,60 +443,35 @@ const styles = StyleSheet.create({
   // Rounded at the top only; the other three edges are the window's.
   edgeSurface: {
     borderRadius: 0,
-    borderTopLeftRadius: 32,
-    borderTopRightRadius: 32,
+    borderTopLeftRadius: 36,
+    borderTopRightRadius: 36,
   },
-  header: {
-    flexShrink: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 6,
-  },
-  close: {
-    width: 30,
-    height: 30,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Palette.backgroundInset,
-  },
-  // The whole handle+header strip is one drag surface, so the gesture works
+  light: { position: 'absolute', top: 0, left: 0, right: 0, height: SHEET_LIGHT_HEIGHT },
+  lip: { position: 'absolute', top: 0, left: 0, right: 0, height: 1.2 },
+  // The whole handle+title strip is one drag surface, so the gesture works
   // from the handle or from the title without a wider invisible target.
   grabZone: {
     flexShrink: 0,
   },
-  // The affordance itself: a quiet, centred pill above the eyebrow. Width and
-  // height are the numbers iOS itself uses, so the sheet reads as draggable
-  // without a label explaining it.
+  // The affordance itself: a quiet, centred pill, so the sheet reads as
+  // draggable without a label explaining it.
   grabHandle: {
+    position: 'absolute',
+    top: 10,
     alignSelf: 'center',
-    width: 36,
+    width: 38,
     height: 4,
-    marginTop: 8,
     borderRadius: Radius.full,
-    backgroundColor: Palette.borderStrong,
+    backgroundColor: hexAlpha(Palette.textPrimary, 0.34),
   },
-  eyebrow: {
-    flexShrink: 1,
-  },
-  // Sheet titles are the serif voice at a size a sheet can carry.
-  title: {
-    flexShrink: 0,
-    fontSize: 26,
-    lineHeight: 32,
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-  },
-  light: { position: 'absolute', top: 0, left: 0, right: 0, height: 180 },
-  tonedHead: { minHeight: 40, paddingTop: 14, paddingBottom: 12 },
+  head: { minHeight: 52, paddingTop: 30, paddingBottom: 12 },
+  // 48 dp of the hero is over the sheet; the title keeps 14 clear of it.
+  headUnderHero: { paddingTop: 62 },
   // The title keeps clear of the round buttons; the note sits under them and
   // has the sheet's width, so it holds one line.
-  tonedTitle: { textAlign: 'center', fontSize: 32, lineHeight: 36, paddingHorizontal: 58 },
-  note: { textAlign: 'center', marginTop: 4, fontSize: 15, paddingHorizontal: 18 },
-  tonedBack: {
+  title: { textAlign: 'center', fontSize: 33, lineHeight: 36, paddingHorizontal: 58 },
+  note: { textAlign: 'center', marginTop: 7, fontSize: 14.5, paddingHorizontal: SHEET_SIDE },
+  back: {
     position: 'absolute',
     top: 8,
     left: 8,
@@ -514,7 +480,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tonedClose: {
+  close: {
     position: 'absolute',
     top: 8,
     right: 8,
@@ -523,13 +489,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  round: {
+    width: 30,
+    height: 30,
+    borderRadius: Radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: hexAlpha(Palette.background, 0.5),
+  },
+  heroRoom: { paddingTop: 48 },
+  heroSlot: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' },
+  hero: { width: 96, height: 96, alignItems: 'center', justifyContent: 'center' },
   content: {
     // Shrinks before the header does, so a long list scrolls inside the sheet
     // rather than pushing the title off the top of the screen.
     flexShrink: 1,
-    paddingHorizontal: 8,
+    paddingHorizontal: SHEET_SIDE,
     paddingBottom: 8,
   },
-  // A toned sheet's content pads itself, so sideways rows reach the edges.
-  tonedContent: { paddingHorizontal: 0 },
+  flush: { paddingHorizontal: 0 },
 });

@@ -442,7 +442,7 @@ export function CronJobSheet({ job, backendId, scope, onClose, onOpenRun, onRemo
     displayedJob.promptLength ?? (typeof displayedJob.prompt === 'string' ? displayedJob.prompt.length : null);
 
   return (
-    <BaseSheet visible onClose={onClose} title={displayedJob.title || displayedJob.id} eyebrow="SCHEDULED JOB">
+    <BaseSheet visible onClose={onClose} title={displayedJob.title || displayedJob.id}>
       <ScrollView contentContainerStyle={styles.body}>
         <Text variant="caption" color={health.tone === 'error' ? 'statusDisconnected' : 'secondary'}>
           {displayedJob.running ? 'Running now' : health.label}

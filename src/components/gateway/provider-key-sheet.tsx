@@ -26,7 +26,7 @@ export function ProviderKeySheet({ visible, label, busy, onSubmit, onClose }: Pr
   if (!visible) return null;
 
   return (
-    <BaseSheet visible={visible} eyebrow="PROVIDER" title={`Key for ${label}`} onClose={onClose} closeLabel="Cancel">
+    <BaseSheet visible={visible} title={`Key for ${label}`} onClose={onClose} closeLabel="Cancel">
       <Text variant="caption" color="tertiary">
         Stored in the Gate vault and never shown again. The Gate checks it before this sheet closes.
       </Text>

@@ -13,7 +13,6 @@ export function useDiscardGuard(dirty: boolean) {
     sheet: (
       <ConfirmSheet quiet
         visible={!!pending}
-        eyebrow=""
         title="Discard changes?"
         message="What you changed here will be lost."
         confirmLabel="Discard"

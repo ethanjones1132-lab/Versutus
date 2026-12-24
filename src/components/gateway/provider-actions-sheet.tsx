@@ -79,7 +79,7 @@ export function ProviderActionsSheet({
   }
 
   return (
-    <BaseSheet visible={visible} eyebrow="PROVIDER" title={label} onClose={onClose} closeLabel="Dismiss">
+    <BaseSheet visible={visible} title={label} onClose={onClose} closeLabel="Dismiss">
       <SheetAbout lines={about}>
       {onEnable ? (
         <ListRow title="Enable" icon={{ ios: 'play.circle', android: 'play_circle', web: 'play_circle' }} chevron={false} onPress={run(onEnable)} />

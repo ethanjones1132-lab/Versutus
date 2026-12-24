@@ -237,6 +237,8 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
   return (
     <BaseSheet
       visible
+      flush
+      title={old ? 'Edit button' : 'New button'}
       tone={tone}
       holdsDraft={fields !== opened}
       onClose={() => guard.leave(onClose)}
@@ -401,7 +403,6 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
         {old && (
           <ConfirmSheet quiet
             visible={removing}
-            eyebrow=""
             title="Remove button?"
             message={old.name + ' will be removed from this phone.'}
             confirmLabel="Remove"

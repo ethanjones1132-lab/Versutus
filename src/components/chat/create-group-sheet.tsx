@@ -68,7 +68,7 @@ export function CreateGroupSheet({
   return (
     <BaseSheet
       visible={visible}
-      eyebrow="GROUP ROOMS"
+      title="New group room"
       onClose={onClose}
       closeLabel="Cancel"
       position="bottom">
@@ -76,7 +76,6 @@ export function CreateGroupSheet({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.pad}>
-        <Text variant="title">New group room</Text>
         <Text variant="caption" color="secondary" style={styles.hint}>
           {describeGroupRoundsCopy()}
         </Text>
@@ -131,7 +130,7 @@ export function CreateGroupSheet({
 }
 
 const styles = StyleSheet.create({
-  pad: { paddingHorizontal: Spacing.two, paddingBottom: Spacing.two, gap: Spacing.one },
+  pad: { paddingBottom: Spacing.two, gap: Spacing.one },
   hint: { marginTop: Spacing.one, marginBottom: Spacing.two },
   field: { minHeight: 0 },
   sectionLabel: { marginBottom: Spacing.one },

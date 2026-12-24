@@ -65,7 +65,7 @@ describe('CLI run launcher offers Reopen on a detached run', () => {
     // Close dismisses the sheet AND retires the run it was following — the
     // launcher owns the stream, so a bare `onPress={onClose}` left it running.
     expect(src).toContain('<Button label="Close" variant="secondary" onPress={dismiss} />');
-    expect(src).toContain('<BaseSheet visible={visible} onClose={dismiss}>');
+    expect(src).toMatch(/<BaseSheet visible=\{visible\} title=\{[^\n]*\} onClose=\{dismiss\}>/);
   });
 
   test('the attach guard stays untouched', () => {

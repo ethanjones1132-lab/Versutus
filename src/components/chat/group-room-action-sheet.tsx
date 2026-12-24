@@ -196,7 +196,6 @@ export function GroupRoomActionSheet({
     <>
       <BaseSheet
         visible
-        eyebrow="GROUP ROOM"
         title={room.name}
         onClose={close}
         closeLabel="Dismiss">
@@ -437,7 +436,6 @@ export function GroupRoomActionSheet({
 const styles = StyleSheet.create({
   facts: {
     gap: Spacing.two,
-    paddingHorizontal: Spacing.one,
   },
   fact: {
     gap: 2,

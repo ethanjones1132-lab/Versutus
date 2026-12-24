@@ -34,7 +34,7 @@ export function ApprovalSheet({
   return (
     <BaseSheet
       visible={open}
-      eyebrow="APPROVAL REQUIRED"
+      title="Approve this agent action?"
       onClose={() => onDeny(feedback.trim() || undefined)}
       closeLabel="Deny"
       position="bottom">
@@ -42,8 +42,6 @@ export function ApprovalSheet({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}>
-        <Text variant="title">Approve this agent action?</Text>
-
         {gatewayName ? (
           <Text variant="caption" color="tertiary" style={styles.meta}>
             {gatewayName} · run {shownRunId.slice(0, 12)}…

@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { CodeBlock } from '@/components/chat/markdown/code-block';
 import { BaseSheet, ListRow, Text } from '@/components/ui';
-import { Radius, Spacing } from '@/constants/tokens';
+import { Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
 import type { SessionChanges } from '@/lib/gateway/manifest-client';
 
@@ -48,7 +48,7 @@ export function SessionChangesSheet({
   const selected = result?.files[selectedIndex];
 
   return (
-    <BaseSheet visible={visible} eyebrow="SESSION REVIEW" title="Changes" onClose={onClose} closeLabel="Dismiss">
+    <BaseSheet visible={visible} title="Changes" onClose={onClose} closeLabel="Dismiss">
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         {loading ? <Text color="tertiary">Loading session changes…</Text> : null}
         {error ? <Text color="secondary">Could not load session changes: {error}</Text> : null}
@@ -66,20 +66,21 @@ export function SessionChangesSheet({
               <Text variant="caption" color="tertiary">{`More files changed than fit here. The list shows the first ${result.files.length}.`}</Text>
             ) : null}
             {result.files.length === 0 ? <Text color="secondary">No changed files in this session.</Text> : null}
-            <View style={[styles.files, { backgroundColor: tokens.backgroundInset }]}>
+            <View style={styles.files}>
               {result.files.map((file, index) => (
-                <ListRow
-                  key={`${file.path}:${index}`}
-                  title={file.path}
-                  subtitle={file.status === 'too_large'
-                    ? 'Diff too large to display'
-                    : file.binary
-                      ? `${file.status} · binary file`
-                      : `${file.status} · +${file.additions} −${file.deletions}`}
-                  selected={index === selectedIndex}
-                  chevron={false}
-                  onPress={() => setSelectedIndex(index)}
-                />
+                <View key={`${file.path}:${index}`} style={index > 0 ? [styles.ruled, { borderTopColor: tokens.borderSubtle }] : null}>
+                  <ListRow
+                    title={file.path}
+                    subtitle={file.status === 'too_large'
+                      ? 'Diff too large to display'
+                      : file.binary
+                        ? `${file.status} · binary file`
+                        : `${file.status} · +${file.additions} −${file.deletions}`}
+                    selected={index === selectedIndex}
+                    chevron={false}
+                    onPress={() => setSelectedIndex(index)}
+                  />
+                </View>
               ))}
             </View>
             {selected?.patch ? <CodeBlock code={selected.patch} language="diff" /> : null}
@@ -110,8 +111,7 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     paddingBottom: Spacing.two,
   },
-  files: {
-    borderRadius: Radius.md,
-    overflow: 'hidden',
-  },
+  // A row pads its own words by 8; hung out by that, they sit on the sheet's margin.
+  files: { marginHorizontal: -Spacing.two },
+  ruled: { borderTopWidth: StyleSheet.hairlineWidth },
 });

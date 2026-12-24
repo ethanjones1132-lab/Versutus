@@ -29,7 +29,7 @@ describe('environment run launcher sheet is scrollable on short phones', () => {
 
   test('launcher keeps the run title and workspace caption fixed above the scroll', () => {
     const src = readFile('src/components/gateway/environment-run-launcher.tsx');
-    const titleIdx = src.indexOf('<Text variant="title">');
+    const titleIdx = src.indexOf('title={environment ? `Run · ');
     const captionIdx = src.indexOf('environment.workspacePolicy.defaultSandbox');
     const outerIdx = src.indexOf('<ScrollView');
     expect(titleIdx).toBeGreaterThan(-1);

@@ -48,7 +48,7 @@ export function ProviderRenameSheet({ label, onSubmit, onClose }: ProviderRename
   }
 
   return (
-    <BaseSheet visible eyebrow="PROVIDER" title={`Rename ${label}`} onClose={onClose} closeLabel="Cancel">
+    <BaseSheet visible title={`Rename ${label}`} onClose={onClose} closeLabel="Cancel">
       <Text variant="caption" color="tertiary">
         Renamed on this Gate. The provider id and stored credential stay the same.
       </Text>

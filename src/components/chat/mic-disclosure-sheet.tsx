@@ -35,13 +35,11 @@ export function MicDisclosureSheet({
   return (
     <BaseSheet
       visible={visible}
-      eyebrow="VOICE INPUT"
+      title="Use your voice to write a message?"
       onClose={onCancel}
       closeLabel="Cancel"
       position="bottom">
       <View style={styles.content}>
-        <Text variant="title">Use your voice to write a message?</Text>
-
         <Text color="secondary" style={styles.disclosure}>
           {SPEECH_RECOGNITION_DISCLOSURE}
         </Text>

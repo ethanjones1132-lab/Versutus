@@ -44,12 +44,10 @@ export function ConfirmationSheet({
   return (
     <BaseSheet
       visible={open}
-      eyebrow="CONFIRM ACTION"
+      title={shown.title}
       onClose={onCancel}
       closeLabel="Dismiss"
       position="bottom">
-      <Text variant="title">{shown.title}</Text>
-
       <Text color="secondary" style={styles.summary}>
         {shown.summary}
       </Text>

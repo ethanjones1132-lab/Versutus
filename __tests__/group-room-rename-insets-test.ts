@@ -33,9 +33,9 @@ describe('group room rename sheet is scrollable on short phones', () => {
     expect(src).toMatch(/import[^;]*ScrollView[^;]*from 'react-native'/);
   });
 
-  test('rename sheet keeps header/eyebrow outside ScrollView (fixed header)', () => {
+  test('rename sheet keeps header outside ScrollView (fixed header)', () => {
     const src = readFile('src/components/chat/group-room-view.tsx');
-    expect(src).toContain('eyebrow=\"GROUP ROOMS\"');
+    expect(src).toContain('title=\"Rename room\"');
     const scrollIdx = src.indexOf('contentContainerStyle={styles.sheetScroll}');
     // rename BaseSheet is the (only) BaseSheet in this file now
     const baseIdx = src.indexOf('<BaseSheet');

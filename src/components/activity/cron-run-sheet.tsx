@@ -110,7 +110,7 @@ export function CronRunSheet({ runId, scope, onClose }: CronRunSheetProps) {
   if (!runId) return null;
 
   return (
-    <BaseSheet visible onClose={onClose} title="Run transcript" eyebrow="READ ONLY">
+    <BaseSheet visible onClose={onClose} title="Run transcript">
       <ScrollView contentContainerStyle={styles.body}>
         <Text variant="micro" color="tertiary" selectable>{runId}</Text>
         <Divider />

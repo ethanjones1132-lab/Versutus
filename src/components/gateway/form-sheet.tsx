@@ -36,6 +36,7 @@ export function FormSheet({
   return (
     <BaseSheet
       visible
+      flush
       title={title}
       tone={{ from: tokens.accent, to: tokens.accent }}
       holdsDraft={dirty}

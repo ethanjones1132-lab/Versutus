@@ -86,9 +86,8 @@ export function OauthProgressSheet({
   onClose: () => void;
 }) {
   return (
-    <BaseSheet visible={visible} onClose={onClose}>
+    <BaseSheet visible={visible} title="Authorizing" onClose={onClose}>
       <View style={styles.body}>
-        <Text variant="title">Authorizing</Text>
         <Text variant="body">{message}</Text>
         {authorizationUrl ? (
           <>

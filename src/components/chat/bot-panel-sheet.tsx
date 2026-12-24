@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { BaseSheet, PressableScale, Text } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
 import type { PublicBot } from '@/lib/gateway/bots';
 
@@ -34,9 +35,10 @@ export function BotPanelSheet({
   const tokens = useTokens();
   const name = bot?.displayName ?? botId;
   const model = bot?.model?.default ?? null;
+  const { tone } = useBotCrest(botId, name);
 
   return (
-    <BaseSheet visible={visible} onClose={onClose} eyebrow="Bot">
+    <BaseSheet visible={visible} title={name} tone={tone} onClose={onClose}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
@@ -56,16 +58,13 @@ export function BotPanelSheet({
               </Text>
             ) : null}
           </PressableScale>
-          <Text variant="title" style={styles.name} numberOfLines={1}>
-            {name}
-          </Text>
           {bot?.description ? (
             <Text color="secondary" style={styles.description}>
               {bot.description}
             </Text>
           ) : null}
           {model ? (
-            <View style={[styles.modelPill, { backgroundColor: tokens.backgroundInset }]}>
+            <View style={[styles.modelPill, { backgroundColor: tokens.backgroundElevated }]}>
               <Text variant="caption" color="secondary" numberOfLines={1}>
                 {model}
               </Text>
@@ -90,15 +89,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     paddingTop: Spacing.two,
-    paddingHorizontal: Spacing.three,
   },
   figure: {
     alignItems: 'center',
     gap: Spacing.one,
-  },
-  name: {
-    marginTop: Spacing.one,
-    textAlign: 'center',
   },
   description: {
     textAlign: 'center',

@@ -53,7 +53,7 @@ export function MessageActionsSheet({
   };
 
   return (
-    <BaseSheet visible={open} eyebrow="MESSAGE" title="Message actions" onClose={onClose} closeLabel="Dismiss">
+    <BaseSheet visible={open} title="Message actions" onClose={onClose} closeLabel="Dismiss">
       <View style={styles.meta}>
         <Text variant="caption" color="tertiary">
           {shown.role === 'user' ? 'You' : shown.role === 'assistant' ? 'Agent' : 'System'}
@@ -62,39 +62,41 @@ export function MessageActionsSheet({
         </Text>
       </View>
 
-      <ListRow
-        title="Copy text"
-        icon={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }}
-        chevron={false}
-        onPress={() => void handleCopy()}
-      />
-      {canRetry ? (
+      <View style={styles.rows}>
         <ListRow
-          title="Retry command"
-          icon={{ ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }}
+          title="Copy text"
+          icon={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }}
           chevron={false}
-          onPress={() => {
-            onRetry({ input: command.input!, title: command.title });
-            onClose();
-          }}
+          onPress={() => void handleCopy()}
         />
-      ) : null}
-      {canDelete ? (
-        <>
-          <Divider />
+        {canRetry ? (
           <ListRow
-            title="Delete from view"
-            icon={{ ios: 'trash', android: 'delete', web: 'delete' }}
+            title="Retry command"
+            icon={{ ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }}
             chevron={false}
             onPress={() => {
-              void haptics.warning();
-              onDelete(shown.id);
+              onRetry({ input: command.input!, title: command.title });
               onClose();
             }}
-            style={styles.destructive}
           />
-        </>
-      ) : null}
+        ) : null}
+        {canDelete ? (
+          <>
+            <Divider />
+            <ListRow
+              title="Delete from view"
+              icon={{ ios: 'trash', android: 'delete', web: 'delete' }}
+              chevron={false}
+              onPress={() => {
+                void haptics.warning();
+                onDelete(shown.id);
+                onClose();
+              }}
+              style={styles.destructive}
+            />
+          </>
+        ) : null}
+      </View>
       <Text variant="micro" color="tertiary" style={styles.note}>
         Delete removes the message locally — the gateway keeps its history.
       </Text>
@@ -103,15 +105,15 @@ export function MessageActionsSheet({
 }
 
 const styles = StyleSheet.create({
+  // A row pads its own words by 8; hung out by that, they sit on the sheet's margin.
+  rows: { marginHorizontal: -Spacing.two },
   meta: {
-    paddingHorizontal: Spacing.two,
     paddingBottom: Spacing.one,
   },
   destructive: {
     marginTop: Spacing.one,
   },
   note: {
-    paddingHorizontal: Spacing.two,
     paddingTop: Spacing.one,
   },
 });

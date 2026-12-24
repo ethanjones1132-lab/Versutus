@@ -44,11 +44,11 @@ const AFFORDANCE_EDGES = [
     ],
   },
   {
-    // The lift edge is light on the sheet's top lip (an inset highlight that
-    // follows the corner radius) rather than a ring drawn all the way round.
+    // The lift edge is the lip of light along the sheet's top rather than a
+    // ring drawn all the way round.
     label: 'a floating sheet keeps a lift edge over the transcript',
     parts: ['src', 'components', 'ui', 'BaseSheet.tsx'],
-    keep: ["boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08)"],
+    keep: ['testID="sheet-lip"', "lip: { position: 'absolute', top: 0, left: 0, right: 0, height: 1.2 },"],
   },
   {
     label: 'a secondary button keeps a button edge on the flat stage',

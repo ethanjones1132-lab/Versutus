@@ -3,6 +3,7 @@ import { BackHandler, ScrollView, StyleSheet, View } from 'react-native';
 
 import { BaseSheet, Button, Chip, ListRow, Text, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
+import { SHEET_SIDE } from '@/lib/motion/sheet-height';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { ROUTINE_TEMPLATES, applyRoutineTemplate } from '@/lib/gateway/routine-templates';
 import { applyRoutineCreate, describeRoutineError, type RoutineDraft } from '@/lib/gateway/routines';
@@ -121,7 +122,7 @@ export function NewRoutineSheet({
   };
 
   return (
-    <BaseSheet visible={visible} title="New routine" eyebrow="ROUTINE" onClose={requestClose}>
+    <BaseSheet visible={visible} title="New routine" onClose={requestClose}>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {targets.length === 0 ? (
           <Text variant="caption" color="tertiary">No backend currently reports routine support.</Text>
@@ -130,7 +131,7 @@ export function NewRoutineSheet({
             <Text variant="micro" color="secondary">WHO RUNS IT</Text>
             <Text variant="micro" color="tertiary">Bots</Text>
             {botTargets.length > 0 ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sideways} contentContainerStyle={styles.chips}>
                 {botTargets.map((item) => (
                   <Chip key={item.key} label={item.label} selected={selectedKey === item.key} onPress={() => setTargetKey(item.key)} />
                 ))}
@@ -140,7 +141,7 @@ export function NewRoutineSheet({
               <Text variant="micro" color="tertiary">{unsetBotsLabel(hiddenBotCount)}</Text>
             ) : null}
             <Text variant="micro" color="tertiary">Backends</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sideways} contentContainerStyle={styles.chips}>
               {backendTargets.map((item) => (
                 <Chip key={item.key} label={item.label} selected={selectedKey === item.key} onPress={() => setTargetKey(item.key)} />
               ))}
@@ -178,6 +179,8 @@ export function NewRoutineSheet({
 
 const styles = StyleSheet.create({
   body: { gap: Spacing.two, paddingBottom: Spacing.five },
-  chips: { gap: Spacing.two, alignItems: 'center' },
+  // A sideways row runs to the sheet's edges and starts on the title's margin.
+  sideways: { marginHorizontal: -SHEET_SIDE },
+  chips: { gap: Spacing.two, alignItems: 'center', paddingHorizontal: SHEET_SIDE },
   templates: { gap: Spacing.one },
 });

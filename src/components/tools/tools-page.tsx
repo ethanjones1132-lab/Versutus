@@ -189,7 +189,7 @@ function Workbench() {
       {panel?.kind === 'edit' && <ButtonSheet initial={panel.initial} onClose={close} />}
       {panel?.kind === 'output' && <RunOutputSheet key={panel.runId} runId={panel.runId} onClose={close} />}
       {panel?.kind === 'council' && (
-        <BaseSheet visible title="Council" note={COUNCIL_NOTE} tone={tone} onClose={close}>
+        <BaseSheet visible flush title="Council" note={COUNCIL_NOTE} tone={tone} onClose={close}>
           <CouncilPanel framed onClose={close} />
         </BaseSheet>
       )}

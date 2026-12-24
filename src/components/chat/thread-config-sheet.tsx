@@ -1045,7 +1045,6 @@ export function ThreadConfigSheet({
   return (
     <BaseSheet
       visible={!!mode}
-      eyebrow="THREAD"
       title={threadConfigTitle(shown, modelMode, modelAgentId)}
       onClose={onClose}
       closeLabel="Done"
@@ -1114,9 +1113,8 @@ const styles = StyleSheet.create({
   hiddenSection: {
     display: 'none',
   },
-  blurb: { paddingHorizontal: Spacing.two, paddingBottom: Spacing.two },
+  blurb: { paddingBottom: Spacing.two },
   nameField: {
-    marginHorizontal: Spacing.two,
     marginBottom: Spacing.two,
     minHeight: 0,
   },
@@ -1133,14 +1131,12 @@ const styles = StyleSheet.create({
   newRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    paddingHorizontal: Spacing.two,
     paddingBottom: Spacing.two,
   },
   openByIdRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    paddingHorizontal: Spacing.two,
     marginBottom: Spacing.two,
   },
   openByIdField: {
@@ -1150,7 +1146,6 @@ const styles = StyleSheet.create({
   },
   list: {
     flexGrow: 0,
-    paddingHorizontal: Spacing.two,
   },
   sessionCard: {
     borderRadius: Radius.md,

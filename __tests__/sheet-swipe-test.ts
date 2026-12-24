@@ -171,12 +171,12 @@ describe('BaseSheet carries the gesture, and carries no numbers of its own', () 
   test('the grab zone owns the pan handlers, not the scrollable content', () => {
     const src = readBaseSheet();
     expect(src).toContain('panResponder.panHandlers');
-    expect(src).toMatch(/<View \{\.\.\.panResponder\.panHandlers\} style=\{styles\.grabZone\}>/);
+    expect(src).toMatch(/<View \{\.\.\.grab\} style=\{styles\.grabZone\}>/);
     // The handle and the header are inside the grab zone, so the drag works
     // from either without an invisible target wider than the visible one.
     const grabZoneAt = src.indexOf('styles.grabZone}>');
     const handleAt = src.indexOf('styles.grabHandle');
-    const headerAt = src.indexOf('{header}');
+    const headerAt = src.indexOf('<Text variant="title"');
     expect(grabZoneAt).toBeGreaterThan(-1);
     expect(handleAt).toBeGreaterThan(grabZoneAt);
     expect(headerAt).toBeGreaterThan(handleAt);
@@ -205,10 +205,10 @@ describe('BaseSheet carries the gesture, and carries no numbers of its own', () 
   test('the handle is a quiet pill, not a button', () => {
     const src = readBaseSheet();
     const handle = src.match(/grabHandle: \{[\s\S]*?\n  \},/)?.[0] ?? '';
-    expect(handle).toContain('width: 36');
+    expect(handle).toContain('width: 38');
     expect(handle).toContain('height: 4');
     expect(handle).toContain('borderRadius: Radius.full');
-    expect(handle).toContain('backgroundColor: Palette.borderStrong');
+    expect(handle).toContain('backgroundColor: hexAlpha(Palette.textPrimary, 0.34)');
     // A handle is a shape, not a control: it takes no label, no role and no
     // press handler of its own.
     expect(handle).not.toMatch(/accessibility|onPress/);
@@ -218,8 +218,8 @@ describe('BaseSheet carries the gesture, and carries no numbers of its own', () 
     const src = readBaseSheet();
     // Both the handle and the drag surface hang off `onClose`, exactly like the
     // Close control they replace.
-    expect(src).toMatch(/\{onClose \? \(\s*<View \{\.\.\.panResponder\.panHandlers\}/);
-    expect(src).toMatch(/\)\s*:\s*\(\s*header\s*\)/);
+    expect(src).toContain('const grab = onClose ? panResponder.panHandlers : null;');
+    expect(src).toMatch(/\{onClose && !hero \? <View testID="sheet-handle"/);
   });
 
   test('a released drag either settles home or hands off to the existing close', () => {

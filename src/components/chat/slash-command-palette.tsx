@@ -95,7 +95,6 @@ export function SlashCommandPalette({
   return (
     <BaseSheet
       visible={visible}
-      eyebrow="COMMANDS"
       title="Command palette"
       onClose={onClose}
       closeLabel="Done"

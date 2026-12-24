@@ -142,6 +142,9 @@ export function sheetContentPaddingBottom(input: {
   return base + safeInset;
 }
 
+/** The side margin a sheet's title area and its content share. */
+export const SHEET_SIDE = 22;
+
 /** ~70-char line at body size. Phone widths keep the 24px inset on each side. */
 const COLUMN_MAX = 560;
 

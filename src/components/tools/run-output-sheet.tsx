@@ -132,7 +132,7 @@ export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () 
                 : 'Checking…';
   const line = !tools.connected ? tools.offline : error || status;
   return (
-    <BaseSheet visible title={button?.name ?? result?.run.name ?? 'Run output'} tone={tone} onClose={onClose}>
+    <BaseSheet visible flush title={button?.name ?? result?.run.name ?? 'Run output'} tone={tone} onClose={onClose}>
       <View style={{ gap: 12, flexShrink: 1, paddingHorizontal: SHEET_PAD, paddingBottom: 12 }}>
         <Text color="secondary" style={{ textAlign: 'center' }}>
           {line}

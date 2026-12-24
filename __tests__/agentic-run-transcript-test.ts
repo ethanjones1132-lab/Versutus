@@ -16,13 +16,12 @@ function readSource(...parts: string[]): string {
 }
 
 describe('agentic-run transcript surface', () => {
-  test('the sheet renders inside a BaseSheet with a replay eyebrow and the run id', () => {
+  test('the sheet renders inside a BaseSheet with its title and the run id', () => {
     // The Gate replays both live and finished runs from /v1/runs/{id}/events
     // (server.mjs runEvents route), so the sheet is the only place a finished
     // run the phone never watched tells the operator what it did.
     const src = readSource('src', 'components', 'activity', 'agentic-run-sheet.tsx');
     expect(src).toMatch(/import \{[^}]*BaseSheet[^}]*\} from '@\/components\/ui'/);
-    expect(src).toMatch(/eyebrow="REPLAY"/);
     expect(src).toMatch(/title="Run transcript"/);
     expect(src).toMatch(/<Text[^}]*selectable>\{runId\}<\/Text>/);
   });

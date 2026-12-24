@@ -31,7 +31,7 @@ afterEach(async () => {
   await act(async () => view.unmount());
 });
 
-test('a toned sheet is lit, has its title and note, no eyebrow, and one close', async () => {
+test('a toned sheet is lit, has its title and note, and one close', async () => {
   const close = jest.fn();
   await act(async () => {
     view = create(
@@ -48,7 +48,7 @@ test('a toned sheet is lit, has its title and note, no eyebrow, and one close', 
   expect(close).toHaveBeenCalled();
 });
 
-test('a sheet without a tone keeps its eyebrow and has no light', async () => {
+test('a sheet without a tone has only its title, and is lit too', async () => {
   await act(async () => {
     view = create(
       <BaseSheet visible title="Rename" onClose={() => {}}>
@@ -56,8 +56,8 @@ test('a sheet without a tone keeps its eyebrow and has no light', async () => {
       </BaseSheet>,
     );
   });
-  expect(words()).toEqual(['Action', 'Rename']);
-  expect(view.root.findAll((n) => n.props.testID === 'sheet-light')).toHaveLength(0);
+  expect(words()).toEqual(['Rename']);
+  expect(view.root.findAll((n) => n.props.testID === 'sheet-light').length).toBeGreaterThan(0);
 });
 
 test('a toned sheet can go back and holds its footer under the content', async () => {
@@ -108,7 +108,7 @@ test.each([
   await act(async () => {
     view = create(<BaseSheet visible title="Rename" onClose={() => {}}>{null}</BaseSheet>);
   });
-  expect(margin()).toBe(bottom + 24);
+  expect(margin()).toBe(bottom);
   metrics.mockRestore();
   mockBar = 0;
   Platform.OS = was;

@@ -48,7 +48,7 @@ export function GatewaySheet({
   };
 
   return (
-    <BaseSheet visible title={name} eyebrow="" onClose={onClose}>
+    <BaseSheet visible title={name} onClose={onClose}>
       <View testID="gateway-sheet" style={styles.body}>
         <Text variant="callout" color="secondary">
           {words}
@@ -91,5 +91,5 @@ export function GatewaySheet({
 }
 
 const styles = StyleSheet.create({
-  body: { gap: Spacing.three, paddingHorizontal: 8, paddingBottom: 8 },
+  body: { gap: Spacing.three, paddingBottom: 8 },
 });

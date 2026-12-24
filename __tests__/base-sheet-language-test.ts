@@ -25,13 +25,12 @@ function readBaseSheet(): string {
 
 /**
  * Contract test for the sheet-language pass (CHARTER priority 4,
- * visual-direction-2026-09): BaseSheet is one flat raised panel with a cool
- * hairline, brand-violet eyebrow, bright-white title, and the shared scrim
- * token. Glass remains an explicit opt-in; open/close and confirm flows are
- * untouched.
+ * visual-direction-2026-09): BaseSheet is one near-black stage lit from its top
+ * edge, with a bright-white title and the shared scrim token. Glass remains an
+ * explicit opt-in; open/close and confirm flows are untouched.
  */
 
-describe('BaseSheet renders the flat modal material', () => {
+describe('BaseSheet renders the modal material', () => {
   test('the sheet surface is the hero variant with no warm border override', () => {
     const src = readBaseSheet();
     expect(src).toContain('variant="hero"');
@@ -63,16 +62,11 @@ describe('BaseSheet renders the flat modal material', () => {
 });
 
 describe('BaseSheet header lands on the violet/white type system', () => {
-  test('the eyebrow is a quiet sentence-case label, never violet capitals', () => {
+  test('there is no eyebrow and no violet capitals', () => {
     const src = readBaseSheet();
-    // Visual direction bans violet ALL-CAPS section labels; the eyebrow is the
-    // tertiary eyebrow variant, recased from whatever the caller authored.
-    expect(src).toContain('<Text variant="eyebrow" color="tertiary" style={styles.eyebrow}>');
+    expect(src).not.toContain('eyebrow');
     expect(src).not.toContain('color="accentWarm"');
     expect(src).not.toContain("textTransform: 'uppercase'");
-    // Eyebrow still renders the caller-supplied label (default ACTION).
-    expect(src).toContain("eyebrow = 'ACTION'");
-    expect(src).toContain('{sentenceCase(eyebrow)}');
   });
 
   test('closing is one round control that carries the caller\'s close name', () => {

@@ -9,6 +9,7 @@ import { BaseSheet, Button, Icon, PressableScale, Text } from '@/components/ui';
 import { FontFamily, Radius, Spacing } from '@/constants/tokens';
 import { useBotLook } from '@/hooks/use-bot-look';
 import { useTokens } from '@/hooks/use-tokens';
+import { SHEET_SIDE } from '@/lib/motion/sheet-height';
 import { AVATAR_FORMS, AVATAR_FORM_NAMES, type AvatarForm } from '@/lib/avatar/forms';
 import { AVATAR_FACES, AVATAR_FACE_NAMES, botLookIn, sameLook, type AvatarFace, type BotLook } from '@/lib/avatar/look';
 import { saveBotLook } from '@/lib/avatar/look-store';
@@ -79,7 +80,7 @@ const formArrives = new Keyframe({
 export function LookStudioSheet({ botId, name, onClose }: { botId: string | null; name?: string; onClose: () => void }) {
   if (!botId) return null;
   return (
-    <BaseSheet visible eyebrow="Look" title={name ?? botId} onClose={onClose} closeLabel="Cancel">
+    <BaseSheet visible title={name ?? botId} onClose={onClose} closeLabel="Cancel">
       <Studio key={botId} botId={botId} name={name} onClose={onClose} />
     </BaseSheet>
   );
@@ -223,7 +224,7 @@ function Studio({ botId, name, onClose }: { botId: string; name?: string; onClos
       <Text variant="eyebrow" color="tertiary" style={styles.section}>
         House jewels
       </Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.jewels}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sideways} contentContainerStyle={styles.jewels}>
         {BOT_CREST_TONES.map((tone, index) => (
           <PressableScale
             key={tone.from}
@@ -239,7 +240,7 @@ function Studio({ botId, name, onClose }: { botId: string; name?: string; onClos
       <Text variant="eyebrow" color="tertiary" style={styles.section}>
         Form
       </Text>
-      <ScrollView ref={formRail} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+      <ScrollView ref={formRail} horizontal showsHorizontalScrollIndicator={false} style={styles.sideways} contentContainerStyle={styles.rail}>
         {AVATAR_FORMS.map((form) => (
           <FormTile
             key={form}
@@ -258,7 +259,7 @@ function Studio({ botId, name, onClose }: { botId: string; name?: string; onClos
       <Text variant="eyebrow" color="tertiary" style={styles.section}>
         Face
       </Text>
-      <ScrollView ref={faceRail} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+      <ScrollView ref={faceRail} horizontal showsHorizontalScrollIndicator={false} style={styles.sideways} contentContainerStyle={styles.rail}>
         {AVATAR_FACES.map((face) => (
           <FaceTile
             key={face}
@@ -414,7 +415,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
-    paddingHorizontal: Spacing.one,
     marginTop: Spacing.two,
   },
   colourName: {
@@ -435,11 +435,12 @@ const styles = StyleSheet.create({
   section: {
     marginTop: Spacing.three,
     marginBottom: Spacing.one,
-    paddingHorizontal: Spacing.one,
   },
+  // A sideways row runs to the sheet's edges and starts on the title's margin.
+  sideways: { marginHorizontal: -SHEET_SIDE },
   jewels: {
     gap: 10,
-    paddingHorizontal: Spacing.one,
+    paddingHorizontal: SHEET_SIDE,
     paddingVertical: 2,
   },
   swatch: {
@@ -449,7 +450,7 @@ const styles = StyleSheet.create({
   },
   rail: {
     gap: 4,
-    paddingHorizontal: 2,
+    paddingHorizontal: SHEET_SIDE,
   },
   tile: {
     width: 74,
@@ -466,7 +467,6 @@ const styles = StyleSheet.create({
   },
   notSaved: {
     marginTop: Spacing.three,
-    paddingHorizontal: Spacing.one,
   },
   actions: {
     flexDirection: 'row',
@@ -474,7 +474,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.two,
     marginTop: Spacing.four,
-    paddingHorizontal: Spacing.one,
   },
   keep: {
     flexGrow: 1,

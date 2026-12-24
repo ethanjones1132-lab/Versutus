@@ -14,8 +14,6 @@ export type ConfirmSheetProps = {
   confirmLabel: string;
   /** What the way out is called. */
   cancelLabel?: string;
-  /** The sheet's eyebrow; an empty string leaves it off. */
-  eyebrow?: string;
   danger?: boolean;
   /** The way out is light text on a quiet grey fill, not the accent. */
   quiet?: boolean;
@@ -36,7 +34,6 @@ export function ConfirmSheet({
   message,
   confirmLabel,
   cancelLabel = 'Cancel',
-  eyebrow,
   quiet,
   danger = true,
   busy,
@@ -50,7 +47,7 @@ export function ConfirmSheet({
   }, [visible]);
 
   return (
-    <BaseSheet visible={visible} eyebrow={eyebrow} title={title} onClose={onCancel} closeLabel={cancelLabel}>
+    <BaseSheet visible={visible} title={title} onClose={onCancel} closeLabel={cancelLabel}>
       <View testID="confirm-body" style={styles.content}>
         <Text variant="caption" color="secondary">
           {message}
@@ -80,8 +77,7 @@ export function ConfirmSheet({
 const QUIET = { fill: '#ffffff12', ink: '#F5F7FA' };
 
 const styles = StyleSheet.create({
-  // With the sheet's own 8, the words and buttons sit under the title.
-  content: { gap: Spacing.two, paddingHorizontal: 8 },
+  content: { gap: Spacing.two },
   actions: {
     flexDirection: 'row',
     gap: Spacing.two,

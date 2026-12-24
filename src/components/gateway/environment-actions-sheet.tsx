@@ -45,7 +45,7 @@ export function EnvironmentActionsSheet({
   }
 
   return (
-    <BaseSheet visible={visible} eyebrow="ENVIRONMENT" title={label} onClose={onClose} closeLabel="Dismiss">
+    <BaseSheet visible={visible} title={label} onClose={onClose} closeLabel="Dismiss">
       <SheetAbout lines={about}>
       <ListRow title="Check readiness" icon={{ ios: 'stethoscope', android: 'health_and_safety', web: 'health_and_safety' }} chevron={false} onPress={run(onCheck)} />
       <ListRow title="Start" icon={{ ios: 'play.circle', android: 'play_circle', web: 'play_circle' }} chevron={false} onPress={run(onStart)} />

@@ -142,7 +142,7 @@ export function AgenticRunSheet({ runId, loadEvents, onClose }: AgenticRunSheetP
   if (!runId) return null;
 
   return (
-    <BaseSheet visible onClose={onClose} title="Run transcript" eyebrow="REPLAY">
+    <BaseSheet visible onClose={onClose} title="Run transcript">
       <FlatList
         data={events ?? []}
         keyExtractor={(_event, index) => String(index)}

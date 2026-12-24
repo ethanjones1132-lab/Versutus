@@ -245,6 +245,7 @@ export function Deck({
       {inputButton && (
         <BaseSheet
           visible
+          flush
           title={inputButton.name}
           tone={tone}
           onClose={() => {

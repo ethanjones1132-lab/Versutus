@@ -386,6 +386,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
   return (
     <BaseSheet
       visible
+      flush
       title={title}
       note={note}
       tone={tone}
@@ -484,7 +485,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
       </ScrollView>
       )}
       {inputFor && (
-        <BaseSheet visible title={inputFor.name} tone={tone} onClose={() => setInputFor(undefined)}>
+        <BaseSheet visible flush title={inputFor.name} tone={tone} onClose={() => setInputFor(undefined)}>
           <View style={styles.content}>
             <TextField
               value={input}
@@ -506,7 +507,6 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
       )}
       <ConfirmSheet quiet
         visible={!!deleting}
-        eyebrow=""
         title="Delete workflow?"
         message={deleting ? `${deleting.name} will be removed from this phone.` : ''}
         confirmLabel="Delete"

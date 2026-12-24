@@ -30,9 +30,9 @@ describe('approval sheet is scrollable on short phones', () => {
     expect(src).toMatch(/import[^;]*ScrollView[^;]*from 'react-native'/);
   });
 
-  test('approval-sheet keeps header/eyebrow outside the ScrollView (fixed header)', () => {
+  test('approval-sheet keeps header outside the ScrollView (fixed header)', () => {
     const src = readFile('src/components/chat/approval-sheet.tsx');
-    expect(src).toContain('eyebrow="APPROVAL REQUIRED"');
+    expect(src).toContain('title="Approve this agent action?"');
     const baseIdx = src.indexOf('<BaseSheet');
     const scrollIdx = src.indexOf('<ScrollView');
     expect(scrollIdx).toBeGreaterThan(baseIdx);

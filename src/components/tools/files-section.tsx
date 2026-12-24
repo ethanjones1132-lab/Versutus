@@ -75,7 +75,7 @@ function FilesBody() {
         />
       </View>
       {folders && (
-        <BaseSheet title="My folders" tone={tone} visible onClose={() => manage(false)}>
+        <BaseSheet flush title="My folders" tone={tone} visible onClose={() => manage(false)}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ gap: 12, paddingHorizontal: SHEET_PAD, paddingBottom: 20 }}
@@ -99,7 +99,6 @@ function FilesBody() {
           </ScrollView>
           <ConfirmSheet quiet
             visible={!!remove}
-            eyebrow=""
             title="Remove from My folders?"
             message="Nothing on your PC will be deleted. Buttons that use this folder will need another one."
             confirmLabel="Remove"

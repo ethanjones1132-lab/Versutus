@@ -50,7 +50,7 @@ describe('group room action sheet is scrollable on short phones', () => {
 
   test('sheet header stays outside the ScrollView (fixed header)', () => {
     const src = readFile('src/components/chat/group-room-action-sheet.tsx');
-    expect(src).toContain('eyebrow="GROUP ROOM"');
+    expect(src).toContain('title={room.name}');
     const baseIdx = src.indexOf('<BaseSheet');
     const scrollIdx = src.indexOf('<ScrollView');
     expect(scrollIdx).toBeGreaterThan(baseIdx);

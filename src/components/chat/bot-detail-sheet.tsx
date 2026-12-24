@@ -7,6 +7,7 @@ import { BotApprovalPolicyRow } from '@/components/chat/bot-approval-policy';
 import { BotMemoryPane } from '@/components/chat/bot-memory-pane';
 import { BaseSheet, Button, Divider, Icon, ListRow, PressableScale, Skeleton, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { haptics } from '@/lib/haptics';
 import { describeBotDetail } from '@/lib/gateway/bot-detail';
 import {
@@ -139,6 +140,7 @@ export function BotDetailSheet({
   } else if (sheetOpen && soulDisclosure.botId !== (bot?.id ?? null)) {
     setSoulDisclosure({ botId: bot?.id ?? null, open: true, expanded: false });
   }
+  const crest = useBotCrest((bot ?? held)?.id ?? '', (bot ?? held)?.displayName);
   if (!held) return null;
   const shown = bot ?? held;
   const detail = describeBotDetail(shown);
@@ -171,8 +173,8 @@ export function BotDetailSheet({
   return (
     <BaseSheet
       visible={!!bot}
-      eyebrow="AGENT"
       title={detail.name}
+      tone={crest.tone}
       onClose={onClose}
       closeLabel="Dismiss">
       <ScrollView
@@ -306,43 +308,45 @@ export function BotDetailSheet({
           <Text variant="mono">{detail.id}</Text>
         </View>
 
-        <ListRow
-          title="Copy profile id"
-          subtitle="For host-side hermes -p commands"
-          icon={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }}
-          chevron={false}
-          onPress={() => void handleCopyId()}
-        />
-        {onEdit && detail.editable && writable ? (
+        <View style={styles.rows}>
           <ListRow
-            title="Edit agent"
-            subtitle="Description, soul, and model pin"
-            icon={{ ios: 'pencil', android: 'edit', web: 'edit' }}
+            title="Copy profile id"
+            subtitle="For host-side hermes -p commands"
+            icon={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }}
             chevron={false}
-            onPress={onEdit}
+            onPress={() => void handleCopyId()}
           />
-        ) : null}
-        {onExport ? (
-          <ListRow
-            title="Export handoff"
-            subtitle="Soul, routines and skills — never memory or credentials"
-            icon={{ ios: 'square.and.arrow.up', android: 'share', web: 'share' }}
-            chevron={false}
-            onPress={onExport}
-          />
-        ) : null}
-        {onExport && exportNotice ? (
-          <PressableScale
-            onPress={onDismissExportNotice}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss export notice"
-            style={styles.exportNotice}>
-            <Text variant="caption" color="accent">
-              {exportNotice}
-            </Text>
-          </PressableScale>
-        ) : null}
+          {onEdit && detail.editable && writable ? (
+            <ListRow
+              title="Edit agent"
+              subtitle="Description, soul, and model pin"
+              icon={{ ios: 'pencil', android: 'edit', web: 'edit' }}
+              chevron={false}
+              onPress={onEdit}
+            />
+          ) : null}
+          {onExport ? (
+            <ListRow
+              title="Export handoff"
+              subtitle="Soul, routines and skills — never memory or credentials"
+              icon={{ ios: 'square.and.arrow.up', android: 'share', web: 'share' }}
+              chevron={false}
+              onPress={onExport}
+            />
+          ) : null}
+          {onExport && exportNotice ? (
+            <PressableScale
+              onPress={onDismissExportNotice}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss export notice"
+              style={styles.exportNotice}>
+              <Text variant="caption" color="accent">
+                {exportNotice}
+              </Text>
+            </PressableScale>
+          ) : null}
+        </View>
       </View>
       </ScrollView>
     </BaseSheet>
@@ -356,8 +360,9 @@ const styles = StyleSheet.create({
   },
   facts: {
     gap: Spacing.two,
-    paddingHorizontal: Spacing.one,
   },
+  // A row pads its own words by 8; hung out by that, they sit on the sheet's margin.
+  rows: { marginHorizontal: -Spacing.two, gap: Spacing.two },
   fact: {
     gap: 2,
   },
@@ -374,6 +379,6 @@ const styles = StyleSheet.create({
     minHeight: 24,
   },
   exportNotice: {
-    paddingHorizontal: Spacing.one,
+    paddingHorizontal: Spacing.two,
   },
 });

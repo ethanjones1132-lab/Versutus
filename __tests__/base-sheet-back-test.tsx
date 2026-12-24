@@ -65,8 +65,8 @@ test('a confirm names both ways out, and its parts share their edges', () => {
   expect(buttons.map((b) => b.props.label)).toEqual(['Keep editing', 'Discard']);
   expect(buttons.map((b) => b.props.style)).toEqual([{ flex: 1 }, { flex: 1 }]);
   const body = view.root.findAll((n) => n.props.testID === 'confirm-body')[0];
-  // The title sits 16 in; the sheet's own content padding is the other 8.
-  expect(body.props.style).toMatchObject({ paddingHorizontal: 8 });
+  // The sheet's content margin is the title's; the confirm adds none of its own.
+  expect(body.props.style).not.toHaveProperty('paddingHorizontal');
   act(() => view.unmount());
 });
 

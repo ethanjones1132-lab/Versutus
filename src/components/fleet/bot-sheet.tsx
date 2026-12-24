@@ -22,7 +22,7 @@ export type FleetBotSheetProps = {
 export function FleetBotSheet({ view, onClose, onOpenChat }: FleetBotSheetProps) {
   if (!view) return null;
   return (
-    <BaseSheet visible eyebrow="BOT" title={view.name} onClose={onClose} closeLabel="Dismiss">
+    <BaseSheet visible title={view.name} onClose={onClose} closeLabel="Dismiss">
       <View style={styles.body}>
         {view.description ? (
           <Text variant="body" color="secondary">

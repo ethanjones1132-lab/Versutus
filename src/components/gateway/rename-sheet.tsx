@@ -33,7 +33,7 @@ export function RenameSheet({
   };
 
   return (
-    <BaseSheet visible title="Rename" eyebrow="" onClose={onClose} holdsDraft={value !== name}>
+    <BaseSheet visible title="Rename" onClose={onClose} holdsDraft={value !== name}>
       <View testID="rename-sheet" style={styles.body}>
         <TextField
           accessibilityLabel="Name for this PC"
@@ -58,5 +58,5 @@ export function RenameSheet({
 }
 
 const styles = StyleSheet.create({
-  body: { gap: Spacing.three, paddingHorizontal: 8, paddingBottom: 8 },
+  body: { gap: Spacing.three, paddingBottom: 8 },
 });

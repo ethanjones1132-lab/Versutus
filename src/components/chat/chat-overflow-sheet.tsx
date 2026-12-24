@@ -97,7 +97,7 @@ export function ChatOverflowSheet({
 
   return (
     <>
-      <BaseSheet visible={visible} eyebrow="CHAT" title="Session & connection" onClose={onClose} closeLabel="Dismiss">
+      <BaseSheet visible={visible} title="Session & connection" onClose={onClose} closeLabel="Dismiss">
       {status ? (
         <View style={styles.status}>
           <PulsingDot color={statusColor(tokens, status)} active={statusPulsing} />

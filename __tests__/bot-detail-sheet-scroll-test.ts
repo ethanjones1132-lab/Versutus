@@ -36,9 +36,9 @@ describe('bot detail sheet is scrollable on short phones', () => {
     expect(src).toMatch(/import[^;]*ScrollView[^;]*from 'react-native'/);
   });
 
-  test('bot-detail-sheet keeps header/eyebrow outside ScrollView (fixed header)', () => {
+  test('bot-detail-sheet keeps header outside ScrollView (fixed header)', () => {
     const src = readFile('src/components/chat/bot-detail-sheet.tsx');
-    expect(src).toContain('eyebrow="AGENT"');
+    expect(src).toContain('title={detail.name}');
     const baseIdx = src.indexOf('<BaseSheet');
     const scrollIdx = src.indexOf('<ScrollView');
     expect(scrollIdx).toBeGreaterThan(baseIdx);

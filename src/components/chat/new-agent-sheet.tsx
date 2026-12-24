@@ -129,7 +129,6 @@ export function NewAgentSheet({
   return (
     <BaseSheet
       visible={visible}
-      eyebrow="BOTS"
       title={editing ? 'Edit Agent' : 'New Agent'}
       onClose={() => {
         reset();
@@ -334,7 +333,7 @@ const styles = StyleSheet.create({
   modelRowSelected: {
     backgroundColor: 'rgba(255,255,255,0.08)',
   },
-  pad: { paddingHorizontal: Spacing.two, paddingBottom: Spacing.four, gap: Spacing.one },
+  pad: { paddingBottom: Spacing.four, gap: Spacing.one },
   blurb: { marginBottom: Spacing.two },
   gap: { marginTop: Spacing.two },
 });

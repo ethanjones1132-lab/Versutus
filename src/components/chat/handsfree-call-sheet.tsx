@@ -56,7 +56,7 @@ export function HandsfreeCallSheet({
   return (
     <BaseSheet
       visible={visible}
-      eyebrow="HANDS-FREE CALL"
+      title={startHidden ? 'Voice calls are turned off' : label ? `Start a hands-free call with ${label}?` : 'Start a hands-free call?'}
       onClose={onCancel}
       closeLabel="Cancel"
       position="bottom">
@@ -64,10 +64,6 @@ export function HandsfreeCallSheet({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}>
-        <Text variant="title">
-          {startHidden ? 'Voice calls are turned off' : label ? `Start a hands-free call with ${label}?` : 'Start a hands-free call?'}
-        </Text>
-
         {engineLabel ? (
           <View style={styles.engineLine}>
             <Text variant="caption" color="secondary">

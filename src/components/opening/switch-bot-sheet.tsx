@@ -26,7 +26,7 @@ export type SwitchBotSheetProps = {
 export function SwitchBotSheet({ visible, bots, states, currentId, defaultId, offline, onPick, onClose }: SwitchBotSheetProps) {
   const { height } = useWindowDimensions();
   return (
-    <BaseSheet visible={visible} title="Switch Bot" eyebrow="" onClose={onClose} closeLabel="Close">
+    <BaseSheet visible={visible} title="Switch Bot" onClose={onClose} closeLabel="Close">
       <ScrollView style={{ maxHeight: Math.min(height * 0.58, 440) }} contentContainerStyle={styles.grid}>
         {bots.map((bot) => (
           <Cell

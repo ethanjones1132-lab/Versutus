@@ -21,7 +21,7 @@ export function AddSheet({ visible, onClose, onNewAgent, onNewGroup, onImportAge
     make();
   };
   return (
-    <BaseSheet visible={visible} title="Add to your team" eyebrow="" onClose={onClose} closeLabel="Close">
+    <BaseSheet visible={visible} title="Add to your team" onClose={onClose} closeLabel="Close">
       {onNewAgent ? (
         <Choice
           title="New Bot"
@@ -77,7 +77,7 @@ function Choice({ title, subtitle, icon, onPress }: { title: string; subtitle: s
 }
 
 const styles = StyleSheet.create({
-  choice: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three - 2, minHeight: 64, paddingVertical: Spacing.two, paddingHorizontal: Spacing.two },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three - 2, minHeight: 64, paddingVertical: Spacing.two },
   tile: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   words: { flex: 1, minWidth: 0, gap: 2 },
 });

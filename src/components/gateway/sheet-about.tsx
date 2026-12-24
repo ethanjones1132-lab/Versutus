@@ -14,12 +14,14 @@ export function SheetAbout({ lines = [], children }: { lines?: string[]; childre
           </Text>
         ))}
       </View>
-      {children}
+      <View style={styles.rows}>{children}</View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
-  about: { paddingHorizontal: Spacing.two, gap: Spacing.one },
+  about: { gap: Spacing.one },
+  // A row pads its own words by 8; hung out by that, they sit on the sheet's margin.
+  rows: { marginHorizontal: -Spacing.two },
 });

@@ -46,12 +46,12 @@ describe('new agent and create group sheets are scrollable on short phones', () 
     expect(src).toMatch(/import[^;]*ScrollView[^;]*from 'react-native'/);
   });
 
-  test('both sheets keep header/eyebrow outside the ScrollView (fixed header)', () => {
+  test('both sheets keep header outside the ScrollView (fixed header)', () => {
     const newAgent = readFile('src/components/chat/new-agent-sheet.tsx');
     const createGroup = readFile('src/components/chat/create-group-sheet.tsx');
-    // BaseSheet title/eyebrow are props to BaseSheet, not inside ScrollView
-    expect(newAgent).toContain('eyebrow=\"BOTS\"');
-    expect(createGroup).toContain('eyebrow=\"GROUP ROOMS\"');
+    // BaseSheet is a prop to BaseSheet, not inside ScrollView
+    expect(newAgent).toContain("title={editing ? 'Edit Agent' : 'New Agent'}");
+    expect(createGroup).toContain('title=\"New group room\"');
     // ScrollView must be inside BaseSheet children, after BaseSheet open
     const baseIdx = newAgent.indexOf('<BaseSheet');
     const scrollIdx = newAgent.indexOf('<ScrollView');

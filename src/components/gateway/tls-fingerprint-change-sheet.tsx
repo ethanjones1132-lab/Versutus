@@ -101,7 +101,6 @@ export function TlsFingerprintChangeSheet({
   return (
     <BaseSheet
       visible={visible}
-      eyebrow="SECURITY"
       title="Gateway identity changed"
       onClose={onReject}
       closeLabel="Stay disconnected"
