@@ -29,3 +29,13 @@ test('the folder comes from the nearest prompt at or above the cursor', () => {
   expect(promptFolder(screen(['just output']))).toBeUndefined();
   expect(promptFolder(screen(['PS C:\\A>'], 0, true))).toBeUndefined();
 });
+
+test('a shell named without a path is the same shell', () => {
+  expect(shellName('powershell.exe')).toBe('PowerShell');
+  expect(shellName('PowerShell')).toBe('PowerShell');
+  expect(shellName('pwsh.exe')).toBe('pwsh');
+  expect(shellName('cmd.exe')).toBe('cmd');
+  expect(shellName('bash')).toBe('bash');
+  expect(shellName('zsh.exe')).toBe('zsh');
+  expect(shellName('mycmd.exe')).toBe('mycmd.exe');
+});

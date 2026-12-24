@@ -257,8 +257,8 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
             )))}
           </ChipRow>
         ) : null}
-        <View style={styles.row}>
-          {folder ? (
+        {folder ? (
+          <View style={styles.row}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Up"
@@ -267,9 +267,9 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
             >
               <Icon name={{ ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' }} size={18} color="textSecondary" />
             </Pressable>
-          ) : null}
-          <Text color="secondary" numberOfLines={1} style={[styles.path, styles.grow]}>{folder ? `/${folder}` : '/'}</Text>
-        </View>
+            <Text color="secondary" numberOfLines={1} style={[styles.path, styles.grow]}>{`/${folder}`}</Text>
+          </View>
+        ) : null}
         {newName !== null ? (
           <View style={styles.newFile}>
             <TextField

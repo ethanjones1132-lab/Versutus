@@ -264,7 +264,7 @@ export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClo
                 </Card>
             </View>
           )}
-      <ConfirmSheet visible={confirm} eyebrow="" title="End shell?" message="This stops the shell and its work on your PC."
+      <ConfirmSheet quiet visible={confirm} eyebrow="" title="End shell?" message="This stops the shell and its work on your PC."
         confirmLabel="End shell" danger onCancel={()=>setConfirm(false)} onConfirm={endShell} />
     </Animated.View>
   </Modal>;

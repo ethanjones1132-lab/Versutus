@@ -383,7 +383,7 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
           </View>
         )}
         {old && (
-          <ConfirmSheet
+          <ConfirmSheet quiet
             visible={removing}
             eyebrow=""
             title="Remove button?"

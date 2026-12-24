@@ -4,7 +4,7 @@ import { rowText, type ScreenModel } from './screen';
 const SHELLS: Record<string, string> = { powershell: 'PowerShell', pwsh: 'pwsh', cmd: 'cmd', bash: 'bash', zsh: 'zsh' };
 
 export function shellName(title: string) {
-  const program = /[\\/](powershell|pwsh|cmd|bash|zsh)(?:\.exe)?\s*$/i.exec(title)?.[1];
+  const program = /(?:^|[\\/])(powershell|pwsh|cmd|bash|zsh)(?:\.exe)?\s*$/i.exec(title)?.[1];
   return program ? SHELLS[program.toLowerCase()] : title || 'Terminal';
 }
 

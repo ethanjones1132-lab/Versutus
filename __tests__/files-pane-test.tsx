@@ -392,3 +392,17 @@ describe('Files offline with an unsaved edit', () => {
     await act(async () => renderer.unmount());
   });
 });
+
+describe('the path line', () => {
+  it('is not there at the top of a place', async () => {
+    const gate = fakeGate();
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(createElement(FilesPane, { gatewayFetch: gate.fetchGate, connected: true })); await flush(); });
+    await act(async () => { await flush(); });
+    const paths = () => renderer.root.findAll((n) => typeof n.props.children === 'string' && /^\//.test(n.props.children));
+    expect(paths()).toHaveLength(0);
+    await act(async () => { press(renderer, 'src, folder'); await flush(); });
+    expect(paths().length).toBeGreaterThan(0);
+    await act(async () => renderer.unmount());
+  });
+});

@@ -489,7 +489,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
           </View>
         </BaseSheet>
       )}
-      <ConfirmSheet
+      <ConfirmSheet quiet
         visible={!!deleting}
         eyebrow=""
         title="Delete workflow?"

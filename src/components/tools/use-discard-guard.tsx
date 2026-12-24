@@ -11,7 +11,7 @@ export function useDiscardGuard(dirty: boolean) {
       else action();
     },
     sheet: (
-      <ConfirmSheet
+      <ConfirmSheet quiet
         visible={!!pending}
         eyebrow=""
         title="Discard changes?"

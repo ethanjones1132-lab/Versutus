@@ -97,7 +97,7 @@ function FilesBody() {
             {!!(error || t.folderError) && <Text color="statusDisconnected">{error || t.folderError}</Text>}
             <AddFolder />
           </ScrollView>
-          <ConfirmSheet
+          <ConfirmSheet quiet
             visible={!!remove}
             eyebrow=""
             title="Remove from My folders?"
