@@ -31,14 +31,14 @@ function createEntry(id: string | null, credential?: string) {
 
 const ShellContext = createContext<ShellSession | null>(null);
 
-export type Shell = ShellState & Pick<ShellSession, 'open' | 'send' | 'resize' | 'end' | 'history'>;
+export type Shell = ShellState & Pick<ShellSession, 'open' | 'send' | 'resize' | 'end' | 'history' | 'dismiss'>;
 
 export function useShell(): Shell {
   const store = useContext(ShellContext);
   if (!store) throw new Error('useShell needs a ShellProvider above it');
   const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
-  const { open, send, resize, end, history } = store;
-  return { ...state, open, send, resize, end, history };
+  const { open, send, resize, end, history, dismiss } = store;
+  return { ...state, open, send, resize, end, history, dismiss };
 }
 
 export function ShellProvider({ children }: { children?: ReactNode }) {

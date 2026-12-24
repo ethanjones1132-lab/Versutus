@@ -21,6 +21,7 @@ import { terminalKeyboardBehavior } from '@/lib/terminal/keyboard-behavior';
 import { haptics } from '@/lib/haptics';
 import { createTypedCommand, type Echo } from '@/lib/terminal/typed-command';
 import type { Origin } from './terminal-card';
+import { TerminalStrip } from './terminal-strip';
 const HISTORY_LIMIT = 40;
 
 export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClose:()=>void; onMake?:(line:Echo)=>void;
@@ -181,6 +182,8 @@ export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClo
         </Pressable>
         <Button label="End shell" size="sm" variant="ghost" onPress={()=>typed || shellKind === 'pty' ? setConfirm(true):endShell()} disabled={shell.phase === 'none'} />
       </View>
+      {shell.keysLost && <TerminalStrip text="Some keys didn’t reach the PC. Check the line before you press Enter."
+        action="OK" color={lit.from} onPress={shell.dismiss} />}
       {errorText && <ErrorCard cause={errorText} affected="Terminal" next="Check the connection, then try again."
         retryLabel={shell.endedNote ? 'Open new shell':'Reconnect'} onRetry={() => void startTerminal()} />}
       {!errorText && (shell.phase === 'none' || shell.phase === 'waiting') &&

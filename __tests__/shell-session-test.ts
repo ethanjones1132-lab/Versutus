@@ -450,7 +450,10 @@ describe('the shell above the screens', () => {
     await store.open(SIZE);
     api.send.mockRejectedValueOnce(new Error('Terminal input failed (500)'));
     await expect(store.send('a')).resolves.toBe(false);
-    expect(store.getState()).toMatchObject({ phase: 'live', error: 'Terminal input failed (500)' });
+    expect(store.getState()).toMatchObject({ phase: 'live', keysLost: true });
+    expect(store.getState().error).toBeUndefined();
+    store.dismiss();
+    expect(store.getState().keysLost).toBe(false);
 
     api.send.mockRejectedValueOnce(new Error('Terminal input failed (404)'));
     await expect(store.send('b')).resolves.toBe(false);
@@ -459,15 +462,15 @@ describe('the shell above the screens', () => {
     expect(opened[1].options).toEqual({ pty: SIZE, wait: true });
   });
 
-  test('asking again after a failure reattaches instead of starting over', async () => {
+  test('lost keys do not drop the stream', async () => {
     const { store, api, opened } = setup();
     await store.open(SIZE);
     api.send.mockRejectedValueOnce(new Error('Terminal input failed (500)'));
     await store.send('a');
     await store.open(SIZE);
 
-    expect(opened[0].session!.close).toHaveBeenCalledTimes(1);
-    expect(opened[1].options).toEqual({ pty: SIZE, wait: true, sid: 'sid-1' });
+    expect(opened[0].session!.close).not.toHaveBeenCalled();
+    expect(opened).toHaveLength(1);
   });
 
   test('an exit is printed and the next open is a new shell', async () => {
@@ -633,7 +636,8 @@ describe('the Tools page on the shared shell', () => {
     await act(async () => { await send.props.onPress(); });
 
     expect(renderer.root.findAllByType(TEXT_FIELD)[0].props.value).toBe('ls -la');
-    expect(renderer.root.findByType(ERROR_CARD).props.cause).toBe('Terminal input failed (500)');
+    expect(renderer.root.findAll((node) => node.props.children === 'Some keys didn’t reach the PC. Check the line before you press Enter.').length).toBeGreaterThan(0);
+    expect(renderer.root.findAllByType(ERROR_CARD)).toHaveLength(0);
   });
 
   test('a shell that failed is opened again when the Gate is back', async () => {

@@ -6,23 +6,22 @@ import type { ScreenFrame, ScreenRun } from '@/lib/terminal/screen';
 import { parseTerminalSseEvent, type TerminalSseFrame } from '@/lib/terminal/sse';
 
 const TERMINAL_INPUT_TIMEOUT_MS = 15_000;
-// A stalled transport (a hung gateway) must never accumulate keystrokes that
-// would dispatch minutes later: at most this many sends may WAIT per session,
-// behind the one in flight. Further callers are refused promptly, with no
-// transport call, until the backlog drains or its payloads are dropped.
-const TERMINAL_INPUT_MAX_WAITING = 4;
+// How much typed text may wait behind the request in flight, and so the most one
+// request carries. The Gate takes far larger bodies; a hung one must still not
+// pile up input that would dispatch minutes later.
+const TERMINAL_INPUT_MAX_WAITING_CHARS = 64 * 1024;
 
 /**
- * Terminal input is serialized per session: two quick submits are independent
- * requests that can reorder on the wire, so a session dispatches one send at a
- * time and keeps later ones waiting, in order. The per-session backlog is
- * bounded (@link TERMINAL_INPUT_MAX_WAITING) and a failed or stalled send
- * invalidates every payload still queued behind it — stale keystrokes must
- * never dispatch after that failure. A send issued after the failure starts a
- * fresh queue, and closing the session retires its unsent sends.
+ * Terminal input is serialized per session: independent requests can reorder on
+ * the wire, so a session has one in flight at a time. Keys typed meanwhile wait
+ * in order and leave together in the next one, so speed alone refuses nothing.
+ * A failed or stalled send invalidates everything waiting behind it — stale
+ * keystrokes must never dispatch after that failure. A send issued after the
+ * failure starts a fresh queue, and closing the session retires its unsent sends.
  */
 type WaitingTerminalInput = {
-  dispatch: () => Promise<void>;
+  data: string;
+  token?: string;
   resolve: () => void;
   reject: (reason: unknown) => void;
 };
@@ -264,9 +263,8 @@ export async function closeTerminalSession(gatewayWsUrl: string, sid: string, to
 }
 
 /**
- * Queue one send for the session, FIFO behind whatever is in flight. Excess
- * callers are refused without a transport call, and a failed or stalled send
- * drops everything still queued behind it.
+ * Queue typed text for the session, behind whatever is in flight. Each caller
+ * settles with the request that carried its text.
  */
 export function sendTerminalInput(
   gatewayWsUrl: string,
@@ -275,70 +273,65 @@ export function sendTerminalInput(
   token?: string,
 ): Promise<void> {
   const key = queueKey(gatewayWsUrl, sid);
-  const queue = inputQueues.get(key);
-  if (queue && queue.waiting.length >= TERMINAL_INPUT_MAX_WAITING) {
-    return Promise.reject(
-      new Error(
-        `Terminal input backlog is full (${TERMINAL_INPUT_MAX_WAITING} sends waiting for this session); input was not sent`,
-      ),
-    );
+  const queue = inputQueues.get(key) ?? { inFlight: undefined, waiting: [] };
+  const waitingChars = queue.waiting.reduce((total, slot) => total + slot.data.length, 0);
+  if (queue.inFlight && waitingChars + data.length > TERMINAL_INPUT_MAX_WAITING_CHARS) {
+    // Nothing may follow the gap: an Enter behind it would run a partial line.
+    const error = new Error('Terminal input not sent: too much typed text is waiting for the PC');
+    for (const slot of queue.waiting.splice(0)) slot.reject(error);
+    return Promise.reject(error);
   }
-  let resolve!: () => void;
-  let reject!: (reason: unknown) => void;
-  const pending = new Promise<void>((settled, unsettled) => {
-    resolve = settled;
-    reject = unsettled;
+  const pending = new Promise<void>((resolve, reject) => {
+    queue.waiting.push({ data, token, resolve, reject });
   });
-  const slot: WaitingTerminalInput = {
-    dispatch: () => dispatchTerminalInput(gatewayWsUrl, sid, data, token),
-    resolve,
-    reject,
-  };
-  if (queue) queue.waiting.push(slot);
-  else inputQueues.set(key, { inFlight: undefined, waiting: [slot] });
-  drainTerminalInputQueue(key);
+  inputQueues.set(key, queue);
+  drainTerminalInputQueue(gatewayWsUrl, sid);
   return pending;
 }
 
 /**
- * Dispatch the next waiting send for the session, one at a time, so two quick
- * submits cannot reorder on the wire. Called again when the in-flight send
- * settles; drops the map entry once the queue goes idle.
+ * Send what is waiting, one request at a time. Called again when the in-flight
+ * send settles; drops the map entry once the queue goes idle.
  */
-function drainTerminalInputQueue(key: string): void {
+function drainTerminalInputQueue(gatewayWsUrl: string, sid: string): void {
+  const key = queueKey(gatewayWsUrl, sid);
   const queue = inputQueues.get(key);
   if (!queue || queue.inFlight) return;
-  const slot = queue.waiting.shift();
-  if (!slot) {
+  if (!queue.waiting.length) {
     // Nothing left to dispatch: release the entry so the map cannot grow.
-    if (inputQueues.get(key) === queue) inputQueues.delete(key);
+    inputQueues.delete(key);
     return;
   }
-  const run = slot.dispatch();
-  run.then(slot.resolve, slot.reject);
+  // As many as fit, whole: a piece of text is never cut in two.
+  let taken = 1;
+  let size = queue.waiting[0].data.length;
+  while (taken < queue.waiting.length && size + queue.waiting[taken].data.length <= TERMINAL_INPUT_MAX_WAITING_CHARS) {
+    size += queue.waiting[taken++].data.length;
+  }
+  const batch = queue.waiting.splice(0, taken);
+  const run = dispatchTerminalInput(gatewayWsUrl, sid, batch.map((slot) => slot.data).join(''), batch[taken - 1].token);
+  run.then(
+    () => batch.forEach((slot) => slot.resolve()),
+    (error) => batch.forEach((slot) => slot.reject(error)),
+  );
   queue.inFlight = run
     .then(
       () => undefined,
       (error) => {
-        // A failed or stalled send invalidates every payload still queued
-        // behind it: stale input must never dispatch after that failure. A
-        // later explicit send recreates the queue and starts over cleanly.
         const stale = new Error(
           error instanceof Error && error.message
             ? `Terminal input dropped: an earlier send for this session failed (${error.message})`
             : 'Terminal input dropped: an earlier send for this session failed',
         );
         dropWaitingTerminalInput(key, queue, stale);
-        throw error;
       },
     )
-    .catch(() => undefined)
     .finally(() => {
       // Identity-checked: an old finalizer must never touch a queue that a
       // newer generation of sends has already replaced.
       if (inputQueues.get(key) !== queue) return;
       queue.inFlight = undefined;
-      drainTerminalInputQueue(key);
+      drainTerminalInputQueue(gatewayWsUrl, sid);
     });
 }
 

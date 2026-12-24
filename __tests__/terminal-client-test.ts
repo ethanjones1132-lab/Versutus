@@ -208,7 +208,7 @@ describe('sendTerminalInput', () => {
     releaseFirst({ ok: true, status: 200 } as unknown as Response);
     await Promise.all([first, second, third]);
 
-    expect(calls).toEqual(['one', 'two', 'three']);
+    expect(calls).toEqual(['one', 'twothree']);
   });
 
   test('a failed send drops the payloads queued behind it', async () => {
@@ -302,38 +302,70 @@ describe('sendTerminalInput', () => {
     expect(calls).toEqual(['first']);
   });
 
-  test('sends beyond the backlog limit are refused without a transport call', async () => {
+  /** A transport that answers when told to, recording what each request carried. */
+  function slowTransport() {
     const calls: string[] = [];
-    let releaseFirst!: (response: Response) => void;
+    const held: { resolve: (response: Response) => void; reject: (reason: unknown) => void }[] = [];
     (globalThis as { fetch: unknown }).fetch = jest.fn((_url: unknown, init: RequestInit) => {
-      const body = JSON.parse(String(init.body)) as { data: string };
-      calls.push(body.data);
-      if (body.data === 'one') {
-        return new Promise<Response>((resolve) => {
-          releaseFirst = resolve;
-        });
-      }
-      return Promise.resolve({ ok: true, status: 200 } as unknown as Response);
+      calls.push((JSON.parse(String(init.body)) as { data: string }).data);
+      return new Promise<Response>((resolve, reject) => held.push({ resolve, reject }));
     });
+    return { calls, held, ok: () => held.shift()!.resolve({ ok: true, status: 200 } as unknown as Response) };
+  }
 
-    // One in flight, then the queue fills up to its bound.
-    sendTerminalInput('ws://127.0.0.1:8760', 'sid-limit', 'one');
-    const wired = [
-      'two',
-      'three',
-      'four',
-      'five',
-    ].map((payload) => sendTerminalInput('ws://127.0.0.1:8760', 'sid-limit', payload));
-    // The next caller overflows the bound: refused immediately and truthfully,
-    // with no transport call for its payload.
-    const excess = sendTerminalInput('ws://127.0.0.1:8760', 'sid-limit', 'six');
-    await expect(excess).rejects.toThrow(/Terminal input backlog is full \(4 sends waiting/);
-    expect(calls).toEqual(['one']);
+  test('200 keys typed at once all arrive, in order, in a handful of requests', async () => {
+    const { calls, held, ok } = slowTransport();
+    const keys = Array.from({ length: 200 }, (_, i) => String.fromCharCode(97 + (i % 26)));
+    const sent = keys.map((key) => sendTerminalInput('ws://127.0.0.1:8760', 'sid-fast', key));
+    const all = Promise.all(sent);
+    for (let i = 0; i < 10; i++) {
+      await flushPump();
+      if (held.length) ok();
+    }
+    await all;
+    expect(calls.join('')).toBe(keys.join(''));
+    expect(calls.length).toBeLessThanOrEqual(3);
+  });
 
-    releaseFirst({ ok: true, status: 200 } as unknown as Response);
-    await Promise.all(wired);
-    // The bounded backlog still drains in order; 'six' was never sent.
-    expect(calls).toEqual(['one', 'two', 'three', 'four', 'five']);
+  test('a failed request sends nothing that was waiting behind it, not the Enter either', async () => {
+    const { calls, held, ok } = slowTransport();
+    const first = sendTerminalInput('ws://127.0.0.1:8760', 'sid-mid', 'g');
+    const joined = ['i', 't'].map((key) => sendTerminalInput('ws://127.0.0.1:8760', 'sid-mid', key));
+    await flushPump();
+    ok();
+    await first;
+    await flushPump();
+    expect(calls).toEqual(['g', 'it']);
+    const behind = [' ', '\r'].map((key) => sendTerminalInput('ws://127.0.0.1:8760', 'sid-mid', key));
+    const settled = Promise.allSettled([...joined, ...behind]);
+    held.shift()!.reject(new TypeError('Network request failed'));
+    expect((await settled).map((result) => result.status)).toEqual(['rejected', 'rejected', 'rejected', 'rejected']);
+    await flushPump();
+    expect(calls).toEqual(['g', 'it']);
+  });
+
+  test('waiting text is bounded by size, each request stays small, and nothing follows an overflow', async () => {
+    const { calls, held, ok } = slowTransport();
+    const first = sendTerminalInput('ws://127.0.0.1:8760', 'sid-big', 'a');
+    const paste = 'x'.repeat(40_000);
+    const waiting = [sendTerminalInput('ws://127.0.0.1:8760', 'sid-big', paste)];
+    const settled = Promise.allSettled(waiting);
+    const excess = sendTerminalInput('ws://127.0.0.1:8760', 'sid-big', paste);
+    await expect(excess).rejects.toThrow(/too much typed text is waiting/i);
+    expect((await settled)[0].status).toBe('rejected');
+    await flushPump();
+    ok();
+    await first;
+    await flushPump();
+    expect(calls).toEqual(['a']);
+    // A long paste on a quiet line goes whole, in pieces the Gate takes.
+    const long = sendTerminalInput('ws://127.0.0.1:8760', 'sid-big', paste);
+    for (let i = 0; i < 5; i++) {
+      await flushPump();
+      if (held.length) ok();
+    }
+    await long;
+    expect(calls.slice(1).join('')).toBe(paste);
   });
 
   test('closing the session retires queued input but not the in-flight send', async () => {

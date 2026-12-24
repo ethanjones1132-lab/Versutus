@@ -28,6 +28,8 @@ export type ShellState = {
   screen: ScreenModel;
   lines: TerminalLine[];
   error?: string;
+  /** A send failed: some of what was typed never reached the PC. */
+  keysLost?: boolean;
   endedNote?: string;
 };
 
@@ -69,6 +71,8 @@ export type ShellSession = {
   send: (keys: string) => Promise<boolean>;
   resize: (cols: number, rows: number) => void;
   end: () => Promise<void>;
+  /** The person has read that keys were lost. */
+  dismiss: () => void;
   /** Drop the stream without ending the shell. The store is finished after. */
   leave: () => void;
   history: () => Promise<ScreenRun[][]>;
@@ -228,7 +232,7 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
     // A shell is never joined from the background.
     if (!foreground) return;
     detach();
-    set({ phase: 'opening', error: undefined, endedNote: undefined });
+    set({ phase: 'opening', error: undefined, endedNote: undefined, keysLost: false });
     if (waitable && !sid && !looked) {
       await look();
       if (mine !== turn) return;
@@ -269,7 +273,7 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
         sid = null;
         comeBack = false;
         set({ phase: 'failed', error: message });
-      } else set({ error: message });
+      } else set({ keysLost: true });
       return false;
     }
   };
@@ -317,7 +321,7 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
     session = null;
     sid = null;
     comeBack = false;
-    set({ ...fresh(size), phase: 'none', error: undefined, endedNote: undefined });
+    set({ ...fresh(size), phase: 'none', error: undefined, endedNote: undefined, keysLost: false });
   };
 
   // One try each time the Gate comes back within reach, never a loop.
@@ -345,6 +349,7 @@ export function createShellSession({ gatewayId, link, client = realClient }: She
     send,
     resize,
     end,
+    dismiss: () => set({ keysLost: false }),
     leave: () => {
       left = true;
       turn += 1;
