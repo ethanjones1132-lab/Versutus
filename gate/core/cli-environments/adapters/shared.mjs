@@ -115,6 +115,10 @@ function exitFailure(what, result) {
   return `${what} exited with code ${result?.code ?? 'null'}${detail ? `: ${detail}` : ''}`;
 }
 
+// Hermes takes 4 to 7 s for `--version` on a busy PC. Two checks at this limit
+// still answer inside the phone's 30 s request.
+const PROBE_TIMEOUT_MS = 12_000;
+
 export async function probeVersion(executablePath, {
   min,
   maxExclusiveMajor,
@@ -135,7 +139,7 @@ export async function probeVersion(executablePath, {
   let versionError;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      versionResult = await runCliImpl(executablePath, ['--version']);
+      versionResult = await runCliImpl(executablePath, ['--version'], { timeoutMs: PROBE_TIMEOUT_MS });
       versionError = null;
       break;
     } catch (error) {
@@ -188,7 +192,7 @@ export async function probeVersion(executablePath, {
   // that as success reported a backend `ready` that could not do the protocol.
   let handshake;
   try {
-    handshake = await runCliImpl(executablePath, handshakeArgs);
+    handshake = await runCliImpl(executablePath, handshakeArgs, { timeoutMs: PROBE_TIMEOUT_MS });
   } catch (error) {
     return {
       state: 'degraded',

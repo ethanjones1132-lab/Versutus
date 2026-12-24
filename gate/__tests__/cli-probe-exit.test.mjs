@@ -84,3 +84,22 @@ process.stdin.resume();`);
   assert.equal(result.code, 3);
   assert.equal(result.stderr, 'eof 0');
 });
+
+test('a CLI that is slow to start is given time to answer both checks', async () => {
+  // Hermes takes 4 to 7 s for `--version` on a busy PC. The 5 s default called
+  // a working install "not runnable".
+  const cli = await scriptedCli('');
+  const limits = [];
+  const probe = await probeVersion(cli, {
+    min: '0.18.0',
+    maxExclusiveMajor: 1,
+    protocol: 'acp',
+    handshakeArgs: ['acp', '--version'],
+    runCliImpl: async (_path, _args, options) => {
+      limits.push(options?.timeoutMs);
+      return { code: 0, stdout: '0.19.0', stderr: '' };
+    },
+  });
+  assert.equal(probe.state, 'ready');
+  assert.deepEqual(limits, [12_000, 12_000]);
+});
