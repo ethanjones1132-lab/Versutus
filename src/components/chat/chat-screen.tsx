@@ -52,7 +52,7 @@ import { useBotRoster } from '@/context/bot-roster-provider';
 import { useChatSurface, useGateway } from '@/context/gateway-provider';
 import type { SessionChanges } from '@/lib/gateway/manifest-client';
 import { useHandsfreeVoice } from '@/context/handsfree-voice-provider';
-import { describeGatewayError, errorBannerButton, humanizeGatewayError, plainCause } from '@/lib/gateway/error-humanizer';
+import { describeGatewayError, errorBannerButton, humanizeGatewayError, plainCause, saysPcUnreachable } from '@/lib/gateway/error-humanizer';
 import { catalogueRows } from '@/lib/gateway/model-rows';
 import { useGatewayTurns } from '@/hooks/use-gateway-turns';
 import { useTokens } from '@/hooks/use-tokens';
@@ -2427,7 +2427,7 @@ export function ChatScreen() {
         }
       });
     },
-    [isStreaming, onContent, takeGlide],
+    [isStreaming, onContent, scrollToLatestEnd, takeGlide],
   );
 
   const scrollToLatest = useCallback(() => {
@@ -3033,6 +3033,16 @@ export function ChatScreen() {
   // While the signal is gone the newest reply says so under its own words.
   const signalGone = status !== 'connected';
   const phoneOffline = /phone is offline/i.test(`${statusDetail ?? ''} ${probeMessage ?? ''}`);
+  // A lost signal is said once: on the reply it cut, or with none to say it on,
+  // in the card. The card that would repeat it is put away for good.
+  const signalSaid = threadSurface && signalGone && transcriptItems.some(
+    (item) => item.latest && isReplyMessage(item.message) && item.messages.some(cutBySignal),
+  );
+  const unreachable = Boolean(lastError) && saysPcUnreachable(lastError!);
+  const saidOnReply = signalSaid && unreachable;
+  useEffect(() => {
+    if (saidOnReply) clearLastError();
+  }, [saidOnReply, clearLastError]);
   const renderMessage = useCallback(
     ({ item }: { item: TranscriptItem }) => {
       return (
@@ -3199,7 +3209,7 @@ export function ChatScreen() {
         <PairingRequiredBanner onShow={() => setDismissedPairingKey(null)} />
       ) : null}
 
-      {lastError ? (
+      {lastError && !saidOnReply ? (
         <LastErrorBanner
           // Each error is its own banner, and its own countdown. The 12 s
           // dismissal belongs to the error that armed it: a replacement that
@@ -3543,6 +3553,7 @@ export function ChatScreen() {
         </PressableScale>
       ) : null}
       <ChatComposer
+        lossSaid={signalSaid || unreachable}
         draft={draft}
         onChangeText={setDraft}
         onSend={onOpening ? handleOpeningSend : handleSend}

@@ -572,3 +572,36 @@ test('a reply the PC itself ended is not said to go on', async () => {
   await open({ status: 'disconnected', gateHoldsTurns: () => true }, { ...cut, interruptedReason: 'The PC stopped this turn before it finished.' });
   expect(signal()).toBeUndefined();
 });
+
+const cards = () => renderer.root.findAllByType('ErrorCard' as ElementType);
+const composer = () => find('ChatComposer' as ElementType).props;
+
+test('a lost signal said on the reply is not said again in a card or under the field', async () => {
+  const clearLastError = jest.fn();
+  await open({ status: 'disconnected', lastError: 'Network request failed', clearLastError });
+  expect(signal()).toBeDefined();
+  expect(cards()).toHaveLength(0);
+  expect(composer().lossSaid).toBe(true);
+  // Said once: the card does not turn up later, when the line has gone.
+  expect(clearLastError).toHaveBeenCalled();
+});
+
+test('with no reply to say it on, the card says it, once', async () => {
+  const clearLastError = jest.fn();
+  await open({ status: 'disconnected', lastError: 'Network request failed', clearLastError }, { ...cut, interrupted: false });
+  expect(signal()).toBeUndefined();
+  expect(cards()).toHaveLength(1);
+  expect(composer().lossSaid).toBe(true);
+  expect(clearLastError).not.toHaveBeenCalled();
+});
+
+test('an error that is not the lost signal keeps its card', async () => {
+  await open({ status: 'disconnected', lastError: 'Activity could not be saved: disk full' });
+  expect(signal()).toBeDefined();
+  expect(cards()).toHaveLength(1);
+});
+
+test('with nothing said yet, the voice hint is left to say it', async () => {
+  await open({ status: 'disconnected' }, { ...cut, interrupted: false });
+  expect(composer().lossSaid).toBe(false);
+});

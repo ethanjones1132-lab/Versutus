@@ -168,9 +168,12 @@ jest.mock('@/components/chat/mic-disclosure-sheet', () => {
 });
 
 import { createElement } from 'react';
+import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatComposer } from '@/components/chat/chat-composer';
+import { BOT_CREST_TONES } from '@/lib/bot-avatar';
+import { contrastRatio, hexToLinear, luminance } from '@/lib/stage/lamp';
 
 const spies = () => ({
   onSend: jest.fn(),
@@ -241,4 +244,27 @@ test('after the reply, a held message keeps its line, with Send', async () => {
 test('one cleared to go says it sends when you are back', async () => {
   const renderer = await mount({ ...spies(), isStreaming: false, status: 'disconnected', draft: '', onChangeText: jest.fn(), waiting: 'held', waitingSends: true });
   expect(JSON.stringify(renderer.toJSON())).toContain('Sends when you’re back');
+});
+
+test.each([...BOT_CREST_TONES, { from: '#2A2A55', to: '#101020' }])(
+  'Send now reads on the page in the light of $from',
+  async (tone) => {
+    const renderer = await mount({ ...spies(), tone, draft: '', onChangeText: jest.fn(), waiting: 'put it in' });
+    const send = renderer.root.findAll((n) => n.props.children === 'Send now' && typeof n.type === 'string')[0];
+    const { color } = StyleSheet.flatten(send.props.style) as { color: string };
+    const page = luminance(hexToLinear('#0A0A0B'));
+    expect(contrastRatio(luminance(hexToLinear(color)), page)).toBeGreaterThanOrEqual(4.5);
+    // The Bot's light tone as it is, wherever that already reads.
+    if (contrastRatio(luminance(hexToLinear(tone.from)), page) >= 4.5) expect(color).toBe(tone.from);
+  },
+);
+
+test.each([
+  [false, true],
+  [true, false],
+])('with the loss already said (%s) the voice hint shows: %s', async (lossSaid, shows) => {
+  const renderer = await mount({ ...spies(), status: 'disconnected', isStreaming: false, draft: '', onChangeText: jest.fn(), lossSaid });
+  await act(async () => undefined);
+  const written = renderer.root.findAll((n) => n.props.children === 'Connect a gateway to talk with your voice.');
+  expect(written.length > 0).toBe(shows);
 });

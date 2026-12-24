@@ -62,7 +62,7 @@ function placeholderCopy(input: {
   if (input.isStreaming && input.queuedCount && input.queuedCount > 0) {
     return input.queuedCount === 1 ? '1 queued — sends next' : `${input.queuedCount} queued — sends in order`;
   }
-  if (input.queues) return 'Message will queue';
+  if (input.queues) return 'Sends when you’re back';
   if (!input.canSend) return 'Connect a gateway to chat';
   const recipient = input.recipient?.trim();
   if (recipient && recipient.length <= RECIPIENT_MAX) return `Message ${recipient}`;

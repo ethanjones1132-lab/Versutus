@@ -35,7 +35,8 @@ import {
   HANDSFREE_MIC_LOCK_COPY,
   HANDSFREE_START_LABEL,
 } from '@/lib/voice/handsfree-call-copy';
-import { micControlState } from '@/lib/voice/mic-state';
+import { micControlState, reasonAlreadySaid } from '@/lib/voice/mic-state';
+import { readableInk } from '@/lib/stage/composer-light';
 import {
   acknowledgeSpeechRecognitionDisclosure,
   speechRecognitionDisclosureAcknowledged,
@@ -126,6 +127,8 @@ type ChatComposerProps = {
    * cursor, and the send orb is cut from them.
    */
   tone?: BotCrestTone;
+  /** The lost signal is already said on screen, so the mic does not say it again. */
+  lossSaid?: boolean;
 };
 
 export const ChatComposer = memo(function ChatComposer({
@@ -161,6 +164,7 @@ export const ChatComposer = memo(function ChatComposer({
   recipientName,
   modelLabel,
   tone = BRAND_TONE,
+  lossSaid,
 }: ChatComposerProps) {
   const tokens = useTokens();
   const card = modelLabel !== undefined;
@@ -678,7 +682,7 @@ export const ChatComposer = memo(function ChatComposer({
           waiting={waiting}
           running={isStreaming}
           offline={waitingSends && status !== 'connected'}
-          lit={tone.to}
+          lit={readableInk(tone.from)}
           onSend={onSendWaiting}
           onRemove={onRemoveWaiting}
           onStop={lining && !stops ? onStop : undefined}
@@ -808,7 +812,7 @@ export const ChatComposer = memo(function ChatComposer({
         </Card>
         </ComposerBezel>
 
-        {!showSend && micState.kind !== 'hidden' && micDisabled ? (
+        {!showSend && micState.kind !== 'hidden' && micDisabled && !reasonAlreadySaid(micLabel, lossSaid) ? (
           // The mic says why it cannot be held, in the module's own words:
           // a dimmed control on its own is silence, and silence about a
           // microphone reads as a broken one. A live call states its own lock.

@@ -228,12 +228,12 @@ describe('turn change row — a stored record', () => {
 });
 
 describe('turn change row — honest absence', () => {
-  test('the store returning null prints the stable unavailable line', async () => {
+  test('with no record of the turn there is nothing to say', async () => {
     const store = createTurnChangeStore({ storage: memoryStorage(), now: () => 10_000 });
 
     const renderer = await renderRow({ turnId: 'turn-missing', store });
 
-    expect(textNodes(renderer)).toContain('Changes are unavailable for this turn');
+    expect(renderer.toJSON()).toBeNull();
   });
 
   test('an empty record renders no row at all', async () => {

@@ -3,8 +3,8 @@
 //
 // The copy is never invented here — `toTurnChangeSummary` decides it from the
 // record, so "changed" and counts exist only where a diff supplied them and a
-// turn with no write-like call produces no row at all. Tapping expands the
-// per-file list; a stored record that is missing prints one stable line.
+// turn with no write-like call produces no row at all, and neither does one
+// with no stored record. Tapping expands the per-file list.
 //
 // Read-only by design (§4): no approve, no reject, no wording that implies a
 // change can be undone from here.
@@ -20,9 +20,6 @@ import type { TurnChangeRowState } from '@/lib/chat/turn-change-row-state';
 import type { TurnChangeFile, TurnChangeStatus } from '@/lib/chat/turn-changes';
 import { toTurnChangeSummary } from '@/lib/chat/turn-changes';
 import { hexAlpha } from '@/lib/stage/composer-light';
-
-/** The store answered `null`: one line, stable, never an empty list. */
-export const TURN_CHANGE_UNAVAILABLE_LABEL = 'Changes are unavailable for this turn';
 
 /** Tool-only evidence is a call, not a diff; the caption says so. */
 export const TURN_CHANGE_TOOL_CAPTION = 'The backend reports tool calls, not a diff';
@@ -65,19 +62,9 @@ export function TurnChangeRowView({ state, lit }: { state: TurnChangeRowState | 
   const tokens = useTokens();
   const [expanded, setExpanded] = useState(false);
 
-  // While the read is in flight, or when the turn has no changes at all, the
-  // transcript stays exactly as it was: absence is never a zero.
-  if (!state || state.status === 'none') return null;
-
-  if (state.status === 'unavailable') {
-    return (
-      <View style={styles.container}>
-        <Text variant="caption" color="tertiary">
-          {TURN_CHANGE_UNAVAILABLE_LABEL}
-        </Text>
-      </View>
-    );
-  }
+  // While the read is in flight, when the turn has no changes, or when there is
+  // no record of it, the transcript stays exactly as it was: absence is never a zero.
+  if (state?.status !== 'ready') return null;
 
   const record = state.record;
   const summary = toTurnChangeSummary(record);

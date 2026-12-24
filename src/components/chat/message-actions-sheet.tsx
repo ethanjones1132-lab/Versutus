@@ -112,7 +112,7 @@ export function MessageActionsSheet({
   // Remove until the turn settles — a live turn ends via Stop instead.
   const isLive = shown.streaming === true || shown.command?.status === 'running';
   const canDelete = !!onDelete && !isLive;
-  const timeLabel = shown.timestamp ? dayAndTime(shown.timestamp, formatClockTime(shown.timestamp)) : undefined;
+  const timeLabel = shown.timestamp ? dayAndTime(shown.timestamp, formatClockTime(shown.timestamp, 'numeric')) : undefined;
   const light = lit ?? tokens.accent;
   // Where it sat, kept on screen; one taller than the screen shows its top.
   const highest = insets.top + 12;
@@ -190,7 +190,7 @@ export function MessageActionsSheet({
 }
 
 const styles = StyleSheet.create({
-  dim: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.8)' },
+  dim: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.93)' },
   content: { flexGrow: 1, paddingHorizontal: 10 },
   lift: { padding: 16, borderRadius: 26, borderTopWidth: 1, boxShadow: '0px 24px 60px rgba(0, 0, 0, 0.6)' },
   words: { fontSize: 16.5, lineHeight: 25 },
