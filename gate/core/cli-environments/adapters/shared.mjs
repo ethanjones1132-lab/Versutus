@@ -30,18 +30,21 @@ const END_TREE_WAIT_MS = 8_000;
  * End a command and everything it started, and wait for it to be gone. On
  * Windows `child.kill()` leaves the grandchildren running (and writing).
  */
-function endTree(child) {
+function endTree(child, spawnImpl) {
   return new Promise((done) => {
     const bound = setTimeout(done, END_TREE_WAIT_MS);
     child.once('close', () => {
       clearTimeout(bound);
       done();
     });
+    // Already gone, with something still holding its pipes: its pid may now be
+    // another process's, so there is no tree to name. Wait, bounded, for close.
+    if (child.exitCode != null || child.signalCode != null) return;
     if (process.platform !== 'win32' || !child.pid) {
       child.kill('SIGKILL');
       return;
     }
-    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    spawnImpl('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
       .on('error', () => child.kill());
   });
 }
@@ -76,7 +79,7 @@ export async function runCli(executablePath, args, { timeoutMs = 5000, spawnImpl
         return;
       }
       timedOut = true;
-      void endTree(child).then(() => reject(error));
+      void endTree(child, spawnImpl).then(() => reject(error));
     }, timeoutMs);
     child.stdout.on('data', (chunk) => stdout.push(chunk));
     child.stderr.on('data', (chunk) => stderr.push(chunk));

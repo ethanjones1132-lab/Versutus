@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -196,4 +197,21 @@ setTimeout(() => process.exit(0), 8000);`);
   assert.ok(before > 0, 'the grandchild never ran');
   await new Promise((resolve) => setTimeout(resolve, 400));
   if (process.platform === 'win32') assert.equal(await size(), before);
+});
+
+test('a command that already exited is not tree-killed: its pid may be someone else\'s', async () => {
+  const commands = [];
+  const spawnImpl = (command) => {
+    commands.push(command);
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    // Gone, while something it started still holds its pipes.
+    Object.assign(child, { pid: 4321, exitCode: 0, signalCode: null, kill: () => {} });
+    child.on('error', () => {});
+    setTimeout(() => child.emit('close', 0), 40);
+    return child;
+  };
+  await assert.rejects(runCli(process.execPath, [], { timeoutMs: 5, killTree: true, spawnImpl }), /timed out/);
+  assert.deepEqual(commands, [process.execPath]);
 });
