@@ -2291,6 +2291,9 @@ export async function createGate(config = {}) {
     livePtySessions?.closeFor(deviceId);
     terminalSessions.closeFor?.(deviceId);
     deviceStreams.endStreams(deviceId);
+    for (let call; (call = voiceRpc.registry.liveForDevice(deviceId));) {
+      voiceRpc.registry.end(call.voiceSessionId, 'device-revoked');
+    }
     await commands.closeFor(deviceId);
     await pushTokens.remove(deviceId);
   }

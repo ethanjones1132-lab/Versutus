@@ -1,15 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { createTerminalSessions } from '../core/cli-environments/terminal.mjs';
 import { createDeviceStreams } from '../core/device-streams.mjs';
 import { DeviceTokenStore } from '../core/device-tokens.mjs';
 import { RELAY_MARK, RELAY_MARK_HEADER } from '../core/relay/tunnel.mjs';
 import { createGate } from '../core/server.mjs';
+import { readModelsLock, voicePaths } from '../core/voice/runtime.mjs';
 
 const ROOM = 'c'.repeat(64);
 const SCOPES = { role: 'operator', scopes: ['operator.read', 'terminal:use', 'devices:manage'] };
@@ -216,4 +217,44 @@ test('Remove of a pairing with no known device leaves the keys alone', async (t)
   assert.equal((await removeOnPage(url, ROOM)).status, 303);
   assert.deepEqual(relay.removed, [ROOM]);
   assert.equal((await fetch(`${url}/v1/gate`, { headers: bearer(token) })).status, 200);
+});
+
+test('a revoke ends the phone\'s live voice call, and the next phone can call', async (t) => {
+  // A voice engine that looks installed, in a temporary Gate home; nothing runs.
+  const home = await mkdtemp(join(tmpdir(), 'gate-removed-voice-'));
+  const before = process.env.VERSUTUS_GATE_HOME;
+  process.env.VERSUTUS_GATE_HOME = home;
+  t.after(() => {
+    if (before === undefined) delete process.env.VERSUTUS_GATE_HOME;
+    else process.env.VERSUTUS_GATE_HOME = before;
+  });
+  const paths = voicePaths();
+  await mkdir(dirname(paths.python), { recursive: true });
+  await writeFile(paths.python, '');
+  for (const name of Object.keys(readModelsLock(paths).models ?? {})) {
+    await mkdir(join(paths.models, name), { recursive: true });
+  }
+  const scopes = { role: 'operator', scopes: ['operator.read', 'voice:manage', 'devices:manage'] };
+  const { gate, path, url } = await gateWith(t, {
+    voiceWarmStart: false,
+    voicePool: { warm: async () => {}, shutdown: async () => {} },
+  });
+  const store = new DeviceTokenStore(path);
+  const first = await store.issue('phone-1', scopes);
+  const second = await store.issue('phone-2', scopes);
+  const call = async (token, method, params = {}) => {
+    const response = await fetch(`${url}/v1/capabilities/rpc`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...bearer(token) },
+      body: JSON.stringify({ method, params }),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const thread = { kind: 'configurable', sessionId: 's1' };
+  assert.equal((await call(first, 'voice.session.start', { engine: 'local', thread })).status, 200);
+  assert.equal((await call(second, 'voice.session.start', { engine: 'local', thread })).status, 409, 'one call at a time');
+
+  assert.equal((await call(gate.token, 'device.revoke', { deviceId: 'phone-1' })).status, 200);
+  const next = await call(second, 'voice.session.start', { engine: 'local', thread });
+  assert.equal(next.status, 200, JSON.stringify(next.body));
 });
