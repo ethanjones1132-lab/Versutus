@@ -919,6 +919,21 @@ test('the tunnel marks its own requests and drops any mark a phone sends', async
   assert.ok(RELAY_MARK.length >= 32);
 });
 
+test('a body on a relayed GET cannot smuggle a second request to the Gate', async (t) => {
+  const upstream = await upstreamServer();
+  t.after(() => upstream.server.close());
+  const out = collector();
+  const tunnel = createTunnel({ port: upstream.port, send: out.send });
+  const smuggled = Buffer.from('GET /pair HTTP/1.1\r\nHost: localhost\r\n\r\n').toString('base64');
+  tunnel.handle({ t: 'req', id: 'whole', method: 'GET', path: '/one', body: smuggled });
+  tunnel.handle({ t: 'req', id: 'streamed', method: 'GET', path: '/two', streaming: true });
+  tunnel.handle({ t: 'chunk', id: 'streamed', data: smuggled });
+  tunnel.handle({ t: 'end', id: 'streamed' });
+  await until(() => out.done('whole') && out.done('streamed'), { what: 'both' });
+  await settle();
+  assert.deepEqual(upstream.seen.map((request) => request.url).sort(), ['/one', '/two']);
+});
+
 function signedAccessBody(code) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const publicKeyB64Url = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');

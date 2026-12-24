@@ -105,12 +105,18 @@ export function createTunnel({ port, send, requestImpl = httpRequest }) {
       sendSafe({ t: 'end', id });
       return;
     }
+    // Every body is framed. node:http writes a GET's body bare, and the Gate
+    // would read it as a second request, one with whatever Host the phone chose.
+    const body = typeof message.body === 'string' ? Buffer.from(message.body, 'base64') : null;
+    const outgoing = cleanHeaders(headers);
+    if (body) outgoing['content-length'] = String(body.length);
+    else if (message.streaming === true) outgoing['transfer-encoding'] = 'chunked';
     const upstream = requestImpl({
       host: '127.0.0.1',
       port,
       method: String(method).toUpperCase(),
       path,
-      headers: cleanHeaders(headers),
+      headers: outgoing,
     });
     const stream = { upstream, response: null };
     streams.set(id, stream);
@@ -132,8 +138,8 @@ export function createTunnel({ port, send, requestImpl = httpRequest }) {
       finish(id);
     });
 
-    if (typeof message.body === 'string') {
-      upstream.end(Buffer.from(message.body, 'base64'));
+    if (body) {
+      upstream.end(body);
     } else if (message.streaming !== true) {
       upstream.end();
     }
