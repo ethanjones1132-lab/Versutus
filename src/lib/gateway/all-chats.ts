@@ -1,0 +1,125 @@
+/**
+ * Every Bot's chats as one list. Chats are stored per Bot and per backend, so
+ * the app reads each list and merges them here. Pure: no reads, no storage.
+ */
+import { sessionLabelKey, sessionLabelTitle, type SessionLabel } from '@/lib/gateway/session-labels';
+import type { HermesSession } from '@/lib/gateway/types';
+import type { GatewayBackend } from '@/lib/portal/manifest';
+
+/** `backendId` is '' where the gateway names none (a direct Hermes, an old Gate). */
+export type ChatScope = { backendId: string; botId?: string };
+
+export type AllChat = {
+  id: string;
+  scope: ChatScope;
+  title: string;
+  /** Milliseconds; 0 when the gateway gave no usable time. */
+  lastActive: number;
+  messageCount?: number;
+  pinned: boolean;
+};
+
+export type ChatGroupTitle = 'Today' | 'Yesterday' | 'This week' | 'Earlier';
+
+type ScopeBot = { id: string; displayName: string; backendId?: string | null };
+
+/**
+ * The lists to read, each with the name said when it cannot be read: every Bot
+ * on its own backend, then each ready chat backend that has no Bot.
+ */
+export function chatScopes(
+  bots: ScopeBot[],
+  backends: GatewayBackend[],
+  gatewayName: string,
+): { scope: ChatScope; name: string }[] {
+  // A Bot that names no backend is a Hermes profile (ADR 0016).
+  const hermes = backends.filter((backend) => backend.adapterId === 'hermes');
+  const homeless = bots.some((bot) => !bot.backendId);
+  const taken = new Set([
+    ...bots.map((bot) => bot.backendId).filter(Boolean),
+    ...(homeless ? hermes.map((backend) => backend.id) : []),
+  ]);
+  const scopes = [
+    ...bots.map((bot) => ({
+      scope: {
+        backendId: bot.backendId || (hermes.length === 1 ? hermes[0].id : ''),
+        botId: bot.id,
+      } as ChatScope,
+      name: bot.displayName,
+    })),
+    ...backends
+      .filter(
+        (backend) =>
+          !taken.has(backend.id) &&
+          // Busy is ready with a turn running; no state is an older Gate.
+          (!backend.state || backend.state === 'ready' || backend.state === 'busy') &&
+          (!backend.capabilities?.length || backend.capabilities.includes('chat')),
+      )
+      .map((backend) => ({ scope: { backendId: backend.id } as ChatScope, name: backend.label })),
+  ];
+  if (scopes.length > 0 || backends.length > 0) return scopes;
+  return [{ scope: { backendId: '' }, name: gatewayName }];
+}
+
+/** Seconds or milliseconds, as the gateway sent them. */
+function millis(time: unknown): number {
+  if (typeof time !== 'number' || !Number.isFinite(time) || time <= 0) return 0;
+  return time > 1_000_000_000_000 ? time : time * 1000;
+}
+
+/** Newest first. The same id in two scopes is two chats. */
+export function mergeChats(
+  reads: { scope: ChatScope; sessions: HermesSession[] }[],
+  labels: Record<string, SessionLabel>,
+  gatewayId: string,
+): AllChat[] {
+  return reads
+    .flatMap(({ scope, sessions }) =>
+      sessions.map((session): AllChat => {
+        const label = labels[sessionLabelKey(gatewayId, session.id)];
+        return {
+          id: session.id,
+          scope,
+          title: sessionLabelTitle(session.title, label),
+          lastActive: millis(session.last_active),
+          ...(typeof session.message_count === 'number' ? { messageCount: session.message_count } : {}),
+          pinned: label?.pinned === true,
+        };
+      }),
+    )
+    .sort((a, b) => b.lastActive - a.lastActive);
+}
+
+/** By local calendar day; "This week" is the five days before yesterday. */
+export function groupChats(
+  chats: AllChat[],
+  now: number,
+): { title: ChatGroupTitle; chats: AllChat[] }[] {
+  const midnight = (daysBack: number) => {
+    const day = new Date(now);
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - daysBack);
+    return day.getTime();
+  };
+  const bounds: [ChatGroupTitle, number][] = [
+    ['Today', midnight(0)],
+    ['Yesterday', midnight(1)],
+    ['This week', midnight(6)],
+    ['Earlier', -Infinity],
+  ];
+  const groups = bounds.map(([title]) => ({ title, chats: [] as AllChat[] }));
+  for (const chat of chats) {
+    groups[bounds.findIndex(([, from]) => chat.lastActive >= from)].chats.push(chat);
+  }
+  return groups.filter((group) => group.chats.length > 0);
+}
+
+/** By name and, when given, by Bot. Pinned chats lead. */
+export function findChats(chats: AllChat[], query: string, botId?: string): AllChat[] {
+  const needle = query.trim().toLowerCase();
+  const found = chats.filter(
+    (chat) =>
+      (!botId || chat.scope.botId === botId) && (!needle || chat.title.toLowerCase().includes(needle)),
+  );
+  return [...found.filter((chat) => chat.pinned), ...found.filter((chat) => !chat.pinned)];
+}

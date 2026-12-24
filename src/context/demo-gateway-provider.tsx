@@ -487,7 +487,9 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       adoptThreadSession: () => undefined,
       resumeThreadSession: () => false,
       createNewSession: settle,
-      deleteSessionById: settle,
+      deleteSessionById: async () => ({ ok: true }),
+      readScopedSessions: async () => [],
+      rememberedSessions: async () => undefined,
       deleteLocalMessage: (id) =>
         setTranscripts((all) => ({
           ...all,

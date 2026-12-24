@@ -207,7 +207,14 @@ export interface PortalClient {
   setBotId?(id: string | undefined): void;
   setBackendId?(id: string | undefined): void;
   readonly botId?: string;
-  deleteSession?(sessionId: string): Promise<void>;
+  /** `scope` names the Bot or backend a chat lives in, on gateways that have them. */
+  deleteSession?(sessionId: string, scope?: { backendId?: string; botId?: string }): Promise<void>;
+  /** One scope's newest chats, without moving the scope the app is on. */
+  listScopedSessions?(
+    scope: { backendId?: string; botId?: string },
+    limit: number,
+    timeoutMs: number,
+  ): Promise<HermesSession[]>;
   getSessionMessages(sessionId: string, limit?: number): Promise<SessionMessage[]>;
   /**
    * One page of history ending just before `before`. Optional: adapters for

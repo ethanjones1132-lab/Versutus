@@ -183,6 +183,13 @@ export async function saveSessionLabels(labels: Record<string, SessionLabel>): P
   }
 }
 
+const clearedListeners = new Set<(gatewayId: string) => void>();
+
+/** Told when a deleted gateway's labels are being retired. */
+export function onSessionLabelsCleared(listener: (gatewayId: string) => void): void {
+  clearedListeners.add(listener);
+}
+
 /**
  * Retire a deleted gateway's labels, at the same moment its transcript is
  * retired. Built from the best-effort pair above, so it cannot throw out of
@@ -191,6 +198,8 @@ export async function saveSessionLabels(labels: Record<string, SessionLabel>): P
  * not written back at all.
  */
 export async function clearSessionLabelsForGateway(gatewayId: string): Promise<void> {
+  // A copy held in memory must not write the dead gateway's labels back.
+  clearedListeners.forEach((listener) => listener(gatewayId));
   const labels = await loadSessionLabels();
   const next = dropSessionLabelsForGateway(labels, gatewayId);
   if (next === labels) return;

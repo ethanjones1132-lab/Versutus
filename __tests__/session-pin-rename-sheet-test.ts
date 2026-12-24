@@ -34,10 +34,11 @@ describe('the session selector reads the label store', () => {
   test('the row is printed through the operator-name rule, not the gateway title alone', () => {
     const src = sheet();
     expect(src).toContain('sessionLabelTitle(item.title, label)');
-    // The store is read once per open, and the write goes through its folds.
-    expect(src.match(/loadSessionLabels\(\)/g)).toHaveLength(1);
-    expect(src).toMatch(/applySessionLabel\(labels, sessionLabelKey\(gatewayId, /);
-    expect(src).toMatch(/void saveSessionLabels\(next\)/);
+    // Read and written through the one shared store, so a rename shows
+    // everywhere at once (session-labels-shared-test.tsx covers the folds).
+    expect(src.match(/useSessionLabels\(\)/g)).toHaveLength(1);
+    expect(src).toMatch(/updateLabel\(sessionLabelKey\(gatewayId, /);
+    expect(src).not.toContain('saveSessionLabels');
   });
 
   test('a pinned row carries a Pinned badge and the row offers Pin and Rename', () => {
@@ -118,8 +119,7 @@ describe('the chat screen hands the selector the gateway its labels are keyed by
   test("the selector's own call site is unchanged", () => {
     const src = sheet();
     expect(src).toContain('sessionLabelTitle(item.title, label)');
-    // Still the sheet's own blob read: the header reads the same store, it
-    // never writes it.
-    expect(src.match(/loadSessionLabels\(\)/g)).toHaveLength(1);
+    // Still the one store the header reads; the header never writes it.
+    expect(src.match(/useSessionLabels\(\)/g)).toHaveLength(1);
   });
 });

@@ -7,6 +7,7 @@ import { BackendLogo } from '@/components/brand/backend-logo';
 import { Badge, BaseSheet, Button, ConfirmSheet, EmptyState, Icon, PressableScale, Text, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
 import { sessionBotChatBadge } from '@/lib/gateway/bots';
+import { useSessionLabels } from '@/hooks/use-session-labels';
 import { environmentStateWord } from '@/lib/gateway/entity-actions';
 import { modelLockNote, type ModelTurnLock } from '@/lib/gateway/run-failures';
 import { formatCost, formatRelativeTime, formatTokenCount } from '@/lib/format';
@@ -21,10 +22,7 @@ import {
 } from '@/lib/gateway/model-selection';
 import { filterSessions, sessionCreateTitle, sessionListTitle, sessionListWindowCopy } from '@/lib/gateway/session-list';
 import {
-  applySessionLabel,
-  loadSessionLabels,
   orderSessionsByLabel,
-  saveSessionLabels,
   sessionLabelKey,
   sessionLabelTitle,
   type SessionLabel,
@@ -253,21 +251,10 @@ function SessionsSection({
   const [openError, setOpenError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   // P3's pin/rename half: the pins and names THIS device keeps, keyed gateway
-  // + session by the store. Read once per open — the section unmounts between
-  // opens — and written back through the store's own folds, so a blank rename
-  // clears a name and an unpin of an unlabelled row stores nothing.
-  const [labels, setLabels] = useState<Record<string, SessionLabel>>({});
+  // + session by the store and shared with every other list of chats.
+  const { labels, update: updateLabel } = useSessionLabels();
   const [renamingId, setRenamingId] = useDraft<string | null>('sessions.renamingId', null);
   const [renameDraft, setRenameDraft] = useDraft('sessions.renameDraft', '');
-  useEffect(() => {
-    let cancelled = false;
-    void loadSessionLabels().then((stored) => {
-      if (!cancelled) setLabels(stored);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
   const labelFor = useCallback(
     (sessionId: string) => (gatewayId ? labels[sessionLabelKey(gatewayId, sessionId)] : undefined),
     [gatewayId, labels],
@@ -298,19 +285,12 @@ function SessionsSection({
     setDeleteCandidate(null);
   }, [deleteCandidate, onDeleteSession]);
 
-  /**
-   * Write one session's label through the store's folds and persist the whole
-   * blob. No gateway id means no key, and no control that could call this is
-   * rendered without one.
-   */
+  /** No gateway id means no key, and no control that could call this is rendered without one. */
   const writeLabel = useCallback(
     (sessionId: string, patch: SessionLabel) => {
-      if (!gatewayId) return;
-      const next = applySessionLabel(labels, sessionLabelKey(gatewayId, sessionId), patch);
-      setLabels(next);
-      void saveSessionLabels(next);
+      if (gatewayId) updateLabel(sessionLabelKey(gatewayId, sessionId), patch);
     },
-    [gatewayId, labels],
+    [gatewayId, updateLabel],
   );
 
   const togglePin = useCallback(
