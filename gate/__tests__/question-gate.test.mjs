@@ -9,14 +9,17 @@ import { createGate } from '../core/server.mjs';
 
 async function boot(t) {
   const root = await mkdtemp(join(tmpdir(), 'gate-question-rpc-'));
-  t.after(async () => { await rm(root, { recursive: true, force: true }); });
   const store = new DeviceTokenStore(join(root, '.device-tokens.json'));
   const tokens = {
     full: await store.issue('phone-full', { role: 'operator', scopes: ['runs:start'] }),
     narrow: await store.issue('phone-narrow', { role: 'operator', scopes: ['chat:read'] }),
   };
   const gate = await createGate({ root, port: 0 });
-  t.after(async () => { await gate.close(); });
+  // Closed first: a Gate still writing its home keeps the folder from going.
+  t.after(async () => {
+    await gate.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
   return { gate, tokens };
 }
 
