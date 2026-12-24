@@ -4,6 +4,7 @@ import { BaseSheet } from '@/components/ui/BaseSheet';
 import { ConfirmSheet } from '@/components/ui/ConfirmSheet';
 
 const mockMoves: number[] = [];
+const mockTimings = jest.fn((value: number) => value);
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: 'AnimatedView' },
@@ -11,7 +12,7 @@ jest.mock('react-native-reanimated', () => ({
   runOnJS: (fn: unknown) => fn,
   useAnimatedStyle: () => ({}),
   useSharedValue: (value: number) => ({ get value() { return value; }, set value(v: number) { mockMoves.push(v); } }),
-  withTiming: (value: number) => value,
+  withTiming: (value: number) => mockTimings(value),
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 jest.mock('@/components/ui/GlassSurface', () => ({ GlassSurface: 'Surface' }));
@@ -66,5 +67,19 @@ test('a confirm names both ways out, and its parts share their edges', () => {
   const body = view.root.findAll((n) => n.props.testID === 'confirm-body')[0];
   // The title sits 16 in; the sheet's own content padding is the other 8.
   expect(body.props.style).toMatchObject({ paddingHorizontal: 8 });
+  act(() => view.unmount());
+});
+
+test('a sheet that was never shown has no exit to finish, so nothing can close it after it opens', () => {
+  // On web and device the exit callback lands late: a queued "unmount" from
+  // before the sheet ever opened replayed over the opening and hid it.
+  mockTimings.mockClear();
+  const sheet = (visible: boolean) => <BaseSheet visible={visible} onClose={jest.fn()}>{null}</BaseSheet>;
+  const view = mount(sheet(false));
+  expect(mockTimings).not.toHaveBeenCalled();
+  act(() => view.update(sheet(true)));
+  expect(view.root.findAllByType(Modal)).toHaveLength(1);
+  act(() => view.update(sheet(false)));
+  expect(mockTimings).toHaveBeenCalled();
   act(() => view.unmount());
 });

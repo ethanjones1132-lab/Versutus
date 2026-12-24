@@ -144,6 +144,9 @@ export function BaseSheet({
   }
 
   useEffect(() => {
+    // A sheet that was never up has no exit: its "unmount" would land late and
+    // undo the next opening.
+    if (!visible && !mounted) return;
     translateY.value = withTiming(
       visible ? 0 : hiddenOffset,
       {
@@ -156,7 +159,7 @@ export function BaseSheet({
         }
       },
     );
-  }, [hiddenOffset, translateY, visible]);
+  }, [hiddenOffset, mounted, translateY, visible]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: translateY.value }],
