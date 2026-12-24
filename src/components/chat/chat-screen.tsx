@@ -232,6 +232,7 @@ import { signalSent, signalSpeaking, signalWorking } from '@/lib/stage/signals';
 import { chatTranscriptContentPaddingBottom } from '@/lib/motion/chat-transcript-insets';
 import { chatJumpBottom } from '@/lib/motion/chat-jump-inset';
 import { gatewayName } from '@/lib/gateway/gateway-name';
+import { reconnectChoice } from '@/lib/gateway/reconnect-choice';
 
 /** The order the sheet's one-tap Change walks. */
 const CALL_ENGINE_ORDER: VoiceEnginePreference[] = ['auto', 'local', 'codex', 'phone'];
@@ -446,6 +447,7 @@ export function ChatScreen() {
   const tokens = useTokens();
   const {
     activeGateway,
+    gateways,
     status,
     statusDetail,
     connectionPhase,
@@ -2884,6 +2886,8 @@ export function ChatScreen() {
   );
 
   if (!activeGateway) {
+    // Several PCs and none chosen: nothing connects until one is picked.
+    const choosing = reconnectChoice({ gateways: gateways ?? [], activeId: null }).kind === 'choose';
     return (
       <Screen>
         <ChatHeader
@@ -2896,10 +2900,13 @@ export function ChatScreen() {
           description={
             lastError
               ? describeGatewayError(lastError)
-              : connectionPhase === 'searching' || connectionPhase === 'connecting'
-                ? probeMessage || 'Connecting automatically…'
-                : 'Versutus will connect to your PC automatically. You can also tap below.'
+              : choosing
+                ? 'Choose which PC to connect to.'
+                : connectionPhase === 'searching' || connectionPhase === 'connecting'
+                  ? probeMessage || 'Connecting automatically…'
+                  : 'Versutus will connect to your PC automatically. You can also tap below.'
           }
+          onChoose={choosing ? () => router.push('/gateway/setup' as Href) : undefined}
           onConnect={() => retryAutoConnect()}
           attempting={connectionPhase === 'searching' || connectionPhase === 'connecting'}
           onSetup={() => router.push('/onboarding')}

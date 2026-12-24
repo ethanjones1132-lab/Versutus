@@ -10,7 +10,7 @@ import {
 } from '@/context/gateway-provider';
 import { gateManifestCacheKey, saveCachedGateManifest } from '@/lib/portal/attach-manifest';
 import { loadGateways, upsertGateway } from '@/lib/gateway/storage';
-import { probeGatewayCandidates, probeHighPriorityCandidates } from '@/lib/gateway/probe';
+import { probeGatewayCandidates, probeGatewayUrl, probeHighPriorityCandidates } from '@/lib/gateway/probe';
 import { resetHostLookupMemoryForTests } from '@/lib/gateway/host-lookup';
 import { keyValueStorage } from '@/lib/storage/key-value';
 import type { GatewayProfile } from '@/lib/gateway/types';
@@ -112,7 +112,10 @@ jest.mock('@/lib/gateway/probe', () => ({
       ? { ok: true, url: winner, latencyMs: 0, hasManifest: true }
       : { ok: false, url: urls[0] ?? '', error: 'Network request failed', code: 'unreachable' as const };
   }),
-  probeGatewayUrl: jest.fn(async (url: string) => ({ ok: true, url })),
+  probeGatewayUrl: jest.fn(async (url: string) => {
+    if (mockState.deferredProbeUrl === url) await mockState.waitForDeferredProbe?.();
+    return { ok: true, url };
+  }),
   probeHighPriorityCandidates: jest.fn(async (urls: string[]) => {
     if (mockState.deferredProbeUrl && urls.includes(mockState.deferredProbeUrl)) {
       await mockState.waitForDeferredProbe?.();
@@ -496,11 +499,7 @@ describe('manual setup stays on the address the operator entered', () => {
     await saveCachedGateManifest(other.id, GATE_MANIFEST);
 
     await mount();
-    expect(jest.mocked(probeHighPriorityCandidates)).toHaveBeenCalledWith(
-      [otherUrl],
-      expect.any(Function),
-      expect.any(Number),
-    );
+    expect(jest.mocked(probeGatewayUrl)).toHaveBeenCalledWith(otherUrl, expect.any(Number));
 
     mockState.waveWinner = GATE_URL;
     await setupFromPcAddress(GATE_HOST, TYPED_TOKEN);

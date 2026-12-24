@@ -9,7 +9,8 @@ import { beaconKindForUrl, buildExplicitHostCandidates, buildGatewayCandidates, 
 import { createClientForKind, type PortalClient } from '@/lib/portal/adapters';
 import { applyGatewayDownDecision, decideConnectionPhase } from '@/lib/connection/phase';
 import { CONNECTION_WORDS } from '@/lib/gateway/connection-diagnostics';
-import { isRelayUrl, relayStateOf, replaceRelaySocket, retryRelay } from '@/lib/relay/registry';
+import { relayHostKey } from '@/lib/relay/connection';
+import { forgetRelayGate, isRelayUrl, relayStateOf, replaceRelaySocket, retryRelay } from '@/lib/relay/registry';
 import {
   AUTO_RETRY_BASE_DELAY_MS,
   autoRetryDelayMs,
@@ -115,7 +116,8 @@ import {
 import { readSessionList } from '@/lib/gateway/session-list-read';
 import { clearCachedForGateway, readCached, writeCached } from '@/lib/cache/swr-store';
 import { loadOrCreateDeviceIdentity } from '@/lib/gateway/device-identity';
-import { advertisedIpv4 } from '@/lib/gateway/host-lookup';
+import { advertisedIpv4, rewriteHttpBaseHost } from '@/lib/gateway/host-lookup';
+import { reconnectChoice } from '@/lib/gateway/reconnect-choice';
 import {
   hasBotInventory as probeBotInventory,
   hasBotManagement as probeBotManagement,
@@ -162,7 +164,6 @@ import {
   buildEarlyProbeUrls,
   dropAlreadyWavedCandidates,
   mergeDiscoveredProbeUrls,
-  sameGatewayUrl,
 } from '@/lib/gateway/auto-connect-candidates';
 import {
   categorizeProbeError,
@@ -1170,6 +1171,25 @@ async function discoverForProbe(timeoutMs = 4200): Promise<import('@/lib/discove
 }
 
 /**
+ * Probe a saved gateway by its own address and, when nothing answers there, by
+ * the IPv4s already known to be its own (a name that stopped resolving). An
+ * HTTP refusal is an answer, so it ends the search.
+ */
+async function probeSavedGateway(gateway: GatewayProfile) {
+  const result = await probeGatewayUrl(gateway.url, GATEWAY_PROBE_TIMEOUT_MS);
+  if (result.ok || result.code === 'http-error') return result;
+  const cached = await cachedManifestIpv4ByProfileId([gateway]);
+  const addresses = advertisedIpv4({ advertised: cached[gateway.id], configuredHosts: gateway.alternateIpv4 });
+  for (const ip of addresses) {
+    const url = rewriteHttpBaseHost(gateway.url, ip);
+    if (!url) continue;
+    const retried = await probeGatewayUrl(url, GATEWAY_PROBE_TIMEOUT_MS);
+    if (retried.ok) return retried;
+  }
+  return result;
+}
+
+/**
  * What an attach stops on when a Gate profile has no token yet. Nothing was
  * refused — no request carrying a key ever went out — so it must not borrow the
  * refusal's wording. It carries the Gate's own "token required" marker, which is
@@ -1979,6 +1999,11 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const bootstrapStartedRef = useRef(false);
   const autoConnectInFlightRef = useRef(false);
   const connectionIntentRef = useRef(0);
+  /** The gateway the newest connect is for. */
+  const connectTargetIdRef = useRef<string | null>(null);
+  /** Which auto-connect cycle may still act; moved on when the choice it was
+   * working from is taken away. */
+  const autoConnectRunRef = useRef(0);
   const pendingActiveGatewayPinRef = useRef<{
     connectionIntent: number;
     gatewayId: string;
@@ -2879,6 +2904,12 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * that has gone. Declared above the teardown that has to reach the canceller.
    */
   const connectedReadTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  /** A running auto-connect cycle may no longer connect anything. */
+  const supersedeAutoConnect = useCallback(() => {
+    autoConnectRunRef.current += 1;
+    autoConnectInFlightRef.current = false;
+  }, []);
 
   const cancelConnectedReads = useCallback(() => {
     for (const timer of connectedReadTimersRef.current) clearTimeout(timer);
@@ -4272,6 +4303,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const connectGateway = useCallback(
     async (gateway: GatewayProfile) => {
       const connectionIntent = ++connectionIntentRef.current;
+      connectTargetIdRef.current = gateway.id;
       const explicitSetupAttempt = explicitSetupAttemptRef.current;
       const ownsConnectionIntent = () =>
         connectionIntentRef.current === connectionIntent &&
@@ -4506,8 +4538,12 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       if (explicitSetupInFlightRef.current) return;
       if (explicitSetupPendingRef.current) return;
       const setupAttemptAtStart = explicitSetupAttemptRef.current;
+      const run = ++autoConnectRunRef.current;
+      const intentAtStart = connectionIntentRef.current;
       const ownsConnectionChoice = () =>
-        !explicitSetupInFlightRef.current && explicitSetupAttemptRef.current === setupAttemptAtStart;
+        !explicitSetupInFlightRef.current &&
+        explicitSetupAttemptRef.current === setupAttemptAtStart &&
+        autoConnectRunRef.current === run;
       if (autoRetryTimerRef.current) {
         clearTimeout(autoRetryTimerRef.current);
         autoRetryTimerRef.current = null;
@@ -4516,6 +4552,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       const currentPhase = connectionPhaseRef.current;
       if (currentPhase === 'connected') {
         autoConnectInFlightRef.current = false;
+        return;
+      }
+      // Only the chosen gateway is reached by itself (reconnect-choice.ts).
+      const choice = reconnectChoice({ gateways: currentGateways, activeId });
+      if (choice.kind === 'choose') {
+        applyConnectionPhase('idle');
+        setProbeMessage('');
         return;
       }
       autoConnectInFlightRef.current = true;
@@ -4529,6 +4572,75 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
+        if (choice.kind === 'saved') {
+          const saved = choice.gateway;
+          // A connect the person started since this cycle began wins, unless it
+          // is for the gateway this cycle is after.
+          const stillChosen = () =>
+            ownsConnectionChoice() &&
+            (connectionIntentRef.current === intentAtStart || connectTargetIdRef.current === saved.id);
+          const reach = async (gateway: GatewayProfile) => {
+            if (autoRetryTimerRef.current) {
+              clearTimeout(autoRetryTimerRef.current);
+              autoRetryTimerRef.current = null;
+              setAutoRetry(null);
+            }
+            await saveAppSettings({ lastSuccessfulUrl: gateway.url });
+            if (!stillChosen()) return;
+            setSettings((prev) => ({ ...prev, lastSuccessfulUrl: gateway.url }));
+            await connectGateway(gateway);
+          };
+          setProbeMessage(`Reconnecting to ${gatewayName(saved)}…`);
+          // OpenClaw gateways do not answer HTTP /health — connect directly.
+          if (saved.kind === 'openclaw') {
+            await connectGateway(saved);
+            return;
+          }
+          const savedProbe = await probeSavedGateway(saved);
+          if (!stillChosen()) return;
+          if (savedProbe.ok) {
+            const alternateIpv4 = reachableAlternateIpv4(savedProbe.url, saved);
+            if (alternateIpv4.length) {
+              const next = await upsertGateway({ ...saved, alternateIpv4 });
+              setGateways(next);
+              if (!stillChosen()) return;
+              await reach({ ...saved, alternateIpv4 });
+              return;
+            }
+            await reach(saved);
+            return;
+          }
+          // A refusal is this Gate's answer, not an address that moved.
+          const refused =
+            authFailureRef.current ||
+            relayStateOf(saved.url) === 'refused' ||
+            savedProbe.status === 401 ||
+            savedProbe.status === 403;
+          for (const other of refused ? [] : choice.sameGate) {
+            const otherProbe = await probeSavedGateway(other);
+            if (!stillChosen()) return;
+            if (!otherProbe.ok) continue;
+            // It may have been removed while it was being probed.
+            const roster = await loadGateways();
+            if (!stillChosen()) return;
+            if (!roster.some((item) => item.id === other.id)) continue;
+            await reach(other);
+            return;
+          }
+          applyConnectionPhase('failed');
+          // A refused key already has its line, and it names the fix.
+          if (!authFailureRef.current) {
+            setProbeMessage(
+              savedProbe.code === 'http-error'
+                ? categorizeProbeError(savedProbe)
+                : `${gatewayName(saved)} isn’t answering.`,
+            );
+          }
+          scheduleAutoRetryRef.current(20000);
+          return;
+        }
+
+        // Nothing is saved, so discovery may look anywhere.
         // Discovery's fixed window runs while the synchronously-known
         // high-priority URLs are probed, instead of before them: the first
         // byte is probed immediately and the beacons merge when the window
@@ -4571,38 +4683,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           setSettings((prev) => ({ ...prev, lastSuccessfulUrl: profile.url }));
           await connectGateway(profile);
           return;
-        }
-
-        if (activeId) {
-          const saved = currentGateways.find((item) => item.id === activeId);
-          if (saved) {
-            if (!ownsConnectionChoice()) return;
-            setProbeMessage(`Reconnecting to ${gatewayName(saved)}…`);
-            // OpenClaw gateways do not answer HTTP /health — connect directly.
-            if (saved.kind === 'openclaw') {
-              if (!ownsConnectionChoice()) return;
-              await connectGateway(saved);
-              return;
-            }
-            const savedProbe =
-              earlyResult?.ok && sameGatewayUrl(earlyResult.url, saved.url)
-                ? earlyResult
-                : await probeGatewayUrl(saved.url, GATEWAY_PROBE_TIMEOUT_MS);
-            if (!ownsConnectionChoice()) return;
-            if (savedProbe.ok) {
-              if (autoRetryTimerRef.current) {
-                clearTimeout(autoRetryTimerRef.current);
-                autoRetryTimerRef.current = null;
-                setAutoRetry(null);
-              }
-              await saveAppSettings({ lastSuccessfulUrl: saved.url });
-              if (!ownsConnectionChoice()) return;
-              setSettings((prev) => ({ ...prev, lastSuccessfulUrl: saved.url }));
-              if (!ownsConnectionChoice()) return;
-              await connectGateway(saved);
-              return;
-            }
-          }
         }
 
         const highPriorityUrls = mergeDiscoveredProbeUrls(earlyUrls, discovered);
@@ -4669,7 +4749,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         if (!ownsConnectionChoice()) return;
         await connectGateway(gateway);
       } finally {
-        autoConnectInFlightRef.current = false;
+        // A superseded cycle must not release the guard its successor holds.
+        if (autoConnectRunRef.current === run) autoConnectInFlightRef.current = false;
       }
     },
     [connectGateway, resolveGatewayForUrl, applyConnectionPhase],
@@ -5333,11 +5414,39 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       })(),
     ]);
 
+    // This phone's key and socket for a relay Gate go with its last profile.
+    const forgetRelayPairing = async () => {
+      const removed = before.find((item) => item.id === id);
+      const key = removed && !removed.parentId ? relayHostKey(removed.url) : null;
+      if (!removed || !key) return;
+      if (next.some((item) => !item.parentId && relayHostKey(item.url) === key)) return;
+      // The profile is already gone; a store that refuses cannot bring it back.
+      await forgetRelayGate(removed.url).catch(() => undefined);
+    };
+
     // Cascade removes child profiles too — tear down if the active gateway
     // was the deleted parent or one of its children.
     const activeWasRemoved =
       activeGateway?.id === id || activeGateway?.parentId === id;
-    if (activeWasRemoved) {
+    if (!activeWasRemoved) {
+      await forgetRelayPairing();
+      // With nothing chosen, removing down to one PC leaves only that one.
+      if (
+        !activeGateway &&
+        settings.autoConnect &&
+        reconnectChoice({ gateways: before, activeId: null }).kind === 'choose' &&
+        reconnectChoice({ gateways: next, activeId: null }).kind === 'saved'
+      ) {
+        void runAutoConnect(settings, next, null).catch(reportAutoConnectFailure);
+      }
+    } else {
+      supersedeAutoConnect();
+      // A refusal and a retry pace belonged to the gateway that is gone.
+      markAuthRefused(false);
+      authRejectedTokenRef.current = undefined;
+      autoRetryFailureStreakRef.current = 0;
+      setLastError(null);
+      setProbeMessage('');
       clientGenerationRef.current += 1;
       clientGenerationAbortRef.current.abort();
       clientGenerationAbortRef.current = new AbortController();
@@ -5388,15 +5497,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           `Could not clear the active gateway: ${error instanceof Error ? error.message : String(error)}`,
         );
       });
+      await forgetRelayPairing();
+      applyConnectionPhase('idle');
       if (settings.autoConnect && next.length > 0) {
-        applyConnectionPhase('searching');
-        setProbeMessage('Searching for another gateway…');
         void runAutoConnect(settings, next, null).catch(reportAutoConnectFailure);
-      } else {
-        applyConnectionPhase('idle');
       }
     }
-  }, [activeGateway, abandonLiveTurn, gateways, settings, runAutoConnect, applyStatus, applyConnectionPhase, resetSessionSelector, reportAutoConnectFailure]);
+  }, [activeGateway, abandonLiveTurn, gateways, settings, runAutoConnect, applyStatus, applyConnectionPhase, resetSessionSelector, reportAutoConnectFailure, supersedeAutoConnect, markAuthRefused]);
 
   const disconnectGateway = useCallback(() => {
     // Supersede first: the client emits 'disconnected' synchronously, and the
@@ -5406,6 +5513,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     clientGenerationAbortRef.current.abort();
     clientGenerationAbortRef.current = new AbortController();
     resetSessionSelector();
+    supersedeAutoConnect();
     if (autoRetryTimerRef.current) {
       clearTimeout(autoRetryTimerRef.current);
       autoRetryTimerRef.current = null;
@@ -5451,7 +5559,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     void saveActiveGatewayId(null).catch((error) => {
       setLastError(`Could not clear the active gateway: ${error instanceof Error ? error.message : String(error)}`);
     });
-  }, [abandonLiveTurn, applyStatus, applyConnectionPhase, cancelConnectedReads, resetSessionSelector]);
+  }, [abandonLiveTurn, applyStatus, applyConnectionPhase, cancelConnectedReads, resetSessionSelector, supersedeAutoConnect]);
 
   const sendMessage = useCallback(
     async (
@@ -7706,15 +7814,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const resumeAfterRetiredTeardown = useCallback(
     (remaining: readonly GatewayProfile[]) => {
       const appSettings = settingsRef.current;
+      supersedeAutoConnect();
+      applyConnectionPhase('idle');
       if (appSettings.autoConnect && remaining.length > 0) {
-        applyConnectionPhase('searching');
-        setProbeMessage('Searching for another gateway…');
         void runAutoConnect(appSettings, [...remaining], null).catch(reportAutoConnectFailure);
-      } else {
-        applyConnectionPhase('idle');
       }
     },
-    [runAutoConnect, applyConnectionPhase, reportAutoConnectFailure],
+    [runAutoConnect, applyConnectionPhase, reportAutoConnectFailure, supersedeAutoConnect],
   );
 
   useEffect(() => {
@@ -7747,6 +7853,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     const probe = await probeGatewayUrl(active.url, GATEWAY_PROBE_TIMEOUT_MS);
+    // The person may have moved on while this was out.
+    if (activeGatewayRef.current?.id !== active.id) return;
     if (probe.ok) {
       await connectGateway(active);
       return;

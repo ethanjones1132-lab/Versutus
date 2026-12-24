@@ -368,8 +368,9 @@ describe('a saved Gate the wave reaches under another host form', () => {
     await mount();
     await settle(8, 2_000);
 
-    expect(jest.mocked(probeGatewayCandidates)).toHaveBeenCalled();
-    // The winner was the tailnet IP, and the saved profile reached it there:
+    // No candidate wave: the chosen Gate is asked at its own addresses only.
+    expect(jest.mocked(probeGatewayCandidates)).not.toHaveBeenCalled();
+    // The tailnet IP answered, and the saved profile reached it there:
     // the name misses, so every request falls back to the advertised IPv4.
     const fanOut = deliveredRequests();
     expect(fanOut.some((request) => request.url.startsWith(GATE_TAILNET_URL))).toBe(true);
@@ -406,10 +407,9 @@ describe('a saved Gate the wave reaches under another host form', () => {
     mockState.gateways = [alpha, office, twin];
     mockState.activeId = twin.id;
     // The paired profile's name is in a blip, and so is the twin's own address
-    // at the moment it is probed; the wave answers on the twin's URL all the same.
-    mockState.unreachableUrls = new Set([GATE_DNS_URL, GATE_TAILNET_URL]);
+    // while the twin's own address answers.
+    mockState.unreachableUrls = new Set([GATE_DNS_URL]);
     mockState.dnsMissHosts = new Set([GATE_DNS_HOST]);
-    mockState.waveWinner = GATE_TAILNET_URL;
     await saveCachedGateManifest(alpha.id, GATE_MANIFEST);
 
     await mount();
@@ -429,11 +429,10 @@ describe('a saved Gate the wave reaches under another host form', () => {
     // it was never made the active gateway, which is the whole point: the exact
     // URL it sits on loses to the profile that can authenticate.
     expect(jest.mocked(saveGateways)).not.toHaveBeenCalled();
-    expect(mockState.activeIdLog).toEqual([alpha.id]);
+    expect(mockState.activeIdLog.at(-1)).toBe(alpha.id);
     const saved = await jest.mocked(loadGateways)();
     expect(saved.find((item) => item.id === twin.id)?.token).toBeUndefined();
     expect(saved.find((item) => item.id === alpha.id)?.url).toBe(GATE_DNS_URL);
-    expect(saved.find((item) => item.id === alpha.id)?.alternateIpv4).toContain(GATE_TAILNET_IP);
   });
 });
 
@@ -512,6 +511,8 @@ describe('a Gate profile with no token at all', () => {
     // branch of the guard says "no key needed" — but the profile was SAVED as a
     // Gate, and a Gate that was paired once is a Gate that needs its key.
     mockState.wellKnownManifest = { ...GATE_MANIFEST, auth: undefined } as unknown as GatewayManifest;
+    // The only saved gateway is otherwise attached at launch; this is the manual connect.
+    mockState.settings = { ...mockState.settings, autoConnect: false };
     const delta = profile({ id: 'beta', url: GATE_TAILNET_URL, token: undefined });
     mockState.gateways = [delta];
     mockState.activeId = null;
@@ -542,6 +543,7 @@ describe('a Gate profile with no token at all', () => {
     mockState.gateways = [delta];
     mockState.activeId = null;
     mockState.serveWellKnown = true;
+    mockState.settings = { ...mockState.settings, autoConnect: false };
 
     await mount();
     await act(async () => {

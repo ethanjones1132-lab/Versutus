@@ -28,6 +28,7 @@ export function ChatEmptyState({
   onSettings,
   onSetup,
   attempting,
+  onChoose,
 }: {
   title: string;
   description: string;
@@ -39,6 +40,8 @@ export function ChatEmptyState({
   onSetup?: () => void;
   /** The screen's own automatic cycle; secondary to the press's promise. */
   attempting?: boolean;
+  /** Several PCs and none chosen: the first button opens the list instead. */
+  onChoose?: () => void;
 }) {
   const { pressing, failed, start: onConnect } = useChatEmptyConnect({
     onConnect: requestConnect,
@@ -75,6 +78,8 @@ export function ChatEmptyState({
               <Button label="Set up PC address" variant="secondary" onPress={onSetup} />
             ) : null}
           </>
+        ) : onChoose ? (
+          <Button label="Choose a PC" onPress={onChoose} />
         ) : (
           <Button label="Connect to gateway" onPress={onConnect} />
         )}

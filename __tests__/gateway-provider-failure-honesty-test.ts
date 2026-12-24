@@ -130,7 +130,7 @@ describe('deleteGateway still resumes when the active-gateway pin is refused', (
 
   test('the auto-connect resume still follows the refused write', () => {
     const writeAt = remove.indexOf('await saveActiveGatewayId(null).catch(');
-    const resumeAt = remove.indexOf("applyConnectionPhase('searching')");
+    const resumeAt = remove.indexOf('void runAutoConnect(settings, next, null)', writeAt);
     expect(writeAt).toBeGreaterThan(-1);
     expect(resumeAt).toBeGreaterThan(writeAt);
   });

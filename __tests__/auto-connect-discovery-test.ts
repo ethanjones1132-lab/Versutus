@@ -77,10 +77,13 @@ test('auto-connect starts discovery before the first probe and merges after', ()
   expect(runAutoConnect).toContain('discovered,');
 });
 
-test('an early success for the saved url skips the second probe of it', () => {
+test('a chosen gateway is handled before any discovery or candidate wave', () => {
   const src = readProviderSource();
   const runAutoConnect = src.slice(src.indexOf('const runAutoConnect = useCallback'));
-  expect(runAutoConnect).toContain('sameGatewayUrl(earlyResult.url, saved.url)');
+  const saved = runAutoConnect.indexOf("if (choice.kind === 'saved')");
+  expect(saved).toBeGreaterThan(-1);
+  expect(saved).toBeLessThan(runAutoConnect.indexOf('discoverForProbe()'));
+  expect(saved).toBeLessThan(runAutoConnect.indexOf('buildGatewayCandidates('));
 });
 
 test('the fallback drops exactly the wave heads and keeps listed order', () => {

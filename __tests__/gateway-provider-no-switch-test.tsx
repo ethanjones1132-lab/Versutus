@@ -1,0 +1,432 @@
+import React from 'react';
+import TestRenderer, { act } from 'react-test-renderer';
+
+import { GatewayProvider, useGateway, type GatewayContextValue } from '@/context/gateway-provider';
+import type { ConnectionStatus, GatewayProfile } from '@/lib/gateway/types';
+import type { PortalClientCallbacks } from '@/lib/portal/adapters';
+
+// Rule 2 of the gateways design: with a chosen gateway Versutus only ever
+// reconnects to that one, by its own address or a saved address of the same
+// Gate. These drive the real provider with a probe that answers per address.
+
+declare const __dirname: string;
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { extra: {} } } }));
+
+const mockState = {
+  gateways: [] as GatewayProfile[],
+  activeId: null as string | null,
+  settings: {} as Record<string, unknown>,
+  /** Addresses that answer a probe. */
+  reachable: new Set<string>(),
+  /** Addresses that answer with this HTTP status instead. */
+  refusing: new Map<string, number>(),
+  beacons: [] as Record<string, unknown>[],
+  /** Holds probes of this address open. */
+  held: null as { url: string; wait: Promise<void> } | null,
+  probed: [] as string[],
+  connected: [] as string[],
+};
+
+const mockForgetRelayGate = jest.fn(async (_url: string) => undefined);
+
+jest.mock('@/lib/relay/registry', () => ({
+  ...jest.requireActual<typeof import('@/lib/relay/registry')>('@/lib/relay/registry'),
+  forgetRelayGate: (url: string) => mockForgetRelayGate(url),
+  watchRelay: () => () => undefined,
+  retryRelay: jest.fn(async () => undefined),
+}));
+
+jest.mock('@/lib/gateway/storage', () => {
+  const copy = () => mockState.gateways.map((item) => ({ ...item }));
+  return {
+    loadGateways: jest.fn(async () => copy()),
+    saveGateways: jest.fn(async () => undefined),
+    removeGatewayIds: jest.fn(async () => copy()),
+    upsertGateway: jest.fn(async (gateway: GatewayProfile) => {
+      mockState.gateways = mockState.gateways.map((item) => (item.id === gateway.id ? { ...gateway } : item));
+      return copy();
+    }),
+    removeGateway: jest.fn(async (id: string) => {
+      mockState.gateways = mockState.gateways.filter((item) => item.id !== id && item.parentId !== id);
+      if (mockState.activeId === id) mockState.activeId = null;
+      return copy();
+    }),
+    addGatewayProfile: jest.fn(async (profile: GatewayProfile) => {
+      mockState.gateways = [...mockState.gateways, { ...profile }];
+      return { profile, gateways: copy() };
+    }),
+    repairDuplicateGateways: jest.fn(async () => ({ gateways: copy(), activeId: mockState.activeId })),
+    loadActiveGatewayId: jest.fn(async () => mockState.activeId),
+    saveActiveGatewayId: jest.fn(async (id: string | null) => {
+      mockState.activeId = id;
+    }),
+    createGatewayProfile: jest.fn((input: { name: string; url: string }) => ({
+      ...input,
+      id: `created-${input.url}`,
+      createdAt: 0,
+    })),
+  };
+});
+
+jest.mock('@/lib/settings/app-settings', () => ({
+  loadAppSettings: jest.fn(async () => ({ ...mockState.settings })),
+  saveAppSettings: jest.fn(async (patch: Record<string, unknown>) => {
+    mockState.settings = { ...mockState.settings, ...patch };
+    return { ...mockState.settings };
+  }),
+}));
+
+jest.mock('@/lib/gateway/probe', () => {
+  const probe = async (url: string) => {
+    mockState.probed.push(url);
+    if (mockState.held?.url === url) await mockState.held.wait;
+    const status = mockState.refusing.get(url);
+    if (status) return { ok: false, url, error: `Gateway returned HTTP ${status}`, status, code: 'http-error' };
+    return mockState.reachable.has(url)
+      ? { ok: true, url, latencyMs: 0, hasManifest: true }
+      : { ok: false, url, error: 'Network request failed', code: 'unreachable' };
+  };
+  const wave = async (urls: string[]) => {
+    for (const url of urls) {
+      const result = await probe(url);
+      if (result.ok) return result;
+    }
+    return null;
+  };
+  return {
+    categorizeProbeError: () => '',
+    GATEWAY_PROBE_PARALLEL_TIMEOUT_MS: 8_000,
+    GATEWAY_PROBE_TIMEOUT_MS: 12_000,
+    HIGH_PRIORITY_WAVE_SIZE: 4,
+    probeGatewayUrl: jest.fn(probe),
+    probeGatewayCandidates: jest.fn(wave),
+    probeHighPriorityCandidates: jest.fn(wave),
+  };
+});
+
+jest.mock('@/lib/portal/manifest', () => ({
+  ...jest.requireActual<typeof import('@/lib/portal/manifest')>('@/lib/portal/manifest'),
+  fetchGatewayManifestWithLookupRetry: jest.fn(async () => null),
+}));
+
+jest.mock('@/lib/discovery/scanner', () => ({
+  isNativeDiscoveryAvailable: () => true,
+  GatewayDiscoveryScanner: class {
+    subscribe(listener: (state: { gateways: unknown[] }) => void) {
+      listener({ gateways: mockState.beacons });
+      return () => undefined;
+    }
+    start() {}
+    stop() {}
+  },
+}));
+
+jest.mock('@/lib/notifications/push-registration', () => ({
+  deregisterWithGate: jest.fn(async () => undefined),
+  syncPushRegistration: jest.fn(async () => undefined),
+}));
+
+jest.mock('@/lib/notifications/local', () => ({
+  dismissGatewayDown: jest.fn(async () => undefined),
+  dismissRunProgress: jest.fn(async () => undefined),
+  dismissStaleRunProgress: jest.fn(async () => undefined),
+  notifyApprovalRequired: jest.fn(async () => undefined),
+  notifyGatewayDown: jest.fn(async () => undefined),
+  notifyRunComplete: jest.fn(async () => undefined),
+  notifyRunProgress: jest.fn(async () => undefined),
+}));
+
+jest.mock('@/lib/gateway/device-identity', () => ({
+  loadOrCreateDeviceIdentity: jest.fn(async () => ({
+    version: 1 as const,
+    deviceId: 'device-under-test',
+    publicKeyB64Url: 'pub',
+    privateKeyB64Url: 'priv',
+    createdAtMs: 0,
+  })),
+}));
+
+jest.mock('@/lib/bot-avatar', () => ({ registerCrestFleet: jest.fn() }));
+
+jest.mock('@/lib/portal/adapters', () => ({
+  createClientForKind: jest.fn((_kind: string, gateway: GatewayProfile, callbacks: PortalClientCallbacks) => {
+    let status: ConnectionStatus = 'disconnected';
+    return {
+      get connectionStatus() {
+        return status;
+      },
+      statusDetail: '',
+      connect: async () => {
+        mockState.connected.push(gateway.id);
+        status = 'connected';
+        callbacks.onStatus?.('connected');
+      },
+      disconnect: () => {
+        status = 'disconnected';
+      },
+      suspendReconnect: () => undefined,
+      updateProfile: () => undefined,
+      setSessionId: () => undefined,
+      healthCheck: async () => ({ status: 'ok' }),
+      rpcRequest: async () => ({}),
+      getModels: async () => [],
+      getCapabilities: async () => ({}),
+      listSessions: async () => [],
+      getSessionMessages: async () => [],
+    };
+  }),
+}));
+
+let api: GatewayContextValue | null = null;
+function Capture() {
+  const value = useGateway();
+  React.useEffect(() => {
+    api = value;
+  });
+  return null;
+}
+const gatewayApi = () => api as GatewayContextValue;
+
+let renderer: TestRenderer.ReactTestRenderer | null = null;
+
+async function settle(rounds = 10, ms = 1_000): Promise<void> {
+  for (let index = 0; index < rounds; index += 1) {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  }
+}
+
+async function mount(): Promise<void> {
+  await act(async () => {
+    renderer = TestRenderer.create(React.createElement(GatewayProvider, null, React.createElement(Capture)));
+  });
+  await settle();
+}
+
+function pc(id: string, extra: Partial<GatewayProfile> = {}): GatewayProfile {
+  return { id, name: id, url: `http://${id}:8760`, kind: 'hermes', createdAt: 0, ...extra } as GatewayProfile;
+}
+
+const DESK = pc('desk');
+const LAPTOP = pc('laptop');
+const BEACON = { name: 'claw', url: 'ws://claw:18789', kind: 'openclaw', txt: { transport: 'ws' }, source: 'local' };
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  api = null;
+  mockState.gateways = [DESK, LAPTOP];
+  mockState.activeId = DESK.id;
+  mockState.settings = { autoConnect: true, onboardingComplete: true, voiceEngine: 'auto' };
+  mockState.reachable = new Set([LAPTOP.url]);
+  mockState.refusing = new Map();
+  mockState.beacons = [];
+  mockState.held = null;
+  mockState.probed = [];
+  mockState.connected = [];
+  mockForgetRelayGate.mockReset();
+  mockForgetRelayGate.mockImplementation(async () => undefined);
+});
+
+afterEach(async () => {
+  if (renderer) {
+    await act(async () => {
+      renderer?.unmount();
+    });
+    renderer = null;
+  }
+  jest.clearAllTimers();
+  jest.useRealTimers();
+});
+
+describe('a chosen PC that is down', () => {
+  test('a reachable second PC and an OpenClaw beacon are both ignored, launch and retry', async () => {
+    mockState.beacons = [BEACON];
+    mockState.settings = { ...mockState.settings, lastSuccessfulUrl: LAPTOP.url, tailscaleHost: 'laptop:8760' };
+
+    await mount();
+
+    expect(mockState.connected).toEqual([]);
+    expect(gatewayApi().activeGateway?.id).toBe('desk');
+    expect(mockState.activeId).toBe('desk');
+    expect(gatewayApi().gateways.map((item) => item.id)).toEqual(['desk', 'laptop']);
+    expect(gatewayApi().connectionPhase).toBe('failed');
+    expect(gatewayApi().autoRetry).not.toBeNull();
+
+    await act(async () => {
+      await gatewayApi().retryAutoConnect();
+    });
+    await settle(60, 2_000);
+
+    expect(mockState.probed.length).toBeGreaterThan(1);
+    expect(new Set(mockState.probed)).toEqual(new Set([DESK.url]));
+    expect(mockState.connected).toEqual([]);
+    expect(mockState.activeId).toBe('desk');
+  });
+
+  test('another saved address of the same Gate is used, and becomes the chosen one', async () => {
+    mockState.gateways = [{ ...DESK, gateId: 'g1' }, { ...LAPTOP, gateId: 'g1' }];
+
+    await mount();
+
+    expect(mockState.connected).toEqual(['laptop']);
+    expect(mockState.activeId).toBe('laptop');
+    expect(mockState.probed[0]).toBe(DESK.url);
+  });
+
+  test('a refused key never moves to the other address', async () => {
+    mockState.gateways = [{ ...DESK, gateId: 'g1' }, { ...LAPTOP, gateId: 'g1' }];
+    mockState.refusing.set(DESK.url, 401);
+
+    await mount();
+
+    expect(mockState.connected).toEqual([]);
+    expect(mockState.activeId).toBe('desk');
+    expect(mockState.probed).not.toContain(LAPTOP.url);
+  });
+
+  test('its own last known IPv4 still reaches it', async () => {
+    mockState.gateways = [{ ...DESK, alternateIpv4: ['192.168.1.5'] }, LAPTOP];
+    mockState.reachable.add('http://192.168.1.5:8760');
+
+    await mount();
+
+    expect(mockState.connected).toEqual(['desk']);
+    expect(mockState.activeId).toBe('desk');
+  });
+
+  test('a retry still out does not pull the person back after they switch', async () => {
+    let release!: () => void;
+    mockState.reachable.add(DESK.url);
+    mockState.held = { url: DESK.url, wait: new Promise<void>((resolve) => (release = resolve)) };
+    await mount();
+
+    await act(async () => {
+      await gatewayApi().connectGateway(LAPTOP);
+    });
+    await act(async () => release());
+    await settle();
+
+    expect(mockState.connected).toEqual(['laptop']);
+    expect(mockState.activeId).toBe('laptop');
+  });
+});
+
+describe('nothing chosen', () => {
+  test.each([null, 'gone'])('several saved and active id %s: nothing is probed or connected', async (activeId) => {
+    mockState.activeId = activeId;
+    mockState.beacons = [BEACON];
+    mockState.settings = { ...mockState.settings, onboardingComplete: false, lastSuccessfulUrl: LAPTOP.url };
+
+    await mount();
+    await settle(60, 2_000);
+
+    expect(mockState.probed).toEqual([]);
+    expect(mockState.connected).toEqual([]);
+    expect(gatewayApi().activeGateway).toBeNull();
+    expect(gatewayApi().connectionPhase).toBe('idle');
+    expect(gatewayApi().needsOnboarding).toBe(false);
+  });
+
+  test('exactly one saved connects to it', async () => {
+    mockState.gateways = [LAPTOP];
+    mockState.activeId = null;
+
+    await mount();
+
+    expect(mockState.connected).toEqual(['laptop']);
+    expect(mockState.activeId).toBe('laptop');
+  });
+});
+
+describe('removing a gateway', () => {
+  const PHONE_PC = pc('third');
+
+  async function remove(id: string): Promise<void> {
+    await act(async () => {
+      await gatewayApi().deleteGateway(id);
+    });
+    await settle();
+  }
+
+  test('the chosen one, with two left: none chosen and nothing searched for', async () => {
+    mockState.gateways = [DESK, LAPTOP, PHONE_PC];
+    mockState.reachable = new Set([DESK.url, LAPTOP.url, PHONE_PC.url]);
+    await mount();
+    mockState.probed = [];
+    mockState.connected = [];
+
+    await remove('desk');
+
+    expect(mockState.probed).toEqual([]);
+    expect(mockState.connected).toEqual([]);
+    expect(gatewayApi().activeGateway).toBeNull();
+    expect(mockState.activeId).toBeNull();
+    expect(gatewayApi().connectionPhase).toBe('idle');
+  });
+
+  test('the chosen one, with one left: connects to it, even over a retry still out', async () => {
+    let release!: () => void;
+    mockState.held = { url: DESK.url, wait: new Promise<void>((resolve) => (release = resolve)) };
+    mockState.reachable.add(DESK.url);
+    await mount();
+
+    await remove('desk');
+    await act(async () => release());
+    await settle();
+
+    expect(mockState.connected).toEqual(['laptop']);
+    expect(mockState.activeId).toBe('laptop');
+  });
+
+  const RELAY_URL = 'https://0123456789abcdef0123456789abcdef.relay.versutus.invalid';
+
+  test('a relay gateway takes its pairing with it', async () => {
+    mockState.gateways = [DESK, pc('relay', { url: RELAY_URL })];
+    await mount();
+
+    await remove('relay');
+
+    expect(mockForgetRelayGate).toHaveBeenCalledTimes(1);
+    expect(mockForgetRelayGate).toHaveBeenCalledWith(RELAY_URL);
+  });
+
+  test('a failure to forget the pairing does not fail the delete', async () => {
+    mockState.gateways = [DESK, pc('relay', { url: RELAY_URL })];
+    mockForgetRelayGate.mockImplementation(async () => {
+      throw new Error('store refused');
+    });
+    await mount();
+
+    await remove('relay');
+
+    expect(gatewayApi().gateways.map((item) => item.id)).toEqual(['desk']);
+  });
+
+  test('a pairing another saved gateway uses, a child, and a direct address are kept', async () => {
+    mockState.gateways = [
+      DESK,
+      pc('relay', { url: RELAY_URL }),
+      pc('relay-again', { url: RELAY_URL }),
+      pc('relay::p', { url: `${RELAY_URL}/p`, parentId: 'relay' }),
+    ];
+    await mount();
+
+    await remove('relay::p');
+    await remove('relay-again');
+    await remove('desk');
+
+    expect(mockForgetRelayGate).not.toHaveBeenCalled();
+  });
+});
+
+test('the empty chat sends an unchosen person to Gateways instead of dialling', () => {
+  const nodeFs = jest.requireActual('fs') as { readFileSync(path: string, encoding: string): string };
+  const screen = nodeFs.readFileSync(`${__dirname}/../src/components/chat/chat-screen.tsx`, 'utf8');
+  expect(screen).toContain("reconnectChoice({ gateways: gateways ?? [], activeId: null }).kind === 'choose'");
+  expect(screen).toContain("onChoose={choosing ? () => router.push('/gateway/setup' as Href) : undefined}");
+});
