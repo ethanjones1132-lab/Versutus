@@ -72,3 +72,23 @@ test('a gap in the Gate buffer discards the disconnected prefix', async () => {
   expect(rendered).toContain('new suffix');
   expect(rendered).toContain('Earlier output is no longer available.');
 });
+
+test('a large stream renders only its latest lines and says some output is hidden', async () => {
+  const text = Array.from({ length: 1200 }, (_, index) => `line-${index}`).join('\n') + '\nlast-line';
+  mockFetch.mockResolvedValueOnce(page(text, text.length));
+  await open();
+  const rendered = JSON.stringify(view.toJSON());
+  expect(rendered).toContain('last-line');
+  expect(rendered).not.toContain('line-0\\n');
+  expect(rendered).toContain('Showing the latest output only.');
+});
+
+test('a single huge line is capped by characters without cutting the end', async () => {
+  const text = 'old-start-' + 'x'.repeat(40000) + '-tail';
+  mockFetch.mockResolvedValueOnce(page(text, text.length));
+  await open();
+  const rendered = JSON.stringify(view.toJSON());
+  expect(rendered).not.toContain('old-start-');
+  expect(rendered).toContain('-tail');
+  expect(rendered).toContain('Showing the latest output only.');
+});

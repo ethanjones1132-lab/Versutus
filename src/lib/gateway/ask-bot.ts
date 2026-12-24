@@ -55,7 +55,7 @@ export async function startAsk(fetchGate: GateFetch, {
     if (!response || response.status >= 500 || response.status === 408) {
       const turn = await readAsk(fetchGate, turnId).catch(() => null);
       if (!turn || turn.state === 'gone') throw new AskUnconfirmed(sessionId);
-      return { turnId, sessionId: turn.sessionId ?? sessionId };
+      return { turnId, sessionId: turn.sessionId ?? sessionId, outcome: turn };
     }
     if (!response.ok) throw await refusal(response);
     return { turnId, sessionId: response.headers?.get('X-Versutus-Session-Id') || sessionId };

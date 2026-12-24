@@ -77,7 +77,7 @@ export function createCouncil({ scope, storage, fetch, freshSessions, changed }:
         await cancelAsk(fetch, ask.turnId);
         return;
       }
-      await patch(ask, result);
+      await patch(ask, { sessionId: result.sessionId });
     } catch (error) {
       await patch(ask, error instanceof AskUnconfirmed
         ? { state: 'waiting', sessionId: error.sessionId }

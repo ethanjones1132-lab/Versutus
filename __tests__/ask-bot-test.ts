@@ -16,8 +16,17 @@ test('the send uses its own Bot and session, omits model and detaches without ca
 });
 test('a lost acceptance is read, never resent', async () => {
   const fetch = jest.fn().mockResolvedValueOnce(reply({ id: 's' })).mockRejectedValueOnce(Error('lost')).mockResolvedValue(reply({ turnId: 'turn', status: 'running', sessionId: 's' }));
-  expect(await startAsk(fetch, request)).toEqual({ turnId: 'turn', sessionId: 's' });
+  expect(await startAsk(fetch, request)).toEqual({ turnId: 'turn', sessionId: 's', outcome: { state: 'running', sessionId: 's' } });
   expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/v1/sessions','/v1/chat/completions','/v1/turns/turn']);
+});
+test('a lost acceptance returns a turn that already settled', async () => {
+  const fetch = jest.fn()
+    .mockResolvedValueOnce(reply({ id: 's' }))
+    .mockRejectedValueOnce(Error('lost'))
+    .mockResolvedValue(reply({ turnId: 'turn', status: 'done', text: '37', finishedAt: 123 }));
+  expect(await startAsk(fetch, request)).toMatchObject({
+    turnId: 'turn', sessionId: 's', outcome: { state: 'answered', text: '37', finishedAt: 123 },
+  });
 });
 test('a title already in use gets a time added once', async () => {
   const fetch = jest.fn().mockResolvedValue(reply({ error: { message: 'Title already in use' } }, 409));

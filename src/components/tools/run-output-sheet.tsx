@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, Text as NativeText, View } from 'react-native';
 import { BaseSheet, Button, Text } from '@/components/ui';
 import { useGateway } from '@/context/gateway-provider';
@@ -12,6 +12,22 @@ import { useBotRoster } from '@/context/bot-roster-provider';
 import { useRouter } from 'expo-router';
 
 const outputLimit = 256 * 1024;
+const shownLines = 400;
+const shownChars = 32000;
+
+function latestOutput(text: string) {
+  const plain = ansiPlainText(text);
+  const lines = plain.split('\n');
+  let clipped = lines.length > shownLines;
+  let shown = clipped ? lines.slice(-shownLines).join('\n') : plain;
+  if (shown.length > shownChars) {
+    clipped = true;
+    shown = shown.slice(-shownChars);
+    const newline = shown.indexOf('\n');
+    if (newline >= 0) shown = shown.slice(newline + 1);
+  }
+  return { text: shown, clipped };
+}
 
 export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () => void }) {
   const gateway = useGateway(),
@@ -65,6 +81,7 @@ export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () 
     };
   }, [gatewayFetch, runId, isCommand, front, tools.connected, pending]);
   const active = result ? result.run.status === 'running' : pending;
+  const displayed = useMemo(() => latestOutput(result?.text ?? ''), [result?.text]);
   const reason = result ? commandResult(result.run, false).line : button?.last?.line;
   async function openChat() {
     if (button?.kind !== 'bot' || !button.last?.sessionId) return;
@@ -105,13 +122,14 @@ export function RunOutputSheet({ runId, onClose }: { runId: string; onClose: () 
         </Text>
         {!!reason && <Text>{reason}</Text>}
         {result?.dropped && <Text color="secondary">Earlier output is no longer available.</Text>}
+        {!!result && displayed.clipped && <Text color="secondary">Showing the latest output only.</Text>}
         {result && (
           <ScrollView
             style={{ maxHeight: 420, backgroundColor: '#08080b', borderRadius: 16 }}
             contentContainerStyle={{ padding: 14 }}
           >
             <NativeText selectable style={{ fontFamily: FontFamily.mono, color: '#c9ceda', fontSize: 12 }}>
-              {ansiPlainText(result.text) || 'No output'}
+              {displayed.text || 'No output'}
             </NativeText>
           </ScrollView>
         )}

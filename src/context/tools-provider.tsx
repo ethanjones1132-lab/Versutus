@@ -126,6 +126,19 @@ function useToolState() {
               text: b.prompt,
               freshSessions: g.activeManifest?.capabilities?.freshSessions,
             });
+            if (ask.outcome?.state === 'answered')
+              return {
+                state: 'done',
+                finishedAt: ask.outcome.finishedAt ?? clock(),
+                sessionId: ask.sessionId,
+              };
+            if (ask.outcome?.state === 'failed')
+              return {
+                state: 'failed',
+                finishedAt: ask.outcome.finishedAt ?? clock(),
+                line: ask.outcome.error ?? 'The Bot couldn’t finish.',
+                sessionId: ask.sessionId,
+              };
             return { state: 'running', sessionId: ask.sessionId };
           }
           await w.start(b.workflowId, input, runId);

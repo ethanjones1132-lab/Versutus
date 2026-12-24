@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as wait } from 'node:timers/promises';
 
 import { createWindowsProcessTree } from '../core/commands/process-tree.mjs';
 
@@ -79,6 +80,29 @@ test('keeps watching for late descendants and never touches unrelated processes'
   await tree.terminate();
   assert.deepEqual(os.killed, [100], 'do not target already terminated child PIDs again');
   assert.deepEqual((await os.snapshot()).map(row => row.pid), [999]);
+});
+
+test('stops scheduled snapshots after the root exits with no known descendants', async (t) => {
+  let snapshots = 0;
+  const os = machine([{ pid: 100, ppid: 4, started: 'root' }]);
+  const tree = createWindowsProcessTree({
+    platform: 'win32',
+    snapshot: async () => {
+      snapshots += 1;
+      return os.snapshot();
+    },
+    killTree: os.killTree,
+    pollMs: 20,
+  }).track(100);
+  t.after(() => tree.forget());
+  await wait(70);
+  assert.ok(snapshots >= 2, `an active root is polled (saw ${snapshots} snapshots)`);
+  os.exit(100);
+  await tree.onExit();
+  await wait(30);
+  const afterExit = snapshots;
+  await wait(80);
+  assert.equal(snapshots, afterExit, 'no timer keeps polling after exit when nothing is tracked');
 });
 
 test('off Windows the external tree tracker stays inert', async () => {

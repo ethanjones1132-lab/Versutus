@@ -62,7 +62,12 @@ export function createWindowsProcessTree({
     let hadDescendants = false;
 
     function schedule() {
-      if (stopped || timer) return;
+      if (stopped || (exitedAt !== undefined && !known.size)) {
+        if (timer) clearTimeout(timer);
+        timer = null;
+        return;
+      }
+      if (timer) return;
       timer = setTimeout(() => {
         timer = null;
         void refresh();
