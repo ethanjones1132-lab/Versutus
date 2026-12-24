@@ -1,4 +1,4 @@
-import { switchGateway } from '@/lib/gateway/switch-gateway';
+import { cancelSwitch, switchGateway } from '@/lib/gateway/switch-gateway';
 import type { ProbeResult } from '@/lib/gateway/probe';
 import type { GatewayProfile } from '@/lib/gateway/types';
 
@@ -61,4 +61,31 @@ test('OpenClaw has no health route and is connected straight away', async () => 
   await switchGateway({ target: pc('claw', { kind: 'openclaw' }), previous: null, probe, connect });
   expect(probe).not.toHaveBeenCalled();
   expect(connect).toHaveBeenCalledTimes(1);
+});
+
+/** A probe that answers when told to. */
+const slow = () => {
+  let answer!: (result: ProbeResult) => void;
+  const probe = () => new Promise<ProbeResult>((resolve) => (answer = resolve));
+  return { probe, answer: (result: ProbeResult) => answer(result) };
+};
+
+test.each([up, down])('a cancelled switch does nothing after its probe (ok: $ok)', async (result) => {
+  const connect = jest.fn(async () => undefined);
+  const held = slow();
+  const running = switchGateway({ target: pc('studio'), previous: pc('desk'), probe: held.probe, connect });
+  cancelSwitch();
+  held.answer(result);
+  await expect(running).resolves.toBeUndefined();
+  expect(connect).not.toHaveBeenCalled();
+});
+
+test('starting another switch cancels the one that runs', async () => {
+  const connect = jest.fn(async (_gateway: GatewayProfile) => undefined);
+  const held = slow();
+  const first = switchGateway({ target: pc('studio'), previous: null, probe: held.probe, connect });
+  await switchGateway({ target: pc('den'), previous: null, probe: async () => up, connect });
+  held.answer(up);
+  await first;
+  expect(connect.mock.calls.map(([gateway]) => gateway.id)).toEqual(['den']);
 });

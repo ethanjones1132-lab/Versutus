@@ -1,11 +1,11 @@
 /** One saved PC: switch to it, rename it, or remove it. The current one has no switch. */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { BaseSheet, Button, RowGroup, RowGroupRow, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
-import { NotAnswering } from '@/lib/gateway/switch-gateway';
+import { cancelSwitch, NotAnswering } from '@/lib/gateway/switch-gateway';
 
 export function GatewaySheet({
   name,
@@ -28,6 +28,8 @@ export function GatewaySheet({
   const [failure, setFailure] = useState<string | null>(null);
   // In a ref: two taps in one frame come off the same render.
   const switching = useRef(false);
+  // However the sheet goes, a switch it started goes with it.
+  useEffect(() => cancelSwitch, []);
 
   const switchTo = async () => {
     if (!onSwitch || switching.current) return;

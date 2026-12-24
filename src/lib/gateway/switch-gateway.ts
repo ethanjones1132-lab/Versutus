@@ -12,6 +12,14 @@ import { relayStateOf } from '@/lib/relay/registry';
 /** The other PC did not answer, in the words the line uses for it. */
 export class NotAnswering extends Error {}
 
+/** The switch that may still connect. */
+let latest = 0;
+
+/** A switch still asking the other PC does nothing when the answer comes. */
+export function cancelSwitch(): void {
+  latest += 1;
+}
+
 function whyNot(url: string, answer: Extract<ProbeResult, { ok: false }>): string {
   const route = gatewayRoute(url);
   if (answer.status === 401 || answer.status === 403) return CONNECTION_WORDS.refused;
@@ -34,6 +42,7 @@ export async function switchGateway({
   probe: (url: string) => Promise<ProbeResult>;
   connect: (gateway: GatewayProfile) => Promise<void>;
 }): Promise<void> {
+  const run = ++latest;
   // OpenClaw has no health route to ask.
   if (target.kind !== 'openclaw') {
     let answer = await probe(target.url);
@@ -42,6 +51,7 @@ export async function switchGateway({
       const url = rewriteHttpBaseHost(target.url, ip);
       if (url) answer = await probe(url);
     }
+    if (run !== latest) return;
     // Any other HTTP answer is a PC that is there; connecting will say the rest.
     if (!answer.ok && (answer.status === undefined || answer.status === 401 || answer.status === 403)) {
       throw new NotAnswering(whyNot(target.url, answer));
