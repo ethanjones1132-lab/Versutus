@@ -19,8 +19,11 @@ export function ApprovalSheet({
   file,
   bot,
   gatewayName,
+  requestKey,
+  refusal,
   onApprove,
   onDeny,
+  onLeave,
 }: {
   visible: boolean;
   runId?: string;
@@ -34,8 +37,14 @@ export function ApprovalSheet({
   /** The Bot that asks. */
   bot?: { id: string; name: string };
   gatewayName?: string;
+  /** Names one request, so a second one in the same run can be answered. */
+  requestKey?: string;
+  /** The last answer was refused: why, and what it was. */
+  refusal?: { reason: string; approved: boolean; feedback?: string };
   onApprove: (feedback?: string) => void;
   onDeny: (feedback?: string) => void;
+  /** Close a refused request without sending anything more. */
+  onLeave?: () => void;
 }) {
   const tokens = useTokens();
   const crest = useBotCrest(bot?.id ?? '', bot?.name);
@@ -43,20 +52,22 @@ export function ApprovalSheet({
   const [feedback, setFeedback] = useState('');
   const [noting, setNoting] = useState(false);
   // What was asked is kept through the exit, when the request is already gone.
-  const [held, setHeld] = useState({ runId, prompt, command, summary, file });
+  const [held, setHeld] = useState({ runId, prompt, command, summary, file, requestKey, refusal });
   if (
     runId &&
     (runId !== held.runId ||
       prompt !== held.prompt ||
       command !== held.command ||
       summary !== held.summary ||
-      file !== held.file)
+      file !== held.file ||
+      requestKey !== held.requestKey ||
+      refusal !== held.refusal)
   ) {
-    if (runId !== held.runId) {
+    if (runId !== held.runId || requestKey !== held.requestKey) {
       setFeedback('');
       setNoting(false);
     }
-    setHeld({ runId, prompt, command, summary, file });
+    setHeld({ runId, prompt, command, summary, file, requestKey, refusal });
   }
 
   const open = visible && !!runId;
@@ -64,9 +75,9 @@ export function ApprovalSheet({
   const decided = useRef(false);
   useEffect(() => {
     if (open) decided.current = false;
-  }, [open, runId]);
+  }, [open, runId, requestKey, refusal]);
 
-  const shown = runId ? { runId, prompt, command, summary, file } : held;
+  const shown = runId ? { runId, prompt, command, summary, file, refusal } : held;
   if (!shown.runId) return null;
   const shownCommand = shown.command;
 
@@ -78,6 +89,9 @@ export function ApprovalSheet({
   };
 
   const who = bot?.name ?? 'Your agent';
+  const refused = shown.refusal;
+  const retry = () =>
+    decide(() => (refused?.approved ? onApprove : onDeny)(refused?.feedback), haptics.success);
 
   return (
     <BaseSheet
@@ -85,22 +99,34 @@ export function ApprovalSheet({
       title={shownCommand ? `${who} wants to run this on your PC` : `${who} needs your OK`}
       tone={tone}
       hero={bot ? <BotAvatar botId={bot.id} name={bot.name} size={96} wake /> : <VersutusMark size={96} />}
-      onClose={() => void decide(onDeny)}
-      closeLabel="Deny"
+      // Closing a refused request sends nothing: the same answer would be refused again.
+      onClose={() => void decide(refused && onLeave ? onLeave : onDeny)}
+      closeLabel={refused ? 'Close' : 'Deny'}
       footer={
         <View style={styles.pair}>
-          <Button
-            label="Deny"
-            variant="secondary"
-            onPress={() => decide(onDeny, haptics.warning)}
-            style={styles.half}
-          />
-          <Button
-            label="Approve"
-            colors={tone ? { fill: tone.from, ink: LIT_INK } : undefined}
-            onPress={() => decide(onApprove, haptics.success)}
-            style={styles.half}
-          />
+          {!refused || refused.approved ? (
+            <Button
+              label="Deny"
+              variant="secondary"
+              onPress={() => decide(onDeny, haptics.warning)}
+              style={styles.half}
+            />
+          ) : null}
+          {refused ? (
+            <Button
+              label="Try again"
+              colors={tone ? { fill: tone.from, ink: LIT_INK } : undefined}
+              onPress={retry}
+              style={styles.half}
+            />
+          ) : (
+            <Button
+              label="Approve"
+              colors={tone ? { fill: tone.from, ink: LIT_INK } : undefined}
+              onPress={() => decide(onApprove, haptics.success)}
+              style={styles.half}
+            />
+          )}
         </View>
       }>
       <ScrollView
@@ -108,6 +134,14 @@ export function ApprovalSheet({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}>
+        {refused ? (
+          <View accessibilityRole="alert">
+            <Text variant="body">Hermes didn’t take your answer</Text>
+            <Text variant="callout" color="secondary" selectable>
+              {refused.reason}
+            </Text>
+          </View>
+        ) : null}
         <View style={[styles.request, { backgroundColor: hexAlpha(tokens.background, 0.45) }]}>
           <ScrollView style={styles.requestScroll} nestedScrollEnabled>
             {shownCommand ? (

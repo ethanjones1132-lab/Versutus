@@ -191,6 +191,7 @@ export async function notifyApprovalRequired(
   prompt: string,
   runId: string,
   gatewayKey: string,
+  requestKey?: string,
 ): Promise<void> {
   const title = 'Approval required';
   const body = prompt.length > 80 ? `${prompt.slice(0, 80)}…` : prompt;
@@ -199,7 +200,7 @@ export async function notifyApprovalRequired(
     title,
     body,
     undefined,
-    { kind: APPROVAL_NOTICE_DATA_KIND, runId, gatewayKey },
+    { kind: APPROVAL_NOTICE_DATA_KIND, runId, gatewayKey, ...(requestKey ? { requestKey } : {}) },
     APPROVAL_CATEGORY_ID,
   );
 }

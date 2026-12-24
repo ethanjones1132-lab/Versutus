@@ -213,12 +213,13 @@ export function NotificationRouter() {
   // that has already been decided.
   const approvalRef = useRef<{
     runId: string;
+    requestKey?: string;
     resolve: (approved: boolean) => void;
   } | null>(null);
 
   useEffect(() => {
     approvalRef.current = pendingRunApproval
-      ? { runId: pendingRunApproval.runId, resolve: resolveRunApproval }
+      ? { runId: pendingRunApproval.runId, requestKey: pendingRunApproval.requestKey, resolve: resolveRunApproval }
       : null;
   }, [pendingRunApproval, resolveRunApproval]);
 
@@ -366,7 +367,7 @@ export function NotificationRouter() {
         decision &&
         pendingApproval &&
         decisionCanReachGateway(statusRef.current) &&
-        isApprovalActionFor(response.notification.request.content.data, pendingApproval.runId)
+        isApprovalActionFor(response.notification.request.content.data, pendingApproval.runId, pendingApproval.requestKey)
       ) {
         pendingApproval.resolve(decision === 'approve');
         // The decision landed, so acknowledge it: the resolve above hands the
@@ -388,6 +389,7 @@ export function NotificationRouter() {
           statusRef.current,
           response.notification.request.content.data,
           pendingApproval?.runId ?? null,
+          pendingApproval?.requestKey,
         );
         if (reason) void notifyApprovalRefused(reason);
       }

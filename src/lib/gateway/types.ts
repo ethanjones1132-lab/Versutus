@@ -333,6 +333,8 @@ export type RunStatus = {
   events?: RunEvent[];
   /** Hermes: the request a `waiting_for_approval` run is parked on. */
   approval?: unknown;
+  /** A Hermes that fences answers lists its parked requests here instead. */
+  pending_controls?: unknown;
 };
 
 export type RunEvent = {

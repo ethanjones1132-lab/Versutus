@@ -7,6 +7,7 @@ import {
   useGateway,
   type GatewayContextValue,
 } from '@/context/gateway-provider';
+import { GatewayHttpError } from '@/lib/gateway/errors';
 import type { ConnectionStatus, GatewayProfile, HermesSession, SessionMessage } from '@/lib/gateway/types';
 import type { PortalClient, PortalClientCallbacks } from '@/lib/portal/adapters';
 import type { GatewayManifest } from '@/lib/portal/manifest';
@@ -450,3 +451,32 @@ describe('PROV-2 / PROV-11: the approval card ends with the run it names', () =>
   });
 });
 
+
+describe('a refused approval answer', () => {
+  beforeEach(() => {
+    const staged = profile({ id: 'alpha', url: 'http://alpha.test:8642' });
+    mockState.gateways = [staged];
+    mockState.activeId = staged.id;
+  });
+
+  test('brings the card back with the reason, and leaving it ends the asking', async () => {
+    await mount();
+    let posted = 0;
+    mockClients[0].resolveApproval = (async () => {
+      posted += 1;
+      throw new GatewayHttpError('hermes: invalid_params', 400);
+    }) as FakeClient['resolveApproval'];
+    await startRun('sweep the garage');
+
+    await act(async () => { gatewayApi().resolveRunApproval(true); });
+    await settle();
+    expect(gatewayApi().pendingRunApproval?.refusal).toEqual({ reason: 'invalid_params', approved: true, feedback: undefined });
+    expect(posted).toBe(1);
+
+    await act(async () => { gatewayApi().resolveRunApproval(false, undefined, true); });
+    await settle();
+    expect(gatewayApi().pendingRunApproval).toBeNull();
+    expect(posted).toBe(1);
+    expect(row('sweep the garage')!.status).toBe('unresolved');
+  });
+});

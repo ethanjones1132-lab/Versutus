@@ -535,10 +535,20 @@ export function createHermesBackend({
       return response;
     },
 
-    async replyApproval(runId, { approved, feedback } = {}) {
+    // Only the identity the caller was given is sent; none is looked up, so a
+    // request nobody saw cannot be approved. A Hermes that fences by execution
+    // generation refuses any field beyond these three.
+    async replyApproval(runId, { approved, choice, requestId, executionGeneration, feedback } = {}) {
+      const picked = choice ?? (approved ? 'once' : 'deny');
+      const identity = {
+        ...(requestId !== undefined ? { request_id: requestId } : {}),
+        ...(executionGeneration !== undefined ? { execution_generation: executionGeneration } : {}),
+      };
       await call(`/v1/runs/${encodeURIComponent(runId)}/approval`, {
         method: 'POST',
-        body: JSON.stringify({ approved, ...(feedback ? { feedback } : {}) }),
+        body: JSON.stringify(executionGeneration !== undefined
+          ? { choice: picked, ...identity }
+          : { approved, choice: picked, ...identity, ...(feedback ? { feedback } : {}) }),
       });
     },
 

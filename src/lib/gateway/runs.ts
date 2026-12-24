@@ -13,8 +13,19 @@ export type RunCapableClient = {
   startRun(prompt: string, options?: { sessionId?: string; model?: string }): Promise<RunResponse>;
   getRunStatus(runId: string): Promise<RunStatus>;
   streamRunEvents(runId: string, onEvent: (event: RunEvent) => void, signal?: AbortSignal): Promise<void>;
-  resolveApproval(runId: string, approved: boolean, feedback?: string): Promise<void>;
+  resolveApproval(runId: string, approved: boolean, feedback?: string, request?: ApprovalIdentity): Promise<void>;
   stopRun(runId: string): Promise<void>;
+};
+
+/** Which request an answer is for, exactly as Hermes named it. */
+export type ApprovalIdentity = { requestId?: string; executionGeneration?: number };
+
+/** What the driver knows about the ask, beyond what is being approved. */
+export type ApprovalAsk = {
+  /** Names one request, so a second one in the same run reads as new. */
+  requestKey?: string;
+  /** The last answer was refused: why, and what it was. */
+  refusal?: { reason: string; approved: boolean; feedback?: string };
 };
 
 export type RunOutcome = {
@@ -52,7 +63,9 @@ export type RunTaskOptions = {
     commandClass?: string,
     /** What the gateway says is being approved, when it says. Display only. */
     detail?: ApprovalDetail,
-  ) => Promise<{ approved: boolean; feedback?: string }>;
+    ask?: ApprovalAsk,
+    /** `leave` stops asking after a refused answer; the run is left as it is. */
+  ) => Promise<{ approved: boolean; feedback?: string; leave?: boolean }>;
   /** Delay between status polls after a stream closes without progress. */
   pollDelayMs?: number;
   /** Injectable for tests so no-progress backoff does not cost real time. */
@@ -194,12 +207,16 @@ export function runEventPreview(event: RunEvent): string {
   // error or a status that explains why there is no result.
   const candidate =
     data?.deltaText ??
+    data?.delta ??
     data?.text ??
     data?.message ??
     data?.status ??
     data?.error ??
     data?.errorMessage ??
-    data?.result;
+    data?.result ??
+    data?.output ??
+    data?.preview ??
+    data?.command;
   const raw = typeof candidate === 'string' && candidate ? candidate : JSON.stringify(data ?? {});
   const flat = raw.replace(/\s+/g, ' ').trim();
   return flat.length > 140 ? `${flat.slice(0, 140)}…` : flat;
@@ -226,7 +243,7 @@ const APPROVAL_REQUIRED_SIGNALS = new Set([
 ]);
 
 /** Mentions approval, but reports a decision that has already been made. */
-const APPROVAL_RESOLVED = /(approved|denied|rejected|resolved|granted)/;
+const APPROVAL_RESOLVED = /(approved|denied|rejected|resolved|granted|responded|settled)/;
 
 /**
  * Whether a decoded SSE frame is a run event this client can hand on.
@@ -246,6 +263,78 @@ export function isRunEventFrame(value: unknown): value is RunEvent {
     value !== null &&
     typeof (value as { type?: unknown }).type === 'string'
   );
+}
+
+/**
+ * A decoded SSE frame as a run event, or null. Hermes names the event in
+ * `event` and lays its fields beside it; that becomes `type` and `data`.
+ * Both clients read the wire through this.
+ */
+export function readRunEventFrame(value: unknown): RunEvent | null {
+  if (isRunEventFrame(value)) return value;
+  if (typeof value !== 'object' || value === null) return null;
+  const { event, timestamp, seq, ...data } = value as Record<string, unknown>;
+  if (typeof event !== 'string' || !event) return null;
+  return {
+    type: event,
+    data,
+    // Hermes counts in seconds; the app counts in milliseconds.
+    ...(typeof timestamp === 'number' ? { timestamp: Math.round(timestamp * 1000) } : {}),
+    ...(typeof seq === 'number' ? { sequence: seq } : {}),
+  };
+}
+
+/**
+ * The body an answer is posted with. A Hermes that fences answers by execution
+ * generation refuses any field beyond these three, so a direct connection to
+ * one sends nothing else. Never `session`, `always` or `resolve_all`.
+ */
+export function approvalAnswerBody(
+  approved: boolean,
+  feedback: string | undefined,
+  request: ApprovalIdentity | undefined,
+  { direct = false }: { direct?: boolean } = {},
+): Record<string, unknown> {
+  const choice = approved ? 'once' : 'deny';
+  const identity = {
+    ...(request?.requestId !== undefined ? { request_id: request.requestId } : {}),
+    ...(request?.executionGeneration !== undefined ? { execution_generation: request.executionGeneration } : {}),
+  };
+  if (direct && request?.executionGeneration !== undefined) return { choice, ...identity };
+  return { approved, choice, ...identity, ...(feedback ? { feedback } : {}) };
+}
+
+type ApprovalRequest = {
+  identity?: ApprovalIdentity;
+  /** Identity when Hermes sent one; absent from a bare status. */
+  key?: string;
+  detail?: ApprovalDetail;
+  commandClass?: string;
+};
+
+/** Reads one request from an event's data or a status's approval entry. */
+function approvalRequest(raw: unknown): ApprovalRequest | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const body = raw as Record<string, unknown>;
+  const id = body.request_id ?? body.prompt_id;
+  const generation = body.execution_generation;
+  const identity: ApprovalIdentity = {
+    ...(typeof id === 'string' && id ? { requestId: id } : {}),
+    ...(typeof generation === 'number' && Number.isSafeInteger(generation) ? { executionGeneration: generation } : {}),
+  };
+  const named = Object.keys(identity).length > 0;
+  return {
+    detail: approvalDetail(body),
+    ...(named ? { identity, key: `${identity.requestId ?? ''}|${identity.executionGeneration ?? ''}` } : {}),
+  };
+}
+
+/** The request a `waiting_for_approval` status is parked on, in either of Hermes's two shapes. */
+function statusApproval(read: RunStatus | null | undefined): ApprovalRequest | undefined {
+  const pending = Array.isArray(read?.pending_controls)
+    ? read.pending_controls.find((entry) => (entry as { kind?: unknown })?.kind === 'approval')
+    : undefined;
+  return approvalRequest(read?.approval ?? pending);
 }
 
 /**
@@ -452,15 +541,25 @@ export async function executeRun(
   // carries a `risk`/`action`/`class`, and the policy fails closed on it.
   let commandClass: string | undefined;
   // What is being approved, from the event and from the last status read. The
-  // status wins: it is the gateway's answer for right now.
-  let eventDetail: ApprovalDetail | undefined;
-  let statusDetail: ApprovalDetail | undefined;
+  // status wins: it is the gateway's answer for right now. Detail and identity
+  // always come from the same one, so an answer names the request that was seen.
+  let eventRequest: ApprovalRequest | undefined;
+  let statusRequest: ApprovalRequest | undefined;
+  // Requests announced on the stream and not answered yet. A status can stop
+  // saying "waiting" while a second request is still parked.
+  const queued = new Map<string, ApprovalRequest>();
+  // Answered, or said by the gateway to be answered: never asked twice.
+  const answered = new Set<string>();
+  // Announcements that have already interrupted the stream once; a reopened
+  // stream replays them.
+  const announced = new Set<string>();
+  const unanswered = (request: ApprovalRequest | undefined) =>
+    request && !(request.key && answered.has(request.key)) ? request : undefined;
   const readStatus = async (): Promise<string> => {
     const read = await readStatusWithRetry(client, runId, sleep);
-    statusDetail = approvalDetail(read?.approval);
+    statusRequest = statusApproval(read);
     return safeStatus(read);
   };
-
   // Initial status read after startRun — a failure here means we have an
   // accepted runId but cannot learn its state. Return unresolved so the
   // reconnect settle path can re-read it.
@@ -485,22 +584,72 @@ export async function executeRun(
       return { runId, status: 'cancelled', cancelled: true, approved, ...stop };
     }
 
-    if (runNeedsApproval(status)) {
-      const detail = statusDetail ?? eventDetail;
-      const decision = await (detail
-        ? options.onApprovalRequired(runId, prompt, commandClass, detail)
-        : options.onApprovalRequired(runId, prompt, commandClass));
-      eventDetail = undefined;
-      approved = decision.approved;
-      // The decision is posted even when it arrived as an abort: the provider's
-      // abort listener resolves a parked approval as `approved: false`, and the
-      // Gate must be told that denial or it keeps the run waiting for a decision
-      // nobody can still give it. Deliberately non-fatal: the decision may well
-      // have registered even if the response did not come back, so polling
-      // continues rather than abandoning a run the user just approved. The
-      // status poll below decides. Unlike a failed stop, this does not report an
-      // outcome that never happened.
-      await client.resolveApproval(runId, decision.approved, decision.feedback).catch(() => undefined);
+    const waiting = runNeedsApproval(status);
+    const fromStatus = waiting ? unanswered(statusRequest) : undefined;
+    // With the status silent, only a request Hermes can be told apart by is asked.
+    const fromStream = [...queued.values()].find((entry) => unanswered(entry));
+    const current = fromStatus ?? fromStream;
+    // A status still showing an answered request is lagging, not asking again.
+    if (current || (waiting && !statusRequest?.key)) {
+      const request = current ?? eventRequest;
+      const detail = request?.detail ?? (statusRequest?.key ? undefined : eventRequest?.detail);
+      const klass = request?.key ? queued.get(request.key)?.commandClass : commandClass;
+      eventRequest = undefined;
+      let refusal: ApprovalAsk['refusal'];
+      let decision: { approved: boolean; feedback?: string; leave?: boolean };
+      for (;;) {
+        const ask: ApprovalAsk = {
+          ...(request?.key ? { requestKey: request.key } : {}),
+          ...(refusal ? { refusal } : {}),
+        };
+        decision = await (ask.requestKey || ask.refusal
+          ? options.onApprovalRequired(runId, prompt, klass, detail, ask)
+          : detail
+            ? options.onApprovalRequired(runId, prompt, klass, detail)
+            : options.onApprovalRequired(runId, prompt, klass));
+        if (decision.leave) {
+          return {
+            runId,
+            status,
+            approved,
+            unresolved: true,
+            error: `Hermes didn’t take your answer (${refusal?.reason ?? 'unknown reason'}). The run may still be waiting.`,
+          };
+        }
+        approved = decision.approved;
+        // The decision is posted even when it arrived as an abort: the provider's
+        // abort listener resolves a parked approval as `approved: false`, and the
+        // Gate must be told that denial or it keeps the run waiting for a decision
+        // nobody can still give it.
+        let settled = false;
+        try {
+          await (request?.identity
+            ? client.resolveApproval(runId, decision.approved, decision.feedback, request.identity)
+            : client.resolveApproval(runId, decision.approved, decision.feedback));
+          settled = true;
+        } catch (error) {
+          if (error instanceof GatewayHttpError && error.status === 409) {
+            // Nothing is waiting for this answer any more.
+            settled = true;
+          } else if (error instanceof GatewayHttpError && !options.signal?.aborted) {
+            // The gateway read the answer and refused it. Saying nothing would
+            // only bring the same sheet straight back.
+            refusal = {
+              reason: error.message.replace(/^hermes: /, ''),
+              approved: decision.approved,
+              feedback: decision.feedback,
+            };
+            continue;
+          }
+          // Anything else is a lost request: the answer may well have landed,
+          // so the status read below decides.
+        }
+        if (request?.key) {
+          if (settled) answered.add(request.key);
+          queued.delete(request.key);
+        }
+        break;
+      }
       if (options.signal?.aborted) {
         const stop = await requestStop(client, runId);
         return { runId, status: 'cancelled', cancelled: true, approved, ...stop };
@@ -541,26 +690,55 @@ export async function executeRun(
       const abortStream = () => streamAbort.abort();
       if (options.signal?.aborted) streamAbort.abort();
       options.signal?.addEventListener('abort', abortStream);
+      // A parked Hermes run keeps its stream open, so a request has to end the
+      // read for anyone to be asked.
+      let interrupt!: () => void;
+      const interrupted = new Promise<void>((resolve) => { interrupt = resolve; });
       try {
         const raced = await raceDeadline(
-          client.streamRunEvents(
-            runId,
-            (event) => {
-              // A frame that lands after this attempt was abandoned must not
-              // reach the caller: the run is already reported unresolved.
-              if (streamAbort.signal.aborted) return;
-              const data = event.data as Record<string, unknown> | undefined;
-              const eventStatus = String(data?.status ?? '');
-              if (runNeedsApproval(event.type) || (eventStatus && runNeedsApproval(eventStatus))) {
-                const klass = data?.risk ?? data?.action ?? data?.class;
-                if (typeof klass === 'string' && klass) commandClass = klass;
-                eventDetail = approvalDetail(event) ?? eventDetail;
-                return;
-              }
-              options.onEvent?.(event);
-            },
-            streamAbort.signal,
-          ),
+          Promise.race([
+            interrupted,
+            client.streamRunEvents(
+              runId,
+              (event) => {
+                // A frame that lands after this attempt was abandoned must not
+                // reach the caller: the run is already reported unresolved.
+                if (streamAbort.signal.aborted) return;
+                const data = event.data as Record<string, unknown> | undefined;
+                const eventStatus = String(data?.status ?? '');
+                if (event.type === 'approval.responded' || event.type === 'approval.settled') {
+                  const id = data?.request_id ?? data?.prompt_id;
+                  for (const [key, entry] of queued) {
+                    if (entry.identity?.requestId !== id) continue;
+                    answered.add(key);
+                    queued.delete(key);
+                  }
+                }
+                if (runNeedsApproval(event.type) || (eventStatus && runNeedsApproval(eventStatus))) {
+                  const klass = data?.risk ?? data?.action ?? data?.class;
+                  if (typeof klass === 'string' && klass) commandClass = klass;
+                  const seen = approvalRequest(data);
+                  const request: ApprovalRequest | undefined = seen && {
+                    ...seen,
+                    detail: approvalDetail(event),
+                    ...(typeof klass === 'string' && klass ? { commandClass: klass } : {}),
+                  };
+                  if (request && (request.detail || request.key)) eventRequest = request;
+                  if (request?.key && !answered.has(request.key)) queued.set(request.key, request);
+                  const mark = request?.key ?? (event.type === 'approval.request' ? `${event.sequence}|${event.timestamp}` : undefined);
+                  if (mark && !announced.has(mark) && !(request?.key && answered.has(request.key))) {
+                    announced.add(mark);
+                    interrupt();
+                  }
+                  return;
+                }
+                // One frame per token; nothing here shows them.
+                if (event.type === 'message.delta' && typeof data?.delta === 'string') return;
+                options.onEvent?.(event);
+              },
+              streamAbort.signal,
+            ),
+          ]),
           remainingMs,
         );
         streamTimedOut = raced === RUN_DEADLINE;
@@ -606,7 +784,7 @@ export async function executeRun(
     // The event stream closed while the run is still going. An unchanged
     // status is not a finish — back off briefly and poll again rather than
     // reporting mid-flight state as the final word.
-    if (!reachedTerminal && status === previousStatus) {
+    if (!reachedTerminal && status === previousStatus && queued.size === 0) {
       await sleep(jitteredPollDelay(pollDelayMs));
     }
   }

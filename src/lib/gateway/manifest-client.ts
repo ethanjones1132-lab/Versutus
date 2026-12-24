@@ -24,7 +24,7 @@ import { advertisedIpv4 } from '@/lib/gateway/host-lookup';
 import { HttpTransport, assertChatStreamComplete } from '@/lib/gateway/http-transport';
 import { GatewayRpcError, rpcParamsWithScope } from '@/lib/gateway/rpc-scope';
 import { rosterGaps } from '@/lib/gateway/roster-gaps';
-import { isRunEventFrame } from '@/lib/gateway/runs';
+import { approvalAnswerBody, readRunEventFrame, type ApprovalIdentity } from '@/lib/gateway/runs';
 import { ConnectionMonitor, hasRecentContact } from '@/lib/gateway/connection-monitor';
 import {
   readChatFrames,
@@ -1655,7 +1655,8 @@ export class ManifestClient implements PortalClient {
           // A malformed frame must not kill the stream; neither must a frame
           // that parses but is not a run event. Both clients share the guard
           // so neither delivers what the other drops.
-          if (isRunEventFrame(frame)) onEvent(frame);
+          const event = readRunEventFrame(frame);
+          if (event) onEvent(event);
         } catch {
           // A malformed frame must not kill the stream.
         }
@@ -1664,15 +1665,12 @@ export class ManifestClient implements PortalClient {
     );
   }
 
-  async resolveApproval(runId: string, approved: boolean, feedback?: string): Promise<void> {
+  async resolveApproval(runId: string, approved: boolean, feedback?: string, request?: ApprovalIdentity): Promise<void> {
     const template = this.endpoints.runApproval;
     const path = template
       ? interpolatePath(template, { id: runId, runId, run_id: runId })
       : `${this.requireRunsEndpoint().replace(/\/+$/, '')}/${runId}/approval`;
-    await this.rootTransport.request<unknown>('POST', this.withScope(path), {
-      approved,
-      ...(feedback ? { feedback } : {}),
-    });
+    await this.rootTransport.request<unknown>('POST', this.withScope(path), approvalAnswerBody(approved, feedback, request));
   }
 
   private requireRunsEndpoint(): string {

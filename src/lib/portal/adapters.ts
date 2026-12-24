@@ -3,6 +3,7 @@
 // talks to a single PortalClient surface; each adapter speaks its own
 // dialect underneath. See docs/portal-architecture.md §6.
 
+import type { ApprovalIdentity } from '@/lib/gateway/runs';
 import Constants from 'expo-constants';
 import { advertisedIpv4, ipv4FromExpoExtra } from '@/lib/gateway/host-lookup';
 import { HermesGatewayClient, type GatewayClientCallbacks } from '@/lib/gateway/client';
@@ -271,7 +272,7 @@ export interface PortalClient {
     onEvent: (event: { type: string; data?: Record<string, unknown>; timestamp?: number }) => void,
     signal?: AbortSignal,
   ): Promise<void>;
-  resolveApproval?(runId: string, approved: boolean, feedback?: string): Promise<void>;
+  resolveApproval?(runId: string, approved: boolean, feedback?: string, request?: ApprovalIdentity): Promise<void>;
 }
 
 /** Callbacks accepted by every adapter (params kept loose on purpose). */

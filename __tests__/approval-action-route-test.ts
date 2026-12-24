@@ -140,3 +140,15 @@ describe('NotificationRouter approval actions', () => {
     expect(src).toContain('params: target.params');
   });
 });
+
+describe('two requests in one run', () => {
+  const notice = { kind: APPROVAL_NOTICE_DATA_KIND, runId: 'run-1', requestKey: 'a|3' };
+
+  test('the first request’s notice cannot decide the second', () => {
+    expect(isApprovalActionFor(notice, 'run-1', 'a|3')).toBe(true);
+    expect(isApprovalActionFor(notice, 'run-1', 'b|3')).toBe(false);
+    expect(isApprovalActionFor({ ...notice, requestKey: undefined }, 'run-1', 'b|3')).toBe(false);
+    // A request Hermes could not name keeps matching by run.
+    expect(isApprovalActionFor({ ...notice, requestKey: undefined }, 'run-1')).toBe(true);
+  });
+});

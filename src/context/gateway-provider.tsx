@@ -191,6 +191,7 @@ import {
   ACTIVITY_EVENT_CAP,
   advanceRunEventSequence,
   executeRun,
+  type ApprovalAsk,
   finishRunTranscript,
   isTerminalRunStatus,
   outcomeToActivityStatus,
@@ -742,8 +743,9 @@ type GatewayContextValue = {
   pendingConfirmation: GatewayActionPreview | null;
   confirmPendingAction: () => void;
   cancelPendingConfirmation: () => void;
-  pendingRunApproval: { runId: string; prompt: string; detail?: ApprovalDetail } | null;
-  resolveRunApproval: (approved: boolean, feedback?: string) => void;
+  pendingRunApproval: ({ runId: string; prompt: string; detail?: ApprovalDetail } & ApprovalAsk) | null;
+  /** `leave` closes a refused request without sending anything more. */
+  resolveRunApproval: (approved: boolean, feedback?: string, leave?: boolean) => void;
   /** D1: the Gate's pending CLI-environment approvals, with their class. */
   pendingApprovals: ApprovalRow[];
   /** Read phase; unavailable means no live Gate answered, not that the inbox is empty. */
@@ -1810,7 +1812,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   // from the time the sheet was raised, so it must not be written twice.
   const confirmationResendRef = useRef(false);
   const [recentCommands, setRecentCommands] = useState<string[]>([]);
-  const [pendingRunApproval, setPendingRunApproval] = useState<{ runId: string; prompt: string; detail?: ApprovalDetail } | null>(null);
+  const [pendingRunApproval, setPendingRunApproval] = useState<GatewayContextValue['pendingRunApproval']>(null);
   const [pendingApprovals, setPendingApprovals] = useState<ApprovalRow[]>([]);
   const [pendingApprovalsState, setPendingApprovalsState] = useState<'loading' | 'ready' | 'failed' | 'unavailable'>('loading');
   const [pendingApprovalsError, setPendingApprovalsError] = useState<string | null>(null);
@@ -1931,7 +1933,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   // is following any more. A per-render cleanup could not do this — the windows
   // are meant to survive re-renders — so it hangs off mount/unmount alone.
   useEffect(() => clearRunProgressThrottles, []);
-  const runApprovalResolverRef = useRef<((approved: boolean, feedback?: string) => void) | null>(null);
+  const runApprovalResolverRef = useRef<((approved: boolean, feedback?: string, leave?: boolean) => void) | null>(null);
   /**
    * The run whose approval is on screen, by id. The state is the five screens'
    * copy; this is the driver's, and it is what tells a driver that has unwound
@@ -1940,7 +1942,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * the card would only make it vanish.
    */
   const pendingRunApprovalIdRef = useRef<string | null>(null);
-  const setRunApproval = useCallback((next: { runId: string; prompt: string; detail?: ApprovalDetail } | null) => {
+  const setRunApproval = useCallback((next: GatewayContextValue['pendingRunApproval']) => {
     pendingRunApprovalIdRef.current = next?.runId ?? null;
     setPendingRunApproval(next);
   }, []);
@@ -6263,8 +6265,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     [activeGateway, persistGateway],
   );
 
-  const resolveRunApproval = useCallback((approved: boolean, feedback?: string) => {
-    runApprovalResolverRef.current?.(approved, feedback);
+  const resolveRunApproval = useCallback((approved: boolean, feedback?: string, leave?: boolean) => {
+    runApprovalResolverRef.current?.(approved, feedback, leave);
     runApprovalResolverRef.current = null;
     setRunApproval(null);
   }, [setRunApproval]);
@@ -6638,7 +6640,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               timestamp: event.timestamp,
             });
           },
-          onApprovalRequired: async (runId, _prompt, approvalClass, detail) => {
+          onApprovalRequired: async (runId, _prompt, approvalClass, detail, ask) => {
             // D1 policy: the class comes from the Gate, never the run prompt.
             // Only a read-only class for an opted-in Bot is auto-approved;
             // anything else — including an absent/unknown class — asks.
@@ -6646,7 +6648,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             const policyBotId = selectedBotIdRef.current ?? undefined;
             const gatewayId = activeGatewayRef.current?.id ?? '';
             const policies = await loadApprovalPolicies();
-            if (approvalPolicyDecision({ policies, gatewayId, botId: policyBotId, cls }).decision === 'approve') {
+            // A refused answer goes back to the person: the policy would only
+            // send the same words again.
+            if (!ask?.refusal && approvalPolicyDecision({ policies, gatewayId, botId: policyBotId, cls }).decision === 'approve') {
               void recordApprovalDecision({
                 approvalId: runId,
                 runId,
@@ -6661,10 +6665,12 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               return { approved: true };
             }
             patchRun(trackedId.current, { status: 'waiting-approval' });
-            setRunApproval({ runId, prompt, detail });
-            void notifyApprovalRequired(prompt, runId, activeGatewayRef.current?.id ?? '');
-            onApprovalWaiting?.();
-            return new Promise<{ approved: boolean; feedback?: string }>((resolve) => {
+            setRunApproval({ runId, prompt, detail, ...ask });
+            if (!ask?.refusal) {
+              void notifyApprovalRequired(prompt, runId, activeGatewayRef.current?.id ?? '', ask?.requestKey);
+              onApprovalWaiting?.();
+            }
+            return new Promise<{ approved: boolean; feedback?: string; leave?: boolean }>((resolve) => {
               const onAbort = () => {
                 runApprovalResolverRef.current = null;
                 // The run is being stopped, so the card must stop claiming it is
@@ -6673,10 +6679,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
                 setPendingRunApproval(null);
                 resolve({ approved: false });
               };
-              runApprovalResolverRef.current = (approved: boolean, feedback?: string) => {
-                patchRun(trackedId.current, { status: 'running', approved });
+              runApprovalResolverRef.current = (approved: boolean, feedback?: string, leave?: boolean) => {
+                patchRun(trackedId.current, leave ? {} : { status: 'running', approved });
                 abortController.signal.removeEventListener('abort', onAbort);
-                resolve({ approved, feedback });
+                resolve({ approved, feedback, ...(leave ? { leave } : {}) });
               };
               abortController.signal.addEventListener('abort', onAbort, { once: true });
             });
@@ -9923,7 +9929,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       if (!client?.deleteSession) {
         // Silent no-op before: the row stayed listed and nothing was said
         // (OPEN-2).
-        const reason = 'Not connected — the thread could not be deleted.';
+        const reason = 'Not connected — the chat could not be deleted.';
         setLastError(reason);
         return { ok: false, reason };
       }

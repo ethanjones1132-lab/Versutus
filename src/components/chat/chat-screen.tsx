@@ -3389,8 +3389,11 @@ export function ChatScreen() {
         file={pendingRunApproval?.detail?.file}
         bot={askingBotId ? { id: askingBotId, name: askingBotRow?.bot.displayName ?? askingBotId } : undefined}
         gatewayName={gatewayLabel}
+        requestKey={pendingRunApproval?.requestKey}
+        refusal={pendingRunApproval?.refusal}
         onApprove={(feedback) => resolveRunApproval(true, feedback)}
         onDeny={(feedback) => resolveRunApproval(false, feedback)}
+        onLeave={() => resolveRunApproval(false, undefined, true)}
       />
 
       <HandsfreeCallSheet

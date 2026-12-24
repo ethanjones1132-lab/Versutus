@@ -180,3 +180,33 @@ test('Deny and Approve sit in the footer side by side at the same width', async 
   expect(sheet().footer).toBeDefined();
   expect(button('Deny').props.style).toBe(button('Approve').props.style);
 });
+
+describe('a refused answer', () => {
+  const refused = { reason: 'invalid_params', approved: true, feedback: 'go' };
+
+  test('keeps the sheet up, says why, and Try again sends the same decision', async () => {
+    await mount({ bot: forge, command: 'ls', requestKey: 'a|3' });
+    await update({ refusal: refused });
+    expect(said()).toContain('Hermes didn’t take your answer');
+    expect(said()).toContain('invalid_params');
+    await act(async () => { await button('Try again').props.onPress(); });
+    expect(props.onApprove).toHaveBeenCalledWith('go');
+    expect(props.onDeny).not.toHaveBeenCalled();
+  });
+
+  test('a refused denial is retried as a denial, and closing leaves it without deciding', async () => {
+    const onLeave = jest.fn();
+    await mount({ bot: forge, refusal: { reason: 'no', approved: false }, onLeave });
+    await act(async () => { sheet().onClose(); });
+    expect(onLeave).toHaveBeenCalledTimes(1);
+    expect(props.onDeny).not.toHaveBeenCalled();
+  });
+
+  test('a second request in the same run can be answered', async () => {
+    await mount({ bot: forge, command: 'ls', requestKey: 'a|3' });
+    await act(async () => { await button('Approve').props.onPress(); });
+    await update({ command: 'rm', requestKey: 'b|3' });
+    await act(async () => { await button('Approve').props.onPress(); });
+    expect(props.onApprove).toHaveBeenCalledTimes(2);
+  });
+});
