@@ -7,6 +7,7 @@ import {
   Text as RNText,
   View,
   type LayoutChangeEvent,
+  Platform,
 } from 'react-native';
 
 import { Text, TextField } from '@/components/ui';
@@ -274,6 +275,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   row: {
+    // react-native-web clips one line with nowrap, which folds runs of spaces.
+    ...(Platform.OS === 'web' ? ({ whiteSpace: 'pre' } as object) : null),
     fontFamily: FontFamily.mono,
     fontSize: FONT_SIZE,
     lineHeight: LINE_HEIGHT,

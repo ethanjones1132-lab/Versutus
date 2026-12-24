@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Pressable, View, Text, StyleSheet } from 'react-native';
+import { Platform, Pressable, View, Text, StyleSheet } from 'react-native';
 import { FontFamily } from '@/constants/tokens';
 import { rowText, runStyle, type ScreenRun } from '@/lib/terminal/screen';
 import { useShell } from '@/context/shell-provider';
@@ -47,5 +47,7 @@ const styles = StyleSheet.create({
   header:{flexDirection:'row',alignItems:'center',minHeight:50,gap:10},
   title:{fontFamily:FontFamily.sansSemiBold,fontSize:15,color:'#fff'},
   note:{fontFamily:FontFamily.sans,fontSize:14,color:'#b4bac6',flex:1},
-  line:{fontFamily:FontFamily.mono,fontSize:12.5,lineHeight:20,color:'#c9ceda'},
+  line:{fontFamily:FontFamily.mono,fontSize:12.5,lineHeight:20,color:'#c9ceda',
+    // react-native-web clips one line with nowrap, which folds runs of spaces.
+    ...(Platform.OS==='web'?({whiteSpace:'pre'} as object):null)},
 });
