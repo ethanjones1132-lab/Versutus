@@ -25,6 +25,7 @@ import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
 import { TabBar } from '@/components/nav/tab-bar';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { describeShellUnavailable, resolveShellSupport } from '@/lib/terminal/shell-support';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 export function ToolsPage() {
   const { scope } = useTools();
@@ -41,7 +42,7 @@ function Workbench() {
   const router = useRouter();
   const focused = useIsFocused();
   const { open, run, pc } = useLocalSearchParams<{ open?: string; run?: string; pc?: string }>();
-  const { activeGateway, status, settings, retryAutoConnect, capabilitySnapshot } = useGateway();
+  const { activeGateway, status, retryAutoConnect, capabilitySnapshot } = useGateway();
   const { setView, canRunCommands, canAsk, folders, workflows, error, ready, disarm } = useTools();
   const tokens = useTokens();
   const { tone } = useFrontBot();
@@ -92,7 +93,7 @@ function Workbench() {
       </Screen>
     );
   }
-  const name = settings.pcName || activeGateway.name;
+  const name = gatewayName(activeGateway);
   return (
     <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} parallaxY={ambient.parallaxY}>
       <AppHeader

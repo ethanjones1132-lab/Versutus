@@ -27,6 +27,7 @@ import { tabContentPaddingBottom } from '@/lib/motion/tab-insets';
 import type { CronJob } from '@/lib/gateway/cron';
 import { readBotSpend, type BotSpendRow } from '@/lib/gateway/spend-report';
 import { focusedRunItemId, type RunListItem as ActivityItem } from '@/lib/notifications/run-list-focus';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 import type { ActivityRun } from '@/lib/gateway/runs';
 
@@ -738,7 +739,7 @@ export default function RunsScreen() {
             !activeGateway
               ? 'Connect to a gateway that supports agentic runs, then start one here or with /run in chat.'
               : runsUnsupported
-                ? `${activeGateway.name} is chat-only (or has no run API). Chat still works; agentic runs need Hermes /v1/runs.`
+                ? `${gatewayName(activeGateway)} is chat-only (or has no run API). Chat still works; agentic runs need Hermes /v1/runs.`
                 : status !== 'connected'
                   ? 'Reconnect, then start a run from this screen or Chat → overflow → Run task.'
                   : 'Start a run above, use Chat overflow → Run task, or type /run <prompt> in chat.'
@@ -770,7 +771,7 @@ export default function RunsScreen() {
         <EmptyState
           icon={{ ios: 'bolt', android: 'bolt', web: 'bolt' }}
           title="Run API not reported yet"
-          description={`${activeGateway?.name ?? 'This gateway'} has not reported whether it offers agentic runs yet. Refresh to ask it again.`}
+          description={`${gatewayName(activeGateway, 'This gateway')} has not reported whether it offers agentic runs yet. Refresh to ask it again.`}
           actionLabel="Refresh"
           onAction={() => void onRefresh()}
         />

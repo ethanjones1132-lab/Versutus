@@ -34,7 +34,10 @@ import type { BotGroupRoom } from '@/lib/gateway/groups';
 // are about, so the native seams are mocked and every stand-in is built INSIDE
 // its factory (chat-screen is imported at the top of this file).
 jest.mock('@/components/bots/default-bot-card', () => ({ DefaultBotCard: 'DefaultBotCard' }));
-jest.mock('@/components/opening/opening-view', () => ({ OpeningView: () => null }));
+jest.mock('@/components/opening/opening-view', () => ({
+  OpeningView: (props: { line?: string }) =>
+    require('react').createElement('OpeningLine', { line: props.line }),
+}));
 jest.mock('@/components/opening/stone-travel', () => ({ StoneTravel: () => null }));
 jest.mock('react-native-reanimated', () => {
   const chain = (): unknown => {
@@ -763,4 +766,15 @@ describe('a Bot open that answers false (OPEN-7)', () => {
     expect(surface('OpeningView')).toBeUndefined();
     expect(mockEnv.openBot).toHaveBeenCalledWith('forge');
   });
+});
+
+test('the opening names the connected PC, not a saved address', async () => {
+  mockEnv.listBots.mockResolvedValue([]);
+  await mount({
+    activeGateway: { id: 'gate-a', name: 'Studio', url: 'http://gate.test' },
+    settings: { pcName: 'Ethanspc' },
+  });
+  const line = renderer!.root.findByType('OpeningLine' as never).props.line as string;
+  expect(line).toContain('Studio');
+  expect(line).not.toContain('Ethanspc');
 });

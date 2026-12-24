@@ -256,6 +256,7 @@ import {
   loadActiveGatewayId,
   loadGateways,
   removeGateway,
+  renameGateway as renameStoredGateway,
   repairDuplicateGateways,
   saveActiveGatewayId,
   saveGateways,
@@ -322,6 +323,7 @@ import {
   type WidgetWriteGateState,
 } from '@/lib/widget/widget-write-gate';
 import { loadWidgetResultHidden, subscribeWidgetPrivacy } from '@/lib/settings/widget-privacy';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 /**
  * A pairing the Gate has not finished: this phone asked, the PC has not
  * approved, and no device token exists yet.
@@ -661,6 +663,7 @@ type GatewayContextValue = {
   workflowTools?: ReturnType<typeof useWorkflowOwner>;
   dynamicCommands: GatewayCapabilityCommand[];
   deleteGateway: (id: string) => Promise<void>;
+  renameGateway: (id: string, name: string) => Promise<void>;
   connectGateway: (gateway: GatewayProfile) => Promise<void>;
   disconnectGateway: () => void;
   sendChatInput: (
@@ -4454,8 +4457,16 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           kind = identity.kind;
         }
       }
+      // `pcName` names one address, so it only names a gateway made from that
+      // one. Anything else takes its beacon's or its host's name; a bare IP
+      // gets the generated name, which the PC's own replaces later.
+      const host = normalizePcAddress(new URL(url).hostname);
+      const fromSavedAddress = !!host && host === normalizePcAddress(appSettings.tailscaleHost ?? '');
       const created = createGatewayProfile({
-        name: appSettings.pcName ?? discoveredMatch?.name ?? friendlyPcName(appSettings.tailscaleHost ?? 'Gateway'),
+        name:
+          (fromSavedAddress ? appSettings.pcName : undefined) ??
+          discoveredMatch?.name ??
+          (/[a-z]/i.test(host) ? friendlyPcName(host) : 'Gateway'),
         url,
         token,
         kind,
@@ -4529,7 +4540,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         );
         if (wsBeacon) {
           if (!ownsConnectionChoice()) return;
-          setProbeMessage(`Connecting to ${wsBeacon.name}…`);
+          setProbeMessage(`Connecting to ${gatewayName(wsBeacon)}…`);
           const created = createGatewayProfile({
             name: wsBeacon.name,
             url: wsBeacon.url,
@@ -4551,7 +4562,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           const saved = currentGateways.find((item) => item.id === activeId);
           if (saved) {
             if (!ownsConnectionChoice()) return;
-            setProbeMessage(`Reconnecting to ${saved.name}…`);
+            setProbeMessage(`Reconnecting to ${gatewayName(saved)}…`);
             // OpenClaw gateways do not answer HTTP /health — connect directly.
             if (saved.kind === 'openclaw') {
               if (!ownsConnectionChoice()) return;
@@ -5249,6 +5260,17 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
     }
   }, [activeGateway]);
+
+  const renameGateway = useCallback(async (id: string, name: string) => {
+    const next = await renameStoredGateway(id, name);
+    setGateways(next);
+    const renamed = next.find((item) => item.id === id);
+    const active = activeGatewayRef.current;
+    if (!renamed || active?.id !== id) return;
+    const updated = { ...active, name: renamed.name };
+    activeGatewayRef.current = updated;
+    setActiveGateway(updated);
+  }, []);
 
   const deleteGateway = useCallback(async (id: string) => {
     const before = gateways;
@@ -7366,7 +7388,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         setPendingGatewayAddressUpdate({ gateway: addressMatch, address: probeResult.url });
         return {
           kind: 'new-address',
-          gatewayName: addressMatch.name,
+          gatewayName: gatewayName(addressMatch),
           address: probeResult.url,
         };
       }
@@ -7440,7 +7462,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       if (paired) await carryDefinitions(gateways.find((item) => item.id === gateway.id), gateway);
       await connectGateway(gateway);
       const tlsChange = tlsFingerprintChangeRef.current;
-      if (tlsChange) return { kind: 'tls-fingerprint-change', gatewayName: tlsChange.gateway.name };
+      if (tlsChange) return { kind: 'tls-fingerprint-change', gatewayName: gatewayName(tlsChange.gateway) };
       if (statusRef.current === 'connected') {
         await markOnboardingComplete();
         return { kind: 'connected' };
@@ -9590,6 +9612,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       refreshGateways,
       addGateway,
       deleteGateway,
+      renameGateway,
       connectGateway,
       disconnectGateway,
       sendChatInput,
@@ -9636,7 +9659,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       dynamicCommands,
       setupFromPcAddress,
       pendingGatewayAddressUpdate: pendingGatewayAddressUpdate
-        ? { gatewayName: pendingGatewayAddressUpdate.gateway.name, address: pendingGatewayAddressUpdate.address }
+        ? { gatewayName: gatewayName(pendingGatewayAddressUpdate.gateway), address: pendingGatewayAddressUpdate.address }
         : null,
       acceptGatewayAddressUpdate,
       retryAutoConnect,
@@ -9667,7 +9690,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         ? {
             previousFingerprint: tlsFingerprintChange.previousFingerprint,
             observedFingerprint: tlsFingerprintChange.observedFingerprint,
-            gatewayName: tlsFingerprintChange.gateway.name,
+            gatewayName: gatewayName(tlsFingerprintChange.gateway),
             gatewayId: tlsFingerprintChange.gateway.id,
             ...(tlsFingerprintChange.error ? { error: tlsFingerprintChange.error } : null),
             ...(tlsFingerprintChange.pending ? { pending: true } : null),
@@ -9714,7 +9737,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       gateways, activeGateway, activeHello, status, statusDetail, connectionPhase, probeMessage,
       lastError, clearLastError, deviceId, deviceIdState, deviceIdError, reloadDeviceId,
       pairingDetails, submitPairingCode, pendingGatewayAddressUpdate,
-      settings, isBootstrapped, needsOnboarding, refreshGateways, addGateway, deleteGateway,
+      settings, isBootstrapped, needsOnboarding, refreshGateways, addGateway, deleteGateway, renameGateway,
       connectGateway, disconnectGateway, sendChatInput, stopStreaming, reloadHistory,
       cron, activityFeed, gatewayRequest, gatewayFetch, backends, activeManifest, selectedBackendId, selectBackend, selectedBotId, listBots, canReadBotSessions, readBotSessions, createBot, updateBot, hasBotManagement, hasGroupRooms, openBot, openDirectChat, clearBot, requestedSurface, requestSurface, clearRequestedSurface, requestedComposerFocus, requestComposerFocus, clearRequestedComposerFocus, requestedComposeRequest, requestComposeRequest, clearRequestedComposeRequest, requestedRunFocus, requestRunFocus, clearRequestedRunFocus, botJobs, routineJobs, routineRead, botGroups, runAgentCommand, setupFromPcAddress, acceptGatewayAddressUpdate, pendingGatewayAddressUpdate, retryAutoConnect, autoRetry,
       setAutoConnect, recentCommands, commandTranscripts, retryCommand, cancelCommand, capabilitySnapshot,

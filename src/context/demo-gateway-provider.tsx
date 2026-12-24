@@ -417,6 +417,7 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       relatedWorkflows: [],
       dynamicCommands: [],
       deleteGateway: settle,
+      renameGateway: settle,
       connectGateway: settle,
       disconnectGateway: idle,
       sendChatInput,

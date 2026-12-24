@@ -4,6 +4,7 @@ import { Badge, EmptyState, ListRow, Text } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
 import type { ConnectionStatus, GatewayProfile } from '@/lib/gateway/types';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 export type AgentTargetsProps = {
   gateways: GatewayProfile[];
@@ -34,7 +35,7 @@ export function AgentTargets({ gateways, activeGatewayId, status, onSelect }: Ag
           gateways.map((gateway) => {
             const active = gateway.id === activeGatewayId;
             const gatewayStatus: ConnectionStatus = active ? status : 'disconnected';
-            const subtitle = [gateway.name, gateway.model ?? 'default model'].join(' · ');
+            const subtitle = [gatewayName(gateway), gateway.model ?? 'default model'].join(' · ');
             return (
               <ListRow
                 key={gateway.id}

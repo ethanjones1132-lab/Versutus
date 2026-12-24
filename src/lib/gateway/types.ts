@@ -15,6 +15,10 @@ export type GatewayKind = 'hermes' | 'openclaw' | 'custom' | 'unknown';
 export type GatewayProfile = {
   id: string;
   name: string;
+  /** The PC's own name, as its Gate reported it. */
+  hostName?: string;
+  /** The Gate's id: two addresses with the same one lead to the same Gate. */
+  gateId?: string;
   /** Base URL of the gateway, e.g. http://host:8642 */
   url: string;
   /** Kind identified by the portal (hermes/openclaw/custom/unknown) */

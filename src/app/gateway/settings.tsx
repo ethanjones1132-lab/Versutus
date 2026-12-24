@@ -63,6 +63,7 @@ import {
   voiceEngineReadinessCopy,
   voiceUsageCopy,
 } from '@/lib/voice/voice-engine-copy';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 /**
  * The install watch's wait, and the cap its backoff grows to. A 2 GB download on
@@ -631,7 +632,7 @@ export default function GatewaySettingsScreen() {
     setTimeout(() => setCopied(null), 2000);
   }, []);
 
-  const gateName = settings.pcName ?? activeGateway?.name ?? 'No gateway yet';
+  const gateName = gatewayName(activeGateway, 'No gateway yet');
   // The Today line reads the same read state the rows do: an in-flight or
   // refused read measured nothing and may not print a measured zero.
   const voiceUsageReadState =
@@ -698,7 +699,7 @@ export default function GatewaySettingsScreen() {
               <Link href="/onboarding" asChild>
                 <RowGroupRow
                   title="PC address"
-                  subtitle={`${settings.pcName ?? settings.tailscaleHost} · ${settings.tailscaleHost}`}
+                  subtitle={settings.tailscaleHost}
                   detail="Change address or key"
                   icon={{ ios: 'desktopcomputer', android: 'computer', web: 'computer' }}
                   chevron

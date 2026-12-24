@@ -28,6 +28,8 @@ const FILLABLE: readonly (keyof GatewayProfile)[] = [
   'agentId',
   'backendId',
   'model',
+  'hostName',
+  'gateId',
 ];
 
 /**

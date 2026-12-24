@@ -23,6 +23,7 @@ import { botRuntimeFamily } from '@/lib/gateway/bots';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import type { TurnMeta } from '@/lib/gateway/turns';
 import { awayLine } from '@/lib/home/greeting';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 const NO_TURNS: TurnMeta[] = [];
 
@@ -52,7 +53,6 @@ export function ActivityPage({
     resolveRunApproval,
     stopActivityRun,
     gateways,
-    settings,
     retryAutoConnect,
   } = useGateway();
   const roster = useBotRoster();
@@ -96,9 +96,9 @@ export function ActivityPage({
 
   const nothingRead = !feed && !routines && !turns.length && !runs.length;
   const noGateway = !activeGateway && gateways?.length === 0;
-  const gatewayName = settings?.pcName ?? activeGateway?.name ?? 'Your PC';
+  const pcName = gatewayName(activeGateway);
   const reaching = status === 'connecting' || status === 'reconnecting';
-  const gone = awayLine(gatewayName, status);
+  const gone = awayLine(pcName, status);
   // "Reaching Studio…" already ends itself.
   const why = gone.endsWith('…') ? gone : `${gone}.`;
   const busy = working.filter((run) => run.status === 'running').length + liveTurns.length;
@@ -181,7 +181,7 @@ export function ActivityPage({
           text={
             noGateway
               ? "Your Bots' day shows here once a gateway is connected."
-              : `Your Bots' day shows here once ${gatewayName} answers.`
+              : `Your Bots' day shows here once ${pcName} answers.`
           }
           action={noGateway ? 'Add a gateway' : 'Reconnect'}
           disabled={!noGateway && reaching}

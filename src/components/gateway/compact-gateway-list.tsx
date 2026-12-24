@@ -6,6 +6,7 @@ import { Button, Card, EmptyState, PressableScale, Text } from '@/components/ui'
 import { Palette, Radius, Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
 import { CHIP_HIT_SLOP } from '@/lib/motion/chip-hit-slop';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 import type { GatewayReachability, GatewayReachabilityState } from '@/lib/gateway/dashboard';
 import type { ConnectionStatus, GatewayProfile } from '@/lib/gateway/types';
 
@@ -102,7 +103,7 @@ function GatewayRow({
         <View style={styles.titleBlock}>
           <View style={styles.titleRow}>
             <Text variant="headline" numberOfLines={1} style={styles.onGlassPrimary}>
-              {gateway.name}
+              {gatewayName(gateway)}
             </Text>
             {isActive ? (
               <Text variant="caption" color="accent">

@@ -318,3 +318,9 @@ test('a Bot that is replying reads Working, and nothing does on a Gate that is n
   await redraw({ status: 'disconnected' });
   expect(control('Chat with Closer').props.accessibilityLabel).toBe('Chat with Closer');
 });
+
+test('the drawer names the connected PC, not a saved address', async () => {
+  await mount({ gateway: { settings: { pcName: 'Ethanspc' } } });
+  expect(said()).toContain('Studio');
+  expect(said()).not.toContain('Ethanspc');
+});

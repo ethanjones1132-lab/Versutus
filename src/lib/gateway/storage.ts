@@ -152,8 +152,30 @@ export async function upsertGateway(gateway: GatewayProfile): Promise<GatewayPro
   return enqueueStoreMutation(async () => {
     const gateways = await loadGateways();
     const index = gateways.findIndex((item) => item.id === gateway.id);
-    if (index >= 0) gateways[index] = gateway;
-    else gateways.unshift(gateway);
+    const saved = gateways[index];
+    if (saved) {
+      // Callers write back a copy they took earlier. A rename, or what the Gate
+      // reported since, must not be undone by it: `renameGateway` renames.
+      gateways[index] = {
+        ...gateway,
+        name: saved.name || gateway.name,
+        hostName: gateway.hostName ?? saved.hostName,
+        gateId: gateway.gateId ?? saved.gateId,
+      };
+    } else gateways.unshift(gateway);
+    await writeGateways(gateways);
+    return gateways;
+  });
+}
+
+const GATEWAY_NAME_MAX = 40;
+
+/** The one way a saved gateway changes its name. */
+export async function renameGateway(id: string, name: string): Promise<GatewayProfile[]> {
+  const next = Array.from(name.trim()).slice(0, GATEWAY_NAME_MAX).join('').trim();
+  if (!next) throw new Error('Enter a name.');
+  return enqueueStoreMutation(async () => {
+    const gateways = (await loadGateways()).map((item) => (item.id === id ? { ...item, name: next } : item));
     await writeGateways(gateways);
     return gateways;
   });

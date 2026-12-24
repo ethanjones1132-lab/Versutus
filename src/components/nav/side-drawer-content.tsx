@@ -29,6 +29,7 @@ import type { AgentQuestion } from '@/lib/gateway/questions';
 import type { ConnectionStatus } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
 import { readRecentBots } from '@/lib/gateway/shortcut-donation';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 type NavHref = '/council' | '/runs' | '/gateway/spend' | '/gateway/settings' | '/gateway/setup';
 
@@ -462,7 +463,6 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
     statusDetail,
     activeGateway,
     gateways,
-    settings,
     openBot,
     requestSurface,
     clearBot,
@@ -626,7 +626,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
     requestSurface({ kind: 'configurable' });
   }, [clearBot, requestSurface, router]);
 
-  const gateName = settings.pcName ?? activeGateway?.name;
+  const gateName = activeGateway ? gatewayName(activeGateway) : undefined;
   const gateSubtitle =
     status === 'connected'
       ? statusLabel(status)

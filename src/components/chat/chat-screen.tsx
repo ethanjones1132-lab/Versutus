@@ -231,6 +231,7 @@ import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { signalSent, signalSpeaking, signalWorking } from '@/lib/stage/signals';
 import { chatTranscriptContentPaddingBottom } from '@/lib/motion/chat-transcript-insets';
 import { chatJumpBottom } from '@/lib/motion/chat-jump-inset';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 /** The order the sheet's one-tap Change walks. */
 const CALL_ENGINE_ORDER: VoiceEnginePreference[] = ['auto', 'local', 'codex', 'phone'];
@@ -445,7 +446,6 @@ export function ChatScreen() {
   const tokens = useTokens();
   const {
     activeGateway,
-    settings,
     status,
     statusDetail,
     connectionPhase,
@@ -678,7 +678,7 @@ export function ChatScreen() {
     waiting,
   });
   const onOpening = surface.kind === 'opening';
-  const gatewayLabel = settings.pcName ?? activeGateway?.name ?? 'your Gate';
+  const gatewayLabel = gatewayName(activeGateway, 'your Gate');
   const { height: windowHeight } = useWindowDimensions();
   const openingBotId = opening.botId;
   const openingBot = opening.front;
@@ -2887,7 +2887,7 @@ export function ChatScreen() {
     return (
       <Screen>
         <ChatHeader
-          gatewayName={settings.pcName ?? 'Versutus'}
+          gatewayName="Versutus"
           onCallPress={handleCallHeaderPress}
           callDisabledReason="Connect to a gateway to start a hands-free call."
         />
@@ -2917,7 +2917,7 @@ export function ChatScreen() {
       {travel ? <StoneTravel key={travel.key} botId={travel.botId} name={travel.name} from={travel.from} onArrived={endTravel} /> : null}
       <ChatHeader
         scrolled={headerScrolled}
-        gatewayName={settings.pcName ?? activeGateway.name}
+        gatewayName={gatewayLabel}
         statusDetail={status === 'connected' ? undefined : statusDetail || probeMessage}
         modelLabel={threadSurface ? modelLabel : undefined}
         onModelPress={threadSurface ? handleHeaderModelPress : undefined}
@@ -3366,7 +3366,7 @@ export function ChatScreen() {
         visible={!!pendingRunApproval}
         runId={pendingRunApproval?.runId}
         prompt={pendingRunApproval?.prompt}
-        gatewayName={settings.pcName ?? activeGateway.name}
+        gatewayName={gatewayLabel}
         onApprove={(feedback) => resolveRunApproval(true, feedback)}
         onDeny={(feedback) => resolveRunApproval(false, feedback)}
       />

@@ -12,8 +12,9 @@ import type { ConstellationInput, FleetReachability } from '@/lib/fleet/constell
 import type { FleetRosterReadStatus } from '@/lib/fleet/roster-read';
 import type { FleetRoutineReadStatus } from '@/lib/fleet/routine-read';
 import type { GatewayCapabilitySnapshot } from '@/lib/gateway/types';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
-export type FleetProjectionGateway = { id: string; name?: string };
+export type FleetProjectionGateway = { id: string; name?: string; hostName?: string };
 export type FleetProjectionReachability = {
   state?: string;
   checkedAt?: number;
@@ -46,7 +47,7 @@ export type FleetConstellationArgs = {
 
 export function fleetConstellationInput(args: FleetConstellationArgs): ConstellationInput {
   const profiles = (args.gateways ?? []).map((gateway) => {
-    const name = gateway.name?.trim();
+    const name = gatewayName({ name: gateway.name ?? '', hostName: gateway.hostName }, '');
     return name ? { id: gateway.id, name } : { id: gateway.id };
   });
 

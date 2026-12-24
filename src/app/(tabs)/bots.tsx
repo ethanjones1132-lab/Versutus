@@ -21,6 +21,7 @@ import { useBotHome } from '@/lib/gateway/bot-home-store';
 import { groupsListCopy } from '@/lib/gateway/groups';
 import type { TurnMeta } from '@/lib/gateway/turns';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 const NO_TURNS: TurnMeta[] = [];
 
@@ -32,7 +33,6 @@ export default function BotsScreen() {
   const router = useRouter();
   const {
     activeGateway,
-    settings,
     status,
     hasBotManagement,
     hasGroupRooms,
@@ -106,7 +106,7 @@ export default function BotsScreen() {
           groups={groups.rooms}
           groupsError={groupsListCopy(groups)}
           groupsHeld={groups.loaded}
-          gatewayName={settings.pcName ?? activeGateway?.name}
+          gatewayName={activeGateway ? gatewayName(activeGateway) : undefined}
           status={status}
           onGatePress={() => router.push('/gateway/setup')}
           onSelectConfigurable={openDirect}

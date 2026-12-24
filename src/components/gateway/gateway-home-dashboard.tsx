@@ -29,6 +29,7 @@ import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import type { GatewayProfile } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
 import { describeHomeEmptyState } from '@/lib/home/home-empty-state';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 export function GatewayHomeDashboard({
   onModelSetup,
@@ -241,7 +242,7 @@ export function GatewayHomeDashboard({
     );
   }
 
-  const activeLabel = activeGateway?.name ?? 'No active gateway';
+  const activeLabel = gatewayName(activeGateway, 'No active gateway');
   const shownConnectionError = connectionErrorShown(status, lastError);
   // A refused connect obeys the same rule as every other connection failure: a
   // gateway that is answering has refused nothing. Judged at render as well as
@@ -557,7 +558,7 @@ export function GatewayHomeDashboard({
         title="Remove saved gateway?"
         message={
           deleteFailure
-            ? `${deleteCandidate?.name ?? 'This gateway'} is still saved. ${deleteFailure}`
+            ? `${gatewayName(deleteCandidate, 'This gateway')} is still saved. ${deleteFailure}`
             : 'You can add it again later.'
         }
         confirmLabel="Remove"

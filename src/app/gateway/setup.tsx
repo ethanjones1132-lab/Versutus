@@ -16,6 +16,7 @@ import { useGateway } from '@/context/gateway-provider';
 import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
 import { backendChipLabel } from '@/lib/gateway/backend-freshness';
 import { gateSetupReach } from '@/lib/gateway/gate-setup-reach';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 import { Spacing } from '@/constants/tokens';
 
 type Section = 'status' | 'providers' | 'environments' | 'capabilities' | 'notifications' | 'management';
@@ -100,7 +101,7 @@ export default function GatewaySetupScreen() {
                 <Text variant="caption" color="secondary">
                   {reach === 'reaching-gate'
                     ? "The Gate's manifest has not answered yet. This tab opens as soon as it does."
-                    : `${activeGateway?.name ?? 'This gateway'} is a ${
+                    : `${gatewayName(activeGateway, 'This gateway')} is a ${
                         activeGateway?.kind === 'openclaw' ? 'OpenClaw' : 'Hermes'
                       } server. Providers, CLI environments, capabilities and push are served by a Versutus Gate — connect to the Gate (port 8760) on this PC to manage them.`}
                 </Text>

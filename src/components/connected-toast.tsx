@@ -8,6 +8,7 @@ import { Motion, Radius, Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useTokens } from '@/hooks/use-tokens';
 import { formatConnectedToastLabel } from '@/lib/format';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 import type { ConnectionStatus } from '@/lib/gateway/types';
 
 const HOLD_MS = 2000;
@@ -44,7 +45,9 @@ export function ConnectedToast() {
 
     setLabel(
       formatConnectedToastLabel({
-        gatewayName: metadataRef.current.activeGateway?.name,
+        gatewayName: metadataRef.current.activeGateway
+          ? gatewayName(metadataRef.current.activeGateway)
+          : undefined,
         version: metadataRef.current.activeHello?.server?.version,
       }),
     );

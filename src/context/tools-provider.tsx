@@ -30,6 +30,7 @@ import type { RunFolder } from '@/lib/terminal/typed-command';
 import { useDeviceScope } from '@/lib/tools/use-device-scope';
 import { useWorkflows } from '@/hooks/use-workflows';
 import { needsInput } from '@/lib/tools/pending-input';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 const clock = () => Date.now();
 const failed = (line: string): ButtonResultPatch => ({ state: 'failed', finishedAt: Date.now(), line });
@@ -54,7 +55,7 @@ function useSnapshotReader<T>(value: T) {
 
 function useToolState() {
   const gateway = useGateway();
-  const { activeGateway, settings, status, activeManifest, gatewayFetch } = gateway;
+  const { activeGateway, status, activeManifest, gatewayFetch } = gateway;
   const id = useDeviceScope();
   const storage = useToolButtons(id);
   const workflows = useWorkflows();
@@ -63,7 +64,7 @@ function useToolState() {
   const canRunCommands = !!activeManifest?.endpoints?.commandRuns;
   const canAsk = canAskBots(activeManifest);
   const supportsFolders = !!activeManifest?.endpoints?.folders;
-  const offline = 'Can’t reach ' + (settings.pcName || activeGateway?.name || 'this PC');
+  const offline = 'Can’t reach ' + gatewayName(activeGateway, 'this PC');
   const [view, setView] = useState({ focused: false, output: false });
   const [info, setInfo] = useState<{ scope?: string; armedId?: string; error?: string }>({});
   const [locations, setLocations] = useState<{ scope?: string; folders: RunFolder[]; error?: string }>({

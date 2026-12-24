@@ -41,7 +41,7 @@ const mockRoster = {
 jest.mock('@/context/bot-roster-provider', () => ({ useBotRoster: () => mockRoster }));
 const mockGateway = {
   activeGateway: { id: 'g1', name: 'Studio' },
-  settings: {},
+  settings: { pcName: 'Ethanspc' },
   status: 'connected',
   hasBotManagement: true,
   activityRunsForActiveGateway: [],
@@ -65,6 +65,10 @@ beforeEach(async () => {
   await act(async () => {
     renderer = create(createElement(BotsScreen));
   });
+});
+
+test('the list names the connected PC, not a saved address', () => {
+  expect(list().gatewayName).toBe('Studio');
 });
 
 test('coming to the tab reads what has grown old', () => {

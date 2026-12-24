@@ -18,6 +18,7 @@ import { constellationModel, type ConstellationNode } from '@/lib/fleet/constell
 import { gatewayHandshake } from '@/lib/fleet/gateway-handshake';
 import { fleetRoutineRead } from '@/lib/fleet/routine-read';
 import { failFleetRosterRead, fleetRosterRead, UNREPORTED_ROSTER } from '@/lib/fleet/roster-read';
+import { gatewayName } from '@/lib/gateway/gateway-name';
 
 /**
  * One `/v1/bots` per gateway at a time, shared by every Fleet mount.
@@ -160,11 +161,11 @@ export default function FleetScreen() {
     const connectionPhaseFailed = status === 'disconnected' || lastError !== null;
     for (const gateway of gateways) {
       const state = gatewayHandshake({
-        gatewayName: gateway.name?.trim() || gateway.id,
+        gatewayName: gatewayName(gateway, gateway.id),
         gatewayId: gateway.id,
         connectedGatewayId: status === 'connected' ? activeGateway?.id : undefined,
         activeGatewayId: activeGateway?.id,
-        activeGatewayName: activeGateway?.name,
+        activeGatewayName: activeGateway ? gatewayName(activeGateway) : undefined,
         status,
         failureReason:
           connectionPhaseFailed && activeGateway?.id === gateway.id
@@ -174,7 +175,7 @@ export default function FleetScreen() {
       if (state.statusLine) lines[gateway.id] = state.statusLine;
     }
     return lines;
-  }, [gateways, status, activeGateway?.id, activeGateway?.name, statusDetail, lastError]);
+  }, [gateways, status, activeGateway, statusDetail, lastError]);
 
   // The graph is memoized, so a profile removed while this screen is mounted
   // can leave one render's star behind. Bumping the revision re-derives the map
@@ -283,7 +284,7 @@ export default function FleetScreen() {
       gatewayId: node.gatewayId,
       connectedGatewayId: status === 'connected' ? activeGateway?.id : undefined,
       activeGatewayId: activeGateway?.id,
-      activeGatewayName: activeGateway?.name,
+      activeGatewayName: activeGateway ? gatewayName(activeGateway) : undefined,
       status,
     });
     if (!handshake.canConnect) return;

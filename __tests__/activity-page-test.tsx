@@ -279,14 +279,17 @@ describe('not connected', () => {
   beforeEach(() => {
     mockGateway.status = 'disconnected';
     mockGateway.pendingApprovalsState = 'unavailable';
-    mockGateway.gateways = [{ id: 'gw-a', name: 'Alpha' }];
-    mockGateway.settings = { pcName: 'Studio' };
+    mockGateway.activeGateway = { id: 'gw-a', name: 'Studio' };
+    mockGateway.gateways = [mockGateway.activeGateway];
+    // Left over from another PC's address: a connected Gate never reads it.
+    mockGateway.settings = { pcName: 'Ethanspc' };
     mockGateway.retryAutoConnect = jest.fn(async () => undefined);
   });
 
   test('with nothing read: the panel, the faces and a way to reconnect', async () => {
     await draw();
     expect(texts()).toContain('Studio is offline.');
+    expect(texts()).not.toContain('Ethanspc');
     expect(texts()).toContain('Last 8 hours');
     expect(texts()).toContain("Your Bots' day shows here once Studio answers.");
     expect(root().findAllByType('BotAvatar' as never).map((face) => face.props.botId)).toEqual(['writer', 'coder']);
