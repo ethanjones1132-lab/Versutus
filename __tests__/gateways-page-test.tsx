@@ -94,6 +94,7 @@ const STUDIO = pc('studio', { name: 'Studio' });
 
 function set(over: Record<string, unknown> = {}) {
   Object.assign(mockGateway, {
+    isBootstrapped: true,
     gateways: [DESK, TWIN, STUDIO],
     activeGateway: DESK,
     activeManifest: {},
@@ -263,6 +264,36 @@ describe('connected to a Gate', () => {
     act(() => toggle.props.onValueChange(false));
     expect(mockGateway.setAutoConnect).toHaveBeenCalledWith(false);
   });
+});
+
+test('before the saved PCs are read it says nothing, then settles', async () => {
+  set({ isBootstrapped: false, gateways: [], activeGateway: null, status: 'disconnected' });
+  await draw();
+
+  expect(all('GateLine')).toHaveLength(1);
+  // The title keeps its place, so nothing below it jumps.
+  expect(words(byId('gateways-title')!)).toEqual([' ']);
+  expect(byId('gateways-title')!.props.accessibilityRole).toBeUndefined();
+  expect(byId('add-pc')).toBeUndefined();
+  expect(byId('other-pcs')).toBeUndefined();
+  expect(byId('auto-connect')).toBeUndefined();
+  expect(JSON.stringify(words())).not.toMatch(/Add a PC|Choose a PC/);
+
+  set({ settings: { autoConnect: false } });
+  await again();
+  expect(words(byId('gateways-title')!)).toEqual(['Ethanspc']);
+  expect(byId('auto-connect')!.findByType('SwitchRow' as never).props.value).toBe(false);
+});
+
+test('the dot belongs to a working or connecting line, not a broken one', async () => {
+  await draw();
+  expect(byId('gateways-dot')).toBeDefined();
+  set({ status: 'connecting' });
+  await again();
+  expect(byId('gateways-dot')).toBeDefined();
+  set({ status: 'disconnected' });
+  await again();
+  expect(byId('gateways-dot')).toBeUndefined();
 });
 
 describe('the PC is not answering', () => {

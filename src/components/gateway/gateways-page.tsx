@@ -90,6 +90,7 @@ export function GatewaysPage() {
   const tokens = useTokens();
   const {
     gateways,
+    isBootstrapped,
     activeGateway,
     activeManifest,
     status,
@@ -117,7 +118,8 @@ export function GatewaysPage() {
   const retryingRef = useRef(false);
 
   const pcs = gateways.filter((item) => !item.parentId);
-  const firstPc = !activeGateway && pcs.length === 0;
+  // Until the saved PCs are read, neither "add one" nor "choose one" is known.
+  const firstPc = isBootstrapped && !activeGateway && pcs.length === 0;
   const name = gatewayName(activeGateway);
   const connected = status === 'connected';
   const broken = view?.tone === 'broken';
@@ -150,8 +152,8 @@ export function GatewaysPage() {
     </View>
   );
   const others = <OtherPcs onPick={(id, reachability) => setSheet({ id, current: false, reachability })} />;
-  const title = view?.title ?? (firstPc ? 'Add a PC' : 'Choose a PC');
-  const dot = view?.tone === 'ok' ? tokens.statusConnected : broken ? tokens.statusDisconnected : tokens.statusConnecting;
+  const title = !isBootstrapped ? ' ' : (view?.title ?? (firstPc ? 'Add a PC' : 'Choose a PC'));
+  const dot = view?.tone === 'ok' ? tokens.statusConnected : tokens.statusConnecting;
 
   return (
     <Screen>
@@ -189,7 +191,11 @@ export function GatewaysPage() {
 
         <View style={styles.titleRow}>
           {activeGateway ? <View style={styles.pencil} /> : null}
-          <View testID="gateways-title" accessible accessibilityRole="header" style={styles.titleWrap}>
+          <View
+            testID="gateways-title"
+            accessible={isBootstrapped}
+            accessibilityRole={isBootstrapped ? 'header' : undefined}
+            style={styles.titleWrap}>
             <Text variant="title" style={styles.title}>
               {title}
             </Text>
@@ -207,7 +213,7 @@ export function GatewaysPage() {
         </View>
         {view ? (
           <View testID="gateways-words" style={styles.words} accessibilityLiveRegion="polite">
-            <View style={[styles.dot, { backgroundColor: dot }]} />
+            {broken ? null : <View testID="gateways-dot" style={[styles.dot, { backgroundColor: dot }]} />}
             <Text variant="callout" color="secondary" style={styles.wordsText}>
               {view.body}
             </Text>
@@ -248,7 +254,7 @@ export function GatewaysPage() {
           <PairingPanel deviceId={deviceId} pairingDetails={pairingDetails} />
         ) : null}
 
-        {firstPc ? (
+        {!isBootstrapped ? null : firstPc ? (
           <View style={styles.firstPc}>
             {lastError ? <ErrorCard {...humanizeGatewayError(lastError)} /> : null}
             <AddPc />
@@ -265,16 +271,18 @@ export function GatewaysPage() {
           </>
         )}
 
-        <View testID="auto-connect" style={styles.auto}>
-          <RowGroup>
-            <SwitchRow
-              title="Connect when Versutus opens"
-              value={settings.autoConnect}
-              onValueChange={(value) => void setAutoConnect(value)}
-              style={styles.switchRow}
-            />
-          </RowGroup>
-        </View>
+        {isBootstrapped ? (
+          <View testID="auto-connect" style={styles.auto}>
+            <RowGroup>
+              <SwitchRow
+                title="Connect when Versutus opens"
+                value={settings.autoConnect}
+                onValueChange={(value) => void setAutoConnect(value)}
+                style={styles.switchRow}
+              />
+            </RowGroup>
+          </View>
+        ) : null}
       </ScrollView>
 
       {chosen && sheet ? (
@@ -338,7 +346,13 @@ const styles = StyleSheet.create({
   light: { position: 'absolute', top: 0, left: 0, right: 0, height: 420 },
   scroll: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: Spacing.two, paddingBottom: 48 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: Spacing.two },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    marginTop: Spacing.two,
+  },
   titleWrap: { flexShrink: 1 },
   title: { textAlign: 'center' },
   pencil: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

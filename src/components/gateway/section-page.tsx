@@ -85,6 +85,7 @@ export function NotAGate({ reach }: { reach: GateSetupReach }) {
 /** The ways to add a PC: pair with it, pick one found nearby, or type where it is. */
 export function AddPc() {
   const router = useRouter();
+  const tokens = useTokens();
   const {
     status,
     discovery,
@@ -143,7 +144,7 @@ export function AddPc() {
         <>
           <SectionHead
             title="Nearby"
-            link={{ label: scanning ? 'Scanning…' : 'Rescan', color: '#8B7CFF', onPress: discovery.rescan }}
+            link={{ label: scanning ? 'Scanning…' : 'Rescan', color: tokens.accent, onPress: discovery.rescan }}
           />
           {discovery.gateways.length === 0 ? (
             <Text variant="caption" color="secondary">

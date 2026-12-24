@@ -38,6 +38,10 @@ test('one scroller holds the art and the rows, in the redesign’s gutters', () 
   expect(src.match(/content:\s*\{[^}]*\}/)?.[0]).toContain('paddingHorizontal: 20');
 });
 
+test('colours come from the theme', () => {
+  expect(page() + sections()).not.toMatch(/#[0-9A-Fa-f]{6}/);
+});
+
 test('each page intro is grouped in a panel with the section it describes', () => {
   const src = sections();
   const panels = [
