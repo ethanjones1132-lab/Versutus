@@ -7527,9 +7527,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         const hint = web
           ? ''
           : categorizeProbeError(probeResult) || (probeResult?.error ? `${probeResult.error}. ` : '');
-        setProbeMessage(
-          `${hint}${savedAddressUnreachableCopy({ web, origin: currentWebOrigin(), address: host })}`,
-        );
+        setProbeMessage(savedAddressUnreachableCopy({ web, origin: currentWebOrigin(), address: host, hint }));
         return { kind: 'unreachable' };
       }
 

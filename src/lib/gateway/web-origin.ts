@@ -65,7 +65,15 @@ export function savedAddressUnreachableCopy(options: {
   origin?: unknown;
   /** The address as typed (a host, no scheme). */
   address?: string;
+  /** What the probe heard, as its own sentence, said first. */
+  hint?: string;
 }): string {
+  const hint = options.hint?.trim();
+  const line = unreachableLine(options);
+  return hint ? `${hint} ${line}` : line;
+}
+
+function unreachableLine(options: { web: boolean; origin?: unknown; address?: string }): string {
   if (options.web) {
     const exact = exactWebOrigin(options.origin);
     return exact

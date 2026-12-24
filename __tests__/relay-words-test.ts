@@ -27,6 +27,14 @@ test('the saved-address line follows the address that was typed', () => {
   expect(savedAddressUnreachableCopy({ web: false, address: 'pc.example.ts.net' })).toContain('Tailscale');
 });
 
+test('a probe hint and the saved-address line read as two sentences', () => {
+  const hint = categorizeProbeError({ ok: false, url: 'http://192.168.1.5:8760', error: 'x', code: 'connect-failed' });
+  const line = savedAddressUnreachableCopy({ web: false, address: '192.168.1.5', hint });
+  expect(line).toContain('Check your network. Saved your address');
+  // A raw error carries its own trailing space; it must not become two.
+  expect(savedAddressUnreachableCopy({ web: false, address: '192.168.1.5', hint: 'Boom. ' })).toContain('Boom. Saved');
+});
+
 test('a lookup miss names Tailscale only for a ts.net name', () => {
   const miss = (host: string) =>
     humanizeGatewayError(new Error(`fetch failed: java.net.UnknownHostException: Unable to resolve host "${host}"`)).next;
