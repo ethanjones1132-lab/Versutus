@@ -83,6 +83,18 @@ Idle, 10 s a run, one release build, A54, order alternated each round, battery 3
 - The opening's 12 ms run drew 256 frames where the others drew about 555, so it is not comparable. It was repeated twice.
 - No run here meets the general bar at the top of this file (p95 of 16 ms or less, 95% in budget) except the lamp alone.
 
+## Bots and Activity (2026-12-23)
+
+Three alternating rounds on the A54, cool phone, build `b1e3251` against `cc8b97f` (before the Activity work). p95, then the share of frames at 34 ms or more.
+
+| Scenario | Before | After | Bar (2 ms, no more long frames) |
+|---|---|---|---|
+| Idle | 17, 18, 18 ms (0%) | 18, 17, 17 ms (0%) | Met |
+| Drawer | 19, 21, 21 ms (1.8, 2.1, 2.0%) | 22, 36, 24 ms (1.2, 6.3, 1.5%) | Missed: median 3 ms worse, one bad round |
+| Scrolling Bots | 19, 19, 20 ms (0, 0, 0.2%) | 22, 26, 22 ms (1.0, 1.8, 0.7%) | Missed: median 3 ms worse, more long frames |
+
+The miss is small and still open. The page scrolled is not the same page: the new Bots page draws more than the one before it.
+
 ## Tools Workbench (2026-12-23)
 
 The Workbench build `98a6250` was signed and installed on the A54 (`SM-A546U1`); its top page, Files and Spend card were viewed there, and the connected Gate is older so command buttons remain unavailable on that device. The review-fix build `b6f7867` was also signed and installed on the A54 with a matching package hash while Settings stayed in the foreground. The command output sheet, Council and workflow handoff were exercised in Chrome against an isolated Gate with simulated Bot turns, on the final code. The performance comparison below was not run: the A54's foreground app was left undisturbed.
