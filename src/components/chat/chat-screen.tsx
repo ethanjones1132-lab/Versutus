@@ -23,6 +23,7 @@ import { useOpeningBot } from '@/components/opening/use-opening-bot';
 import { WaitingTray } from '@/components/opening/waiting-tray';
 import { TabBar } from '@/components/nav/tab-bar';
 import { MarkdownImageProvider } from '@/components/chat/markdown/markdown-image';
+import { REPLY_GUTTER } from '@/components/chat/markdown/markdown-text';
 import { GroupRoomView } from '@/components/chat/group-room-view';
 import { loadWorkspaceImage } from '@/lib/files/client';
 import { RoutinesPane } from '@/components/chat/routines-pane';
@@ -37,7 +38,8 @@ import { SessionChangesSheet } from '@/components/chat/session-changes-sheet';
 import { ConfirmationSheet } from '@/components/chat/confirmation-sheet';
 import { MessageActionsSheet } from '@/components/chat/message-actions-sheet';
 import { MessageBubble } from '@/components/chat/message-bubble';
-import { TurnChangeRow } from '@/components/chat/turn-change-row';
+import { stopListening } from '@/components/chat/reply/reply-foot';
+import { ReplyView } from '@/components/chat/reply/reply-view';
 import { PairingSheet } from '@/components/chat/pairing-sheet';
 import { ThreadConfigSheet, type SessionItem } from '@/components/chat/thread-config-sheet';
 import { SlashCommandPalette } from '@/components/chat/slash-command-palette';
@@ -57,6 +59,7 @@ import { getSlashCommandSuggestions } from '@/lib/gateway/slash-commands';
 import type { AgentQuestion, QuestionAnswer } from '@/lib/gateway/questions';
 import { formatDayDividerCached } from '@/lib/format';
 import { INITIAL_AUTO_SCROLL, nextAutoScroll, type AutoScrollState } from '@/lib/chat/auto-scroll';
+import { isReplyMessage } from '@/lib/chat/reply-blocks';
 import { retryableUserMessage } from '@/lib/chat/retry';
 import { stableTranscriptItems, type TranscriptItem } from '@/lib/chat/transcript-items';
 import { haptics } from '@/lib/haptics';
@@ -2239,6 +2242,16 @@ export function ChatScreen() {
     [sendChatInput, skillsState.skills],
   );
 
+  // "Ask again" is your earlier words sent as a new message.
+  const handleAskAgain = useCallback(
+    (asked: ChatMessage) => {
+      pinnedRef.current = true;
+      void sendChatInput(asked.text.trim(), { skills: skillsState.skills, attachments: asked.attachments });
+      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+    },
+    [sendChatInput, skillsState.skills],
+  );
+
   // "Send again" / "Retry" IS a send, and a send that arrives while a turn is
   // live is dropped by the provider's own `isSending` guard — the chip rendered,
   // the tap did nothing at all, and the operator was left with a button that
@@ -2866,37 +2879,49 @@ export function ChatScreen() {
   // must not decide whether the pinned transcript follows it to the bottom.
   useEffect(() => {
     autoScrollRef.current = INITIAL_AUTO_SCROLL;
+    // Another chat has no key to stop a reply this one was reading aloud.
+    stopListening();
   }, [spendSurfaceKey, currentSessionId]);
 
+  // The Bot this chat is with, for its colour and name on what it draws.
+  const chatBotName = botSurfaceId ? activeBotRow?.displayName ?? botSurfaceId : undefined;
   const renderMessage = useCallback(
     ({ item }: { item: TranscriptItem }) => {
       return (
         <>
           {item.showDivider && item.label ? <DayDivider label={item.label} /> : null}
-          {item.messages.map((message) => (
+          {isReplyMessage(item.message) ? (
+            <ReplyView
+              messages={item.messages}
+              botId={botSurfaceId}
+              botName={chatBotName}
+              pcName={gatewayLabel}
+              latest={item.latest}
+              asked={canResumeTurn ? item.asked : undefined}
+              onAskAgain={handleAskAgain}
+              onResume={canResumeTurn ? handleResumeMessage : undefined}
+              onLongPress={setActionMessage}
+              voice={botVoice}
+              callActive={handsfreeActive}
+              sessionId={currentSessionId}
+              backendId={selectedBackendId}
+            />
+          ) : (
             <MessageBubble
-              key={message.id}
-              message={message}
+              message={item.message}
+              botId={botSurfaceId}
+              botName={chatBotName}
+              pcName={gatewayLabel}
               onRetry={retryCommand}
               onCancel={cancelCommand}
               onResume={canResumeTurn ? handleResumeMessage : undefined}
               onLongPress={setActionMessage}
             />
-          ))}
-          {/* A finished assistant turn may have changed files on the PC. The row
-              reads only the turn's stored record (VS-094); a missing record
-              says so in one line rather than guessing a list. */}
-          {item.message.role === 'assistant' && !item.message.streaming && item.message.turnId ? (
-            <TurnChangeRow
-              turnId={item.message.turnId}
-              sessionId={currentSessionId}
-              backendId={selectedBackendId}
-            />
-          ) : null}
+          )}
         </>
       );
     },
-    [cancelCommand, canResumeTurn, currentSessionId, handleResumeMessage, retryCommand, selectedBackendId],
+    [botSurfaceId, botVoice, cancelCommand, canResumeTurn, chatBotName, currentSessionId, gatewayLabel, handleAskAgain, handleResumeMessage, handsfreeActive, retryCommand, selectedBackendId],
   );
 
   if (!activeGateway) {
@@ -3499,6 +3524,8 @@ export function ChatScreen() {
         onClose={() => setActionMessage(null)}
         onRetry={retryCommand}
         onDelete={deleteLocalMessage}
+        // A reply is several stored messages; removing it removes them all.
+        alsoRemove={transcriptItems.find((item) => item.message.id === actionMessage?.id)?.messages.slice(1).map((message) => message.id)}
       />
 
       <ThreadConfigSheet
@@ -3601,7 +3628,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
   },
   messages: {
-    paddingHorizontal: Spacing.three,
+    paddingHorizontal: REPLY_GUTTER,
     paddingBottom: Spacing.two,
     gap: Spacing.two,
     flexGrow: 1,

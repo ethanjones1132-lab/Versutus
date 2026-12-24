@@ -4,6 +4,8 @@ import Animated from 'react-native-reanimated';
 
 import { DayDivider } from '@/components/chat/day-divider';
 import { MessageBubble } from '@/components/chat/message-bubble';
+import { ReplyView } from '@/components/chat/reply/reply-view';
+import { isReplyMessage } from '@/lib/chat/reply-blocks';
 import { PreviewScenarioChip } from '@/components/dev/preview-scenario-chip';
 import { SlashCommandPalette } from '@/components/chat/slash-command-palette';
 import { TlsFingerprintChangeSheet } from '@/components/gateway/tls-fingerprint-change-sheet';
@@ -59,7 +61,11 @@ export default function DevPreviewScreen() {
     for (const message of MOCK_CHAT_MESSAGES) {
       const label = message.timestamp ? formatDayDivider(message.timestamp) : null;
       if (label && label !== lastLabel) rows.push(<DayDivider key={`day-${label}`} label={label} />);
-      rows.push(<MessageBubble key={message.id} message={message} />);
+      rows.push(
+        isReplyMessage(message)
+          ? <ReplyView key={message.id} messages={[message]} latest />
+          : <MessageBubble key={message.id} message={message} />,
+      );
       lastLabel = label;
     }
     return rows;

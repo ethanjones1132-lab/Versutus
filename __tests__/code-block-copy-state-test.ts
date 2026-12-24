@@ -31,7 +31,7 @@ describe('CodeBlock copy button screen-reader state', () => {
     // at :18 — the same value that drives the accessibilityLabel ternary at
     // :41, the icon swap at :45-48, and the visible label at :52-53.
     expect(src).toMatch(
-      /<PressableScale[\s\S]*?accessibilityRole="button"[\s\S]*?accessibilityLabel=\{copied \? 'Copied' : 'Copy code'\}[\s\S]*?accessibilityState=\{\{\s*busy:\s*copied\s*\}\}[\s\S]*?style=\{styles\.copyButton\}>/,
+      /<PressableScale[\s\S]*?accessibilityRole="button"[\s\S]*?accessibilityLabel=\{copied \? 'Copied' : 'Copy code'\}[\s\S]*?accessibilityState=\{\{\s*busy:\s*copied\s*\}\}[\s\S]*?style=\{\[styles\.copyButton, edge && styles\.edgeCopy\]\}>/,
     );
   });
 

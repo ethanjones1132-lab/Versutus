@@ -14,6 +14,8 @@ export type MessageActionsSheetProps = {
   onClose: () => void;
   onRetry?: (entry: Partial<CommandTranscriptEntry> & { input: string }) => void;
   onDelete?: (id: string) => void;
+  /** The held reply's other stored messages, removed with it. */
+  alsoRemove?: string[];
 };
 
 /** Long-press action sheet for a chat message: copy, retry, delete, details. */
@@ -23,6 +25,7 @@ export function MessageActionsSheet({
   onClose,
   onRetry,
   onDelete,
+  alsoRemove,
 }: MessageActionsSheetProps) {
   const [held, setHeld] = useState(message);
   if (message && message !== held) setHeld(message);
@@ -90,6 +93,7 @@ export function MessageActionsSheet({
               onPress={() => {
                 void haptics.warning();
                 onDelete(shown.id);
+                alsoRemove?.forEach(onDelete);
                 onClose();
               }}
               style={styles.destructive}

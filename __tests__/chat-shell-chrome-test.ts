@@ -41,7 +41,9 @@ const CHROME_FILES: [string[], string][] = [
   [['src', 'components', 'bots', 'bots-page.tsx'], 'roster'],
   [['src', 'components', 'chat', 'chat-header.tsx'], 'chat header'],
   [['src', 'components', 'chat', 'message-bubble.tsx'], 'message bubble'],
-  [['src', 'components', 'chat', 'tool-call-card.tsx'], 'tool call card'],
+  [['src', 'components', 'chat', 'reply', 'reply-view.tsx'], 'reply'],
+  [['src', 'components', 'chat', 'reply', 'work-thread.tsx'], 'work thread'],
+  [['src', 'components', 'chat', 'reply', 'steps-sheet.tsx'], 'steps sheet'],
 ];
 
 describe('Chat shell chrome resolves flat stage + brand violet', () => {

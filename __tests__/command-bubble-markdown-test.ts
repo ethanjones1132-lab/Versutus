@@ -41,7 +41,7 @@ describe('command bubble markdown', () => {
     const end = src.indexOf(') : (', start);
     expect(end).toBeGreaterThan(start);
     const userBranch = src.slice(start, end);
-    expect(userBranch).toMatch(/<Text color="primary" variant="body">\s*\{message\.text\}\s*<\/Text>/);
+    expect(userBranch).toMatch(/<Text color="primary" variant="body" style=\{styles\.yoursText\}>\s*\{message\.text\}\s*<\/Text>/);
     expect(userBranch).not.toMatch(/MarkdownText/);
   });
 

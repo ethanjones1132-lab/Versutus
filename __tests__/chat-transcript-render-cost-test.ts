@@ -20,8 +20,8 @@ describe('chat transcript streaming render cost', () => {
     const screen = readSource('components/chat/chat-screen.tsx');
     const block = screen.match(/const renderMessage = useCallback\([\s\S]*?\],\n\s*\);/)?.[0];
     expect(block).toBeDefined();
-    // The row's own `item.messages` is fine; the screen's list is not.
-    expect(block).not.toMatch(/(?<!item\.)\bmessages\b/);
+    // The row's own `item.messages` (and the prop it feeds) is fine; the screen's list is not.
+    expect(block).not.toMatch(/(?<!item\.)\bmessages\b(?!=)/);
     expect(block).not.toMatch(/formatDayDivider/);
   });
 
