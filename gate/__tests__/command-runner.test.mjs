@@ -234,7 +234,7 @@ test('Stop, timeout and revoke kill a PowerShell descendant that kept the pipes'
   const command = [
     '$psi = New-Object System.Diagnostics.ProcessStartInfo',
     "$psi.FileName = 'powershell.exe'",
-    "$psi.Arguments = '-NoProfile -NonInteractive -Command Start-Sleep 10'",
+    "$psi.Arguments = '-NoProfile -NonInteractive -Command Start-Sleep 30'",
     '$psi.UseShellExecute = $false',
     '$p = [System.Diagnostics.Process]::Start($psi)',
     'Write-Output $p.Id',
@@ -246,7 +246,8 @@ test('Stop, timeout and revoke kill a PowerShell descendant that kept the pipes'
     const notices = [];
     const runner = createCommandRunner({
       file: join(cwd, 'history.json'),
-      limits: trigger === 'timeout' ? { timeoutMs: 1200 } : {},
+      // Long enough for PowerShell to start twice on a loaded PC, shorter than the descendant's sleep.
+      limits: trigger === 'timeout' ? { timeoutMs: 5000 } : {},
       onFinished: event => notices.push(event),
     });
     t.after(async () => {
@@ -269,7 +270,7 @@ test('Stop, timeout and revoke kill a PowerShell descendant that kept the pipes'
     if (trigger === 'stop') assert.equal((await runner.stop('phone', trigger)).status, 'stopped');
     if (trigger === 'revoke') await runner.closeFor('phone');
     if (trigger === 'timeout') {
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < 160; i++) {
         if ((await runner.read('phone', trigger)).run.status !== 'running') break;
         await wait(50);
       }
