@@ -13,7 +13,7 @@ import { Deck } from './deck';
 import { ButtonSheet, type Seed } from './button-sheet';
 import { RunOutputSheet } from './run-output-sheet';
 import { BotTools } from './bot-tools';
-import { CouncilPanel } from './council-panel';
+import { COUNCIL_NOTE, CouncilPanel } from './council-panel';
 import { WorkflowList } from './workflow-list';
 import { FilesSection } from './files-section';
 import { SpendCard } from './spend-card';
@@ -188,8 +188,8 @@ function Workbench() {
       {panel?.kind === 'edit' && <ButtonSheet initial={panel.initial} onClose={close} />}
       {panel?.kind === 'output' && <RunOutputSheet key={panel.runId} runId={panel.runId} onClose={close} />}
       {panel?.kind === 'council' && (
-        <BaseSheet visible onClose={close}>
-          <CouncilPanel onClose={close} />
+        <BaseSheet visible title="Council" note={COUNCIL_NOTE} tone={tone} onClose={close}>
+          <CouncilPanel framed onClose={close} />
         </BaseSheet>
       )}
       {panel?.kind === 'workflows' && (

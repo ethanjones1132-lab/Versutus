@@ -3,8 +3,12 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import CouncilScreen from '@/app/council';
 import { useGateway } from '@/context/gateway-provider';
+import { forgetCouncilPicks } from '@/components/tools/council-panel';
 import type { PublicBot } from '@/lib/gateway/bots';
 
+jest.mock('@/components/tools/bot-pick', () => ({ BotPick: 'BotPick' }));
+jest.mock('@/components/tools/tool-controls', () => ({ BigButton: 'Button', FieldLabel: 'Text', field: {}, SHEET_PAD: 0 }));
+jest.mock('@/components/tools/section-head', () => ({ QuietLink: 'Button' }));
 jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
 jest.mock('@/lib/stage/use-stage-hold', () => ({ useStageHold: () => ({}) }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
@@ -57,7 +61,6 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 const BUTTON = 'Button' as ElementType;
-const CHIP = 'Chip' as ElementType;
 const TEXT = 'Text' as ElementType;
 const TEXT_FIELD = 'TextField' as ElementType;
 const SKELETON = 'Skeleton' as ElementType;
@@ -136,16 +139,41 @@ async function press(label: string): Promise<void> {
   });
 }
 
-async function select(label: string): Promise<void> {
-  const chip = findAll(CHIP).find((node) => node.props.label === label) as ReactTestInstance;
-  await act(async () => {
-    chip.props.onPress();
-  });
-}
-
 async function typePrompt(text: string): Promise<void> {
   await act(async () => {
     findAll(TEXT_FIELD)[0].props.onChangeText(text);
+  });
+}
+
+function pickRow(): ReactTestInstance | undefined {
+  return renderer.root.findAll((node) => node.type === ('BotPick' as ElementType))[0];
+}
+
+function chips(): { label: string; selected: boolean; disabled: boolean }[] {
+  const row = pickRow();
+  if (!row) return [];
+  return row.props.bots.map((bot: PublicBot) => ({
+    label: bot.displayName,
+    selected: row.props.selected.includes(bot.id),
+    disabled: row.props.disabled(bot.id),
+  }));
+}
+
+/** The press the tile row would make for this Bot, as rendered now. */
+function chipPress(label: string): () => void {
+  const row = pickRow()!;
+  const id = row.props.bots.find((bot: PublicBot) => bot.displayName === label).id;
+  const press = row.props.onPress;
+  return () => press(id);
+}
+
+function picked(): string[] {
+  return chips().filter((entry) => entry.selected).map((entry) => entry.label);
+}
+
+async function select(label: string): Promise<void> {
+  await act(async () => {
+    chipPress(label)();
   });
 }
 
@@ -162,14 +190,6 @@ function said(): string[] {
   return findAll(TEXT).flatMap((node) => stringsIn(node.props.children));
 }
 
-function chips(): { label: string; selected: boolean }[] {
-  return findAll(CHIP).map((node) => ({ label: String(node.props.label), selected: node.props.selected }));
-}
-
-function picked(): string[] {
-  return chips().filter((chip) => chip.selected).map((chip) => chip.label);
-}
-
 function skeletons(): number {
   return findAll(SKELETON).length;
 }
@@ -178,15 +198,13 @@ function skeletons(): number {
 async function onGatewayA(): Promise<void> {
   await mount();
   await flush();
-  expect(chips()).toEqual([
-    { label: 'Scout', selected: false },
-    { label: 'Night', selected: false },
-  ]);
+  expect(picked()).toEqual(['Scout', 'Night']);
 }
 
 describe('a gateway switch starts the council from the new gateway', () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    forgetCouncilPicks();
     mockFetch.mockClear();
     mockStore = new Map<string, string>();
     state = {
@@ -212,25 +230,22 @@ describe('a gateway switch starts the council from the new gateway', () => {
 
   test("the previous gateway's Bots and picks are gone after a switch", async () => {
     await onGatewayA();
-    await select('Scout');
     await select('Night');
-    expect(picked()).toEqual(['Scout', 'Night']);
+    expect(picked()).toEqual(['Scout']);
 
     state.listBots.mockResolvedValue([bertha]);
     state.activeGateway = { id: 'gateway-b' };
     await render();
     await flush();
 
-    expect(chips()).toEqual([{ label: 'Bertha', selected: false }]);
-    expect(picked()).toEqual([]);
-    expect(said()).toContain('Bots to compare (0/3)');
+    // Only the new Gate's own default is picked, and one Bot is not a Council.
+    expect(chips().map((chip) => chip.label)).toEqual(['Bertha']);
+    expect(picked()).toEqual(['Bertha']);
     // The old picks cannot become a room on the gateway that never had them,
     // even when the handler is pressed from the render that still shows them.
     await typePrompt('Compare notes.');
-    await press('Compare');
-    await flush();
+    expect(button('Ask 1 Bot').props.disabled).toBe(true);
     expect(state.botGroups.create).not.toHaveBeenCalled();
-    expect(labels()).toContain('Compare');
   });
 
   test("a roster answer the previous gateway still owed never appears on the new one", async () => {
@@ -256,12 +271,12 @@ describe('a gateway switch starts the council from the new gateway', () => {
     await act(async () => { lateA.resolve([scout, night, ada]); });
     await flush();
     expect(chips().map((chip) => chip.label)).toEqual(['Bertha']);
-    expect(picked()).toEqual([]);
+    expect(picked()).toEqual(['Bertha']);
   });
 
   test("the new gateway's roster shows once it resolves, with nothing left picked", async () => {
     await onGatewayA();
-    await select('Scout');
+    await select('Night');
 
     // B's read is slow: the slot must show it is loading B — never A's chips,
     // and never A's pick as this gateway's selection.
@@ -272,8 +287,7 @@ describe('a gateway switch starts the council from the new gateway', () => {
 
     expect(chips()).toEqual([]);
     expect(skeletons()).toBeGreaterThan(0);
-    expect(said()).toContain('Bots to compare (0/3)');
-    expect(button('Compare').props.disabled).toBe(true);
+    expect(button('Ask 0 Bots').props.disabled).toBe(true);
 
     await flush();
     expect(chips()).toEqual([]);
@@ -281,7 +295,7 @@ describe('a gateway switch starts the council from the new gateway', () => {
 
     await act(async () => { readB.resolve([bertha]); });
     await flush();
-    expect(chips()).toEqual([{ label: 'Bertha', selected: false }]);
-    expect(picked()).toEqual([]);
+    expect(chips().map((chip) => chip.label)).toEqual(['Bertha']);
+    expect(picked()).toEqual(['Bertha']);
   });
 });

@@ -3,8 +3,12 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import CouncilScreen from '@/app/council';
 import { useGateway } from '@/context/gateway-provider';
+import { forgetCouncilPicks } from '@/components/tools/council-panel';
 import type { PublicBot } from '@/lib/gateway/bots';
 
+jest.mock('@/components/tools/bot-pick', () => ({ BotPick: 'BotPick' }));
+jest.mock('@/components/tools/tool-controls', () => ({ BigButton: 'Button', FieldLabel: 'Text', field: {}, SHEET_PAD: 0 }));
+jest.mock('@/components/tools/section-head', () => ({ QuietLink: 'Button' }));
 jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
 jest.mock('@/lib/stage/use-stage-hold', () => ({ useStageHold: () => ({}) }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
@@ -57,7 +61,6 @@ jest.mock('react-native-reanimated', () => ({
   },
 }));
 
-const CHIP = 'Chip' as ElementType;
 const BUTTON = 'Button' as ElementType;
 const TEXT = 'Text' as ElementType;
 const TEXT_FIELD = 'TextField' as ElementType;
@@ -104,27 +107,37 @@ function findAll(type: ElementType): ReactTestInstance[] {
   return renderer.root.findAll((node) => node.type === type);
 }
 
+/** The press handler the chip currently renders — what a tap would call. */
+function pickRow(): ReactTestInstance | undefined {
+  return renderer.root.findAll((node) => node.type === ('BotPick' as ElementType))[0];
+}
+
 function chips(): { label: string; selected: boolean; disabled: boolean }[] {
-  return findAll(CHIP).map((node) => ({
-    label: String(node.props.label),
-    selected: Boolean(node.props.selected),
-    disabled: Boolean(node.props.disabled),
+  const row = pickRow();
+  if (!row) return [];
+  return row.props.bots.map((bot: PublicBot) => ({
+    label: bot.displayName,
+    selected: row.props.selected.includes(bot.id),
+    disabled: row.props.disabled(bot.id),
   }));
 }
 
-function chip(label: string): ReactTestInstance {
-  return findAll(CHIP).find((node) => node.props.label === label) as ReactTestInstance;
-}
-
-/** The press handler the chip currently renders — what a tap would call. */
+/** The press the tile row would make for this Bot, as rendered now. */
 function chipPress(label: string): () => void {
-  return chip(label).props.onPress as () => void;
+  const row = pickRow()!;
+  const id = row.props.bots.find((bot: PublicBot) => bot.displayName === label).id;
+  const press = row.props.onPress;
+  return () => press(id);
 }
 
 function picked(): string[] {
-  return chips()
-    .filter((entry) => entry.selected)
-    .map((entry) => entry.label);
+  return chips().filter((entry) => entry.selected).map((entry) => entry.label);
+}
+
+async function select(label: string): Promise<void> {
+  await act(async () => {
+    chipPress(label)();
+  });
 }
 
 function stringsIn(node: unknown): string[] {
@@ -140,20 +153,17 @@ function said(): string[] {
   return findAll(TEXT).flatMap((node) => stringsIn(node.props.children));
 }
 
-async function select(label: string): Promise<void> {
-  await act(async () => {
-    chipPress(label)();
-  });
-}
-
 async function typePrompt(text: string): Promise<void> {
   await act(async () => {
     (findAll(TEXT_FIELD)[0] as ReactTestInstance).props.onChangeText(text);
   });
 }
 
+const asks = () =>
+  findAll(BUTTON).map((node) => String(node.props.label)).find((label) => label.startsWith('Ask '));
+
 async function pressCompare(): Promise<void> {
-  const compare = findAll(BUTTON).find((node) => node.props.label === 'Compare') as ReactTestInstance;
+  const compare = findAll(BUTTON).find((node) => /^Ask \d Bots?$/.test(node.props.label)) as ReactTestInstance;
   await act(async () => {
     compare.props.onPress();
   });
@@ -168,6 +178,7 @@ async function mountedRoster(): Promise<void> {
 describe('the council asks exactly the Bots its chips show as picked', () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    forgetCouncilPicks();
     mockFetch.mockClear();
     mockStore = new Map<string, string>();
     state = {
@@ -192,24 +203,20 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
 
   test('a fourth pick is unavailable, so the counter and the asked Bots stay at three', async () => {
     await mountedRoster();
-    await select('Scout');
-    await select('Night');
-    await select('ada');
-
     expect(chips()).toEqual([
       { label: 'Scout', selected: true, disabled: false },
       { label: 'Night', selected: true, disabled: false },
       { label: 'ada', selected: true, disabled: false },
       { label: 'Herald', selected: false, disabled: true },
     ]);
-    expect(said()).toContain('Bots to compare (3/3)');
+    expect(asks()).toBe('Ask 3 Bots');
 
     // Even the handler behind the now-unavailable chip refuses the pick: a
     // press that races the cap must not light a Bot no column will ever show.
     await select('Herald');
     expect(picked()).toEqual(['Scout', 'Night', 'ada']);
     expect(chips().find((entry) => entry.label === 'Herald')).toMatchObject({ selected: false, disabled: true });
-    expect(said()).toContain('Bots to compare (3/3)');
+    expect(asks()).toBe('Ask 3 Bots');
 
     await typePrompt('Compare notes.');
     await pressCompare();
@@ -223,6 +230,8 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
     await mountedRoster();
     // Every handler comes from the SAME render, which is what several taps
     // inside one frame are: none of them sees the others' selection yet.
+    for (const name of ['Scout', 'Night', 'ada']) await select(name);
+    expect(picked()).toEqual([]);
     const press = ROSTER.map((bot) => chipPress(bot.displayName));
 
     await act(async () => {
@@ -231,7 +240,7 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
 
     expect(picked()).toEqual(['Scout', 'Night', 'ada']);
     expect(chips().find((entry) => entry.label === 'Herald')).toMatchObject({ selected: false, disabled: true });
-    expect(said()).toContain('Bots to compare (3/3)');
+    expect(asks()).toBe('Ask 3 Bots');
 
     await typePrompt('Compare notes.');
     await pressCompare();
@@ -242,20 +251,16 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
 
   test('a picked chip stays operable at the cap, and deselecting it frees the slot', async () => {
     await mountedRoster();
-    await select('Scout');
-    await select('Night');
-    await select('ada');
-
     // The cap dims only the Bots that cannot join; it never traps the picks.
     await select('ada');
     expect(picked()).toEqual(['Scout', 'Night']);
-    expect(said()).toContain('Bots to compare (2/3)');
+    expect(asks()).toBe('Ask 2 Bots');
     expect(chips().every((entry) => entry.disabled === false)).toBe(true);
 
     // The freed slot is the fourth Bot's to take, and Compare follows it.
     await select('Herald');
     expect(picked()).toEqual(['Scout', 'Night', 'Herald']);
-    expect(said()).toContain('Bots to compare (3/3)');
+    expect(asks()).toBe('Ask 3 Bots');
 
     await typePrompt('Compare notes.');
     await pressCompare();
@@ -266,10 +271,6 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
 
   test('a deselect and a pick in one tick swap a Bot rather than dropping the pick', async () => {
     await mountedRoster();
-    await select('Scout');
-    await select('Night');
-    await select('ada');
-
     // Both taps read the same render: the deselect must land before the cap
     // refuses the pick, or the operator loses the Bot they meant to swap in.
     const deselectNight = chipPress('Night');
@@ -280,7 +281,7 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
     });
 
     expect(picked()).toEqual(['Scout', 'ada', 'Herald']);
-    expect(said()).toContain('Bots to compare (3/3)');
+    expect(asks()).toBe('Ask 3 Bots');
 
     await typePrompt('Compare notes.');
     await pressCompare();
@@ -288,5 +289,35 @@ describe('the council asks exactly the Bots its chips show as picked', () => {
 
     // Roster order decides the columns, not the order the chips were tapped.
     expect(mockFetch.mock.calls.filter(([path]) => path === '/v1/sessions').map(([,init]) => JSON.parse(String(init?.body)).bot)).toEqual(['scout', 'ada', 'herald']);
+  });
+});
+
+describe('the picks the person has not made', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    forgetCouncilPicks();
+    mockStore = new Map<string, string>();
+    state = {
+      status: 'connected',
+      hasGroupRooms: true,
+      listBots: jest.fn().mockResolvedValue([herald, ...ROSTER.slice(0, 3), { id: 'default', displayName: 'Main', routable: true }]),
+      openBot: jest.fn(),
+      requestSurface: jest.fn(),
+      botGroups: { create: jest.fn(), send: jest.fn(), deleteGroup: jest.fn() },
+    };
+    jest.mocked(useGateway).mockImplementation(() => ({ activeManifest: { endpoints: { bots: 'b', sessions: 's', turns: 't' } }, gatewayFetch: mockFetch, activeGateway: { id: 'a' }, ...state }) as unknown as ReturnType<typeof useGateway>);
+  });
+  afterEach(async () => {
+    await act(async () => renderer.unmount());
+    jest.useRealTimers();
+  });
+
+  test('are the default Bot and the next two, and a made choice survives a reopen', async () => {
+    await mountedRoster();
+    expect(picked()).toEqual(['Herald', 'Scout', 'Main']);
+    await select('Scout');
+    await act(async () => renderer.unmount());
+    await mountedRoster();
+    expect(picked()).toEqual(['Herald', 'Main']);
   });
 });

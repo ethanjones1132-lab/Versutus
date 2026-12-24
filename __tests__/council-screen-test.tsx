@@ -3,9 +3,13 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import CouncilScreen from '@/app/council';
 import { useGateway } from '@/context/gateway-provider';
+import { forgetCouncilPicks } from '@/components/tools/council-panel';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { COUNCIL_OFFLINE_COPY } from '@/lib/gateway/council';
 
+jest.mock('@/components/tools/bot-pick', () => ({ BotPick: 'BotPick' }));
+jest.mock('@/components/tools/tool-controls', () => ({ BigButton: 'Button', FieldLabel: 'Text', field: {}, SHEET_PAD: 0 }));
+jest.mock('@/components/tools/section-head', () => ({ QuietLink: 'Button' }));
 jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
 jest.mock('@/lib/stage/use-stage-hold', () => ({ useStageHold: () => ({}) }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
@@ -54,7 +58,6 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 const BUTTON = 'Button' as ElementType;
-const CHIP = 'Chip' as ElementType;
 const TEXT = 'Text' as ElementType;
 const SKELETON = 'Skeleton' as ElementType;
 const EMPTY_STATE = 'EmptyState' as ElementType;
@@ -133,13 +136,37 @@ async function press(label: string): Promise<void> {
   });
 }
 
-async function select(label: string): Promise<void> {
-  const chip = findAll(CHIP).find((node) => node.props.label === label) as ReactTestInstance;
-  await act(async () => {
-    chip.props.onPress();
-  });
+function pickRow(): ReactTestInstance | undefined {
+  return renderer.root.findAll((node) => node.type === ('BotPick' as ElementType))[0];
 }
 
+function chips(): { label: string; selected: boolean; disabled: boolean }[] {
+  const row = pickRow();
+  if (!row) return [];
+  return row.props.bots.map((bot: PublicBot) => ({
+    label: bot.displayName,
+    selected: row.props.selected.includes(bot.id),
+    disabled: row.props.disabled(bot.id),
+  }));
+}
+
+/** The press the tile row would make for this Bot, as rendered now. */
+function chipPress(label: string): () => void {
+  const row = pickRow()!;
+  const id = row.props.bots.find((bot: PublicBot) => bot.displayName === label).id;
+  const press = row.props.onPress;
+  return () => press(id);
+}
+
+function picked(): string[] {
+  return chips().filter((entry) => entry.selected).map((entry) => entry.label);
+}
+
+async function select(label: string): Promise<void> {
+  await act(async () => {
+    chipPress(label)();
+  });
+}
 
 function stringsIn(node: unknown): string[] {
   if (typeof node === 'string') return [node];
@@ -154,13 +181,10 @@ function said(): string[] {
   return findAll(TEXT).flatMap((node) => stringsIn(node.props.children));
 }
 
-function chips(): { label: string; selected: boolean }[] {
-  return findAll(CHIP).map((node) => ({ label: String(node.props.label), selected: node.props.selected }));
-}
-
 describe('the roster read is a state machine, not a wipe', () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    forgetCouncilPicks();
     mockStore = new Map<string, string>();
     state = {
       status: 'connected',
@@ -213,18 +237,16 @@ describe('the roster read is a state machine, not a wipe', () => {
     state.status = 'connected';
     await render();
     await flush();
-    expect(chips()).toEqual([
-      { label: 'Scout', selected: false },
-      { label: 'Night', selected: false },
-    ]);
+    // Nothing chosen yet, so the default Bot and the next one are picked.
+    expect(picked()).toEqual(['Scout', 'Night']);
     expect(state.listBots).toHaveBeenCalledTimes(2);
   });
 
   test('a failed re-read keeps the chips, the selection, and says the refresh failed', async () => {
     await mount();
     await flush();
-    await select('Scout');
-    await select('Night');
+    // All three start picked; dropping one is the person's own choice.
+    await select('ada');
 
     state.status = 'disconnected';
     await render();
@@ -233,11 +255,8 @@ describe('the roster read is a state machine, not a wipe', () => {
     await render();
     await flush();
 
-    expect(chips()).toEqual([
-      { label: 'Scout', selected: true },
-      { label: 'Night', selected: true },
-      { label: 'ada', selected: false },
-    ]);
+    expect(chips().map((chip) => chip.label)).toEqual(['Scout', 'Night', 'ada']);
+    expect(picked()).toEqual(['Scout', 'Night']);
     expect(said()).toContain("Couldn't refresh the Bot list");
     expect(labels()).toContain('Retry');
     expect(findAll(EMPTY_STATE)).toHaveLength(0);
@@ -246,13 +265,13 @@ describe('the roster read is a state machine, not a wipe', () => {
     state.listBots.mockResolvedValue([scout]);
     await press('Retry');
     await flush();
-    expect(chips()).toEqual([{ label: 'Scout', selected: true }]);
+    expect(chips().map((chip) => chip.label)).toEqual(['Scout']);
+    expect(picked()).toEqual(['Scout']);
   });
 
   test('a read that lands after a newer one cannot repaint over it', async () => {
     await mount();
     await flush();
-    await select('Scout');
     state.listBots.mockRejectedValueOnce(new Error('refused'));
     state.status = 'disconnected';
     await render();

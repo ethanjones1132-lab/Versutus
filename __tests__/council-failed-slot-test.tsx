@@ -3,8 +3,12 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import CouncilScreen from '@/app/council';
 import { useGateway } from '@/context/gateway-provider';
+import { forgetCouncilPicks } from '@/components/tools/council-panel';
 import type { PublicBot } from '@/lib/gateway/bots';
 
+jest.mock('@/components/tools/bot-pick', () => ({ BotPick: 'BotPick' }));
+jest.mock('@/components/tools/tool-controls', () => ({ BigButton: 'Button', FieldLabel: 'Text', field: {}, SHEET_PAD: 0 }));
+jest.mock('@/components/tools/section-head', () => ({ QuietLink: 'Button' }));
 jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
 jest.mock('@/lib/stage/use-stage-hold', () => ({ useStageHold: () => ({}) }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
@@ -55,7 +59,6 @@ jest.mock('@/lib/storage/key-value', () => ({
   },
 }));
 const BUTTON = 'Button' as ElementType;
-const CHIP = 'Chip' as ElementType;
 const TEXT = 'Text' as ElementType;
 const TEXT_FIELD = 'TextField' as ElementType;
 
@@ -100,16 +103,41 @@ async function press(label: string): Promise<void> {
   });
 }
 
-async function select(label: string): Promise<void> {
-  const chip = findAll(CHIP).find((node) => node.props.label === label) as ReactTestInstance;
-  await act(async () => {
-    chip.props.onPress();
-  });
-}
-
 async function typePrompt(text: string): Promise<void> {
   await act(async () => {
     findAll(TEXT_FIELD)[0].props.onChangeText(text);
+  });
+}
+
+function pickRow(): ReactTestInstance | undefined {
+  return renderer.root.findAll((node) => node.type === ('BotPick' as ElementType))[0];
+}
+
+function chips(): { label: string; selected: boolean; disabled: boolean }[] {
+  const row = pickRow();
+  if (!row) return [];
+  return row.props.bots.map((bot: PublicBot) => ({
+    label: bot.displayName,
+    selected: row.props.selected.includes(bot.id),
+    disabled: row.props.disabled(bot.id),
+  }));
+}
+
+/** The press the tile row would make for this Bot, as rendered now. */
+function chipPress(label: string): () => void {
+  const row = pickRow()!;
+  const id = row.props.bots.find((bot: PublicBot) => bot.displayName === label).id;
+  const press = row.props.onPress;
+  return () => press(id);
+}
+
+function picked(): string[] {
+  return chips().filter((entry) => entry.selected).map((entry) => entry.label);
+}
+
+async function select(label: string): Promise<void> {
+  await act(async () => {
+    chipPress(label)();
   });
 }
 
@@ -129,13 +157,15 @@ function said(): string[] {
 async function readyToCompare(labels: string[] = ['Scout', 'Night', 'ada']): Promise<void> {
   await mount();
   await flush();
-  for (const label of labels) await select(label);
+  // With nothing chosen yet, all three are already picked.
+  expect(picked()).toEqual(labels);
   await typePrompt('Compare notes.');
 }
 
 
 beforeEach(() => {
   jest.useFakeTimers();
+    forgetCouncilPicks();
   mockStore = new Map();
   mockFetch.mockClear();
   state = { status:'connected', listBots:jest.fn().mockResolvedValue([scout,night,ada]), hasGroupRooms:true, openBot:jest.fn(), requestSurface:jest.fn(), botGroups:{create:jest.fn(),send:jest.fn(),deleteGroup:jest.fn()} };
@@ -148,7 +178,7 @@ afterEach(async () => {
 test('one refusal leaves the other slots running beyond two minutes', async () => {
   mockFetch.mockRejectedValueOnce(new Error('Scout is starting'));
   await readyToCompare();
-  await press('Compare');
+  await press('Ask 3 Bots');
   await flush(121000);
   expect(said()).toContain('Scout is starting');
   expect(said().filter(s => s === 'Thinking…')).toHaveLength(2);
@@ -159,7 +189,7 @@ test('one refusal leaves the other slots running beyond two minutes', async () =
 test('a failed durable write blocks every send', async () => {
   await readyToCompare();
   jest.mocked(jest.requireMock('@/lib/storage/key-value').keyValueStorage.setItem).mockRejectedValueOnce(new Error('disk full'));
-  await press('Compare');
+  await press('Ask 3 Bots');
   expect(mockFetch.mock.calls.filter(([path]) => path === '/v1/sessions')).toHaveLength(0);
   expect(said()).toContain('disk full');
 });
