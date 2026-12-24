@@ -1916,15 +1916,16 @@ export function createOpenCodeBackend({
       const { dir, path } = await agentFile(id);
       await ensureDir(dir);
       await writeFile(path, renderAgentFile({ description, soul, ...pin }), { encoding: 'utf8' });
+      let created;
       try {
         await reloadAgents();
+        created = await botAgent(id);
       } catch (error) {
         // A Bot that cannot be loaded must not linger as a file that appears
         // later, at a surprising moment, when something else reloads.
         await removeFile(path).catch(() => undefined);
         throw error;
       }
-      const created = await botAgent(id);
       if (!created) {
         await removeFile(path).catch(() => undefined);
         throw fail('OpenCode did not load the new agent', 'bot_create_failed', 502);

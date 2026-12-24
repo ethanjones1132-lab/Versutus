@@ -1,0 +1,88 @@
+// Clearing up after a Bot that failed halfway (hermes.mjs createBot). Deleting
+// something that is not ours is the danger here, so a folder is removed only
+// when the create that asked saw nothing under that name beforehand, and it is
+// still a real folder directly inside profilesHome/profiles.
+
+import { lstat, realpath, rm } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+
+const RETRY_DELAYS_MS = [200, 500, 1_000, 2_000];
+
+/** One create per name at a time, across every backend instance. */
+const queues = new Map();
+/** Folders a failed create could not remove, for this Gate run: path -> identity. */
+const leftovers = new Map();
+
+const keyOf = (profilesHome, id) => join(resolve(profilesHome), 'profiles', id).toLowerCase();
+
+export function oneAtATime(profilesHome, id, work) {
+  const key = keyOf(profilesHome, id);
+  const run = (queues.get(key) ?? Promise.resolve()).then(work);
+  const tail = run.catch(() => undefined).then(() => {
+    if (queues.get(key) === tail) queues.delete(key);
+  });
+  queues.set(key, tail);
+  return run;
+}
+
+/** null when nothing is there; anything else, or unreadable, counts as something. */
+async function identify(path) {
+  try {
+    const stats = await lstat(path, { bigint: true });
+    // The file id too: NTFS hands a folder remade within seconds the old
+    // one's creation time.
+    return `${stats.ino}:${stats.birthtimeNs}`;
+  } catch (error) {
+    return error?.code === 'ENOENT' ? null : 'unreadable';
+  }
+}
+
+export async function nothingThere(profilesHome, id) {
+  return (await identify(join(profilesHome, 'profiles', id))) === null;
+}
+
+/** A real folder, not a link or junction, whose parent is profiles itself. */
+async function isOwnFolder(profilesHome, id) {
+  const root = join(profilesHome, 'profiles');
+  const path = join(root, id);
+  if (!(await lstat(path)).isDirectory()) return false;
+  const [realRoot, real] = await Promise.all([realpath(root), realpath(path)]);
+  return dirname(real) === realRoot && basename(real).toLowerCase() === id.toLowerCase();
+}
+
+/**
+ * Remove the folder of a failed create, trying again while Windows still holds
+ * a file open. One that stays is remembered for the next create of that name.
+ */
+export async function removeLeftover(profilesHome, id, { rmImpl = rm, delaysMs = RETRY_DELAYS_MS } = {}) {
+  const path = join(profilesHome, 'profiles', id);
+  const key = keyOf(profilesHome, id);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      if (!(await isOwnFolder(profilesHome, id))) break;
+      await rmImpl(path, { recursive: true, force: true });
+      break;
+    } catch (error) {
+      if (error?.code === 'ENOENT') break;
+      if (attempt >= delaysMs.length) {
+        const identity = await identify(path);
+        if (identity) leftovers.set(key, identity);
+        return;
+      }
+      await new Promise((done) => setTimeout(done, delaysMs[attempt]));
+    }
+  }
+  leftovers.delete(key);
+}
+
+/** Before a create: clear what an earlier one left, if it is still that folder. */
+export async function clearRememberedLeftover(profilesHome, id, options) {
+  const key = keyOf(profilesHome, id);
+  const remembered = leftovers.get(key);
+  if (!remembered) return;
+  if ((await identify(join(profilesHome, 'profiles', id))) !== remembered) {
+    leftovers.delete(key);
+    return;
+  }
+  await removeLeftover(profilesHome, id, options);
+}

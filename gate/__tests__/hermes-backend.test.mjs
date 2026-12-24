@@ -354,9 +354,9 @@ for (const [label, result] of [
       },
     );
     assert.deepEqual(argvLog, [
-      { args: ['profile', 'create', 'coder', '--no-alias'], options: { timeoutMs: 60_000 } },
-      { args: ['-p', 'coder', 'config', 'set', 'model.default', 'test-model'], options: { timeoutMs: 15_000 } },
-      { args: ['-p', 'coder', 'config', 'set', 'model.provider', 'test-provider'], options: { timeoutMs: 15_000 } },
+      { args: ['profile', 'create', 'coder', '--no-alias'], options: { timeoutMs: 60_000, killTree: true } },
+      { args: ['-p', 'coder', 'config', 'set', 'model.default', 'test-model'], options: { timeoutMs: 60_000, killTree: true } },
+      { args: ['-p', 'coder', 'config', 'set', 'model.provider', 'test-provider'], options: { timeoutMs: 60_000, killTree: true } },
     ]);
   });
 }
@@ -437,9 +437,9 @@ for (const [stage, message] of [
       const home = await mkdtemp(join(tmpdir(), 'hermes-bots-'));
       const argvLog = [];
       const commands = [
-        { args: ['profile', 'create', 'coder', '--no-alias'], options: { timeoutMs: 60_000 } },
-        { args: ['-p', 'coder', 'config', 'set', 'model.default', 'test-model'], options: { timeoutMs: 15_000 } },
-        { args: ['-p', 'coder', 'config', 'set', 'model.provider', 'test-provider'], options: { timeoutMs: 15_000 } },
+        { args: ['profile', 'create', 'coder', '--no-alias'], options: { timeoutMs: 60_000, killTree: true } },
+        { args: ['-p', 'coder', 'config', 'set', 'model.default', 'test-model'], options: { timeoutMs: 60_000, killTree: true } },
+        { args: ['-p', 'coder', 'config', 'set', 'model.provider', 'test-provider'], options: { timeoutMs: 60_000, killTree: true } },
       ];
       const hermes = createHermesBackend({
         baseUrl: 'http://h:8642',
@@ -493,8 +493,8 @@ test('createBot returns a Bot after a successful provider-only pin', async () =>
   assert.deepEqual(bot.model, { default: null, provider: 'test-provider' });
   assert.equal(bot.routable, true);
   assert.deepEqual(argvLog, [
-    { args: ['profile', 'create', 'coder', '--no-alias'], options: { timeoutMs: 60_000 } },
-    { args: ['-p', 'coder', 'config', 'set', 'model.provider', 'test-provider'], options: { timeoutMs: 15_000 } },
+    { args: ['profile', 'create', 'coder', '--no-alias'], options: { timeoutMs: 60_000, killTree: true } },
+    { args: ['-p', 'coder', 'config', 'set', 'model.provider', 'test-provider'], options: { timeoutMs: 60_000, killTree: true } },
   ]);
 });
 

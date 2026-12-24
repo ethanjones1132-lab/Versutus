@@ -23,12 +23,35 @@ export function spawnCommand(executablePath) {
   return { command: executablePath, prefix: [] };
 }
 
+// How long a killed command gets to let go of its pipes before we stop waiting.
+const END_TREE_WAIT_MS = 8_000;
+
+/**
+ * End a command and everything it started, and wait for it to be gone. On
+ * Windows `child.kill()` leaves the grandchildren running (and writing).
+ */
+function endTree(child) {
+  return new Promise((done) => {
+    const bound = setTimeout(done, END_TREE_WAIT_MS);
+    child.once('close', () => {
+      clearTimeout(bound);
+      done();
+    });
+    if (process.platform !== 'win32' || !child.pid) {
+      child.kill('SIGKILL');
+      return;
+    }
+    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      .on('error', () => child.kill());
+  });
+}
+
 /**
  * Run a CLI to completion. Resolves with { code, stdout, stderr } whatever the
  * exit code -- callers that need a verdict (probeVersion) judge `code`
  * themselves -- and rejects only on spawn failure or timeout.
  */
-export async function runCli(executablePath, args, { timeoutMs = 5000, spawnImpl = spawn, input, signal } = {}) {
+export async function runCli(executablePath, args, { timeoutMs = 5000, spawnImpl = spawn, input, signal, killTree = false } = {}) {
   // executablePath is a single literal filesystem path: spawnCommand/spawn use
   // it unsplit, so the existence check must too. Splitting on spaces rejected
   // valid `C:\Program Files\...` (or `/usr/local/...`) binaries as not runnable.
@@ -44,9 +67,16 @@ export async function runCli(executablePath, args, { timeoutMs = 5000, spawnImpl
     });
     const stdout = [];
     const stderr = [];
+    let timedOut = false;
     const timer = setTimeout(() => {
-      child.kill();
-      reject(new Error('cli probe timed out'));
+      const error = new Error('cli probe timed out');
+      if (!killTree) {
+        child.kill();
+        reject(error);
+        return;
+      }
+      timedOut = true;
+      void endTree(child).then(() => reject(error));
     }, timeoutMs);
     child.stdout.on('data', (chunk) => stdout.push(chunk));
     child.stderr.on('data', (chunk) => stderr.push(chunk));
@@ -56,6 +86,7 @@ export async function runCli(executablePath, args, { timeoutMs = 5000, spawnImpl
     });
     child.on('close', (code) => {
       clearTimeout(timer);
+      if (timedOut) return;
       resolve({
         code,
         stdout: Buffer.concat(stdout).toString('utf8').trim(),

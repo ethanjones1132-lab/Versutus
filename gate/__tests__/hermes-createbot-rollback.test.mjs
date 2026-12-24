@@ -114,7 +114,7 @@ test('createBot keeps the profile when the create and every pin succeed', async 
   assert.equal(await exists(coderHome), true, 'a successful create plus pins must leave the profile in place');
   assert.deepEqual(argvLog, [
     { args: ['profile', 'create', 'coder', '--no-alias'], timeoutMs: 60_000 },
-    { args: ['-p', 'coder', 'config', 'set', 'model.default', 'test-model'], timeoutMs: 15_000 },
-    { args: ['-p', 'coder', 'config', 'set', 'model.provider', 'test-provider'], timeoutMs: 15_000 },
+    { args: ['-p', 'coder', 'config', 'set', 'model.default', 'test-model'], timeoutMs: 60_000 },
+    { args: ['-p', 'coder', 'config', 'set', 'model.provider', 'test-provider'], timeoutMs: 60_000 },
   ]);
 });

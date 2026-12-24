@@ -313,3 +313,15 @@ test('an agent file never lets a description or soul break out of its frontmatte
   assert.equal(frontmatter.split('\n').length, 4, 'a newline in the description stays on one quoted line');
   assert.equal(toPublicAgentBot(SCOUT).runtime, 'opencode');
 });
+
+test('createBot removes its file when the server stops answering after the reload', async () => {
+  const server = fakeServer();
+  const fetchImpl = async (url, init) => {
+    if (String(url).endsWith('/agent') && server.calls.includes('POST /global/dispose')) {
+      return { ok: false, status: 500, async text() { return 'gone'; } };
+    }
+    return server.fetchImpl(url, init);
+  };
+  await assert.rejects(backendFor(server, { fetchImpl }).createBot({ name: 'ghost' }));
+  assert.equal(server.files.size, 0);
+});

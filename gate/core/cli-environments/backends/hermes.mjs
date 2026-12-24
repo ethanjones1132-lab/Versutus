@@ -16,13 +16,14 @@
  * Verified against Hermes 0.20.3.
  */
 
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { writeFileAtomic } from '../../atomic-file.mjs';
 import { runCli } from '../adapters/shared.mjs';
 import { createBotArgs, ensureDistinctListenKey, validateBotId } from '../hermes-bot-create.mjs';
 import { upsertProfileDescription, withBotEditRollback } from '../hermes-bot-edit.mjs';
+import { clearRememberedLeftover, nothingThere, oneAtATime, removeLeftover } from '../hermes-bot-leftovers.mjs';
 import { removeModelPins } from '../hermes-config-edit.mjs';
 import {
   getHermesBot,
@@ -103,6 +104,11 @@ export function createHermesBackend({
   runCliImpl = runCli,
   // Injectable so the suite can prove the bound without waiting 25s per case.
   readTimeoutMs = 30_000,
+  // All of a create's commands together. With ending a stuck one and clearing
+  // up after it, this stays under the 180 s the phone waits.
+  createBudgetMs = 160_000,
+  rmImpl,
+  removeRetryDelaysMs,
 } = {}) {
   const root = String(baseUrl).replace(/\/+$/, '');
 
@@ -798,17 +804,13 @@ export function createHermesBackend({
         error.status = 501;
         throw error;
       }
-      const existing = await getHermesBot(profilesHome, id);
-      if (existing) {
-        const error = new Error(`bot "${id}" already exists`);
-        error.code = 'bot_exists';
-        error.status = 409;
-        throw error;
-      }
-      const runCreateCommand = async (args, timeoutMs, message) => {
+      const deadline = Date.now() + createBudgetMs;
+      const removal = { rmImpl, delaysMs: removeRetryDelaysMs };
+      const runCreateCommand = async (args, limitMs, message) => {
         let result;
         try {
-          result = await runCliImpl(executablePath, args, { timeoutMs });
+          const timeoutMs = Math.min(limitMs, Math.max(1, deadline - Date.now()));
+          result = await runCliImpl(executablePath, args, { timeoutMs, killTree: true });
         } catch {
           // Transport errors, like CLI output, can contain inherited credentials.
         }
@@ -819,71 +821,76 @@ export function createHermesBackend({
         throw error;
       };
       const args = createBotArgs({ name: id, inheritKeys, description });
-      await runCreateCommand(args, 60_000, 'failed to create profile');
       const botHome = join(profilesHome, 'profiles', id);
-      // Set only after the atomic .env replace returns. A refused replace
-      // leaves the CLI's original key as the only copy; deleting the profile
-      // would destroy it (hermes-bot-lookup.test.mjs). Steps after that
-      // replace — SOUL.md, the model pin, the provider pin — are this call's
-      // own fill-in, and a failure there rolls the new profile back so the
-      // next create is not refused with bot_exists.
-      let envLanded = false;
-      try {
-        await mkdir(botHome, { recursive: true });
-        const defaultKey = (await getHermesBot(profilesHome, 'default'))?.listenKey ?? null;
-        let envText = '';
+      return oneAtATime(profilesHome, id, async () => {
+        await clearRememberedLeftover(profilesHome, id, removal);
+        const existing = await getHermesBot(profilesHome, id);
+        if (existing) {
+          const error = new Error(`bot "${id}" already exists`);
+          error.code = 'bot_exists';
+          error.status = 409;
+          throw error;
+        }
+        // Seen right before the create command: only then is a folder of this
+        // name this call's to remove.
+        const ours = await nothingThere(profilesHome, id);
+        // A refused .env replace leaves the CLI's original key as the only copy;
+        // deleting the profile would destroy it (hermes-bot-lookup.test.mjs).
+        // Every other failure removes what this call made, so the next create is
+        // not refused with bot_exists.
+        let envRefused = false;
         try {
-          envText = await readFile(join(botHome, '.env'), 'utf8');
-        } catch {
-          envText = '';
-        }
-        const ensured = ensureDistinctListenKey(envText, defaultKey);
-        // Temp copy, then a rename onto the live .env. This file carries the key
-        // just minted and every inherited provider key, and it is the only place
-        // any of them exist: a truncating write that a kill interrupted left a
-        // Bot with no API_SERVER_KEY and no way to restore one. The rename lands a
-        // fresh temp file, so the mode is stated rather than inherited from
-        // whatever Hermes created — same convention as the other secret files
-        // (tokens.mjs, pairing.mjs, device-tokens.mjs).
-        await writeFileAtomic(join(botHome, '.env'), ensured.envText, { encoding: 'utf8', mode: 0o600 });
-        envLanded = true;
-        if (typeof soul === 'string' && soul.trim()) {
-          await writeFileAtomic(join(botHome, 'SOUL.md'), soul, { encoding: 'utf8' });
-        }
-        if (modelId) {
-          await runCreateCommand(
-            ['-p', id, 'config', 'set', 'model.default', String(modelId)],
-            15_000,
-            'failed to pin model',
+          await runCreateCommand(args, 60_000, 'failed to create profile');
+          await mkdir(botHome, { recursive: true });
+          const defaultKey = (await getHermesBot(profilesHome, 'default'))?.listenKey ?? null;
+          let envText = '';
+          try {
+            envText = await readFile(join(botHome, '.env'), 'utf8');
+          } catch {
+            envText = '';
+          }
+          const ensured = ensureDistinctListenKey(envText, defaultKey);
+          // Temp copy, then a rename onto the live .env. This file carries the key
+          // just minted and every inherited provider key, and it is the only place
+          // any of them exist: a truncating write that a kill interrupted left a
+          // Bot with no API_SERVER_KEY and no way to restore one. The rename lands a
+          // fresh temp file, so the mode is stated rather than inherited from
+          // whatever Hermes created — same convention as the other secret files
+          // (tokens.mjs, pairing.mjs, device-tokens.mjs).
+          try {
+            await writeFileAtomic(join(botHome, '.env'), ensured.envText, { encoding: 'utf8', mode: 0o600 });
+          } catch (error) {
+            envRefused = true;
+            throw error;
+          }
+          if (typeof soul === 'string' && soul.trim()) {
+            await writeFileAtomic(join(botHome, 'SOUL.md'), soul, { encoding: 'utf8' });
+          }
+          if (modelId) {
+            await runCreateCommand(
+              ['-p', id, 'config', 'set', 'model.default', String(modelId)],
+              60_000,
+              'failed to pin model',
+            );
+          }
+          if (providerId) {
+            await runCreateCommand(
+              ['-p', id, 'config', 'set', 'model.provider', String(providerId)],
+              60_000,
+              'failed to pin provider',
+            );
+          }
+          const record = await getHermesBot(profilesHome, id);
+          return toPublicBot(
+            record ?? { id, displayName: id, listenKey: ensured.listenKey, home: botHome },
+            defaultKey,
           );
+        } catch (error) {
+          // The same fixed error goes on: CLI output never reaches the client.
+          if (ours && !envRefused) await removeLeftover(profilesHome, id, removal);
+          throw error;
         }
-        if (providerId) {
-          await runCreateCommand(
-            ['-p', id, 'config', 'set', 'model.provider', String(providerId)],
-            15_000,
-            'failed to pin provider',
-          );
-        }
-        const record = await getHermesBot(profilesHome, id);
-        return toPublicBot(
-          record ?? { id, displayName: id, listenKey: ensured.listenKey, home: botHome },
-          defaultKey,
-        );
-      } catch (error) {
-        // The CLI create already landed this profile. A failure after the .env
-        // replace — SOUL.md or a model pin — used to leave that directory
-        // behind, so the next attempt was refused with bot_exists and the Bot
-        // could never be created. Remove only the id this call just created
-        // (the existence check above proved it was not there), then rethrow
-        // the same fixed error: CLI output never reaches the client, and a
-        // rollback that itself fails must not mask that fixed error. A refused
-        // .env replace never reaches here with envLanded set, so the original
-        // key stays on disk.
-        if (envLanded) {
-          await rm(botHome, { recursive: true, force: true }).catch(() => {});
-        }
-        throw error;
-      }
+      });
     },
 
     /**
