@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { View, Pressable, useWindowDimensions, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { BaseSheet, Button, Icon, Text, TextField } from '@/components/ui';
+import { BaseSheet, Icon, Text, TextField } from '@/components/ui';
 import { useTools } from '@/context/tools-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useBotRoster } from '@/context/bot-roster-provider';
@@ -12,6 +12,7 @@ import { keyAction, columnsFor } from '@/lib/tools/key-actions';
 import type { Seed } from './button-sheet';
 import { ButtonKey } from './button-key';
 import { QuietLink, SectionHead } from './section-head';
+import { BigButton, field, SHEET_PAD } from './tool-controls';
 import { useFrontBot } from './use-front-bot';
 
 export function Deck({
@@ -231,23 +232,28 @@ export function Deck({
         <BaseSheet
           visible
           title={inputButton.name}
+          tone={tone}
           onClose={() => {
             tools.disarm();
             setInputButton(undefined);
           }}
         >
-          <TextField
-            value={input}
-            onChangeText={type}
-            placeholder="Input for this workflow"
-            accessibilityLabel="Workflow input"
-            multiline
-          />
-          <Button
-            label={armedId === inputButton.id ? 'Tap to run' : 'Run'}
-            disabled={!input.trim()}
-            onPress={() => press(inputButton, input)}
-          />
+          <View style={{ paddingHorizontal: SHEET_PAD, gap: 16, paddingBottom: 12 }}>
+            <TextField
+              value={input}
+              onChangeText={type}
+              placeholder="Input for this workflow"
+              accessibilityLabel="Workflow input"
+              multiline
+              style={field}
+            />
+            <BigButton
+              label={armedId === inputButton.id ? 'Tap to run' : 'Run'}
+              tone={tone.from}
+              disabled={!input.trim()}
+              onPress={() => press(inputButton, input)}
+            />
+          </View>
         </BaseSheet>
       )}
     </View>

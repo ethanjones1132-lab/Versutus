@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Switch, View, StyleSheet } from 'react-native';
-import { BaseSheet, Button, Chip, ConfirmSheet, Icon, Text, TextField } from '@/components/ui';
+import { Platform, ScrollView, Switch, View, StyleSheet, useWindowDimensions } from 'react-native';
+import { BaseSheet, Button, ConfirmSheet, Text, TextField } from '@/components/ui';
 import { useTools } from '@/context/tools-provider';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { createTurnId } from '@/lib/gateway/client';
@@ -14,13 +14,28 @@ import {
   type RunLocation,
 } from '@/lib/tools/buttons';
 import { shouldConfirm } from '@/lib/tools/key-actions';
+import { FontFamily, Palette } from '@/constants/tokens';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
+import { useBotHome } from '@/lib/gateway/bot-home-store';
+import { resolveDefaultBot } from '@/lib/gateway/bot-home';
+import { useGateway } from '@/context/gateway-provider';
+import { PC_TONE } from '@/lib/tools/tones';
 import { ButtonKey, icons } from './button-key';
+import { BotPick } from './bot-pick';
+import { BigButton, ChipRow, ChoiceChip, field, FieldLabel, Segments, SHEET_PAD } from './tool-controls';
 
 export type Seed =
   | { kind: 'command'; command: string; name?: string; location?: RunLocation }
   | { kind: 'bot'; botId: string; name: string; prompt: string }
   | { kind: 'workflow'; name: string; workflowId: string };
-export function AddFolder({ picked }: { picked?: (folder: RunLocation) => void }) {
+export function AddFolder({
+  picked,
+  action = 'Add a folder',
+}: {
+  picked?: (folder: RunLocation) => void;
+  /** What the button under the path says. */
+  action?: string;
+}) {
   const { changeFolders, connected } = useTools();
   const [path, set] = useState(''),
     [error, fail] = useState(''),
@@ -37,7 +52,7 @@ export function AddFolder({ picked }: { picked?: (folder: RunLocation) => void }
       />
       {!!error && <Text color="statusDisconnected">{error}</Text>}
       <Button
-        label="Add a folder"
+        label={action}
         variant="secondary"
         disabled={!path.trim() || !connected}
         busy={busy}
@@ -58,17 +73,48 @@ export function AddFolder({ picked }: { picked?: (folder: RunLocation) => void }
     </View>
   );
 }
-function Toggle({ label, value, set }: { label: string; value: boolean; set: (v: boolean) => void }) {
+function Toggle({
+  label,
+  line,
+  value,
+  set,
+  color,
+}: {
+  label: string;
+  line?: string;
+  value: boolean;
+  set: (v: boolean) => void;
+  color: string;
+}) {
   return (
     <View style={styles.row}>
-      <Text style={{ flex: 1 }}>{label}</Text>
-      <Switch accessibilityLabel={label} value={value} onValueChange={set} />
+      <View style={{ flex: 1 }}>
+        <Text>{label}</Text>
+        {line ? (
+          <Text variant="caption" color="secondary">
+            {line}
+          </Text>
+        ) : null}
+      </View>
+      <Switch
+        accessibilityLabel={label}
+        value={value}
+        onValueChange={set}
+        trackColor={{ true: color, false: Palette.controlTrackOff }}
+        thumbColor="#ffffff"
+        // The web build colours an "on" thumb by its own prop.
+        {...(Platform.OS === 'web' ? { activeThumbColor: '#ffffff' } : null)}
+      />
     </View>
   );
 }
 export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton; onClose: () => void }) {
   const tools = useTools();
   const bots = useBotRoster().bots.filter((b) => b.routable);
+  const { activeGateway } = useGateway();
+  const { defaultId } = useBotHome(activeGateway?.id);
+  const large = useWindowDimensions().fontScale >= 1.5;
+  const [adding, add] = useState(false);
   const old =
     initial && 'id' in initial ? (tools.buttons.find((b) => b.id === initial.id) ?? initial) : undefined;
   const [id] = useState(() => old?.id ?? createTurnId());
@@ -126,6 +172,31 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
       : kind === 'workflow'
         ? 'Workflow'
         : 'PC';
+  // The Bot that does the job lights the key and the sheet; the PC's own jobs are steel.
+  const flow = kind === 'workflow' ? tools.workflows.workflows.find((w) => w.id === workflowId) : undefined;
+  const stoneId =
+    kind === 'bot'
+      ? botId
+      : flow
+        ? (flow.steps[0]?.botId ?? resolveDefaultBot(defaultId, bots)?.id)
+        : undefined;
+  const stone = stoneId
+    ? { id: stoneId, name: bots.find((b) => b.id === stoneId)?.displayName ?? stoneId }
+    : undefined;
+  const crest = useBotCrest(stone?.id ?? '', stone?.name);
+  const tone = stone ? crest.tone : PC_TONE;
+  const kinds: { key: ToolButton['kind']; label: string }[] = [
+    ...(tools.canRunCommands ? [{ key: 'command' as const, label: 'Command' }] : []),
+    ...(tools.canAsk
+      ? [
+          { key: 'bot' as const, label: 'Bot job' },
+          { key: 'workflow' as const, label: 'Workflow' },
+        ]
+      : []),
+  ];
+  const chosenFolder = tools.folders.find(
+    (f) => f.environmentId === location.environmentId && f.root === location.root,
+  );
   const issue = buttonIssue(draft);
   const index = tools.buttons.findIndex((b) => b.id === id);
   async function save(work: () => Promise<boolean>, close = true) {
@@ -142,174 +213,190 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
     }
   }
   return (
-    <BaseSheet visible title={old ? 'Edit button' : 'New button'} onClose={onClose}>
+    <BaseSheet visible tone={tone} onClose={onClose}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.stack}>
-        <View style={{ width: 128, alignSelf: 'center' }}>
-          <ButtonKey button={draft} owner={owner} line={null} />
+        <View style={styles.preview}>
+          <ButtonKey button={draft} owner={owner} stone={stone} line={null} />
         </View>
-        <View style={styles.wrap}>
-          {tools.canRunCommands && (
-            <Chip label="Command" selected={kind === 'command'} onPress={() => choose('command')} />
-          )}
-          {tools.canAsk && (
-            <>
-              <Chip label="Bot job" selected={kind === 'bot'} onPress={() => choose('bot')} />
-              <Chip label="Workflow" selected={kind === 'workflow'} onPress={() => choose('workflow')} />
-            </>
-          )}
-        </View>
+        <Segments options={kinds} selected={kind} onSelect={choose} />
+        <FieldLabel>Name</FieldLabel>
         <TextField
           value={name}
           accessibilityLabel="Button name"
-          placeholder="Button name"
+          placeholder="Run tests"
           onChangeText={(v) => rename(v.slice(0, NAME_MAX))}
+          style={field}
         />
         {kind === 'command' ? (
           <>
+            <FieldLabel>Command</FieldLabel>
             <TextField
               value={command}
               onChangeText={type}
-              placeholder="Command"
+              placeholder="npm test"
               accessibilityLabel="Command"
               autoCorrect={false}
               autoCapitalize="none"
               multiline
+              style={[field, styles.mono]}
             />
             {stopsTheGate(command) && (
               <Text color="statusDisconnected">
                 A button can’t stop or restart the Gate. You could lose your connection.
               </Text>
             )}
-            <Text variant="headline">Runs in</Text>
-            {tools.folders.map((f) => (
-              <Pressable
-                key={f.environmentId + ':' + f.root}
-                accessibilityRole="radio"
-                accessibilityState={{
-                  checked: f.environmentId === location.environmentId && f.root === location.root,
-                }}
-                onPress={() => pick(f)}
-                style={styles.choice}
-              >
-                <Text
-                  color={
-                    f.environmentId === location.environmentId && f.root === location.root
-                      ? 'accent'
-                      : 'primary'
-                  }
-                >
-                  {f.environmentId === location.environmentId && f.root === location.root ? '✓  ' : ''}
-                  {f.label}
-                </Text>
-                <Text variant="caption" color="secondary">
-                  {f.path}
-                </Text>
-              </Pressable>
-            ))}
+            <FieldLabel>Runs in</FieldLabel>
+            <ChipRow radios>
+              {tools.folders.map((f) => (
+                <ChoiceChip
+                  key={f.environmentId + ':' + f.root}
+                  role="radio"
+                  tone={tone.from}
+                  label={f.label}
+                  accessibilityLabel={f.label + ', ' + f.path}
+                  selected={f === chosenFolder}
+                  onPress={() => pick(f)}
+                />
+              ))}
+              {tools.supportsFolders && (
+                <ChoiceChip tone={tone.from} label="Add a folder" selected={adding} onPress={() => add(!adding)} />
+              )}
+            </ChipRow>
+            {chosenFolder && (
+              <Text variant="caption" color="secondary" style={styles.path}>
+                {chosenFolder.path}
+              </Text>
+            )}
             {!!tools.folderError && <Text color="statusDisconnected">{tools.folderError}</Text>}
-            {tools.supportsFolders && <AddFolder picked={pick} />}
+            {tools.supportsFolders && adding && (
+              <AddFolder
+                action="Add this folder"
+                picked={(f) => {
+                  pick(f);
+                  add(false);
+                }}
+              />
+            )}
           </>
         ) : kind === 'bot' ? (
           <>
-            <View style={styles.wrap}>
-              {bots.map((b) => (
-                <Chip key={b.id} label={b.displayName} selected={b.id === botId} onPress={() => bot(b.id)} />
-              ))}
-            </View>
+            <FieldLabel>The job</FieldLabel>
             <TextField
               value={prompt}
               onChangeText={write}
               accessibilityLabel="Bot job"
-              placeholder="What should this Bot do?"
+              placeholder="Sort my inbox and tell me who needs a reply"
               multiline
+              style={field}
             />
+            <FieldLabel>Who does it</FieldLabel>
+            <BotPick bots={bots} selected={[botId]} onPress={bot} />
           </>
         ) : (
-          <View style={styles.wrap}>
+          <>
+            <FieldLabel>Which workflow</FieldLabel>
             {tools.workflows.workflows.length === 0 ? (
               <Text color="secondary">Make a workflow in Tools first.</Text>
             ) : (
-              tools.workflows.workflows.map((w) => (
-                <Chip
-                  key={w.id}
-                  label={w.name}
-                  selected={w.id === workflowId}
-                  onPress={() => workflow(w.id)}
-                />
-              ))
+              <ChipRow radios>
+                {tools.workflows.workflows.map((w) => (
+                  <ChoiceChip
+                    key={w.id}
+                    role="radio"
+                    tone={tone.from}
+                    label={w.name}
+                    selected={w.id === workflowId}
+                    onPress={() => workflow(w.id)}
+                  />
+                ))}
+              </ChipRow>
             )}
-          </View>
+          </>
         )}
-        {kind !== 'bot' && (
-          <View style={styles.wrap}>
-            {symbols.map((s) => (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={s}
-                accessibilityState={{ selected: s === symbol }}
-                key={s}
-                onPress={() => icon(s)}
-                style={[styles.icon, s === symbol && { backgroundColor: '#5646d0' }]}
-              >
-                <Icon name={icons[s]} />
-              </Pressable>
-            ))}
-          </View>
+        <FieldLabel>Symbol</FieldLabel>
+        <ChipRow>
+          {symbols.map((s) => (
+            <ChoiceChip
+              key={s}
+              label={s}
+              icon={icons[s]}
+              tone={tone.from}
+              selected={s === symbol}
+              onPress={() => icon(s)}
+            />
+          ))}
+        </ChipRow>
+        <Toggle
+          label="Ask me first"
+          line="A second tap before it runs"
+          value={askFirst}
+          set={ask}
+          color={tone.from}
+        />
+        {kind === 'command' && (
+          <Toggle label="Show the last line" value={showLastLine} set={show} color={tone.from} />
         )}
-        <Toggle label="Ask me first" value={askFirst} set={ask} />
-        {kind === 'command' && <Toggle label="Show the last line" value={showLastLine} set={show} />}
         {!!error && <Text color="statusDisconnected">{error}</Text>}
         {unsettled(old?.last) && <Text color="secondary">Stop this run before changing the job.</Text>}
-        <Button
-          label="Save"
-          busy={busy}
-          disabled={!exists || !!issue || unsettled(old?.last)}
-          onPress={() => void save(() => tools.save(draft))}
-        />
+        <View style={styles.actions}>
+          <BigButton
+            label={old ? 'Save' : 'Add to your buttons'}
+            tone={tone.from}
+            busy={busy}
+            disabled={!exists || !!issue || unsettled(old?.last)}
+            onPress={() => void save(() => tools.save(draft))}
+          />
+          {old && (
+            <>
+              <View style={[styles.pair, large && styles.stacked]}>
+                <BigButton
+                  label="Move earlier"
+                  grow={!large}
+                  disabled={index <= 0 || busy}
+                  onPress={() => void save(() => tools.move(id, -1), false)}
+                />
+                <BigButton
+                  label="Move later"
+                  grow={!large}
+                  disabled={index >= tools.buttons.length - 1 || busy}
+                  onPress={() => void save(() => tools.move(id, 1), false)}
+                />
+              </View>
+              <BigButton
+                label="Remove button"
+                variant="danger"
+                disabled={busy || unsettled(old.last)}
+                onPress={() => remove(true)}
+              />
+            </>
+          )}
+        </View>
         {old && (
-          <>
-            <View style={styles.wrap}>
-              <Button
-                variant="secondary"
-                label="Move earlier"
-                disabled={index <= 0 || busy}
-                onPress={() => void save(() => tools.move(id, -1), false)}
-              />
-              <Button
-                variant="secondary"
-                label="Move later"
-                disabled={index >= tools.buttons.length - 1 || busy}
-                onPress={() => void save(() => tools.move(id, 1), false)}
-              />
-            </View>
-            <Button
-              variant="ghost"
-              label="Remove"
-              disabled={busy || unsettled(old.last)}
-              onPress={() => remove(true)}
-            />
-            <ConfirmSheet
-              visible={removing}
-              title="Remove button?"
-              message={old.name + ' will be removed from this phone.'}
-              confirmLabel="Remove"
-              danger
-              onCancel={() => remove(false)}
-              onConfirm={() => {
-                remove(false);
-                void save(() => tools.remove(id));
-              }}
-            />
-          </>
+          <ConfirmSheet
+            visible={removing}
+            eyebrow=""
+            title="Remove button?"
+            message={old.name + ' will be removed from this phone.'}
+            confirmLabel="Remove"
+            danger
+            onCancel={() => remove(false)}
+            onConfirm={() => {
+              remove(false);
+              void save(() => tools.remove(id));
+            }}
+          />
         )}
       </ScrollView>
     </BaseSheet>
   );
 }
 const styles = StyleSheet.create({
-  stack: { gap: 14, paddingBottom: 28 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  row: { flexDirection: 'row', minHeight: 48, alignItems: 'center' },
-  choice: { minHeight: 50, gap: 2 },
-  icon: { width: 44, height: 44, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  stack: { paddingHorizontal: SHEET_PAD, paddingBottom: 20 },
+  preview: { width: 122, alignSelf: 'center', marginBottom: 20 },
+  mono: { fontFamily: FontFamily.mono },
+  path: { marginTop: 6, marginHorizontal: 2 },
+  row: { flexDirection: 'row', minHeight: 52, alignItems: 'center', gap: 12, marginTop: 12 },
+  actions: { marginTop: 16, gap: 10 },
+  pair: { flexDirection: 'row', gap: 10 },
+  stacked: { flexDirection: 'column' },
 });

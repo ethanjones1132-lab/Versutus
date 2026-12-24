@@ -1,6 +1,7 @@
 import { type ElementType } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { Switch } from 'react-native';
+import { BigButton, ChoiceChip, Segments } from '@/components/tools/tool-controls';
 import { ButtonSheet } from '@/components/tools/button-sheet';
 import { Deck } from '@/components/tools/deck';
 import type { ToolButton } from '@/lib/tools/buttons';
@@ -20,6 +21,10 @@ const mockTools = {
   markSeen: jest.fn(),
   error: jest.fn(),
 };
+// tokens.ts only needs Easing for its motion curves.
+jest.mock('react-native-reanimated', () => ({
+  Easing: { bezier: () => (value: number) => value, elastic: () => (value: number) => value },
+}));
 jest.mock('@/context/tools-provider', () => ({ useTools: () => mockTools }));
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => ({ activeGateway: { id: 'g' } }) }));
 jest.mock('@/context/bot-roster-provider', () => ({
@@ -33,6 +38,7 @@ jest.mock('@/lib/gateway/bot-home-store', () => ({ useBotHome: () => ({ defaultI
 jest.mock('@/lib/gateway/client', () => ({ createTurnId: () => 'new' }));
 jest.mock('expo-router', () => ({ useRouter: () => ({}) }));
 jest.mock('@/components/tools/button-key', () => ({ ButtonKey: 'Key', icons: {} }));
+jest.mock('@/components/tools/bot-pick', () => ({ BotPick: 'BotPick' }));
 jest.mock('@/components/tools/use-front-bot', () => ({
   useFrontBot: () => ({ tone: { from: '#ffffff', to: '#000000' } }),
 }));
@@ -47,7 +53,7 @@ jest.mock('@/components/ui', () => ({
 }));
 let view: ReactTestRenderer;
 const all = (name: string) => view.root.findAllByType(name as ElementType);
-const button = (label: string) => all('Button').find((item) => item.props.label === label)!;
+const big = (label: string) => view.root.findAllByType(BigButton).find((item) => item.props.label === label)!;
 const change = (index: number, text: string) =>
   act(() => {
     all('Field')[index].props.onChangeText(text);
@@ -65,22 +71,64 @@ test('preview, explicit confirmation choice, blocked commands and a refused writ
       <ButtonSheet initial={{ kind: 'command', command: '', location: folder }} onClose={close} />,
     );
   });
-  expect(button('Save').props.disabled).toBe(true);
+  expect(big('Add to your buttons').props.disabled).toBe(true);
   await change(0, 'Push');
   await change(1, 'git push --force');
   expect(all('Key')[0].props.button).toMatchObject({ name: 'Push', askFirst: true });
   await act(async () => view.root.findAllByType(Switch)[0].props.onValueChange(false));
   await change(1, 'node gate/cli.mjs service restart');
-  expect(button('Save').props.disabled).toBe(true);
+  expect(big('Add to your buttons').props.disabled).toBe(true);
   await change(1, 'git push -f');
-  expect(button('Save').props.disabled).toBe(false);
+  expect(big('Add to your buttons').props.disabled).toBe(false);
   mockTools.save.mockResolvedValueOnce(false);
-  await act(async () => button('Save').props.onPress());
+  await act(async () => big('Add to your buttons').props.onPress());
   expect(mockTools.save).toHaveBeenCalledWith(
     expect.objectContaining({ askFirst: false, name: 'Push', command: 'git push -f' }),
   );
   expect(close).not.toHaveBeenCalled();
   expect(all('Field')[1].props.value).toBe('git push -f');
+});
+
+test('the sheet shows the kinds this Gate can do, the folder chosen, and a symbol for every kind', async () => {
+  mockTools.canRunCommands = false;
+  await act(async () => {
+    view = create(<ButtonSheet onClose={jest.fn()} />);
+  });
+  const segments = () => view.root.findByType(Segments).props.options.map((o: { label: string }) => o.label);
+  expect(segments()).toEqual(['Bot job', 'Workflow']);
+  expect(view.root.findAllByType(ChoiceChip).some((c) => c.props.label === 'spark')).toBe(true);
+  expect(big('Add to your buttons')).toBeDefined();
+  expect(big('Remove button')).toBeUndefined();
+  mockTools.canRunCommands = true;
+  await act(async () => view.unmount());
+  await act(async () => {
+    view = create(
+      <ButtonSheet initial={{ kind: 'command', command: 'ls', location: folder }} onClose={jest.fn()} />,
+    );
+  });
+  expect(segments()).toEqual(['Command', 'Bot job', 'Workflow']);
+  const chosen = view.root.findAllByType(ChoiceChip).find((c) => c.props.label === 'Project')!;
+  expect(chosen.props).toMatchObject({ selected: true, role: 'radio' });
+  expect(all('Text').map((t) => t.props.children)).toContain('C:/Project');
+});
+
+test('editing offers Save, both moves and a named Remove', async () => {
+  const saved: ToolButton = {
+    id: '1',
+    name: 'Job',
+    symbol: 'spark',
+    showLastLine: false,
+    askFirst: false,
+    kind: 'bot',
+    botId: 'b',
+    prompt: 'check',
+  };
+  mockTools.buttons = [saved];
+  await act(async () => {
+    view = create(<ButtonSheet initial={saved} onClose={jest.fn()} />);
+  });
+  for (const label of ['Save', 'Move earlier', 'Move later', 'Remove button']) expect(big(label)).toBeDefined();
+  expect(all('BotPick')[0].props.selected).toEqual(['b']);
 });
 
 test('an active Bot key offers Stop, and a workflow asks for input before launching', async () => {
@@ -104,9 +152,9 @@ test('an active Bot key offers Stop, and a workflow asks for input before launch
   expect(output).toHaveBeenCalledWith('r');
   await act(async () => all('Key')[1].props.onPress());
   expect(mockTools.press).not.toHaveBeenCalled();
-  expect(button('Run').props.disabled).toBe(true);
+  expect(big('Run').props.disabled).toBe(true);
   await change(0, 'brief');
-  await act(async () => button('Run').props.onPress());
+  await act(async () => big('Run').props.onPress());
   expect(mockTools.press).toHaveBeenCalledWith(mockTools.buttons[1], 'brief');
 });
 
