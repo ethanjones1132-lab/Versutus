@@ -167,6 +167,7 @@ function Workbench() {
       {from && (
         <TerminalFull
           from={from}
+          tone={tone}
           onClose={() => setFrom(undefined)}
           onMake={
             canRunCommands

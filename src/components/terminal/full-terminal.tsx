@@ -13,6 +13,7 @@ import { Text, TextField } from '@/components/ui';
 import type { TextFieldHandle } from '@/components/ui/TextField';
 import { FontFamily, Spacing } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
+import { glow } from '@/lib/motion/glow';
 import {
   ctrlChord,
   fitTerminal,
@@ -191,7 +192,7 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory,
   return (
     <View style={styles.container}>
       <Pressable
-        style={[styles.screen, { backgroundColor: tokens.backgroundInset, borderColor: tokens.border }]}
+        style={styles.screen}
         onPress={() => inputRef.current?.focus()}
         onLayout={onLayout}
         accessibilityRole="none"
@@ -234,8 +235,8 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory,
       {offer}
       <ScrollView horizontal style={styles.keyBarScroll} keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.keyBar}>
         {loadHistory && !screen.alt ? (
-          <Pressable style={[styles.key, { borderColor: tokens.border }]} onPress={() => void showHistory()} accessibilityRole="button" accessibilityLabel={history ? 'Hide earlier output' : 'Show earlier output'}>
-            <Text variant="caption" color="accent">{history ? 'hide earlier' : 'earlier'}</Text>
+          <Pressable style={[styles.key, KEY_FACE]} onPress={() => void showHistory()} accessibilityRole="button" accessibilityLabel={history ? 'Hide earlier output' : 'Show earlier output'}>
+            <Text variant="caption" color="accent" style={styles.keyLabel}>{history ? 'hide earlier' : 'earlier'}</Text>
           </Pressable>
         ) : null}
         {KEY_BAR.map((item) => {
@@ -243,7 +244,7 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory,
           return (
             <Pressable
               key={item.label}
-              style={[styles.key, { borderColor: active ? tokens.accent : tokens.border, backgroundColor: active ? tokens.accentMuted ?? undefined : undefined }]}
+              style={[styles.key, active ? { borderTopColor: tokens.accent, backgroundColor: tokens.accentMuted } : KEY_FACE]}
               onPress={() => {
                 if (item.ctrl) setCtrl((value) => !value);
                 else if (item.key) onKeys(KEY_SEQUENCES[item.key]);
@@ -252,7 +253,7 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory,
               accessibilityRole="button"
               accessibilityLabel={item.a11y}
               accessibilityState={item.ctrl ? { selected: ctrl } : undefined}>
-              <Text variant="caption" color={active ? 'accent' : 'secondary'}>{item.label}</Text>
+              <Text variant="caption" color={active ? 'accent' : 'primary'} style={styles.keyLabel}>{item.label}</Text>
             </Pressable>
           );
         })}
@@ -262,12 +263,13 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory,
   );
 }
 
+/** A key's face: dark, a little lighter at the top. */
+const KEY_FACE = glow('linear-gradient(180deg, #2a2a31 0%, #1c1c21 100%)');
+
 const styles = StyleSheet.create({
   container: { flex: 1, gap: Spacing.two },
   screen: {
     flex: 1,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
     padding: Spacing.two,
     overflow: 'hidden',
   },
@@ -281,15 +283,19 @@ const styles = StyleSheet.create({
   italic: { fontStyle: 'italic' },
   dim: { opacity: 0.6 },
   hiddenInput: { position: 'absolute', width: 1, height: 1, opacity: 0, left: -10, top: -10 },
-  keyBar: { gap: Spacing.one, paddingVertical: Spacing.one },
+  keyBar: { gap: 6, paddingTop: 2, paddingBottom: 6 },
   // A ScrollView grows by default and would split the height with the screen.
   keyBarScroll: { flexGrow: 0 },
+  keyLabel: { fontFamily: FontFamily.mono, fontSize: 14 },
   key: {
-    minWidth: 40,
-    minHeight: 36,
-    paddingHorizontal: Spacing.two,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
+    minWidth: 46,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 13,
+    backgroundColor: '#1c1c21',
+    borderTopWidth: 1,
+    borderTopColor: '#ffffff24',
+    boxShadow: '0 2px 0 #000000',
     alignItems: 'center',
     justifyContent: 'center',
   },

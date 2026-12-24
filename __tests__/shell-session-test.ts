@@ -29,6 +29,7 @@ jest.mock('@/components/ui', () => ({
   Button: 'Button',
   Card: 'Card',
   Chip: 'Chip', ConfirmSheet: 'ConfirmSheet',
+  Icon: 'Icon',
   EmptyState: 'EmptyState',
   ErrorCard: 'ErrorCard',
   AppHeader: 'AppHeader',

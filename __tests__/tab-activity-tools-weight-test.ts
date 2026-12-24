@@ -42,9 +42,9 @@ describe('Activity and Tools carry quieter weight than Chat', () => {
     const src = readTerminal() + readSource(['src','components','tools','terminal-full.tsx']);
     expect(src).not.toMatch(/tokens\.glass\b|tokens\.glassBorder/);
     expect(src).not.toContain('accentWarm');
-    // Resting borders — pane, banner, input card, result card — are hairlines.
+    // Resting borders — pane, input card, result card — are hairlines. The
+    // terminal's banner is gone: its state sits under the shell's name.
     expect(src).toContain('borderColor: tokens.border');
-    expect(src).toContain('borderBottomColor: tokens.border');
     expect(src).toContain('borderColor: tokens.border }]}');
     // The header is the shared page title with one quiet status line; the
     // Copy control keeps the brand accent, never the focus tint.

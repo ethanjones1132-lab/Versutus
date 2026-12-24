@@ -40,7 +40,9 @@ describe('terminal shell live-output copy', () => {
     const file = readScreen();
     expect(file).toMatch(/haptics\.success\(\)/);
     expect(file).toMatch(/setOutputCopied\(true\)/);
-    expect(file).toMatch(/outputCopied \? 'Copied' : 'Copy'/);
+    // The header's copy button shows a tick while the copy is fresh.
+    expect(file).toMatch(/outputCopied\s*\? \{ ios: 'checkmark'/);
+    expect(file).toContain("outputCopied ? 'Output copied' : 'Copy terminal output'");
   });
 
   test('the banner keeps its dot and speaks in human connection states', () => {

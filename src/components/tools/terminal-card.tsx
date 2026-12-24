@@ -26,23 +26,24 @@ export function TerminalCard({ onOpen, unavailable, tone }: {onOpen:(from:Origin
     shell.phase === 'failed' ? 'Tap to reconnect' : 'Tap to open a shell');
   return <Pressable ref={ref} disabled={!!unavailable} accessibilityRole="button"
     accessibilityLabel={'Terminal, '+note} onPress={() => ref.current?.measureInWindow((x,y,width,height)=>onOpen({x,y,width,height}))}
-    style={({pressed})=>[styles.card,{borderTopColor:hexAlpha(tone?.from ?? tokens.accent,.5),opacity:pressed?.83:1}]}>
+    style={({pressed})=>[styles.card,!!unavailable && styles.shut,{borderTopColor:hexAlpha(tone?.from ?? tokens.accent,.5),opacity:pressed?.83:1}]}>
     <TopLight color={tone?.to ?? tokens.accentDeep} />
     <View style={styles.header}>
       <Text style={styles.title}>Terminal</Text>
       <Text style={styles.note}>{note}</Text>
       {!unavailable && <Icon name={{ios:'arrow.up.left.and.arrow.down.right',android:'open_in_full',web:'open_in_full'}} size={19} color="textSecondary" />}
     </View>
-    <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{height:121,justifyContent:'flex-end'}}>
+    {!unavailable && <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{height:121,justifyContent:'flex-end'}}>
       {lines.map((line,i)=><Text key={i} style={styles.line} numberOfLines={1} allowFontScaling={false}>
         {line.map((r,j)=><Text key={j} style={runStyle(r,{fg:'#c9ceda',bg:'#08080b'})}>{r.t}</Text>)}
       </Text>)}
       {!lines.length && <Text style={[styles.line,{color:tone?.from ?? tokens.accent}]}>❯ ▍</Text>}
-    </View>
+    </View>}
   </Pressable>;
 }
 const styles = StyleSheet.create({
   card:{backgroundColor:'#08080b',borderRadius:26,borderWidth:1,borderColor:'#ffffff18',paddingHorizontal:18,paddingBottom:16,overflow:'hidden'},
+  shut:{paddingBottom:0},
   header:{flexDirection:'row',alignItems:'center',minHeight:50,gap:10},
   title:{fontFamily:FontFamily.sansSemiBold,fontSize:15,color:'#fff'},
   note:{fontFamily:FontFamily.sans,fontSize:14,color:'#b4bac6',flex:1},

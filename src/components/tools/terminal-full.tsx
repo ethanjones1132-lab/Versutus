@@ -6,8 +6,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ComposerKeyboardLift } from '@/components/layout/ComposerKeyboardLift';
 import { FullTerminal, initialTerminalSize } from '@/components/terminal/full-terminal';
 import { TerminalOutput } from '@/components/terminal/terminal-output';
-import { Button, Card, Chip, ConfirmSheet, ErrorCard, Text, TextField } from '@/components/ui';
-import { Radius, Spacing } from '@/constants/tokens';
+import { Button, Card, Chip, ConfirmSheet, ErrorCard, Icon, Text, TextField } from '@/components/ui';
+import { FontFamily, Radius, Spacing } from '@/constants/tokens';
+import { glow } from '@/lib/motion/glow';
+import { PC_TONE } from '@/lib/tools/tones';
+import { hexAlpha } from '@/lib/stage/composer-light';
+import { promptFolder, shellName } from '@/lib/terminal/shell-label';
 import { useGateway } from '@/context/gateway-provider';
 import { useShell } from '@/context/shell-provider';
 import { useTokens } from '@/hooks/use-tokens';
@@ -19,7 +23,10 @@ import { createTypedCommand, type Echo } from '@/lib/terminal/typed-command';
 import type { Origin } from './terminal-card';
 const HISTORY_LIMIT = 40;
 
-export function TerminalFull({from, onClose, onMake}: {from: Origin; onClose:()=>void; onMake?:(line:Echo)=>void}) {
+export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClose:()=>void; onMake?:(line:Echo)=>void;
+  /** The default Bot's colours, which light the page. */
+  tone?: { from: string; to: string };
+}) {
   const { status } = useGateway();
   const tokens = useTokens();
   const reduced = useReducedMotion();
@@ -124,65 +131,83 @@ export function TerminalFull({from, onClose, onMake}: {from: Origin; onClose:()=
     },
     [historyIndex, inputHistory],
   );
+  const lit = tone ?? PC_TONE;
+  const phaseWord = terminalConnected
+    ? 'Connected'
+    : shell.phase === 'none' ? 'Ended' : shell.phase === 'waiting' ? 'Waiting' : shell.error
+      ? "Couldn't start"
+      : 'Starting…';
+  // Where the shell is, once a prompt says so.
+  const under = terminalConnected && shellKind === 'pty' ? promptFolder(screen) ?? phaseWord : phaseWord;
   return <Modal transparent visible onRequestClose={onClose} statusBarTranslucent>
     <Animated.View style={[styles.frame, reduced ? { ...StyleSheet.absoluteFill, opacity:progress } : {
       left:tween(from.x,0),top:tween(from.y,0),width:tween(from.width,win.width),height:tween(from.height,win.height),
       borderRadius:tween(26,0),
     },{paddingTop:insets.top,paddingBottom:insets.bottom}]}>
+      <View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, glow(`radial-gradient(90% 26% at 50% 0%, ${hexAlpha(lit.to, 0.8)} 0%, ${hexAlpha(lit.to, 0)} 100%)`)]}
+      />
       <View style={styles.header}>
-        <Pressable accessibilityLabel="Back" accessibilityRole="button" style={styles.action} onPress={onClose}><Text variant="headline">‹</Text></Pressable>
-        <Text numberOfLines={1} style={{flex:1}}>{screen.title || 'Terminal'}</Text>
+        <Pressable accessibilityLabel="Back" accessibilityRole="button" style={styles.action} onPress={onClose}>
+          <View style={styles.round}>
+            <Icon name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={20} color="textPrimary" />
+          </View>
+        </Pressable>
+        <View style={styles.titles}>
+          <Text numberOfLines={1} style={styles.name}>{shellName(screen.title)}</Text>
+          <View style={styles.state}>
+            <View
+              style={[
+                styles.terminalBannerDot,
+                { backgroundColor: terminalConnected ? tokens.statusConnected : tokens.statusConnecting },
+              ]}
+            />
+            <Text variant="caption" color="secondary" numberOfLines={1} style={styles.where}>{under}</Text>
+          </View>
+        </View>
+        <Pressable
+          style={styles.action}
+          onPress={() => void copyTerminalOutput()}
+          accessibilityRole="button"
+          accessibilityLabel={outputCopied ? 'Output copied' : 'Copy terminal output'}>
+          <Icon
+            name={outputCopied
+              ? { ios: 'checkmark', android: 'check', web: 'check' }
+              : { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }}
+            size={20}
+            color="accent"
+          />
+        </Pressable>
         <Button label="End shell" size="sm" variant="ghost" onPress={()=>typed || shellKind === 'pty' ? setConfirm(true):endShell()} disabled={shell.phase === 'none'} />
       </View>
       {errorText && <ErrorCard cause={errorText} affected="Terminal" next="Check the connection, then try again."
         retryLabel={shell.endedNote ? 'Open new shell':'Reconnect'} onRetry={() => void startTerminal()} />}
       {!errorText && (shell.phase === 'none' || shell.phase === 'waiting') &&
         <Button label={shell.phase === 'none'?'Open new shell':'Return to shell'} onPress={()=>void startTerminal()} />}
-          <View
-            style={[
-              styles.terminalPane,
-              {
-                backgroundColor: tokens.backgroundInset,
-                borderColor: tokens.border,
-              },
-              // A real terminal draws its own screen below; the pane keeps
-              // only its status line.
-              shellKind === 'pty' ? styles.terminalPaneBanner : null,
-            ]}>
-            <View style={[styles.terminalBanner, { borderBottomColor: tokens.border }]}>
-              <View
-                style={[
-                  styles.terminalBannerDot,
-                  { backgroundColor: terminalConnected ? tokens.statusConnected : tokens.statusConnecting },
-                ]}
-              />
-              <Text variant="caption" color={terminalConnected ? 'statusConnected' : 'secondary'}>
-                {terminalConnected
-                  ? 'Connected'
-                  : shell.phase === 'none' ? 'Ended' : shell.phase === 'waiting' ? 'Waiting' : shell.error
-                    ? "Couldn't start"
-                    : 'Starting…'}
-              </Text>
-              <Pressable
-                style={styles.terminalBannerCopy}
-                onPress={() => void copyTerminalOutput()}
-                hitSlop={12}
-                accessibilityRole="button"
-                accessibilityLabel={outputCopied ? 'Output copied' : 'Copy terminal output'}>
-                <Text variant="caption" color="accent">
-                  {outputCopied ? 'Copied' : 'Copy'}
-                </Text>
-              </Pressable>
+          {shellKind === 'pty' ? null : (
+            <View style={[styles.terminalPane, { backgroundColor: tokens.backgroundInset, borderColor: tokens.border }]}>
+              <TerminalOutput lines={terminalLines}  />
             </View>
-            {shellKind === 'pty' ? null : <TerminalOutput lines={terminalLines}  />}
-          </View>
+          )}
 
           {shellKind === 'pty' ? (
             <View style={styles.fullTerminal}>
               <FullTerminal
                 screen={screen}
                 connected={terminalConnected}
-                offer={offer && onMake && <Button variant="ghost" label={'Make a button from ‘'+offer.command+'’'} onPress={()=>onMake(offer)} />}
+                offer={offer && onMake && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={'Make a button from ‘'+offer.command+'’'}
+                    onPress={()=>onMake(offer)}
+                    style={[styles.offer, { backgroundColor: hexAlpha(lit.from, 0.16), borderTopColor: hexAlpha(lit.from, 0.5) }]}>
+                    <Icon name={{ ios: 'plus.square', android: 'add_box', web: 'add_box' }} size={18} color="textPrimary" />
+                    <Text numberOfLines={1} style={styles.offerWords}>
+                      Make a button from <Text style={styles.offerCommand}>{offer.command}</Text>
+                    </Text>
+                  </Pressable>
+                )}
                 onKeys={(data)=>{
                   setTyped(true);
                   tracker.keys(data,screen);
@@ -249,11 +274,15 @@ export function TerminalFull({from, onClose, onMake}: {from: Origin; onClose:()=
 }
 
 const styles = StyleSheet.create({
-  frame:{position:'absolute',overflow:'hidden',backgroundColor:'#08080b'},
-  header:{minHeight:64,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:8},
+  frame:{position:'absolute',overflow:'hidden',backgroundColor:'#07070a'},
+  header:{minHeight:64,paddingHorizontal:8,flexDirection:'row',alignItems:'center',gap:4},
   action:{width:44,height:48,justifyContent:'center',alignItems:'center'},
-  fullTerminal:{flex:1,minHeight:0,paddingHorizontal:8},
-  terminalPaneBanner:{flex:0,minHeight:42},
+  round:{width:36,height:36,borderRadius:18,backgroundColor:'#ffffff12',justifyContent:'center',alignItems:'center'},
+  titles:{flex:1,marginLeft:4},
+  name:{fontFamily:FontFamily.sansSemiBold,fontSize:15.5,lineHeight:20},
+  state:{flexDirection:'row',alignItems:'center',gap:6},
+  where:{fontSize:13,lineHeight:18,flexShrink:1},
+  fullTerminal:{flex:1,minHeight:0,paddingHorizontal:12},
   terminalPane: {
     flex: 1,
     marginHorizontal: Spacing.four,
@@ -262,23 +291,14 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
   },
-  terminalBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(0,0,0,0.18)',
-  },
-  terminalBannerCopy: {
-    marginLeft: 'auto',
-  },
   terminalBannerDot: {
     width: 7,
     height: 7,
     borderRadius: 4,
   },
+  offer:{height:46,borderRadius:23,borderTopWidth:1,paddingHorizontal:16,flexDirection:'row',alignItems:'center',gap:9},
+  offerWords:{flex:1,fontSize:14.5,lineHeight:20},
+  offerCommand:{fontFamily:FontFamily.monoRegular,fontSize:13.5},
   historyRow: {
     flexDirection: 'row',
     gap: Spacing.two,
