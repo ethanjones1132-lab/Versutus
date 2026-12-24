@@ -193,3 +193,37 @@ test('a failed durable write blocks every send', async () => {
   expect(mockFetch.mock.calls.filter(([path]) => path === '/v1/sessions')).toHaveLength(0);
   expect(said()).toContain('disk full');
 });
+
+test('an answered round leads with Sum it up until the question or picks change, and the summary comes first', async () => {
+  mockFetch.mockImplementation((async (path: string, init?: RequestInit) => {
+    const bot = init?.body && JSON.parse(String(init.body)).bot;
+    const turnId = path.split('/').pop();
+    return { ok: true, json: async () => ({ id: 's-' + bot, turnId, status: 'done', text: 'Answer', finishedAt: 1 }) };
+  }) as unknown as Parameters<typeof mockFetch.mockImplementation>[0]);
+  await readyToCompare();
+  await press('Ask 3 Bots');
+  await flush(2500);
+  await flush(2500);
+  const actions = () => findAll(BUTTON).map((node) => String(node.props.label)).filter((label) => /^(Ask|Sum|Stop)/.test(label));
+  expect(actions()).toEqual(['Sum it up for me']);
+  await typePrompt('Something else');
+  expect(actions()).toEqual(['Ask 3 Bots']);
+  await typePrompt('Compare notes.');
+  await select('ada');
+  expect(actions()).toEqual(['Ask 2 Bots']);
+  await select('ada');
+  await press('Sum it up for me');
+  await flush(2500);
+  await flush(2500);
+  expect(actions()).toEqual([]);
+  const titles = said().filter((text) => /^(Summary|Scout$)/.test(text));
+  expect(titles[0]).toBe('Summary · Scout');
+
+  // Opened again, the field holds the saved round's question.
+  await act(async () => renderer.unmount());
+  forgetCouncilPicks();
+  await mount();
+  await flush();
+  expect(findAll(TEXT_FIELD)[0].props.value).toBe('Compare notes.');
+  expect(actions()).toEqual([]);
+});

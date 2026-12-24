@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, ScrollView } from 'react-native';
 import { Icon, Text, TextField } from '@/components/ui';
 import type { IconName } from '@/components/ui/Icon';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
@@ -9,7 +9,8 @@ import { MAX_STEPS, type Workflow, type WorkflowStep } from '@/lib/gateway/workf
 import type { PublicBot } from '@/lib/gateway/bots';
 import { BotPick } from './bot-pick';
 import { StepSpine } from './step-spine';
-import { BigButton, field, fieldLines, FieldLabel } from './tool-controls';
+import { BigButton, field, fieldLines, FieldLabel, SHEET_PAD } from './tool-controls';
+import { SheetFooter } from '@/components/ui/SheetFooter';
 
 export type WorkflowBuilderProps = {
   bots: PublicBot[];
@@ -104,7 +105,8 @@ export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onDel
   ];
 
   return (
-    <View>
+    <>
+    <ScrollView keyboardShouldPersistTaps="handled" style={styles.scroll} contentContainerStyle={styles.content}>
       <FieldLabel>Name</FieldLabel>
       <TextField
         value={name}
@@ -202,10 +204,13 @@ export function WorkflowBuilder({ bots, workflows, initial, front, onSave, onDel
           }}
         />
         {!!error && <Text color="statusDisconnected">{error}</Text>}
-        <BigButton label="Save" tone={tone.from} disabled={invalid} onPress={submit} />
         {onDelete && <BigButton label="Delete workflow" variant="danger" onPress={onDelete} />}
       </View>
-    </View>
+    </ScrollView>
+    <SheetFooter>
+      <BigButton label="Save" tone={tone.from} disabled={invalid} onPress={submit} />
+    </SheetFooter>
+    </>
   );
 }
 
@@ -238,6 +243,8 @@ function IconButton({
 }
 
 const styles = StyleSheet.create({
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  content: { paddingHorizontal: SHEET_PAD, paddingBottom: 8 },
   help: { marginTop: 8, marginBottom: 16, marginHorizontal: 2 },
   job: { marginTop: 4 },
   tools: { flexDirection: 'row', gap: 8, marginTop: 6 },

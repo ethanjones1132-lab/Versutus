@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { EmptyState, ErrorCard, Icon, PressableScale, Skeleton, Text, TextField, Button } from '@/components/ui';
+import { SheetFooter } from '@/components/ui/SheetFooter';
 import { FontFamily, Palette } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
@@ -64,13 +65,14 @@ function Panel({ scope, onClose, framed }: Props & { scope?: string }) {
   const usual = front
     ? [front, ...(bots ?? []).filter(b => b.id !== front.id)].slice(0, 3).map(b => b.id)
     : [];
-  const picked = chosen ?? usual;
+  // After a restart the saved round's Bots stand in, so it reads as unchanged.
+  const picked = chosen ?? (round ? round.asks.map(a => a.botId) : usual);
   const picks = picked.flatMap(id => {
     const bot = bots?.find(b => b.id === id);
     return bot ? [{ botId: id, label: bot.displayName }] : [];
   });
   const toggle = (id: string) => choose(ids => {
-    const current = (ids ?? usual).filter(one => bots?.some(b => b.id === one));
+    const current = (ids ?? picked).filter(one => bots?.some(b => b.id === one));
     const next = current.includes(id) ? current.filter(one => one !== id)
       : current.length < 3 ? [...current, id] : current;
     madePicks.set(scope ?? '', next);
@@ -79,7 +81,11 @@ function Panel({ scope, onClose, framed }: Props & { scope?: string }) {
   useEffect(() => {
     if (!scope) return;
     let live = true;
-    void council.load().then(value => { if (live) setRound(value); }, () => {
+    void council.load().then(value => {
+      if (!live) return;
+      setRound(value);
+      if (value) edit(typed => typed || value.question);
+    }, () => {
       if (live) tell('Could not read the last Council. Nothing was changed.');
     });
     return () => { live = false; };
@@ -125,8 +131,20 @@ function Panel({ scope, onClose, framed }: Props & { scope?: string }) {
       {!!ask.sessionId && <QuietLink color={Palette.textSecondary} label="Open the chat" disabled={!online} onPress={() => run(() => open(ask))} />}
     </AnswerCard>
   );
+  // A round that has answered and has not been changed wants summing, not asking again.
+  const answered = !!round && !pending && round.asks.filter(a => a.state === 'answered').length >= 2;
+  const unchanged = answered && round.question === question.trim() && picks.length === round.asks.length
+    && round.asks.every(a => picks.some(p => p.botId === a.botId));
+  const action = !online ? null : pending ? <BigButton label="Stop" onPress={() => run(council.stopRound)} />
+    : !unchanged ? <BigButton label={`Ask ${picks.length} ${picks.length === 1 ? 'Bot' : 'Bots'}`} tone={light}
+        disabled={!ready || picks.length < 2 || !question.trim() || !!issue}
+        onPress={() => run(() => council.startRound(question.trim(), picks))} />
+    : !round.summary ? <BigButton label="Sum it up for me" tone={light} disabled={!ready || !front}
+        onPress={() => front && run(() => council.sumUp({ botId: front.id, label: front.displayName }))} />
+    : null;
   return (
-    <ScrollView {...hold} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+    <>
+    <ScrollView {...hold} keyboardShouldPersistTaps="handled" style={framed ? styles.fit : styles.fill} contentContainerStyle={styles.content}>
       {!framed && (
         <View style={styles.head}>
           <Text variant="title" style={styles.title}>Council</Text>
@@ -157,24 +175,14 @@ function Panel({ scope, onClose, framed }: Props & { scope?: string }) {
         <TextField multiline accessibilityLabel="Your question" placeholder="Ask each Bot the same question"
           value={question} onChangeText={edit} editable={!pending} style={fieldLines} />
         {issue && <Text>{issue}</Text>}
-        <View style={styles.action}>
-          {pending ? <BigButton label="Stop" onPress={() => run(council.stopRound)} />
-            : <BigButton label={`Ask ${picks.length} ${picks.length === 1 ? 'Bot' : 'Bots'}`} tone={light}
-                disabled={!ready || picks.length < 2 || !question.trim() || !!issue}
-                onPress={() => run(() => council.startRound(question.trim(), picks))} />}
-        </View>
       </>}
       {!!notice && <Text>{notice}</Text>}
       {round && round.question !== question.trim() && <Text variant="headline">{round.question}</Text>}
-      {round?.asks.map(answer)}
-      {round && round.asks.filter(a => a.state === 'answered').length >= 2 && !round.summary && (
-        <View style={styles.action}>
-          <BigButton label="Sum it up for me" disabled={!ready || !front}
-            onPress={() => front && run(() => council.sumUp({ botId: front.id, label: front.displayName }))} />
-        </View>
-      )}
       {round?.summary && answer(round.summary)}
+      {round?.asks.map(answer)}
     </ScrollView>
+    {action && <SheetFooter>{action}</SheetFooter>}
+    </>
   );
 }
 
@@ -201,7 +209,8 @@ const styles = StyleSheet.create({
   title: { textAlign: 'center', lineHeight: 36 },
   note: { textAlign: 'center' },
   close: { position: 'absolute', top: 8, right: -8, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  action: { marginTop: 6 },
+  fit: { flexGrow: 0, flexShrink: 1 },
+  fill: { flex: 1 },
   card: {
     flexDirection: 'row', gap: 13, paddingTop: 14, paddingBottom: 2, paddingHorizontal: 16,
     borderRadius: 26, overflow: 'hidden', backgroundColor: '#131317', borderWidth: 1, borderColor: '#ffffff0b',

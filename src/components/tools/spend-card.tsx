@@ -51,7 +51,9 @@ export function SpendCard({ wanted, tone }: { wanted: boolean; tone?: BotCrestTo
         ? 'Couldn’t read spend. Tap to try again.'
         : 'Checking the last seven days…'
     : [
-        total.costUsd == null ? null : formatCost(total.costUsd),
+        total.costUsd == null
+          ? null
+          : (spendCostBasis(state.sessions) === 'estimated' ? 'About ' : '') + formatCost(total.costUsd),
         `${formatTokenCount(total.tokens)} tokens`,
         coversWeek(state.sessions, state.rowCount, buckets)
           ? null

@@ -151,7 +151,7 @@ describe('the Spend card', () => {
       await flush();
     });
 
-    expect(painted(renderer)).toContain('$0.75 · 150 tokens');
+    expect(painted(renderer)).toContain('About $0.75 · 150 tokens');
     expect(card(renderer).props.accessibilityLabel).toContain('Costs shown are estimated');
     expect(card(renderer).props.accessibilityLabel).not.toContain('Costs shown are actual charges');
     act(() => renderer.unmount());

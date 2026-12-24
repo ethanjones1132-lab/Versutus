@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { BaseSheet, Button, ConfirmSheet, EmptyState, Skeleton, Text, TextField } from '@/components/ui';
@@ -52,6 +52,9 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
   const [input, setInput] = useState('');
   const [deleting, setDeleting] = useState<Workflow>();
   const [notice, setNotice] = useState('');
+  // From the tap until the run opens, so a second tap cannot start it twice.
+  const [starting, setStarting] = useState(false);
+  const beginning = useRef(false);
 
   const online = botsOnline && tools.connected;
   const runs = owner.runs;
@@ -104,15 +107,21 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
       return;
     }
     setInputFor(undefined);
+    if (beginning.current) return;
+    beginning.current = true;
+    setStarting(true);
     void act(async () => {
       const id = await owner.start(workflow.id, value);
       go({ kind: 'run', runId: id });
+    }).finally(() => {
+      beginning.current = false;
+      setStarting(false);
     });
   }
 
   async function openChat(sessionId?: string, botId?: string) {
     if (!online || !sessionId) {
-      setNotice(tools.offline || 'No conversation to open.');
+      setNotice(online ? 'No conversation to open.' : tools.offline);
       return;
     }
     const ownerBotId = botId ?? front?.id ?? '';
@@ -229,17 +238,9 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
             return { key: step.id, botId: bot.id, name: bot.name, job: step.prompt };
           })}
         />
-        <View style={styles.actions}>
-          <View style={styles.pair}>
-            <BigButton label="Edit" grow onPress={() => go({ kind: 'build', workflow })} />
-            <BigButton label="Make a button" grow onPress={() => onMake(workflow.id)} />
-          </View>
-          <BigButton
-            label="Run it"
-            tone={tone.from}
-            disabled={!online || !supported}
-            onPress={() => start(workflow)}
-          />
+        <View style={[styles.actions, styles.pair]}>
+          <BigButton label="Edit" grow onPress={() => go({ kind: 'build', workflow })} />
+          <BigButton label="Make a button" grow onPress={() => onMake(workflow.id)} />
         </View>
       </>
     );
@@ -288,6 +289,25 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
         ),
       };
     });
+    return (
+      <>
+        <Text color={failed ? 'statusDisconnected' : 'secondary'} style={styles.status}>
+          {status}
+        </Text>
+        {!!run.error && run.at >= run.steps.length && <Text color="statusDisconnected">{run.error}</Text>}
+        <StepSpine steps={steps} />
+        <View style={styles.actions}>
+          {workflows.some((w) => w.id === run.workflowId) && (
+            <BigButton label="Make a button" onPress={() => onMake(run.workflowId)} />
+          )}
+        </View>
+      </>
+    );
+  }
+
+  function runFooter(run: WorkflowRun) {
+    const waiting = waitingOnYou(run);
+    const going = inProgress(run);
     const main = !going
       ? undefined
       : waiting
@@ -304,46 +324,49 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
                   : `${botFor(run.steps[run.at]?.botId).name} is working`,
             };
     return (
-      <>
-        <Text color={failed ? 'statusDisconnected' : 'secondary'} style={styles.status}>
-          {status}
-        </Text>
-        {!!run.error && run.at >= run.steps.length && <Text color="statusDisconnected">{run.error}</Text>}
-        <StepSpine steps={steps} />
-        <View style={styles.actions}>
-          {workflows.some((w) => w.id === run.workflowId) && (
-            <BigButton label="Make a button" onPress={() => onMake(run.workflowId)} />
-          )}
-          {main && (
-            <View style={styles.pair}>
-              <View style={styles.main}>
-                <BigButton
-                  label={main.label}
-                  tone={tone.from}
-                  disabled={!main.press || !online}
-                  onPress={() => main.press?.()}
-                />
-              </View>
-              <BigButton label="Stop" disabled={!online} onPress={() => void act(() => owner.stop(run.runId))} />
-            </View>
-          )}
+      main && (
+        <View style={styles.pair}>
+          <View style={styles.main}>
+            <BigButton
+              label={main.label}
+              tone={tone.from}
+              disabled={!main.press || !online}
+              onPress={() => main.press?.()}
+            />
+          </View>
+          <BigButton label="Stop" disabled={!online} onPress={() => void act(() => owner.stop(run.runId))} />
         </View>
-      </>
+      )
     );
   }
+
+  const footer =
+    view.kind === 'run' && selectedRun ? (
+      runFooter(selectedRun)
+    ) : opened ? (
+      <BigButton
+        label="Run it"
+        tone={tone.from}
+        busy={starting}
+        disabled={!online || !supported}
+        onPress={() => start(opened)}
+      />
+    ) : undefined;
 
   const back = () =>
     go(view.kind === 'build' && view.workflow ? { kind: 'open', id: view.workflow.id } : { kind: 'list' });
 
   return (
-    <BaseSheet visible title={title} note={note} tone={tone} onClose={onClose}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        {kind !== 'list' && (
-          <View style={styles.back}>
-            <QuietLink label="Back" color={tokens.textSecondary} onPress={back} />
-          </View>
-        )}
-        {view.kind === 'build' ? (
+    <BaseSheet
+      visible
+      title={title}
+      note={note}
+      tone={tone}
+      onClose={onClose}
+      onBack={kind === 'list' ? undefined : back}
+      footer={footer || undefined}
+    >
+      {view.kind === 'build' ? (
           <WorkflowBuilder
             bots={bots ?? []}
             workflows={workflows}
@@ -355,7 +378,9 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
               go(view.workflow ? { kind: 'open', id: draft.id } : { kind: 'list' });
             }}
           />
-        ) : view.kind === 'run' ? (
+      ) : (
+      <ScrollView keyboardShouldPersistTaps="handled" style={styles.scroll} contentContainerStyle={styles.content}>
+        {view.kind === 'run' ? (
           !selectedRun && !owner.ready ? (
             <Skeleton height={44} />
           ) : !selectedRun ? (
@@ -367,11 +392,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
           openView(opened)
         ) : (
           <>
-            {front ? (
-              <Text variant="caption" color="secondary">{`Default Bot: ${front.displayName}`}</Text>
-            ) : (
-              bots && <Text color="secondary">Set up a default Bot first.</Text>
-            )}
+            {!front && bots && <Text color="secondary">Set up a default Bot first.</Text>}
             {!online && <Text color="statusDisconnected">{tools.offline}</Text>}
             {!supported && <Text color="secondary">Update the Gate to ask Bots independently.</Text>}
             {!!owner.error && <Text color="statusDisconnected">{owner.error}</Text>}
@@ -432,6 +453,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
         )}
         {!!notice && <Text color="statusDisconnected">{notice}</Text>}
       </ScrollView>
+      )}
       {inputFor && (
         <BaseSheet visible title={inputFor.name} tone={tone} onClose={() => setInputFor(undefined)}>
           <View style={styles.content}>
@@ -446,6 +468,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
             <BigButton
               label="Run"
               tone={tone.from}
+              busy={starting}
               disabled={!input.trim() || !online}
               onPress={() => start(inputFor, input)}
             />
@@ -474,8 +497,8 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: SHEET_PAD, paddingBottom: 24, gap: 10 },
-  back: { alignSelf: 'flex-start', marginBottom: -4 },
+  content: { paddingHorizontal: SHEET_PAD, paddingBottom: 8, gap: 10 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
   status: { textAlign: 'center' },
   actions: { marginTop: 14, gap: 10 },
   pair: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },

@@ -12,7 +12,17 @@ jest.mock('react-native-reanimated', () => ({
 }));
 jest.mock('@/lib/haptics', () => ({ haptics: { selection: jest.fn(async () => {}) } }));
 jest.mock('@/components/ui', () => ({
-  BaseSheet: 'BaseSheet',
+  // The frame's own back button and footer, around the content.
+  BaseSheet: ({ children, footer, onBack, ...props }: Record<string, unknown>) => {
+    const { createElement: make } = jest.requireActual<typeof import('react')>('react');
+    return make(
+      'BaseSheet',
+      props,
+      onBack ? make('BackButton', { accessibilityLabel: 'Back', onPress: onBack }) : null,
+      children as never,
+      footer as never,
+    );
+  },
   Button: 'Button',
   Card: 'Card',
   Chip: 'Chip',
@@ -139,13 +149,13 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-test('the sheet lists workflows as one card each, with the default Bot and the handoff rule', async () => {
+test('the sheet lists workflows as one card each, with the handoff rule', async () => {
   const onMake = jest.fn();
   setup();
   const view = await render({ onMake });
   expect(sheet(view).title).toBe('Workflows');
   expect(sheet(view).note).toBe('Each Bot gets the answer from the step before it.');
-  expect(words(view)).toContain('Default Bot: Scout');
+  expect(words(view)).not.toContain('Default Bot:');
   expect(buttons(view, 'Ship a change, 2 steps')).toHaveLength(1);
   expect(buttons(view, 'Weekly review, 1 step')).toHaveLength(1);
   await press(view, 'Ship a change, 2 steps');
@@ -361,4 +371,43 @@ test('offline and older Gate states say why and refuse a start', async () => {
   const older = await render({});
   expect(words(older)).toContain('Update the Gate to ask Bots independently.');
   await act(async () => older.unmount());
+});
+
+test('Run it is busy from the tap until the run opens, so it cannot start twice', async () => {
+  let finish!: (id: string) => void;
+  const { owner } = setup(
+    makeOwner({ start: jest.fn(() => new Promise<string>((resolve) => (finish = resolve))) }),
+  );
+  const view = await render({});
+  await press(view, 'Weekly review, 1 step');
+  await press(view, 'Run it');
+  expect(buttons(view, 'Run it')[0].props.disabled).toBe(true);
+  await press(view, 'Run it');
+  expect(owner.start).toHaveBeenCalledTimes(1);
+  await act(async () => finish('run-new'));
+  await act(async () => view.unmount());
+});
+
+test('a turn with no conversation says so while connected, and the list names no default Bot', async () => {
+  const run = {
+    runId: 'run-1',
+    workflowId: 'w1',
+    name: 'Ship a change',
+    steps: workflows[0].steps,
+    at: 0,
+    status: 'running',
+    turns: [{ turnId: 't1' }],
+  };
+  setup(makeOwner({ runs: [run] }));
+  useGatewayMock.mockReturnValue({
+    activeManifest: { endpoints: { bots: '/v1/bots', sessions: '/v1/sessions', turns: '/v1/turns' } },
+    pendingQuestions: [{ sessionId: undefined }],
+    pendingApprovals: [{ runId: 'run-1' }],
+  });
+  const view = await render({ runId: 'run-1' });
+  await press(view, 'Answer in chat');
+  expect(words(view)).toContain('No conversation to open.');
+  await press(view, 'Back');
+  expect(words(view)).not.toContain('Default Bot:');
+  await act(async () => view.unmount());
 });
