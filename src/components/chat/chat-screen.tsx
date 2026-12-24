@@ -52,6 +52,7 @@ import type { SessionChanges } from '@/lib/gateway/manifest-client';
 import { useHandsfreeVoice } from '@/context/handsfree-voice-provider';
 import { describeGatewayError, errorBannerButton, humanizeGatewayError, plainCause } from '@/lib/gateway/error-humanizer';
 import { catalogueRows } from '@/lib/gateway/model-rows';
+import { useChatTitle } from '@/hooks/use-chat-title';
 import { useGatewayTurns } from '@/hooks/use-gateway-turns';
 import { useTokens } from '@/hooks/use-tokens';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
@@ -147,12 +148,6 @@ import {
   type ChatAttachment,
 } from '@/lib/gateway/chat-parts';
 import { insertMention, mentionPicksAtCaret } from '@/lib/gateway/mentions';
-import {
-  loadSessionLabels,
-  sessionLabelKey,
-  sessionLabelTitle,
-  type SessionLabel,
-} from '@/lib/gateway/session-labels';
 import {
   overflowNewSessionHop,
   resolveThreadConfigMode,
@@ -842,23 +837,6 @@ export function ChatScreen() {
     return () => clearTimeout(timer);
   }, [attachmentsThread]);
 
-  // The name the header prints for this thread is the operator's own when they
-  // gave one — the same rule the selector row prints (the store's fold, so the
-  // `Untitled` fallback stays one rule in the repo). The blob is re-read when
-  // the thread-config sheet closes, because the sheet is where a rename is
-  // typed: without that the header would keep the name it mounted with. The
-  // read is this device's own store — the header asks the gateway nothing.
-  const [sessionLabels, setSessionLabels] = useState<Record<string, SessionLabel>>({});
-  useEffect(() => {
-    if (sessionSelector.visible) return;
-    let cancelled = false;
-    void loadSessionLabels().then((stored) => {
-      if (!cancelled) setSessionLabels(stored);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionSelector.visible]);
   // The list is back on screen: read what has grown old since it was last here.
   useEffect(() => {
     if (surface.kind === 'opening') revalidateRoster();
@@ -1392,15 +1370,8 @@ export function ChatScreen() {
       )?.bot.model?.default ?? undefined
     : undefined;
   const threadModel = effectiveModel(activeGateway, selectedBackendId, selectedBotId) ?? botOwnModel;
-  // The header's name for the thread, through the store's own fold: the
-  // operator's name when the store holds one for this gateway + session, and
-  // the shipped gateway-title rule when it does not.
-  const sessionLabel = currentSessionId
-    ? sessionLabelTitle(
-        currentSession?.title,
-        activeGateway ? sessionLabels[sessionLabelKey(activeGateway.id, currentSessionId)] : undefined,
-      )
-    : undefined;
+  // The header's name for the thread, and This chat's.
+  const sessionLabel = useChatTitle(currentSession?.title);
   // The model SectionList in the config sheet re-renders its visible rows on
   // every new array identity, so memoize on `modelCatalog`; a row the Gate
   // flagged is dropped before it is mapped, except the row this thread is

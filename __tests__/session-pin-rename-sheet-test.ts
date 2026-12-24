@@ -49,29 +49,16 @@ describe('the chat screen hands the selector the gateway its labels are keyed by
   // "What the selector and header print for a session" — so the header is the
   // rule's second caller rather than a surface with a rule of its own. These
   // pins hold the header to the fold the row prints.
-  test('the header label is folded through the operator-name rule', () => {
+  test('the header name is the known title under the operator-name rule', () => {
     const src = screen();
-    expect(src).toContain("from '@/lib/gateway/session-labels'");
-    expect(src).toMatch(/sessionLabelTitle\(\s*currentSession\?\.title,/);
-    // The bare gateway-title rule no longer reaches the header, so the two
-    // surfaces cannot disagree about one thread.
+    expect(src).toContain('useChatTitle(currentSession?.title)');
+    // The bare gateway-title rule never reaches the header, so it cannot
+    // disagree with a list about one chat.
     expect(src).not.toContain('sessionListTitle');
-  });
-
-  test('the header looks the name up under the active gateway, as the sheet does', () => {
-    const src = screen();
-    expect(src).toContain('sessionLabelKey(activeGateway.id, currentSessionId)');
-    expect(src).toMatch(/const sessionLabel = currentSessionId[\s\S]{0,240}?sessionLabels\[/);
-  });
-
-  test('the screen reads the label blob on the way back from the sheet', () => {
-    const src = screen();
-    // One read site, hanging off the sheet's own visibility flag, writing one
-    // state: the name is never fetched and never re-derived from a send.
-    expect(src.match(/loadSessionLabels\(\)/g)).toHaveLength(1);
-    const gateAt = src.indexOf('if (sessionSelector.visible) return;');
-    expect(gateAt).toBeGreaterThan(-1);
-    expect(src.indexOf('loadSessionLabels()')).toBeGreaterThan(gateAt);
-    expect(src).toContain('}, [sessionSelector.visible]);');
+    const hook = readSource('src', 'hooks', 'use-chat-title.ts');
+    expect(hook).toContain('sessionLabelTitle(');
+    expect(hook).toContain('sessionLabelKey(gatewayId, currentSessionId)');
+    // The shared store, so a rename made on any list shows at once.
+    expect(hook).toContain('useSessionLabels()');
   });
 });

@@ -60,6 +60,8 @@ export function useChatActions(input: {
   onHeld: (key: string | null) => void;
   /** False when the chat would not open. */
   onOpen: (chat: AllChat) => Promise<boolean>;
+  /** A Bot's light for its own list; the house violet otherwise. */
+  tone?: { from: string; to: string };
   rename: (chat: AllChat, name: string) => void;
   togglePin: (chat: AllChat) => void;
   remove: (chat: AllChat) => Promise<{ ok: boolean; reason?: string }>;
@@ -124,6 +126,7 @@ export function useChatActions(input: {
       {renaming && renaming.gatewayId === gatewayId ? (
         <ChatRenameSheet
           title={renaming.chat.title}
+          tone={input.tone}
           onSave={(name) => latest.current.rename(renaming.chat, name)}
           onClose={() => setRenaming(null)}
         />
@@ -153,7 +156,15 @@ export function SaidLine({ words }: { words: string }) {
 }
 
 /** Pin, Rename and Delete, under the chat that is held. */
-export function HeldActions({ pinned, onAction }: { pinned: boolean; onAction: (action: ChatAction) => void }) {
+export function HeldActions({
+  pinned,
+  tone,
+  onAction,
+}: {
+  pinned: boolean;
+  tone?: string;
+  onAction: (action: ChatAction) => void;
+}) {
   const tokens = useTokens();
   const actions = [
     { action: 'pin', label: pinned ? 'Unpin' : 'Pin', icon: { ios: 'pin', android: 'keep', web: 'keep' } },
@@ -173,7 +184,7 @@ export function HeldActions({ pinned, onAction }: { pinned: boolean; onAction: (
             accessibilityHint={
               action === 'delete' ? 'Opens a confirmation, then deletes this chat from your PC.' : undefined
             }
-            style={[styles.act, { backgroundColor: hexAlpha(tokens.accentDeep, 0.24) }]}>
+            style={[styles.act, { backgroundColor: hexAlpha(tone ?? tokens.accentDeep, 0.24) }]}>
             <Icon name={icon} size={21} color={ink} />
             <Text variant="caption" style={{ color: ink }}>
               {label}

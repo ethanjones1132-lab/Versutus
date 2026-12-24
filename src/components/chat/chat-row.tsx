@@ -113,7 +113,7 @@ export const ChatRow = memo(
               styles.lip,
               { borderTopColor: hexAlpha(tone ?? tokens.accent, 0.3) },
             ],
-          held && [styles.held, styles.lip, { backgroundColor: hexAlpha(tokens.accentDeep, 0.24), borderTopColor: hexAlpha(tokens.accent, 0.4) }],
+          held && [styles.held, styles.lip, { backgroundColor: hexAlpha(tone ?? tokens.accentDeep, 0.24), borderTopColor: hexAlpha(tone ?? tokens.accent, 0.4) }],
         ]}>
         {bare ? null : botId ? <BotGem botId={botId} name={botName} /> : <VersutusMark size={38} />}
         <View style={styles.words}>

@@ -16,6 +16,7 @@ import { CALL_GLYPH, ComposerBezel, LaunchRing, SendOrb } from '@/components/cha
 import { ComposerKeyboardLift } from '@/components/layout/ComposerKeyboardLift';
 import { MicDisclosureSheet } from '@/components/chat/mic-disclosure-sheet';
 import { Badge, Card, Icon, PressableScale, Text, TextField, type IconName, type TextFieldHandle } from '@/components/ui';
+import { BARE_FIELD_ON_WEB } from '@/components/ui/bare-field';
 import { FontFamily, Radius, Spacing } from '@/constants/tokens';
 import { composerCopy, composerDockUtilities } from '@/lib/gateway/composer-copy';
 import { spokenDraftHold, type SpokenDraftHold } from '@/lib/gateway/composer-draft';
@@ -825,15 +826,6 @@ function getKeyboardHeight(): number {
   const height = Keyboard.metrics()?.height;
   return typeof height === 'number' && Number.isFinite(height) ? height : 0;
 }
-
-/**
- * The pill's ring already turns violet when the field has focus; the
- * browser's own focus ring drawn inside it would be a second signal for the
- * same state. React Native's types stop at solid/dotted/dashed, and
- * react-native-web hands `none` straight to CSS — web only, keyboard focus
- * stays visible on the ring.
- */
-const BARE_FIELD_ON_WEB = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : null;
 
 /** The glass body's depth: light at its top lip falling away, like curved glass. */
 function GlassDepth({ corner }: { corner: number }) {

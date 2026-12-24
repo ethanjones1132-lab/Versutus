@@ -6,7 +6,8 @@ import { ActivityIndicator, ScrollView, SectionList, StyleSheet, View } from 're
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { chatRowStates, HeldActions, SaidLine, unreadLine, useChatActions, useListNow } from '@/components/chat/chat-actions';
 import { ChatRow, chatKey, chatWhen } from '@/components/chat/chat-row';
-import { Icon, PressableScale, Screen, Text, TextField } from '@/components/ui';
+import { FindPill } from '@/components/chat/find-pill';
+import { Icon, PressableScale, Screen, Text } from '@/components/ui';
 import { useKeyboardHeight } from '@/components/ui/BaseSheet';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
@@ -154,18 +155,7 @@ export function ChatsPage() {
   return (
     <Screen>
       <View style={styles.top}>
-        <View style={[styles.find, { backgroundColor: tokens.stageGlass }]}>
-          <Icon name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={19} color="textTertiary" />
-          <TextField
-            value={query}
-            onChangeText={setQuery}
-            autoFocus={search === '1'}
-            placeholder="Find a chat"
-            accessibilityLabel="Find a chat"
-            returnKeyType="search"
-            style={styles.field}
-          />
-        </View>
+        <FindPill grow value={query} onChangeText={setQuery} autoFocus={search === '1'} fill={tokens.stageGlass} />
         <PressableScale
           onPress={async () => {
             await haptics.selection();
@@ -269,25 +259,6 @@ export function ChatsPage() {
 
 const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 8 },
-  find: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 50,
-    borderRadius: 25,
-    paddingLeft: 18,
-    paddingRight: 6,
-  },
-  field: {
-    flex: 1,
-    minWidth: 0,
-    marginBottom: 0,
-    backgroundColor: 'transparent',
-    borderWidth: 0,
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-  },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   filters: { gap: 6, paddingHorizontal: 14, paddingVertical: 10 },
   filter: { width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center' },

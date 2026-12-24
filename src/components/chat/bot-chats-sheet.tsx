@@ -9,7 +9,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { chatRowStates, HeldActions, SaidLine, useChatActions, useListNow } from '@/components/chat/chat-actions';
 import { ChatRow, chatKey, chatWhen } from '@/components/chat/chat-row';
-import { BaseSheet, Button, Icon, PressableScale, Text, TextField } from '@/components/ui';
+import { FindPill } from '@/components/chat/find-pill';
+import { BaseSheet, Button, PressableScale, Text, TextField } from '@/components/ui';
 import { useKeyboardHeight } from '@/components/ui/BaseSheet';
 import { useGateway } from '@/context/gateway-provider';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
@@ -155,6 +156,7 @@ export function BotChatsSheet({
     chats,
     heldKey,
     onHeld: setHeld,
+    tone,
     onOpen: open,
     rename: (chat, label) => update(sessionLabelKey(gatewayId, chat.id), { label }),
     togglePin: (chat) => update(sessionLabelKey(gatewayId, chat.id), { pinned: !chat.pinned }),
@@ -251,22 +253,12 @@ export function BotChatsSheet({
               onSubmitEditing={() => void startChat()}
               style={styles.input}
             />
-          ) : (
-            <QuietRow words="Name it" onPress={() => type({ naming: true })} />
-          )}
+          ) : null}
           <Button label="New chat" colors={{ fill: light, ink: LIT_INK }} onPress={() => void startChat()} />
         </>
       }>
-      <View style={[styles.find, { backgroundColor: hexAlpha(tokens.background, 0.28) }]}>
-        <Icon name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={18} color="textTertiary" />
-        <TextField
-          value={query}
-          onChangeText={(text) => type({ query: text })}
-          placeholder="Find a chat"
-          accessibilityLabel="Find a chat"
-          returnKeyType="search"
-          style={styles.field}
-        />
+      <View style={styles.find}>
+        <FindPill value={query} onChangeText={(text) => type({ query: text })} fill={hexAlpha(tokens.background, 0.28)} />
       </View>
       {sessionListError && sessions.length > 0 ? (
         <Text variant="caption" color="secondary">
@@ -332,7 +324,9 @@ export function BotChatsSheet({
                   {spent}
                 </Text>
               ) : null}
-              {isHeld ? <HeldActions pinned={item.pinned} onAction={(action) => act(key, action)} /> : null}
+              {isHeld ? (
+                <HeldActions pinned={item.pinned} tone={tone?.from} onAction={(action) => act(key, action)} />
+              ) : null}
               {said?.key === key ? <SaidLine words={said.words} /> : null}
             </View>
           );
@@ -385,6 +379,7 @@ export function BotChatsSheet({
             </PressableScale>
             {more ? (
               <>
+                {naming ? null : <QuietRow words="Name it" onPress={() => type({ naming: true })} />}
                 {onOpenById ? (
                   <View style={styles.byId}>
                     <TextField
@@ -417,29 +412,12 @@ export function BotChatsSheet({
 }
 
 const styles = StyleSheet.create({
-  find: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 50,
-    borderRadius: 25,
-    paddingLeft: 18,
-    paddingRight: 6,
-    marginBottom: 8,
-  },
-  field: {
-    flex: 1,
-    minWidth: 0,
-    marginBottom: 0,
-    backgroundColor: 'transparent',
-    borderWidth: 0,
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-  },
+  find: { marginBottom: 8 },
   input: { marginBottom: 0 },
   // Gives way to the header and New chat on a short window.
   list: { flexGrow: 0, flexShrink: 1 },
-  rows: { paddingLeft: 12 },
+  // The rows reach 12 left of their words; a held one gets as much room on the right.
+  rows: { paddingHorizontal: 12 },
   day: { paddingTop: 10, paddingBottom: 2 },
   far: { opacity: 0.3 },
   more: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },

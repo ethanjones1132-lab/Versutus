@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createElement, type ElementType } from 'react';
+import { Platform } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BotChatsSheet } from '@/components/chat/bot-chats-sheet';
@@ -269,6 +270,7 @@ test('New chat is the one main action; a name is optional, behind Name it', asyn
   expect(mockEnv.gateway.createNewSession.mock.calls).toEqual([[undefined]]);
   await redraw({ visible: false });
   await redraw({ visible: true });
+  await press('More');
   await press('Name it');
   await type('Chat name', '  Trip  ');
   await press('New chat');
@@ -373,4 +375,59 @@ test('closing leaves the sheet mounted, so it can slide away', async () => {
   await mount();
   await redraw({ visible: false });
   expect(renderer.root.findByType(BaseSheet).props.visible).toBe(false);
+});
+
+const background = (node: ReactTestInstance) =>
+  Object.assign({}, ...[node.props.style].flat(9).filter(Boolean)).backgroundColor as string;
+
+test('a held row, its keys and the rename sheet take the Bot’s light', async () => {
+  const { Palette } = jest.requireActual<typeof import('@/constants/tokens')>('@/constants/tokens');
+  const { hexAlpha } = jest.requireActual<typeof import('@/lib/stage/composer-light')>('@/lib/stage/composer-light');
+  const violet = hexAlpha(Palette.accentDeep, 0.24);
+  await mount();
+  await hold(/^Relay drops/);
+  const row = renderer.root.findAll((node) => node.props.held === true && node.props.chat)[0];
+  const light = row.props.tone as string;
+  expect(light).toBeTruthy();
+  expect(background(pressable(/^Relay drops/))).toBe(hexAlpha(light, 0.24));
+  for (const key of ['Pin chat', 'Rename chat', 'Delete chat']) {
+    expect(background(pressable(key))).toBe(hexAlpha(light, 0.24));
+    expect(background(pressable(key))).not.toBe(violet);
+  }
+  await press('Rename chat');
+  const { BaseSheet } = jest.requireMock('@/components/ui/BaseSheet') as { BaseSheet: ElementType };
+  const rename = renderer.root.findAllByType(BaseSheet).find((node) => node.props.title === 'Rename chat')!;
+  expect(rename.props.tone.from).toBe(light);
+});
+
+test('the rows have as much room on the right as on the left', async () => {
+  await mount();
+  const list = renderer.root.findAll((node) => node.props.sections && node.props.contentContainerStyle)[0];
+  const room = Object.assign({}, ...[list.props.contentContainerStyle].flat(9));
+  expect(room.paddingHorizontal).toBe(12);
+});
+
+test('Name it waits under More with the rest', async () => {
+  await mount();
+  expect(pressable('Name it')).toBeUndefined();
+  await press('More');
+  await press('Name it');
+  expect(field('Chat name')).toBeDefined();
+  expect(pressable('Name it')).toBeUndefined();
+});
+
+test('the search pill shows focus on its own edge, without the browser’s ring', async () => {
+  const os = Platform.OS;
+  await mount();
+  const edge = () => {
+    let node = field('Find a chat').parent!;
+    while (typeof node.type !== 'string') node = node.parent!;
+    return Object.assign({}, ...[node.props.style].flat(9).filter(Boolean)).borderColor;
+  };
+  expect(edge()).toBe('transparent');
+  await act(async () => field('Find a chat').props.onFocus());
+  expect(edge()).not.toBe('transparent');
+  await act(async () => field('Find a chat').props.onBlur());
+  expect(edge()).toBe('transparent');
+  expect(os).not.toBe('web');
 });
