@@ -183,7 +183,7 @@ export function WorkflowList({ runId, onClose, onMake }: WorkflowListProps) {
         : (opened?.name ?? 'Workflows');
   const note =
     kind === 'list'
-      ? 'Each Bot gets the answer from the step before it.'
+      ? 'Each Bot builds on the one before'
       : kind === 'build'
         ? undefined
         : HANDOFF;

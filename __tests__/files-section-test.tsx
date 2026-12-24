@@ -247,5 +247,5 @@ describe('FilesSection', () => {
 it('gives Android Back to the open pane, and asks it before leaving', () => {
   const source = jest.requireActual<typeof import('node:fs')>('node:fs').readFileSync('src/components/tools/files-section.tsx', 'utf8');
   expect(source).toContain('pane.current.back(done)');
-  expect(source).toContain('pane.current.close(done)');
+  expect(source).toContain('onClose={done}');
 });

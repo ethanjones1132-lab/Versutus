@@ -19,7 +19,6 @@ import { FilesSection } from './files-section';
 import { SpendCard } from './spend-card';
 import { useFrontBot } from './use-front-bot';
 import { useGateway } from '@/context/gateway-provider';
-import { useHeaderScrolled } from '@/hooks/use-header-scrolled';
 import { useTokens } from '@/hooks/use-tokens';
 import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
 import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
@@ -47,7 +46,6 @@ function Workbench() {
   const tokens = useTokens();
   const { tone } = useFrontBot();
   const ambient = useAmbientParallaxScroll();
-  const { scrolled, onScroll } = useHeaderScrolled(ambient.onScroll);
   const hold = useStageHold(focused);
   const [from, setFrom] = useState<Origin>();
   const [panel, show] = useState<Panel>();
@@ -102,7 +100,6 @@ function Workbench() {
         title="Tools"
         inset={20}
         leading={<DrawerMenuButton />}
-        scrolled={scrolled}
         status={
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
             <View
@@ -124,7 +121,7 @@ function Workbench() {
         onLayout={(event) => measure({ height: event.nativeEvent.layout.height })}
         onScroll={(event) => {
           hold.onScroll();
-          onScroll(event);
+          ambient.onScroll(event);
           measure({ top: event.nativeEvent.contentOffset.y });
         }}
         scrollEventThrottle={16}

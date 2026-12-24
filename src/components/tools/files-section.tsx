@@ -114,9 +114,10 @@ function FilesBody() {
       {page && (
         <Modal visible onRequestClose={() => (pane.current ? pane.current.back(done) : done())}>
           <Screen>
-            <Button label="Back to Tools" variant="ghost" onPress={() => (pane.current ? pane.current.close(done) : done())} />
             <FilesPane
               ref={pane}
+              onClose={done}
+              tone={tone.from}
               key={t.scope}
               gatewayFetch={gatewayFetch}
               connected={t.connected}

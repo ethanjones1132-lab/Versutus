@@ -38,6 +38,7 @@ jest.mock('@/components/ui', () => {
       React.createElement(Native.Pressable, { accessibilityLabel: label, onPress }, text(label)),
     ListRow: ({ title, subtitle, onPress }: { title: string; subtitle?: string; onPress?: () => void }) =>
       React.createElement(Native.Pressable, { accessibilityLabel: title, onPress }, text(title), text(subtitle)),
+    Icon: () => null,
     TextField: (props: Record<string, unknown>) => React.createElement(Native.View, { ...props, testID: String(props.accessibilityLabel) }),
     EmptyState: ({ title }: { title: string }) => text(title),
     ErrorCard: ({ title, cause, onRetry, retryLabel }: { title: string; cause: string; onRetry?: () => void; retryLabel?: string }) =>
@@ -95,7 +96,10 @@ describe('the Files view', () => {
       await flush();
     });
     expect(allText(renderer)).toContain('notes.md');
-    expect(allText(renderer)).toContain('Folder');
+    // A folder is said, not printed.
+    expect(renderer.root.findAll((n) => n.props.accessibilityLabel === 'src, folder').length).toBeGreaterThan(0);
+    expect(allText(renderer)).not.toMatch(/^Folder$/m);
+    expect(allText(renderer)).toContain('6 B');
 
     await act(async () => { press(renderer, 'notes.md'); await flush(); });
     expect(allText(renderer)).toContain('code:hello\n');
@@ -216,12 +220,12 @@ describe('Files in the Workbench', () => {
       renderer = create(createElement(FilesPane, { gatewayFetch: gate.fetchGate, connected: true, scope: 'gw-a' }));
       await flush();
     });
-    expect(labels(renderer, ['.git', 'alpha.md', 'beta.txt'])).toEqual(['alpha.md', 'beta.txt', '.git']);
+    expect(labels(renderer, ['.git, folder', 'alpha.md', 'beta.txt'])).toEqual(['alpha.md', 'beta.txt', '.git, folder']);
 
     await act(async () => { field(renderer, 'Filter this folder').props.onChangeText('ALP'); await flush(); });
-    expect(labels(renderer, ['.git', 'alpha.md', 'beta.txt'])).toEqual(['alpha.md']);
+    expect(labels(renderer, ['.git, folder', 'alpha.md', 'beta.txt'])).toEqual(['alpha.md']);
     await act(async () => { field(renderer, 'Filter this folder').props.onChangeText('zzz'); await flush(); });
-    expect(labels(renderer, ['.git', 'alpha.md', 'beta.txt'])).toEqual([]);
+    expect(labels(renderer, ['.git, folder', 'alpha.md', 'beta.txt'])).toEqual([]);
     expect(allText(renderer)).toContain('Nothing matches.');
     act(() => renderer.unmount());
   });
@@ -316,14 +320,40 @@ describe('leaving the editor', () => {
     await tap('notes.md');
     await tap('Edit');
     await type('changed');
-    for (const leave of [() => press(renderer, 'Back'), () => handle.current!.back(close), () => handle.current!.close(close)]) {
+    for (const leave of [() => press(renderer, 'Back'), () => handle.current!.back(close)]) {
       await act(async () => { leave(); });
       expect(allText(renderer)).toContain('Discard changes?');
       await tap('Keep editing');
     }
     expect(close).not.toHaveBeenCalled();
-    await act(async () => { handle.current!.close(close); });
+    await act(async () => { handle.current!.back(close); });
     await tap('Discard changes');
+    expect(allText(renderer)).toContain('src');
+    await act(async () => { handle.current!.back(close); });
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the Files page', () => {
+  it('is headed Files, with its way back named for where it goes and New file beside it', async () => {
+    const gate = fakeGate();
+    const close = jest.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(createElement(FilesPane, { gatewayFetch: gate.fetchGate, connected: true, onClose: close }));
+      await flush();
+    });
+    await act(async () => { await flush(); });
+    expect(allText(renderer)).toContain('Files');
+    const has = (label: string) => renderer.root.findAll((n) => n.props.accessibilityLabel === label && n.props.onPress).length > 0;
+    expect(has('New file')).toBe(true);
+    // Nothing is above the top of a place.
+    expect(has('Up')).toBe(false);
+    await act(async () => { press(renderer, 'Back to Tools'); });
+    expect(close).toHaveBeenCalled();
+    await act(async () => { press(renderer, 'notes.md'); await flush(); });
+    expect(has('Back')).toBe(true);
+    expect(has('Back to Tools')).toBe(false);
+    act(() => renderer.unmount());
   });
 });

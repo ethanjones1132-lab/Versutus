@@ -93,7 +93,7 @@ export function BotTools({ council, workflows }: { council?: () => void; workflo
         With your Bots
       </Text>
       <View style={{ flexDirection: stacked ? 'column' : 'row', gap: 10 }}>
-        {council && tile('Council', 'One question, every Bot’s answer', council, false)}
+        {council && tile('Council', 'One question, every answer', council, false)}
         {tile('Workflows', 'Bots pass a job along', workflows, true)}
       </View>
     </View>

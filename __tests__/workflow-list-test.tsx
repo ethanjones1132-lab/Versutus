@@ -154,7 +154,7 @@ test('the sheet lists workflows as one card each, with the handoff rule', async 
   setup();
   const view = await render({ onMake });
   expect(sheet(view).title).toBe('Workflows');
-  expect(sheet(view).note).toBe('Each Bot gets the answer from the step before it.');
+  expect(sheet(view).note).toBe('Each Bot builds on the one before');
   expect(words(view)).not.toContain('Default Bot:');
   expect(buttons(view, 'Ship a change, 2 steps')).toHaveLength(1);
   expect(buttons(view, 'Weekly review, 1 step')).toHaveLength(1);
