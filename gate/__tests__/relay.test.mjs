@@ -1025,3 +1025,34 @@ test('a removal is not undone by a save that was already on its way', async (t) 
   const saved = JSON.parse(await readFile(join(fx.dir, 'relay', 'pairings.json'), 'utf8'));
   assert.deepEqual(saved.pairings, []);
 });
+
+async function leave(service, phone) {
+  phone.socket.close();
+  await until(() => !service.pairingStatus()?.phone, { what: 'phone left' });
+}
+
+test('a window can be joined ten times, and the tenth phone still pairs', async (t) => {
+  const { service, relay } = await serviceFixture(t);
+  const target = parseLink((await service.openPairing()).link);
+  const keyPair = generateKeyPair();
+  for (let join = 1; join < 10; join += 1) await leave(service, await joined(service, relay, target, { keyPair }));
+  const tenth = await joined(service, relay, target, { keyPair });
+  assert.equal(await service.confirmPairing(shortAuthenticationCode(tenth.handshakeHash)), true);
+  await until(() => said(tenth, 'paired'), { what: 'paired' });
+});
+
+test('the eleventh join ends the window and takes its relay code with it', async (t) => {
+  const store = new PairingStore(join(await mkdtemp(join(tmpdir(), 'gate-window-')), 'pairing.json'));
+  const { service, relay } = await serviceFixture(t, { pairing: store });
+  const target = parseLink((await service.openPairing()).link);
+  for (let count = 1; count <= 10; count += 1) await leave(service, await joined(service, relay, target));
+
+  const eleventh = fakePhone(relay, target);
+  await until(() => said(eleventh, 'ended'), { what: 'told it ended' });
+  assert.deepEqual(eleventh.messages, [{ t: 'pair', state: 'ended', reason: 'expired' }]);
+  assert.equal(service.pairingStatus(), null);
+  assert.equal(await service.confirmPairing(shortAuthenticationCode(eleventh.handshakeHash)), false);
+  await until(() => !relay.rooms.get(target.roomId)?.gate, { what: 'room closed' });
+  await settle();
+  assert.equal(await store.verifyCode(target.code, { viaRelay: true }), false);
+});

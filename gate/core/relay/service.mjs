@@ -28,6 +28,9 @@ import { createTunnel } from './tunnel.mjs';
 
 export const PAIRING_WINDOW_MS = 5 * 60 * 1000;
 const REVOKED_MEMORY_MS = 30 * 24 * 60 * 60 * 1000;
+// Each join shows a new six-digit code, so whoever holds the QR could keep
+// joining until one matches. Ten is room enough for a flaky connection.
+const MAX_JOINS = 10;
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 60_000;
 
@@ -285,6 +288,14 @@ export function createRelayService({
       return true;
     }
     if (pending?.roomId === room.roomId && now() < pending.expiresAt) {
+      pending.joins = (pending.joins ?? 0) + 1;
+      if (pending.joins > MAX_JOINS) {
+        const window = pending;
+        window.phone = null;
+        // Ended once the channel is in transport, so this phone hears it too.
+        setImmediate(() => { if (pending === window) void endPairing('expired'); });
+        return true;
+      }
       // The first phone to join holds the window. The same phone may reconnect;
       // a different key waits until the operator cancels.
       if (pending.phone && !sameKey(pending.phone.remoteStatic, remoteStatic)) {
