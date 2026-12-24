@@ -5,7 +5,7 @@
  */
 import { useDrawerProgress } from 'expo-router/drawer';
 import type { ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion } from 'react-native-reanimated';
 
 import { useGateway } from '@/context/gateway-provider';
@@ -22,6 +22,15 @@ const RADIUS = 34;
 
 export function drawerWidthFor(windowWidth: number): number {
   return Math.min(DRAWER_WIDTH, windowWidth - PAGE_SLICE);
+}
+
+/**
+ * Around the drawer navigator. On the web the slid page sticks out past the
+ * window and would widen the document; `clip` cuts that sideways without making
+ * a scroll container, so the page still scrolls as it did.
+ */
+export function drawerFrameStyle(os: string): ViewStyle {
+  return os === 'web' ? ({ flex: 1, overflowX: 'clip' } as unknown as ViewStyle) : { flex: 1 };
 }
 
 /** At rest nothing is rounded or clipped; reduced motion only slides. */
@@ -51,6 +60,7 @@ function Lip({ chat }: { chat: boolean }) {
 }
 
 export function DrawerPage({ children, chat = false }: { children: ReactNode; chat?: boolean }) {
+  const tokens = useTokens();
   const progress = useDrawerProgress();
   const reduced = useReducedMotion();
   const { width, height } = useWindowDimensions();
@@ -72,7 +82,8 @@ export function DrawerPage({ children, chat = false }: { children: ReactNode; ch
   return (
     <Animated.View style={[styles.fill, moved]}>
       <Animated.View pointerEvents="none" style={[styles.shadow, edge]} />
-      <Animated.View style={[styles.fill, clipped]}>{children}</Animated.View>
+      {/* The scene behind is clear for the drawer's light, so the page brings its own ground. */}
+      <Animated.View style={[styles.fill, { backgroundColor: tokens.background }, clipped]}>{children}</Animated.View>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, edge]}>
         <Lip chat={chat} />
       </Animated.View>

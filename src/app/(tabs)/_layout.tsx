@@ -1,8 +1,8 @@
 import { Drawer, type DrawerContentComponentProps } from 'expo-router/drawer';
 import type { ReactNode } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { Platform, useWindowDimensions, View } from 'react-native';
 
-import { DrawerPage, drawerWidthFor } from '@/components/nav/drawer-page';
+import { DrawerPage, drawerFrameStyle, drawerWidthFor } from '@/components/nav/drawer-page';
 import { SideDrawerContent } from '@/components/nav/side-drawer-content';
 import { BotRosterProvider } from '@/context/bot-roster-provider';
 
@@ -31,64 +31,68 @@ export default function TabsLayout() {
   const { width } = useWindowDimensions();
   return (
     <BotRosterProvider>
-      <Drawer
-        initialRouteName="chat"
-        drawerContent={renderDrawerContent}
-        screenLayout={pageLayout}
-        screenOptions={{
-          headerShown: false,
-          drawerType: 'back',
-          swipeEnabled: true,
-          swipeEdgeWidth: 44,
-          // No scrim and no panel: the page itself says where the drawer ends, and a
-          // tap on what still shows of it closes the drawer.
-          overlayColor: 'transparent',
-          drawerStyle: {
-            backgroundColor: 'transparent',
-            width: drawerWidthFor(width),
-          },
-        }}>
-        <Drawer.Screen
-          name="chat"
-          options={{
-            title: 'Chats',
-            drawerLabel: 'Chats',
-          }}
-        />
-        <Drawer.Screen
-          name="bots"
-          options={{
-            title: 'Bots',
-            drawerLabel: 'Bots',
-          }}
-        />
-        <Drawer.Screen
-          name="activity"
-          options={{
-            title: 'Activity',
-            drawerLabel: 'Activity',
-          }}
-        />
-        <Drawer.Screen
-          name="terminal"
-          options={{
-            title: 'Tools',
-            drawerLabel: 'Tools',
-          }}
-        />
-        <Drawer.Screen
-          name="home"
-          options={{
-            drawerItemStyle: { display: 'none' },
-          }}
-        />
-        <Drawer.Screen
-          name="index"
-          options={{
-            drawerItemStyle: { display: 'none' },
-          }}
-        />
-      </Drawer>
+      <View style={drawerFrameStyle(Platform.OS)}>
+        <Drawer
+          initialRouteName="chat"
+          drawerContent={renderDrawerContent}
+          screenLayout={pageLayout}
+          screenOptions={{
+            headerShown: false,
+            // Clear, so the drawer's light runs on around the slid page.
+            sceneStyle: { backgroundColor: 'transparent' },
+            drawerType: 'back',
+            swipeEnabled: true,
+            swipeEdgeWidth: 44,
+            // No scrim and no panel: the page itself says where the drawer ends, and a
+            // tap on what still shows of it closes the drawer.
+            overlayColor: 'transparent',
+            drawerStyle: {
+              backgroundColor: 'transparent',
+              width: drawerWidthFor(width),
+            },
+          }}>
+          <Drawer.Screen
+            name="chat"
+            options={{
+              title: 'Chats',
+              drawerLabel: 'Chats',
+            }}
+          />
+          <Drawer.Screen
+            name="bots"
+            options={{
+              title: 'Bots',
+              drawerLabel: 'Bots',
+            }}
+          />
+          <Drawer.Screen
+            name="activity"
+            options={{
+              title: 'Activity',
+              drawerLabel: 'Activity',
+            }}
+          />
+          <Drawer.Screen
+            name="terminal"
+            options={{
+              title: 'Tools',
+              drawerLabel: 'Tools',
+            }}
+          />
+          <Drawer.Screen
+            name="home"
+            options={{
+              drawerItemStyle: { display: 'none' },
+            }}
+          />
+          <Drawer.Screen
+            name="index"
+            options={{
+              drawerItemStyle: { display: 'none' },
+            }}
+          />
+        </Drawer>
+      </View>
     </BotRosterProvider>
   );
 }

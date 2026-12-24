@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createElement } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { StyleSheet } from 'react-native';
 
 import { SideDrawerContent } from '@/components/nav/side-drawer-content';
 import { BotRosterProvider } from '@/context/bot-roster-provider';
@@ -313,4 +314,14 @@ test('the drawer names the connected PC, not a saved address', async () => {
   await mount({ gateway: { settings: { pcName: 'Ethanspc' } } });
   expect(said()).toContain('Studio');
   expect(said()).not.toContain('Ethanspc');
+});
+
+test('the pin hint sits under the names and goes for good once a Bot has been pinned', async () => {
+  await mount();
+  const hint = renderer!.root.findAll((node) => node.props.children === 'Hold a Bot to pin it' && node.props.style)[0];
+  expect(StyleSheet.flatten(hint.props.style)).toMatchObject({ marginTop: 10 });
+  await hold('Writer');
+  await hold('Writer');
+  expect(section('Your team')).toHaveLength(4);
+  expect(said()).not.toContain('Hold a Bot to pin it');
 });

@@ -101,6 +101,7 @@ const DrawerBotGem = memo(function DrawerBotGem({
 export function DrawerBots({
   bots,
   hint,
+  teach,
   states,
   note,
   onPressBot,
@@ -109,6 +110,8 @@ export function DrawerBots({
 }: {
   bots: readonly PublicBot[];
   hint: boolean;
+  /** Nobody has pinned on this phone yet. */
+  teach: boolean;
   states: ReadonlyMap<string, BotState>;
   note: TeamNote | null;
   onPressBot: (bot: DrawerBot) => void;
@@ -134,8 +137,8 @@ export function DrawerBots({
           ))}
         </View>
       ) : null}
-      {hint && bots.length > 0 ? (
-        <Text variant="caption" color="secondary">
+      {hint && teach && bots.length > 0 ? (
+        <Text variant="caption" color="secondary" style={styles.hint}>
           Hold a Bot to pin it
         </Text>
       ) : null}
@@ -162,6 +165,7 @@ export function DrawerBots({
 
 const styles = StyleSheet.create({
   section: { marginBottom: 22 },
+  hint: { marginTop: 10 },
   gems: { flexDirection: 'row', gap: 4, marginLeft: -6 },
   // Four across 316; narrower phones share what there is.
   gem: { flex: 1, maxWidth: 72, minHeight: 44, alignItems: 'center', gap: 8 },

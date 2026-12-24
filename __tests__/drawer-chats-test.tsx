@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createElement } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { BackHandler } from 'react-native';
+import { BackHandler, Dimensions, StyleSheet } from 'react-native';
 
 import { SideDrawerContent } from '@/components/nav/side-drawer-content';
 import { BotRosterProvider } from '@/context/bot-roster-provider';
@@ -414,4 +414,16 @@ test('a direct chat on a gateway with no backends opens as it always did, with n
   await press(/^Plain question, Direct chat/);
   expect(mockEnv.gateway.selectSession).toHaveBeenCalledWith('d1', undefined);
   expect(mockEnv.gateway.requestSurface).toHaveBeenCalledWith({ kind: 'configurable' });
+});
+
+const scrollView = () => renderer.root.findAll((node) => (node.type as unknown) === 'DrawerContentScrollView')[0];
+
+test('the list has room for a row’s overhang, and fades over its last 40 above the foot', async () => {
+  // Jest's window is at 200% text, where the foot scrolls with the list.
+  act(() => Dimensions.set({ window: { width: 390, height: 844, scale: 3, fontScale: 1 } }));
+  await mount();
+  const { style, contentContainerStyle, fadingEdgeLength } = scrollView().props;
+  expect(StyleSheet.flatten(style)).toMatchObject({ marginLeft: -12 });
+  expect(StyleSheet.flatten(contentContainerStyle)).toMatchObject({ paddingLeft: 12 });
+  expect(fadingEdgeLength).toEqual({ start: 0, end: 40 });
 });

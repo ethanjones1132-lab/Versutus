@@ -20,7 +20,7 @@ import { botStates } from '@/lib/activity/bot-state';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import type { AllChat } from '@/lib/gateway/all-chats';
 import { drawerBots } from '@/lib/gateway/bot-home';
-import { togglePin, useBotHome } from '@/lib/gateway/bot-home-store';
+import { togglePin, useBotHome, useBotHomeAsked, useEverPinned } from '@/lib/gateway/bot-home-store';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 import type { AgentQuestion } from '@/lib/gateway/questions';
@@ -73,6 +73,11 @@ export async function openTeammateChat(
  * about the team.
  */
 export const DRAWER_TEAM_NOTE_TTL_MS = 10_000;
+
+/** How far a chat row reaches left of its words (chat-row.tsx). */
+const ROW_OVERHANG = 12;
+/** The same dissolve the pages use (Android), over the last 40 above the foot. */
+const LIST_FADE = { start: 0, end: 40 };
 
 const NO_QUESTIONS: readonly AgentQuestion[] = [];
 /** Nothing to draw while the roster belongs to another gateway. */
@@ -183,6 +188,9 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   const gatewayId = activeGateway?.id ?? null;
   const roster = useBotRoster();
   const { pins } = useBotHome(gatewayId);
+  // Both asked for, so the hint never shows for a moment to someone who has pinned.
+  const pinsAsked = useBotHomeAsked();
+  const pinnedBefore = useEverPinned();
   // What a press just had to say. It names the gateway it is about, so A's
   // failed tap is never painted beside B's Bots.
   const [pressNote, setPressNote] = useState<(TeamNote & { gatewayId: string }) | null>(null);
@@ -425,6 +433,8 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
       <DrawerLight width={window.width} height={window.height} />
       <DrawerContentScrollView
         {...props}
+        // The rows dissolve into the foot; a foot that scrolls with them needs none.
+        fadingEdgeLength={footScrolls ? undefined : LIST_FADE}
         contentContainerStyle={[styles.scroll, { paddingTop: Math.max(insets.top, 12) + 16 }]}
         style={styles.scrollView}
         keyboardShouldPersistTaps="handled"
@@ -435,6 +445,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
             <DrawerBots
               bots={shown.pinned}
               hint={shown.hint}
+              teach={pinsAsked && !pinnedBefore}
               states={states}
               note={note}
               onPressBot={openTeammate}
@@ -500,13 +511,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Out by a row's overhang and padded back, so a lit or held row is not cut.
   scrollView: {
     flex: 1,
+    marginLeft: -ROW_OVERHANG,
   },
   // The navigator's own scroll view pads start and end; these replace that.
   scroll: {
     paddingStart: 0,
     paddingEnd: 0,
+    paddingLeft: ROW_OVERHANG,
     paddingBottom: 12,
   },
   far: {

@@ -23,6 +23,14 @@ export function chatKey(chat: AllChat): string {
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/** The time as the phone's language writes it, without a leading zero. */
+function clockTime(at: number): string {
+  return new Date(at)
+    .toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    .replace(/[\u00a0\u202f]/g, ' ')
+    .replace(/^0(?=\d)/, '');
+}
+
 /** The clock for today, the day within a week, the date before that. */
 export function chatWhen(lastActive: number, now: number): string {
   if (!lastActive) return '';
@@ -30,9 +38,7 @@ export function chatWhen(lastActive: number, now: number): string {
   const then = new Date(lastActive);
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
-  if (lastActive >= midnight.getTime()) {
-    return `${then.getHours()}:${String(then.getMinutes()).padStart(2, '0')}`;
-  }
+  if (lastActive >= midnight.getTime()) return clockTime(lastActive);
   midnight.setDate(midnight.getDate() - 6);
   return lastActive >= midnight.getTime() ? DAYS[then.getDay()] : `${MONTHS[then.getMonth()]} ${then.getDate()}`;
 }
