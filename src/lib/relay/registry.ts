@@ -172,6 +172,12 @@ export function relayStateOf(url: string): RelayState | null {
   return (key && clients.get(key)?.state) || null;
 }
 
+/** What the PC told over the relay about itself, if this address has heard it. */
+export function relayIdentityOf(url: string): { host?: string; gateId?: string } | null {
+  const key = relayHostKey(url);
+  return (key && clients.get(key)?.identity) || null;
+}
+
 /** "Try again" for a relay Gate: dial now. */
 export async function retryRelay(url: string): Promise<void> {
   (await relayClientFor(url))?.retryNow();

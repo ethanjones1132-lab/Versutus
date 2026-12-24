@@ -181,6 +181,18 @@ export async function renameGateway(id: string, name: string): Promise<GatewayPr
   });
 }
 
+/** What the Gate reported about a saved gateway. Never adds one back. */
+export async function saveGateWho(
+  id: string,
+  who: Pick<GatewayProfile, 'hostName' | 'gateId'>,
+): Promise<GatewayProfile[]> {
+  return enqueueStoreMutation(async () => {
+    const gateways = (await loadGateways()).map((item) => (item.id === id ? { ...item, ...who } : item));
+    await writeGateways(gateways);
+    return gateways;
+  });
+}
+
 export async function removeGateway(id: string): Promise<GatewayProfile[]> {
   // Cascade: provider child profiles materialised from a parent gate's
   // providers[] must not outlive the parent they were synced from.

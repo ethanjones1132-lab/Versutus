@@ -383,10 +383,23 @@ export class RelayClient {
 
   private pendingCode: string | null = null;
 
+  /** The PC's name and Gate id, once it has told them; an old Gate never does. */
+  identity: { host?: string; gateId?: string } | null = null;
+
+  private told(message: RelayFrameMessage) {
+    const { host, gateId } = message;
+    if (typeof host !== 'string' && typeof gateId !== 'string') return;
+    this.identity = {
+      ...(typeof host === 'string' ? { host } : {}),
+      ...(typeof gateId === 'string' ? { gateId } : {}),
+    };
+  }
+
   private received(message: RelayFrameMessage) {
     switch (message.t) {
       case 'ready':
         this.clearTimer(this.acceptTimer);
+        this.told(message);
         this.set('ready');
         this.flushWaiters();
         return;
@@ -394,6 +407,7 @@ export class RelayClient {
         this.clearTimer(this.acceptTimer);
         if (message.state === 'confirm') this.set('confirm', this.pendingCode);
         if (message.state === 'paired') {
+          this.told(message);
           this.set('ready');
           this.flushWaiters();
         }

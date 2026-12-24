@@ -264,8 +264,10 @@ import {
   repairDuplicateGateways,
   saveActiveGatewayId,
   saveGateways,
+  saveGateWho,
   upsertGateway,
 } from '@/lib/gateway/storage';
+import { readGateWho } from '@/lib/gateway/gate-who';
 import {
   fetchGatewayManifestWithLookupRetry,
   manifestAuthSchemes,
@@ -5357,6 +5359,31 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     }
   }, [activeGateway]);
 
+  // The PC's name and Gate id, asked once for each client that connects. A
+  // Gate too old to answer is not asked again until the next connection.
+  const gateWhoAskedRef = useRef(-1);
+  const whoGatewayId = activeGateway?.id;
+  useEffect(() => {
+    if (status !== 'connected') return;
+    const client = clientRef.current;
+    const gateway = activeGatewayRef.current;
+    const generation = clientGenerationRef.current;
+    if (!client?.authorizedFetch || !gateway || clientGatewayIdRef.current !== gateway.id) return;
+    if (gateWhoAskedRef.current === generation) return;
+    gateWhoAskedRef.current = generation;
+    void readGateWho(gateway.url, (path) => client.authorizedFetch!(path))
+      .then(async (who) => {
+        const current = activeGatewayRef.current;
+        if (!who || clientGenerationRef.current !== generation || current?.id !== gateway.id) return;
+        const updated = { ...current, ...who };
+        if (updated.hostName === current.hostName && updated.gateId === current.gateId) return;
+        activeGatewayRef.current = updated;
+        setActiveGateway(updated);
+        setGateways(await saveGateWho(gateway.id, who));
+      })
+      .catch(() => undefined);
+  }, [status, whoGatewayId]);
+
   const renameGateway = useCallback(async (id: string, name: string) => {
     const next = await renameStoredGateway(id, name);
     setGateways(next);
@@ -5414,6 +5441,21 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       })(),
     ]);
 
+    // The last used address goes with its PC, or the next search brings it back.
+    let remaining = settings;
+    const gone = before.find((item) => item.id === id);
+    const lastUsed = settings.lastSuccessfulUrl;
+    if (
+      gone &&
+      lastUsed &&
+      gatewayIdentityKey(gone.url) === gatewayIdentityKey(lastUsed) &&
+      !next.some((item) => gatewayIdentityKey(item.url) === gatewayIdentityKey(lastUsed))
+    ) {
+      remaining = { ...settings, lastSuccessfulUrl: undefined };
+      setSettings((prev) => ({ ...prev, lastSuccessfulUrl: undefined }));
+      await saveAppSettings({ lastSuccessfulUrl: undefined }).catch(() => undefined);
+    }
+
     // This phone's key and socket for a relay Gate go with its last profile.
     const forgetRelayPairing = async () => {
       const removed = before.find((item) => item.id === id);
@@ -5437,7 +5479,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         reconnectChoice({ gateways: before, activeId: null }).kind === 'choose' &&
         reconnectChoice({ gateways: next, activeId: null }).kind === 'saved'
       ) {
-        void runAutoConnect(settings, next, null).catch(reportAutoConnectFailure);
+        void runAutoConnect(remaining, next, null).catch(reportAutoConnectFailure);
       }
     } else {
       supersedeAutoConnect();
@@ -5500,7 +5542,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       await forgetRelayPairing();
       applyConnectionPhase('idle');
       if (settings.autoConnect && next.length > 0) {
-        void runAutoConnect(settings, next, null).catch(reportAutoConnectFailure);
+        void runAutoConnect(remaining, next, null).catch(reportAutoConnectFailure);
       }
     }
   }, [activeGateway, abandonLiveTurn, gateways, settings, runAutoConnect, applyStatus, applyConnectionPhase, resetSessionSelector, reportAutoConnectFailure, supersedeAutoConnect, markAuthRefused]);

@@ -29,6 +29,9 @@ const mockState = {
   held: null as { url: string; wait: Promise<void> } | null,
   probed: [] as string[],
   connected: [] as string[],
+  /** What `GET /v1/gate` answers; null for a client with no authed fetch (not a Gate). */
+  who: null as { status: number; body: unknown } | null,
+  asked: [] as string[],
 };
 
 const mockForgetRelayGate = jest.fn(async (_url: string) => undefined);
@@ -48,6 +51,10 @@ jest.mock('@/lib/gateway/storage', () => {
     removeGatewayIds: jest.fn(async () => copy()),
     upsertGateway: jest.fn(async (gateway: GatewayProfile) => {
       mockState.gateways = mockState.gateways.map((item) => (item.id === gateway.id ? { ...gateway } : item));
+      return copy();
+    }),
+    saveGateWho: jest.fn(async (id: string, who: object) => {
+      mockState.gateways = mockState.gateways.map((item) => (item.id === id ? { ...item, ...who } : item));
       return copy();
     }),
     removeGateway: jest.fn(async (id: string) => {
@@ -173,6 +180,15 @@ jest.mock('@/lib/portal/adapters', () => ({
       setSessionId: () => undefined,
       healthCheck: async () => ({ status: 'ok' }),
       rpcRequest: async () => ({}),
+      ...(mockState.who
+        ? {
+            authorizedFetch: async (path: string) => {
+              mockState.asked.push(path);
+              const { status: code, body } = mockState.who!;
+              return { ok: code === 200, status: code, json: async () => body };
+            },
+          }
+        : {}),
       getModels: async () => [],
       getCapabilities: async () => ({}),
       listSessions: async () => [],
@@ -228,6 +244,8 @@ beforeEach(() => {
   mockState.held = null;
   mockState.probed = [];
   mockState.connected = [];
+  mockState.who = null;
+  mockState.asked = [];
   mockForgetRelayGate.mockReset();
   mockForgetRelayGate.mockImplementation(async () => undefined);
 });
@@ -421,6 +439,64 @@ describe('removing a gateway', () => {
     await remove('desk');
 
     expect(mockForgetRelayGate).not.toHaveBeenCalled();
+  });
+});
+
+describe('who the Gate says it is', () => {
+  const ID = 'ab'.repeat(16);
+
+  beforeEach(() => mockState.reachable.add(DESK.url));
+
+  test('its name and id are saved on the chosen profile, asked once', async () => {
+    mockState.who = { status: 200, body: { host: 'ethanspc', gateId: ID } };
+    await mount();
+    await settle(60, 2_000);
+
+    expect(mockState.asked).toEqual(['/v1/gate']);
+    expect(gatewayApi().activeGateway).toMatchObject({ id: 'desk', hostName: 'ethanspc', gateId: ID });
+    expect(gatewayApi().gateways.find((item) => item.id === 'desk')).toMatchObject({ gateId: ID });
+  });
+
+  test('an old Gate is asked once and left as it is', async () => {
+    mockState.who = { status: 404, body: {} };
+    await mount();
+    await settle(60, 2_000);
+
+    expect(mockState.asked).toEqual(['/v1/gate']);
+    expect(gatewayApi().activeGateway?.gateId).toBeUndefined();
+    expect(gatewayApi().lastError).toBeNull();
+  });
+});
+
+describe('the address that was last used goes with its PC', () => {
+  async function remove(id: string) {
+    await act(async () => {
+      await gatewayApi().deleteGateway(id);
+    });
+    await settle();
+  }
+
+  test('removing the PC it belongs to clears it, and that PC does not come back', async () => {
+    mockState.gateways = [DESK];
+    mockState.reachable = new Set([DESK.url]);
+    await mount();
+    expect(mockState.settings.lastSuccessfulUrl).toBe(DESK.url);
+    mockState.probed = [];
+
+    await remove('desk');
+
+    expect(mockState.settings.lastSuccessfulUrl).toBeUndefined();
+    expect(gatewayApi().settings.lastSuccessfulUrl).toBeUndefined();
+    expect(mockState.probed).toEqual([]);
+  });
+
+  test('removing another PC keeps it', async () => {
+    mockState.settings = { ...mockState.settings, lastSuccessfulUrl: DESK.url };
+    await mount();
+
+    await remove('laptop');
+
+    expect(mockState.settings.lastSuccessfulUrl).toBe(DESK.url);
   });
 });
 
