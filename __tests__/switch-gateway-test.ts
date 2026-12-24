@@ -89,3 +89,37 @@ test('starting another switch cancels the one that runs', async () => {
   await first;
   expect(connect.mock.calls.map(([gateway]) => gateway.id)).toEqual(['den']);
 });
+
+/** A connect to studio that is refused when told to. */
+const refusedLater = () => {
+  let refuse!: () => void;
+  const connect = jest.fn((gateway: GatewayProfile) =>
+    gateway.id === 'studio'
+      ? new Promise<void>((_, reject) => (refuse = () => reject(new Error('HTTP 401'))))
+      : Promise.resolve(),
+  );
+  return { connect, refuse: () => refuse() };
+};
+
+test('a switch refused after a newer one started does not go back', async () => {
+  const { connect, refuse } = refusedLater();
+  const probe = async () => up;
+  const first = switchGateway({ target: pc('studio'), previous: pc('desk'), probe, connect });
+  await Promise.resolve();
+  await Promise.resolve();
+  await switchGateway({ target: pc('den'), previous: pc('studio'), probe, connect });
+  refuse();
+  await expect(first).rejects.toThrow('401');
+  expect(connect.mock.calls.map(([gateway]) => gateway.id)).toEqual(['studio', 'den']);
+});
+
+test('a switch refused after its sheet closed still goes back', async () => {
+  const { connect, refuse } = refusedLater();
+  const running = switchGateway({ target: pc('studio'), previous: pc('desk'), probe: async () => up, connect });
+  await Promise.resolve();
+  await Promise.resolve();
+  cancelSwitch();
+  refuse();
+  await expect(running).rejects.toThrow('401');
+  expect(connect.mock.calls.map(([gateway]) => gateway.id)).toEqual(['studio', 'desk']);
+});

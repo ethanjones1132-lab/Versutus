@@ -14,6 +14,8 @@ export class NotAnswering extends Error {}
 
 /** The switch that may still connect. */
 let latest = 0;
+/** How many have started. Closing the sheet does not count: a refusal must still go back. */
+let started = 0;
 
 /** A switch still asking the other PC does nothing when the answer comes. */
 export function cancelSwitch(): void {
@@ -43,6 +45,7 @@ export async function switchGateway({
   connect: (gateway: GatewayProfile) => Promise<void>;
 }): Promise<void> {
   const run = ++latest;
+  const start = ++started;
   // OpenClaw has no health route to ask.
   if (target.kind !== 'openclaw') {
     let answer = await probe(target.url);
@@ -60,7 +63,7 @@ export async function switchGateway({
   try {
     await connect(target);
   } catch (error) {
-    if (previous) await connect(previous).catch(() => undefined);
+    if (previous && start === started) await connect(previous).catch(() => undefined);
     throw error;
   }
 }

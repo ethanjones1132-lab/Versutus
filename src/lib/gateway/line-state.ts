@@ -80,6 +80,7 @@ export function lineView({ name, url, status, authRefused, relay, now, phase, ro
 }): LineView {
   // Nothing tried is not a failure: nothing is cut and nothing is red.
   const untried = status === 'disconnected' && phase === 'idle' && !authRefused && relay?.state !== 'refused';
+  const looking = phase === 'booting' || phase === 'searching' || phase === 'connecting';
   const view = untried ? notConnected() : route === 'relay' ? overRelay() : direct(route);
   return { route, ...view };
 
@@ -101,7 +102,7 @@ export function lineView({ name, url, status, authRefused, relay, now, phase, ro
       return piece('trying', null, false, 'busy', name, 'Securing the connection');
     }
     // The app is still starting, or looking for it.
-    if (phase === 'booting' || phase === 'searching' || phase === 'connecting') {
+    if (looking) {
       return piece('trying', null, false, 'busy', name, `Looking for ${name}`);
     }
     const help = kind === 'tailscale' ? CONNECTION_WORDS.tailscaleDown : CONNECTION_WORDS.directDown;
@@ -127,7 +128,7 @@ export function lineView({ name, url, status, authRefused, relay, now, phase, ro
         : piece('lit', 'cut', false, 'broken', `${name} isn’t answering`, CONNECTION_WORDS.pcNotOnRelay, 'retry');
     }
     if (state === 'ready' && status === 'connected') return connected();
-    if (state === 'ready' && status === 'disconnected') {
+    if (state === 'ready' && status === 'disconnected' && !looking) {
       return piece('lit', 'trying', true, 'broken', `${name} is having trouble`, CONNECTION_WORDS.gateTrouble, 'retry');
     }
     return piece('lit', 'trying', true, 'busy', name, 'Securing the connection');

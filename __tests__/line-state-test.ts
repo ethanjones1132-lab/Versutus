@@ -201,6 +201,12 @@ describe('nothing tried yet is not a failure', () => {
     expect(view({ status: 'disconnected', phase })).toMatchObject({ tone: 'busy', body: 'Reaching the relay' });
   });
 
+  test.each(['booting', 'searching', 'connecting'] as const)('the PC is on the relay but not asked yet (%s): not trouble', (phase) => {
+    const relay = { state: 'ready' as const, sinceMs: 0 };
+    expect(view({ status: 'disconnected', phase, relay })).toMatchObject({ tone: 'busy', body: 'Securing the connection' });
+    expect(view({ status: 'disconnected', phase: 'failed', relay })).toMatchObject({ tone: 'broken' });
+  });
+
   test('a failed attempt is still broken', () => {
     expect(view({ url: DIRECT, status: 'disconnected', phase: 'failed' })).toMatchObject({ tone: 'broken' });
   });
