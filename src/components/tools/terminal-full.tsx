@@ -18,6 +18,7 @@ import { ansiPlainText } from '@/lib/terminal/ansi';
 import { rowText } from '@/lib/terminal/screen';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import { useKeyboardHeight } from '@/components/ui/BaseSheet';
+import { keyboardCover } from '@/lib/motion/sheet-height';
 import { haptics } from '@/lib/haptics';
 import { createTypedCommand, type Echo } from '@/lib/terminal/typed-command';
 import type { Origin } from './terminal-card';
@@ -56,10 +57,9 @@ export function TerminalFull({from, onClose, onMake, tone}: {from: Origin; onClo
     return ()=>cancelAnimationFrame(frame);
   },[tracker,terminalConnected,screen]);
   const errorText = shell.endedNote ?? (shell.error && humanizeGatewayError(shell.error).cause);
-  // A Modal does not shrink for the keyboard. Android reports the keyboard's
-  // height above the system bar, which this full-screen page runs under.
+  // A Modal does not shrink for the keyboard.
   const keyboard = useKeyboardHeight();
-  const bottom = Platform.OS === 'android' && keyboard > 0 ? insets.bottom + keyboard : Math.max(insets.bottom, keyboard);
+  const bottom = Math.max(insets.bottom, keyboardCover({ os: Platform.OS, keyboardHeight: keyboard, insetBottom: insets.bottom }));
   const startTerminal = useCallback(() => openShell(initialTerminalSize()), [openShell]);
   const shown = useRef(false);
   useEffect(() => {

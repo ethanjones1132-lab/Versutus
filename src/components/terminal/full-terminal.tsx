@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dimensions,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -188,6 +189,14 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory,
     }
   }, [history, loadHistory]);
 
+  const openKeyboard = useCallback(() => {
+    const field = inputRef.current;
+    // Put away with Back, the keyboard leaves the field focused, and Android
+    // shows nothing for a focus it already has.
+    if (Platform.OS === 'android' && !Keyboard.isVisible() && field?.isFocused()) field.blur();
+    field?.focus();
+  }, []);
+
   const rows = screen.lines.map((runs, y) => (y === screen.cursor.y && screen.cursor.visible && connected ? withCursor(runs, screen.cursor.x) : runs));
 
   const liveRows = rows.map((runs, y) => <Row key={y} runs={runs} defaults={defaults} />);
@@ -196,7 +205,7 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory,
     <View style={styles.container}>
       <Pressable
         style={styles.screen}
-        onPress={() => inputRef.current?.focus()}
+        onPress={openKeyboard}
         onLayout={onLayout}
         accessibilityRole="none"
         accessibilityLabel={`Terminal screen. ${screen.lines.map(rowText).filter(Boolean).slice(-3).join('. ')}`}

@@ -1,6 +1,7 @@
 import { ReactNode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   Keyboard,
+  Platform,
   Modal,
   PanResponder,
   Pressable,
@@ -31,6 +32,7 @@ import { hexAlpha } from '@/lib/stage/composer-light';
 import {
   edgeSheetFrame,
   sheetAnchoredEdgeMargin,
+  keyboardCover,
   sheetContentPaddingBottom,
   sheetMaxHeight,
   sheetMaxWidth,
@@ -59,7 +61,7 @@ function getKeyboardHeight(): number {
   return typeof height === 'number' && Number.isFinite(height) ? height : 0;
 }
 
-/** How much of the window the keyboard covers, for whatever stands in a Modal. */
+/** The keyboard's height as the system gives it; `keyboardCover` turns it into what it hides. */
 export function useKeyboardHeight(): number {
   return useSyncExternalStore(
     subscribeKeyboardHeight,
@@ -116,7 +118,11 @@ export function BaseSheet({
 }: BaseSheetProps) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
-  const keyboardHeight = useKeyboardHeight();
+  const keyboardHeight = keyboardCover({
+    os: Platform.OS,
+    keyboardHeight: useKeyboardHeight(),
+    insetBottom: insets.bottom,
+  });
   // A sheet with no ceiling grows to its children. Anchored to the bottom,
   // that overflow leaves the screen upward and takes the header with it —
   // which is how ~40 sessions made "New session" unreachable. Bounding it here

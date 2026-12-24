@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, Text as RNText, Platform } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet, Text as RNText, Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -117,6 +117,31 @@ describe('the full terminal view', () => {
     expect(jest.getTimerCount()).toBe(0);
     act(() => renderer.unmount());
     jest.useRealTimers();
+    Platform.OS = os;
+  });
+
+  it('brings the keyboard back on a tap after it was put away: Android ignores focus on a focused field', () => {
+    const os = Platform.OS;
+    Platform.OS = 'android';
+    const shown = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
+    const renderer = render(jest.fn());
+    const field = renderer.root.findAll((node) => node.props.testID === 'terminal-keys')[0];
+    const calls: string[] = [];
+    const handle = { isFocused: () => true, blur: () => calls.push('blur'), focus: () => calls.push('focus') };
+    field.props.inputRef.current = handle;
+    const tap = () => {
+      const area = renderer.root.findAll((node) => node.props.accessibilityHint === 'Tap to type' && typeof node.props.onPress === 'function')[0];
+      act(() => area.props.onPress());
+    };
+    tap();
+    expect(calls).toEqual(['blur', 'focus']);
+    // With the keyboard up a tap must not make it blink.
+    calls.length = 0;
+    shown.mockReturnValue(true);
+    tap();
+    expect(calls).toEqual(['focus']);
+    act(() => renderer.unmount());
+    shown.mockRestore();
     Platform.OS = os;
   });
 

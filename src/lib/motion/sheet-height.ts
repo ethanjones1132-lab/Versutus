@@ -29,6 +29,17 @@ export const SHEET_MARGIN = {
   top: { outer: 8, inner: 8 },
 } as const;
 
+/**
+ * How much of the window's bottom an open keyboard covers. Android measures the
+ * keyboard from above the system bar, and a Modal runs under that bar; iOS
+ * counts the bar in.
+ */
+export function keyboardCover(input: { os: string; keyboardHeight: number; insetBottom: number }): number {
+  const { os, keyboardHeight, insetBottom } = input;
+  if (!Number.isFinite(keyboardHeight) || keyboardHeight <= 0) return 0;
+  return os === 'android' && insetBottom > 0 ? keyboardHeight + insetBottom : keyboardHeight;
+}
+
 /** Extra IME lift: keyboard minus the inset already in the anchored-edge margin. */
 function sheetImeExtraLift(
   position: 'top' | 'bottom',

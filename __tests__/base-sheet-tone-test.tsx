@@ -1,4 +1,5 @@
 import { type ElementType } from 'react';
+import { Keyboard, Platform, StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { BaseSheet } from '@/components/ui/BaseSheet';
 import { Text } from '@/components/ui/Text';
@@ -14,7 +15,7 @@ jest.mock('react-native-reanimated', () => ({
   withTiming: (value: number) => value,
 }));
 jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => ({ top: 0, bottom: mockBar, left: 0, right: 0 }),
 }));
 jest.mock('@/components/ui/GlassSurface', () => ({ GlassSurface: 'Surface' }));
 jest.mock('@/components/ui/Icon', () => ({ Icon: 'Icon' }));
@@ -23,6 +24,7 @@ jest.mock('@/components/ui/Text', () => ({ Text: 'Text' }));
 jest.mock('@/lib/haptics', () => ({ haptics: { light: jest.fn(async () => {}) } }));
 
 let view: ReactTestRenderer;
+let mockBar = 0;
 const words = () =>
   view.root.findAllByType('Text' as ElementType).map((t) => String(t.props.children));
 afterEach(async () => {
@@ -85,4 +87,29 @@ test('the edge sheet spans the window up to the column and stands on the keyboar
     marginBottom: 300,
     maxHeight: 536,
   });
+});
+
+// Android measures the keyboard from above the system bar; a sheet stands at the
+// window's bottom edge, under that bar. Seen on the A54: "Ask 2 Bots" was hidden.
+test.each([
+  ['android', 348],
+  ['ios', 300],
+] as const)('a sheet on %s stands clear of the keyboard', async (os, bottom) => {
+  const was = Platform.OS;
+  Platform.OS = os;
+  mockBar = 48;
+  const metrics = jest.spyOn(Keyboard, 'metrics').mockReturnValue({ screenX: 0, screenY: 0, width: 400, height: 300 });
+  const margin = () => StyleSheet.flatten(view.root.findByType('AnimatedView' as ElementType).props.style).marginBottom;
+  await act(async () => {
+    view = create(<BaseSheet visible title="Council" tone={{ from: '#ffffff', to: '#880000' }} onClose={() => {}}>{null}</BaseSheet>);
+  });
+  expect(margin()).toBe(bottom);
+  await act(async () => view.unmount());
+  await act(async () => {
+    view = create(<BaseSheet visible title="Rename" onClose={() => {}}>{null}</BaseSheet>);
+  });
+  expect(margin()).toBe(bottom + 24);
+  metrics.mockRestore();
+  mockBar = 0;
+  Platform.OS = was;
 });
