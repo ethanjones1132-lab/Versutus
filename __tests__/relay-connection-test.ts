@@ -232,6 +232,23 @@ describe('RelayClient', () => {
     client.close();
   });
 
+  it('keeps what the PC tells about itself, and nothing from an old Gate', async () => {
+    const { client, gate } = setup({ pairing: true });
+    client.connect();
+    await until(() => client.state === 'confirm', 'confirm');
+    expect(client.identity).toBeNull();
+    gate.send({ t: 'pair', state: 'paired', host: 'ethanspc', gateId: 'abc' });
+    await until(() => client.state === 'ready', 'paired');
+    expect(client.identity).toEqual({ host: 'ethanspc', gateId: 'abc' });
+    client.close();
+
+    const old = setup();
+    old.client.connect();
+    await until(() => old.client.state === 'ready', 'ready');
+    expect(old.client.identity).toBeNull();
+    old.client.close();
+  });
+
   it('streams a body as it arrives', async () => {
     const { client } = setup();
     const response = await client.fetch('https://x.relay.versutus.invalid/stream');
