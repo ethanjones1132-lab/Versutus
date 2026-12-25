@@ -1,4 +1,5 @@
 import {
+  isLocalSessionId,
   parseCronSessionId,
   runsForJob,
   toCronJobView,
@@ -38,6 +39,15 @@ async function via(getBackend, params, name, call) {
     throw new Error(`This gateway's backend does not implement ${name}`);
   }
   return call(backend);
+}
+
+/**
+ * The rows of a job list, whichever key the host put them under. The same keys
+ * formatCron and ManifestClient.listJobs read: a host answering
+ * { crons: [...] } must not read as empty in the Activity tab.
+ */
+function jobRows(raw) {
+  return raw?.data ?? raw?.jobs ?? raw?.crons ?? raw?.items ?? (Array.isArray(raw) ? raw : []);
 }
 
 function jobIdOf(params) {
@@ -353,8 +363,8 @@ export function createGatewayMethods({
     // answer the operator's questions — what is this job, did it work, what
     // is it doing right now — by joining the job record, its latest
     // execution, and the sessions its runs wrote. The
-    // `cron_<jobId>_<ts>` naming that links them is a HOST convention and
-    // stays here, so the phone never learns how Hermes spells a session id.
+    // naming that links them (cron-view.mjs) is a HOST convention and stays
+    // here, so the phone never learns how Hermes spells a session id.
     'cron.jobs': async (params) => {
       const scheduled = await scheduledJobs(params);
       if (scheduled) {
@@ -362,10 +372,7 @@ export function createGatewayMethods({
       }
       return via(getBackend, params, 'listJobs', async (backend) => {
         const raw = await backend.listJobs();
-        // Same key list formatCron and ManifestClient.listJobs read
-        // (['data', 'jobs', 'crons', 'items']): a host answering
-        // { crons: [...] } must not read as empty in the Activity tab.
-        const jobs = (raw?.data ?? raw?.jobs ?? raw?.crons ?? raw?.items ?? (Array.isArray(raw) ? raw : []))
+        const jobs = jobRows(raw)
           .map(toCronJobView)
           .filter(Boolean);
         return { object: 'list', data: jobs };
@@ -415,8 +422,14 @@ export function createGatewayMethods({
         }
         // Ask wide: runs are interleaved with every other session on the
         // host, so a small page would silently hide older runs.
-        const sessions = await backend.listSessions(Number(params?.limit) || 200);
-        return { object: 'list', data: runsForJob(jobId, sessions ?? []) };
+        // Named as scheduled ones, they are not crowded out by the day's chats.
+        // The jobs are read for their names, which is all that places a newer
+        // run; without them the older ones still show.
+        const [sessions, jobs] = await Promise.all([
+          backend.listSessions(Number(params?.limit) || 200, { source: 'cron' }),
+          Promise.resolve(backend.listJobs()).catch(() => null),
+        ]);
+        return { object: 'list', data: runsForJob(jobId, sessions ?? [], jobRows(jobs)) };
       });
     },
 
@@ -424,12 +437,12 @@ export function createGatewayMethods({
     'cron.transcript': async (params) => {
       const runId = params?.runId ?? params?.run_id ?? params?.sessionId;
       if (!runId) throw new Error('runId is required');
-      if (!parseCronSessionId(runId)) {
-        throw new Error(`"${runId}" is not a cron run id`);
-      }
+      const parsed = parseCronSessionId(runId);
+      const notARun = () => new Error(`"${runId}" is not a cron run id`);
+      if (!parsed && !isLocalSessionId(runId)) throw notARun();
       const scheduled = await schedulerFor(params);
       if (scheduled) {
-        const parsed = parseCronSessionId(runId);
+        if (!parsed) throw notARun();
         const run = (await jobHistory(scheduled, parsed.jobId))
           .find((entry) => String(entry.id) === String(runId));
         if (!run) throw new Error(`Cron run "${runId}" was not found`);
@@ -446,8 +459,14 @@ export function createGatewayMethods({
       // Same reasoning as cron.runs: the transcript lives on the environment
       // that ran the job, not on whichever one lists messages first.
       return via(getBackend, params, 'listJobs', async (backend) => {
-        if (typeof backend.getJobRun === 'function') {
-          const run = await backend.getJobRun(parseCronSessionId(runId)?.jobId, String(runId));
+        // A `local-…` id is also what a person's own chat can have, so the
+        // session itself has to say it was a scheduled run.
+        if (!parsed) {
+          const session = typeof backend.getSession === 'function' ? await backend.getSession(String(runId)) : null;
+          if (session?.source !== 'cron') throw notARun();
+        }
+        if (parsed && typeof backend.getJobRun === 'function') {
+          const run = await backend.getJobRun(parsed.jobId, String(runId));
           if (!run) throw new Error(`Cron run "${runId}" was not found`);
           return { object: 'list', data: [{ id: `${runId}_output`, role: 'assistant', content: run.output ?? '', timestamp: run.finished_at }] .map(toCronTurn).filter(Boolean) };
         }

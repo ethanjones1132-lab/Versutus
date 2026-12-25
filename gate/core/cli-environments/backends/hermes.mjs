@@ -264,11 +264,15 @@ export function createHermesBackend({
     kind: 'hermes',
     supportsContentParts: true,
 
-    async listSessions(limit, { timeoutMs } = {}) {
+    async listSessions(limit, { timeoutMs, source } = {}) {
       // Without an explicit limit Hermes serves its own default page, so a
       // caller asking for more silently got less — and anything past that
       // window looked like it did not exist.
-      const query = typeof limit === 'number' && limit > 0 ? `?limit=${encodeURIComponent(limit)}` : '';
+      // `source` narrows it to one kind of chat ('cron' for scheduled runs).
+      const wanted = new URLSearchParams();
+      if (typeof limit === 'number' && limit > 0) wanted.set('limit', String(limit));
+      if (source) wanted.set('source', source);
+      const query = wanted.size > 0 ? `?${wanted}` : '';
       const body = await readCall(`/api/sessions${query}`, 'list sessions', { timeoutMs });
       return (body.data ?? []).map(toGatewaySession);
     },
