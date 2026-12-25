@@ -174,7 +174,7 @@ describe('NotificationRouter launch routing', () => {
     // Stack is mounted the destination is held in the same slot the launch
     // tap uses, so the boot overlay's first-run redirect cannot swallow it.
     const hold = listener.indexOf('if (!isBootstrapped)');
-    const navigate = listener.indexOf('router.navigate(destination)');
+    const navigate = listener.indexOf('void go(destination)');
     expect(hold).toBeGreaterThan(-1);
     expect(navigate).toBeGreaterThan(hold);
     expect(listener).toContain('pendingTapRef.current = destination');
@@ -214,7 +214,7 @@ describe('a run notice asks for the run the Activity list must show', () => {
     // The Runs page is gone. A Gate automation opens that result. A Hermes or
     // CLI run is not one, so Activity opens what the agent did. A weekly report
     // opens Bots. An approval and anything unrecognized land on Activity.
-    expect(src).toContain("return { pathname: '/routines/run/[runId]', params: { runId: route.runId } };");
+    expect(src).toContain("return { pathname: '/routines/run/[runId]', params: { runId: route.runId }, pc: route.gatewayKey };");
     expect(src).toContain("return route?.kind === 'run' ? { runId: route.runId } : null;");
     expect(src).toContain("if (route?.kind === 'weekly-report') return '/bots';");
     expect(src).toContain("return '/activity';");
@@ -228,7 +228,7 @@ describe('a run notice asks for the run the Activity list must show', () => {
       'return () => subscription.remove()',
     );
 
-    const navigate = listener.indexOf('router.navigate(destination)');
+    const navigate = listener.indexOf('void go(destination)');
     const ask = listener.indexOf('runFocusRef.current?.(runFocus)');
     expect(navigate).toBeGreaterThan(-1);
     expect(ask).toBeGreaterThan(navigate);
