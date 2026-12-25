@@ -24,7 +24,7 @@ function readDeviceStateWindow(): string {
   const src = provider();
   const at = src.indexOf('const [deviceId, setDeviceId] = useState<string | null>(null);');
   expect(at).toBeGreaterThanOrEqual(0);
-  return src.slice(at, at + 1600);
+  return src.slice(at, at + 2000);
 }
 
 /** The This-device card, from its headline to the end of its Card. */
