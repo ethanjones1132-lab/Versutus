@@ -45,8 +45,8 @@ export function SpendPerBotSection({
             <LineRow
               first={index === 0}
               title="Cap"
-              detail={row.failed ? 'Could not be read' : 'Work started from this phone stops here'}
-              value={row.failed ? '' : cap === undefined ? 'None yet' : formatCost(cap)}
+              detail="Work started from this phone stops here"
+              value={cap === undefined ? 'None yet' : formatCost(cap)}
               onPress={canEdit ? () => {
                 setCapNotice(null);
                 setDraft(cap === undefined ? '' : String(cap));

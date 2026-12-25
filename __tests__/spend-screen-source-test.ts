@@ -57,7 +57,7 @@ describe('the Spend route makes exactly the read the shipped folds need', () => 
     const src = spendScreen();
     expect(src).toContain('paidBound(state.rowCount)');
     expect(src).toContain('spendCostBasis(state.sessions)');
-    expect(src).toContain('paidAmount(spend.costUsd, basis)');
+    expect(src).toContain('paidAmount(spend.costUsd, spend.basis)');
     expect(src).not.toContain('sessionSpendCopy(');
     expect(src).not.toContain('spendBasisCopy(');
   });
@@ -90,8 +90,8 @@ describe('the screen never renders an unread catalogue as zero spend', () => {
 
   test('the total and its header render only off a loaded read', () => {
     const src = spendScreen();
-    const gate = src.indexOf('state.loaded ? (');
-    const total = src.indexOf('paidAmount(spend.costUsd, basis)');
+    const gate = src.indexOf('known ? (');
+    const total = src.indexOf('paidAmount(spend.costUsd, spend.basis)');
     const unread = src.indexOf('cause={readError ?? SPEND_UNREAD_COPY}');
     expect(gate).toBeGreaterThanOrEqual(0);
     expect(total).toBeGreaterThan(gate);

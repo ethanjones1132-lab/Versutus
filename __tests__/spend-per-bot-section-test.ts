@@ -259,7 +259,7 @@ describe('the Spend screen wires the per-Bot read without re-reading the gateway
     const src = spendScreen();
     expect(src.match(/gatewayRequest\('sessions\.list'/g)).toHaveLength(1);
     expect(src).toContain("gatewayRequest('sessions.list', { limit: SESSION_SPEND_LIST_LIMIT })");
-    expect(src).toContain('paidAmount(spend.costUsd, basis)');
+    expect(src).toContain('paidAmount(spend.costUsd, spend.basis)');
     expect(src).not.toContain('sessionSpendCopy(');
   });
 
@@ -358,7 +358,7 @@ describe('what must keep working', () => {
     const src = spendScreen();
     expect(src).toContain('paidBound(state.rowCount)');
     expect(src).toContain('spendCostBasis(state.sessions)');
-    expect(src).toContain('paidAmount(spend.costUsd, basis)');
+    expect(src).toContain('paidAmount(spend.costUsd, spend.basis)');
     expect(src).not.toContain('spendBasisCopy(');
     expect(src).not.toContain('spendTotalBoundCopy(');
   });

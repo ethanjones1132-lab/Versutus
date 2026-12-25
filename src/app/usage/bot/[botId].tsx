@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { SpendPerBotSection } from '@/components/gateway/spend-per-bot-section';
-import { AppHeader, Icon, PressableScale, Screen, Skeleton, Text } from '@/components/ui';
+import { AppHeader, ErrorCard, Icon, PressableScale, Screen, Skeleton, Text } from '@/components/ui';
 import { LineRow } from '@/components/usage/line-row';
 import { UsageBars, type UsageBar } from '@/components/usage/usage-bars';
 import { FontFamily } from '@/constants/tokens';
@@ -23,6 +23,7 @@ import {
 import { sessionListTitle } from '@/lib/gateway/session-list';
 import { spendCostBasis, spendSessionRows } from '@/lib/gateway/spend-report';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
+import { chatDay } from '@/lib/usage/chat-day';
 import { paidAmount, paidBound } from '@/lib/usage/paid-copy';
 
 type Held = {
@@ -43,7 +44,7 @@ export default function UsageBotScreen() {
   const params = useLocalSearchParams<{ botId?: string }>();
   const botId = Array.isArray(params.botId) ? params.botId[0] : params.botId;
   const { status, activeGateway, readBotSessions } = useGateway();
-  const { report, budgets, handleSetBudget } = useGatewaySpend();
+  const { report, budgets, budgetsStatus, handleSetBudget, readStoredBudgets } = useGatewaySpend();
   const gatewayId = activeGateway?.id;
   const openBot = useOpenBotChat();
   const [now] = useState(() => Date.now());
@@ -157,6 +158,15 @@ export default function UsageBotScreen() {
             onSetBudget={activeGateway ? handleSetBudget : undefined}
           />
         ) : null}
+        {sectionReport && budgetsStatus === 'unread' ? (
+          <ErrorCard
+            cause="The caps kept on this phone could not be read."
+            affected="this Bot’s cap"
+            next="Try again before you change it, so your other caps are not lost."
+            retryLabel="Try again"
+            onRetry={readStoredBudgets}
+          />
+        ) : null}
       </ScrollView>
     </Screen>
   );
@@ -173,12 +183,6 @@ function sameDay(startMs: number, now: number): boolean {
 function dayLabel(startMs: number, now: number): string {
   if (sameDay(startMs, now)) return 'Today';
   return new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(startMs));
-}
-
-function chatDay(startMs: number | null, now: number): string {
-  if (startMs == null) return '';
-  if (sameDay(startMs, now)) return 'Today';
-  return new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(startMs));
 }
 
 function Back({ onPress }: { onPress: () => void }) {

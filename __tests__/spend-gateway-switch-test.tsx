@@ -38,7 +38,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ canGoBack: () => true, back: jest.fn(), replace: jest.fn(), push: jest.fn(), navigate: jest.fn() }),
   useNavigation: () => ({ dispatch: jest.fn() }),
   useIsFocused: () => true,
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => ({ botId: 'a' }),
 }));
 
 // The screen's own primitives carry no behaviour under test here; the mocked
@@ -61,6 +61,10 @@ jest.mock('@/components/gateway/spend-per-bot-section', () => ({ SpendPerBotSect
 jest.mock('@/components/usage/usage-plans', () => ({ UsagePlans: 'UsagePlans' }));
 jest.mock('@/components/usage/alerts-sheet', () => ({ AlertsSheet: 'AlertsSheet' }));
 jest.mock('@/components/usage/bots-used', () => ({ BotsUsed: 'BotsUsed' }));
+jest.mock('@/components/usage/usage-bars', () => ({ UsageBars: 'UsageBars' }));
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/hooks/use-crest-fleet', () => ({ useBotCrest: () => ({ tone: { from: '#6FD2D8', to: '#12646E' } }) }));
+jest.mock('@/hooks/use-open-bot-chat', () => ({ useOpenBotChat: () => jest.fn() }));
 
 // tokens.ts only needs Easing for Motion curves; reanimated's native worklet
 // unpackers cannot load under jest-expo.
@@ -80,11 +84,12 @@ jest.mock('@/lib/gateway/budgets', () => ({
   saveBudgets: jest.fn(async () => undefined),
 }));
 
-import { createElement, type ElementType } from 'react';
+import { createElement, type ElementType, type ReactNode } from 'react';
 import { ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import GatewaySpendScreen from '@/app/usage';
+import UsageBotScreen from '@/app/usage/bot/[botId]';
 import { BUDGETS_UNREAD, loadBudgets, saveBudgets } from '@/lib/gateway/budgets';
 import type { SessionUsageInput } from '@/lib/gateway/session-analytics';
 import type { BotSpendReport } from '@/lib/gateway/spend-report';
@@ -100,7 +105,10 @@ act(() => {
   create(createElement(ScrollView)).unmount();
 });
 
+/** The caps, on one Bot's page. */
 const SECTION = 'SpendPerBotSection' as ElementType;
+/** The Bot list, on Usage. */
+const BOTS = 'BotsUsed' as ElementType;
 const ERROR = 'ErrorCard' as ElementType;
 
 /** The real loader, for the store-level half of the budget contract. */
@@ -200,9 +208,9 @@ async function flush(): Promise<void> {
   });
 }
 
-async function mount(): Promise<void> {
+async function mount(screen: () => ReactNode = GatewaySpendScreen): Promise<void> {
   await act(async () => {
-    renderer = create(createElement(GatewaySpendScreen));
+    renderer = create(createElement(screen));
   });
   await flush();
 }
@@ -226,7 +234,7 @@ afterEach(async () => {
 });
 
 function sectionReport(): BotSpendReport | null {
-  const section = renderer?.root.findAllByType(SECTION)[0];
+  const section = renderer?.root.findAllByType(BOTS)[0];
   return (section?.props.report as BotSpendReport | undefined) ?? null;
 }
 
@@ -257,7 +265,7 @@ function setBudget(botId: string, cap: number | undefined): void {
 
 function budgetsNotice() {
   return (renderer?.root.findAllByType(ERROR) ?? []).find((node) =>
-    /budget caps/i.test(String(node.props.cause)),
+    /caps kept on this phone/i.test(String(node.props.cause)),
   );
 }
 
@@ -299,6 +307,7 @@ describe('a gateway switch never paints the previous gateway numbers', () => {
     expect(painted()).toContain('$0.50');
 
     mockGateway.gatewayId = 'gw-2';
+    mockGateway.listBots = jest.fn(async () => { throw new Error('no roster'); });
     await rerender();
     expect(pending).toHaveLength(2);
     await act(async () => {
@@ -373,7 +382,7 @@ describe('an unreadable cap store is never written over', () => {
   test('a failed read leaves every cap unwritable, names it, and saves nothing', async () => {
     (loadBudgets as jest.Mock).mockResolvedValue(BUDGETS_UNREAD);
 
-    await mount();
+    await mount(UsageBotScreen);
 
     // One cap set over caps this device never saw would delete every other
     // Bot's, so the editor is silent and the failure is on screen instead.
@@ -390,7 +399,7 @@ describe('an unreadable cap store is never written over', () => {
   test('once a read succeeds the first cap set keeps every other Bot cap', async () => {
     (loadBudgets as jest.Mock).mockResolvedValue(BUDGETS_UNREAD);
 
-    await mount();
+    await mount(UsageBotScreen);
     const notice = budgetsNotice();
     expect(notice).toBeDefined();
 

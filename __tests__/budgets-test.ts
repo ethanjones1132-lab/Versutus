@@ -270,7 +270,7 @@ describe('the cap editor and the pre-run hard stop are wired', () => {
   });
 
   test('the Spend screen owns the cap store', () => {
-    const screen = readSource('src', 'app', 'usage', 'index.tsx') + readSource('src', 'hooks', 'use-gateway-spend.ts');
+    const screen = readSource('src', 'app', 'usage', 'bot', '[botId].tsx') + readSource('src', 'hooks', 'use-gateway-spend.ts');
     expect(screen).toContain('loadBudgets()');
     // The write is keyed on committed state, not issued from the updater: React
     // may replay or discard an updater, and a write inside one goes out for a

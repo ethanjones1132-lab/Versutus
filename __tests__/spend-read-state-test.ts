@@ -55,7 +55,7 @@ describe('loading, failed, and disconnected are three different surfaces', () =>
 
   test('a failed read is an ErrorCard that keeps the cause and offers a Retry', () => {
     const src = spend();
-    expect(src).toMatch(/\{state\.failed \? \(\s*<ErrorCard/);
+    expect(src).toMatch(/\{state\.failed && !everyBot \? \(\s*<ErrorCard/);
     expect(src).toContain('cause={readError ?? SPEND_UNREAD_COPY}');
     expect(src).toContain('affected=');
     expect(src).toContain('next=');
@@ -72,18 +72,18 @@ describe('loading, failed, and disconnected are three different surfaces', () =>
 
   test('the branch chain leads with the loaded total, then failed, then connection', () => {
     const src = spend();
-    expect(src).toMatch(/state\.loaded \? \(/);
+    expect(src).toMatch(/known \? \(/);
     expect(src).toMatch(/state\.failed \? null : status !== 'connected'/);
   });
 });
 
 describe('a stale re-read failure surfaces where the tertiary caption was', () => {
-  test('the hero keeps the last total under state.loaded alone', () => {
+  test('the hero keeps the last total when a re-read fails', () => {
     // applySessionSpendRead retains the last good list on a failed re-read;
     // the hero must still render it — the failure announces itself through
     // the ErrorCard below, not by hiding the number.
     const src = spend();
-    expect(src).toMatch(/state\.loaded \? \(/);
+    expect(src).toMatch(/known \? \(/);
     expect(src).not.toContain('state.loaded && !state.failed');
   });
 
@@ -118,10 +118,10 @@ describe('what must keep working', () => {
     // The grey chart and the session table left the page. The amount and the
     // caps stay, and the amount is still behind the loaded gate.
     const src = spend();
-    const total = src.indexOf('paidAmount(spend.costUsd, basis)');
+    const total = src.indexOf('paidAmount(spend.costUsd, spend.basis)');
     const perBot = src.indexOf('<SpendPerBotSection');
-    expect(src.indexOf('state.loaded ? (')).toBeGreaterThanOrEqual(0);
-    expect(total).toBeGreaterThan(src.indexOf('state.loaded ? ('));
+    expect(src.indexOf('known ? (')).toBeGreaterThanOrEqual(0);
+    expect(total).toBeGreaterThan(src.indexOf('known ? ('));
     expect(perBot).toBeGreaterThan(total);
     expect(src).not.toContain('<SpendChart');
     expect(src).not.toContain('<SpendSessionTable');
@@ -140,6 +140,7 @@ describe('what must keep working', () => {
     // discard must not be what writes a cap to storage.
     expect(src).toContain('void saveBudgets(budgets)');
     expect(src).not.toContain('saveBudgets(next)');
-    expect(src).toContain('onSetBudget={activeGateway ? handleSetBudget : undefined}');
+    expect(readSource('src', 'app', 'usage', 'bot', '[botId].tsx'))
+      .toContain('onSetBudget={activeGateway ? handleSetBudget : undefined}');
   });
 });

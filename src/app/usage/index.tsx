@@ -16,14 +16,12 @@ import { useUsage, type UsageStatus } from '@/hooks/use-usage';
 import { GatewayHttpError } from '@/lib/gateway/errors';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 import { totalUsage } from '@/lib/gateway/session-analytics';
-import { SPEND_UNREAD_COPY, spendCostBasis } from '@/lib/gateway/spend-report';
+import { botSpendTotal, SPEND_UNREAD_COPY, spendCostBasis } from '@/lib/gateway/spend-report';
 import { formatTokenCount } from '@/lib/format';
 import { paidAmount, paidBound } from '@/lib/usage/paid-copy';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import type { UsageAlerts } from '@/lib/usage/alerts';
 import type { UsageReading } from '@/lib/usage/types';
-
-const BUDGETS_UNREAD_COPY = 'The budget caps stored on this device could not be read.';
 
 type UsageCaller = {
   readUsage?: (options?: { fresh?: boolean }) => Promise<UsageReading>;
@@ -59,10 +57,7 @@ export default function UsageScreen() {
     readError,
     retrySpendRead,
     report,
-    budgets,
-    budgetsStatus,
-    handleSetBudget,
-    readStoredBudgets,
+    botsUnread,
   } = useGatewaySpend();
   const [bell, setBell] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -84,11 +79,19 @@ export default function UsageScreen() {
     active: status === 'connected',
     read: readPlans,
   });
-  const spend = useMemo(() => totalUsage(state.sessions), [state.sessions]);
-  const basis = useMemo(() => spendCostBasis(state.sessions), [state.sessions]);
   const connected = status === 'connected';
+  // Every Bot when they can be asked one by one. The single list answers only
+  // for the Bot whose chat is open, so it stands in when they cannot.
+  const everyBot = useMemo(() => (report && report.rows.length > 0 ? botSpendTotal(report.rows) : null), [report]);
+  const oneList = useMemo(
+    () => ({ ...totalUsage(state.sessions), basis: spendCostBasis(state.sessions) }),
+    [state.sessions],
+  );
+  const spend = everyBot ?? oneList;
+  const known = everyBot != null || (state.loaded && (report != null || botsUnread || !connected));
+  const unread = botsUnread || (everyBot?.unread ?? 0) > 0;
   const nothingYet = spend.tokens === 0 && (spend.costUsd == null || spend.costUsd === 0);
-  const bound = paidBound(state.rowCount);
+  const bound = everyBot ? paidBound(everyBot.rowCount) : paidBound(state.rowCount);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -130,15 +133,15 @@ export default function UsageScreen() {
         {report ? <BotsUsed report={report} onOpen={(id) => router.push(`/usage/bot/${id}`)} /> : null}
 
         <Text style={styles.section}>Paid by use</Text>
-        {state.loaded ? (
-          nothingYet ? (
+        {known ? (
+          nothingYet && !unread ? (
             <Text color="secondary">Nothing used yet</Text>
           ) : (
             <View>
-              <LineRow first title="Spent" detail="Work outside your plans" value={paidAmount(spend.costUsd, basis)} />
+              <LineRow first title="Spent" detail="Work outside your plans" value={paidAmount(spend.costUsd, spend.basis)} />
               <LineRow
                 title="Tokens"
-                detail={bound ?? 'What this PC used'}
+                detail={unread ? 'Some Bots could not be read' : bound ?? 'What your Bots used'}
                 value={formatTokenCount(spend.tokens)}
               />
             </View>
@@ -159,7 +162,7 @@ export default function UsageScreen() {
           </>
         )}
 
-        {state.failed ? (
+        {state.failed && !everyBot ? (
           <ErrorCard
             cause={readError ?? SPEND_UNREAD_COPY}
             affected="usage totals for this PC"
@@ -172,24 +175,7 @@ export default function UsageScreen() {
           />
         ) : null}
 
-        {report ? (
-          <SpendPerBotSection
-            report={report}
-            gatewayId={activeGateway?.id}
-            budgets={budgets}
-            onSetBudget={activeGateway ? handleSetBudget : undefined}
-          />
-        ) : null}
-
-        {report && budgetsStatus === 'unread' ? (
-          <ErrorCard
-            cause={BUDGETS_UNREAD_COPY}
-            affected="the Bot caps stored on this device"
-            next="No cap can be saved until they can be read again, because a save replaces the whole stored map."
-            retryLabel="Try again"
-            onRetry={readStoredBudgets}
-          />
-        ) : null}
+        {report?.degraded ? <SpendPerBotSection report={report} /> : null}
       </ScrollView>
       <AlertsSheet visible={bell} onClose={() => setBell(false)} load={loadAlerts} save={saveAlerts} />
     </Screen>

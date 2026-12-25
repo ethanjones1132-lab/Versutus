@@ -42,6 +42,7 @@ export function LineRow({
 const styles = StyleSheet.create({
   row: {
     minHeight: 62,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,

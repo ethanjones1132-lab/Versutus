@@ -99,7 +99,9 @@ describe('botSpendRows', () => {
       label: 'big',
       basis: 'actual',
       tokens: 30,
+      weekTokens: 0,
       costUsd: 2.5,
+      rowCount: 1,
       failed: false,
     });
   });
@@ -121,7 +123,9 @@ describe('botSpendRows', () => {
       label: 'Hermes',
       basis: null,
       tokens: null,
+      weekTokens: null,
       costUsd: null,
+      rowCount: 0,
       failed: true,
     });
     expect(botSpendRowCopy(rows[0])).toBe(SPEND_UNREAD_COPY);

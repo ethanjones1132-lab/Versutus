@@ -84,7 +84,7 @@ describe('what must keep working', () => {
   test('the total is still one catalogue read, and the table still names it', () => {
     const src = spendScreen();
     expect(src.match(/gatewayRequest\('sessions\.list'/g)).toHaveLength(1);
-    expect(src).toContain('paidAmount(spend.costUsd, basis)');
+    expect(src).toContain('paidAmount(spend.costUsd, spend.basis)');
     expect(src).toContain('paidBound(state.rowCount)');
   });
 });

@@ -26,7 +26,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ canGoBack: () => true, back: jest.fn(), replace: jest.fn(), push: jest.fn(), navigate: jest.fn() }),
   useNavigation: () => ({ dispatch: jest.fn() }),
   useIsFocused: () => true,
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => ({ botId: 'a' }),
 }));
 
 // The screen's own primitives carry no behaviour under test here; the mocked
@@ -49,6 +49,10 @@ jest.mock('@/components/gateway/spend-per-bot-section', () => ({ SpendPerBotSect
 jest.mock('@/components/usage/usage-plans', () => ({ UsagePlans: 'UsagePlans' }));
 jest.mock('@/components/usage/alerts-sheet', () => ({ AlertsSheet: 'AlertsSheet' }));
 jest.mock('@/components/usage/bots-used', () => ({ BotsUsed: 'BotsUsed' }));
+jest.mock('@/components/usage/usage-bars', () => ({ UsageBars: 'UsageBars' }));
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/hooks/use-crest-fleet', () => ({ useBotCrest: () => ({ tone: { from: '#6FD2D8', to: '#12646E' } }) }));
+jest.mock('@/hooks/use-open-bot-chat', () => ({ useOpenBotChat: () => jest.fn() }));
 
 // tokens.ts only needs Easing for Motion curves; reanimated's native worklet
 // unpackers cannot load under jest-expo.
@@ -67,11 +71,12 @@ jest.mock('@/lib/gateway/budgets', () => ({
   saveBudgets: jest.fn(async () => undefined),
 }));
 
-import { createElement, type ElementType } from 'react';
+import { createElement, type ElementType, type ReactNode } from 'react';
 import { ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import GatewaySpendScreen from '@/app/usage';
+import UsageBotScreen from '@/app/usage/bot/[botId]';
 import { loadBudgets, saveBudgets } from '@/lib/gateway/budgets';
 import type { BotSpendReport } from '@/lib/gateway/spend-report';
 import type { SessionUsageInput } from '@/lib/gateway/session-analytics';
@@ -88,7 +93,10 @@ act(() => {
   create(createElement(ScrollView)).unmount();
 });
 
+/** The caps, on one Bot's page. */
 const SECTION = 'SpendPerBotSection' as ElementType;
+/** The Bot list, on Usage. */
+const BOTS = 'BotsUsed' as ElementType;
 
 type Deferred = { resolve: (value: unknown) => void };
 
@@ -161,9 +169,9 @@ async function flush(): Promise<void> {
   });
 }
 
-async function mount(): Promise<void> {
+async function mount(screen: () => ReactNode = GatewaySpendScreen): Promise<void> {
   await act(async () => {
-    renderer = create(createElement(GatewaySpendScreen));
+    renderer = create(createElement(screen));
   });
   await flush();
 }
@@ -188,7 +196,7 @@ afterEach(async () => {
 });
 
 function sectionReport(): BotSpendReport | null {
-  const section = renderer?.root.findAllByType(SECTION)[0];
+  const section = renderer?.root.findAllByType(BOTS)[0];
   return (section?.props.report as BotSpendReport | undefined) ?? null;
 }
 
@@ -363,7 +371,7 @@ describe('a cap is persisted from committed state, not from a state updater', ()
   test('the value read back from storage is not written straight back', async () => {
     (loadBudgets as jest.Mock).mockResolvedValue({ 'gw-1:a': 3 });
 
-    await mount();
+    await mount(UsageBotScreen);
 
     expect(loadBudgets).toHaveBeenCalledTimes(1);
     expect(saveBudgets).not.toHaveBeenCalled();
@@ -371,7 +379,7 @@ describe('a cap is persisted from committed state, not from a state updater', ()
 
   test('setting a cap persists it exactly once', async () => {
     roster.push({ id: 'a', displayName: 'A' });
-    await mount();
+    await mount(UsageBotScreen);
 
     await act(async () => {
       setBudget('a', 5);
@@ -384,7 +392,7 @@ describe('a cap is persisted from committed state, not from a state updater', ()
 
   test('two caps set in one tick persist the final map, once', async () => {
     roster.push({ id: 'a', displayName: 'A' }, { id: 'b', displayName: 'B' });
-    await mount();
+    await mount(UsageBotScreen);
 
     // Both land in the same commit, so the writer sees one change — the map
     // that actually committed. Issuing a write per updater would put two

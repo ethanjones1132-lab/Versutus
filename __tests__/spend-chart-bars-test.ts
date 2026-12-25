@@ -140,12 +140,12 @@ describe('the screen shows the amount for a read it actually made', () => {
   test('the chart is not on the usage page', () => {
     const src = spendScreen();
     expect(src).not.toContain('<SpendChart');
-    expect(src).toContain('state.loaded ? (');
+    expect(src).toContain('known ? (');
   });
 
   test('the amount stays ahead of the caps, and the old chart and table are gone', () => {
     const src = spendScreen();
-    const total = src.indexOf('paidAmount(spend.costUsd, basis)');
+    const total = src.indexOf('paidAmount(spend.costUsd, spend.basis)');
     const perBot = src.indexOf('<SpendPerBotSection');
     expect(total).toBeGreaterThanOrEqual(0);
     expect(perBot).toBeGreaterThan(total);

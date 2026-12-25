@@ -47,6 +47,8 @@ function useGatewaySpendState(enabled: boolean) {
   const gatewayId = activeGateway?.id;
   const { state, readError, retrySpendRead } = useSessionSpend(enabled);
   const [botReport, setBotReport] = useState<GatewayRead<BotSpendReport> | null>(null);
+  /** The PC whose Bots could not be asked, which is not the same as still asking. */
+  const [botsUnread, setBotsUnread] = useState<string | undefined>(undefined);
   const [budgets, setBudgets] = useState<BotBudgets>({});
   const [budgetsStatus, setBudgetsStatus] = useState<'pending' | 'loaded' | 'unread'>('pending');
   const report = botReport && botReport.gatewayId === gatewayId ? botReport.value : null;
@@ -121,10 +123,12 @@ function useGatewaySpendState(enabled: boolean) {
       .then((read) => {
         if (controller.signal.aborted) return;
         setBotReport({ gatewayId, value: read });
+        setBotsUnread(undefined);
       })
       .catch(() => {
         if (controller.signal.aborted) return;
         setBotReport(null);
+        setBotsUnread(gatewayId);
       })
       .finally(() => {
         if (ledger.controller !== controller) return;
@@ -151,6 +155,7 @@ function useGatewaySpendState(enabled: boolean) {
     readError,
     retrySpendRead,
     report,
+    botsUnread: botsUnread !== undefined && botsUnread === gatewayId,
     budgets,
     budgetsStatus,
     handleSetBudget,

@@ -15,10 +15,11 @@ export function BotsUsed({
   onOpen?: (botId: string) => void;
 }) {
   if (report.degraded || report.rows.length === 0) return null;
-  const peak = Math.max(1, ...report.rows.map((row) => row.tokens ?? 0));
+  const rows = [...report.rows].sort((a, b) => (b.weekTokens ?? -1) - (a.weekTokens ?? -1));
+  const peak = Math.max(1, rows[0]?.weekTokens ?? 0);
   return (
     <View>
-      {report.rows.map((row, index) => (
+      {rows.map((row, index) => (
         <BotUsedRow key={row.botId} row={row} peak={peak} first={index === 0} onOpen={onOpen} />
       ))}
     </View>
@@ -37,7 +38,7 @@ function BotUsedRow({
   onOpen?: (botId: string) => void;
 }) {
   const crest = useBotCrest(row.botId, row.label);
-  const tokens = row.tokens ?? 0;
+  const tokens = row.weekTokens ?? 0;
   const width = row.failed ? 0 : Math.max(tokens > 0 ? 4 : 0, (tokens / peak) * 100);
   return (
     <Pressable
