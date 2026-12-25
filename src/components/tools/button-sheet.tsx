@@ -428,7 +428,7 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
   stack: { paddingHorizontal: SHEET_PAD, paddingBottom: 8 },
-  preview: { width: 122, alignSelf: 'center', marginBottom: 20 },
+  preview: { width: 182, alignSelf: 'center', marginBottom: 12 },
   mono: { fontFamily: FontFamily.monoRegular },
   path: { marginTop: 6, marginHorizontal: 2 },
   row: { flexDirection: 'row', minHeight: 52, alignItems: 'center', gap: 12, marginTop: 12 },

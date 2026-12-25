@@ -61,8 +61,15 @@ jest.mock('@/components/bots/bot-card', () => ({
 }));
 jest.mock('@/components/activity/routines-section', () => ({ RoutinesSection: 'RoutinesSection' }));
 jest.mock('@/components/activity/approval-decision-card', () => ({ ApprovalDecisionCard: 'ApprovalDecisionCard' }));
-jest.mock('@/lib/motion/ambient-parallax', () => ({
-  useAmbientParallaxScroll: () => ({ parallaxY: 0, onScroll: () => undefined }),
+jest.mock('@/components/material/standing-gem', () => ({
+  StandingGem: ({ botId, children }: { botId: string; children?: unknown }) =>
+    require('react').createElement('StandingGem', { botId }, children),
+}));
+jest.mock('@/components/avatar/live-gem', () => ({ LiveGem: 'LiveGem' }));
+jest.mock('@/components/material/wash', () => ({ Wash: 'Wash' }));
+jest.mock('@/components/material/keys', () => ({
+  PALE: {},
+  WideKey: ({ label, ...rest }: { label: string }) => require('react').createElement('WideKey', { ...rest, accessibilityLabel: label }),
 }));
 jest.mock('@/lib/motion/screen-edges', () => ({ screenEdgesFor: () => [] }));
 jest.mock('@/lib/motion/tab-insets', () => ({ tabContentPaddingBottom: () => 0 }));
@@ -187,6 +194,16 @@ const rows = (testID: string) => root().findAll((node) => node.props?.testID ===
 // The first words of a row, past any monogram standing in for a face.
 const titles = (testID: string) =>
   rows(testID).map((row) => textOf(row.findAllByType('Text' as never).find((node) => node.props.allowFontScaling !== false)!));
+/** The page's large line, read whole. */
+const headline = () => {
+  const said = (node: ReactTestInstance | string): string => (typeof node === 'string' ? node : node.children.map(said).join(''));
+  return plain(said(root().findAll((node) => node.props?.accessibilityLiveRegion === 'polite' && typeof node.type === 'string')[0].findAllByType('Text' as never)[0]));
+};
+const front = () => root().findByType('LiveGem' as never).props.botId as string;
+const step = async () => {
+  const day = root().find((node) => node.props?.accessibilityRole === 'adjustable' && typeof node.props.onPress === 'function');
+  await act(async () => day.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+};
 const header = () => root().findByType('AppHeader' as never).props.title as string;
 const switchFor = (name: string) => root().findAllByType(Switch).find((node) => node.props.accessibilityLabel === name)!;
 
@@ -245,7 +262,10 @@ describe('the summary and what waits', () => {
     mockGateway.activityRunsForActiveGateway = [run({ status: 'running', finishedAt: undefined })];
     await draw();
 
-    expect(texts()).toContain('2 waiting on you, 1 working');
+    expect(headline()).toBe('2 waiting on you');
+    expect(texts()).toContain('1 working');
+    // Whoever waits stands in front.
+    expect(front()).toBe('writer');
     expect(texts()).toContain('Waiting on you');
     expect(texts()).toContain('Writer is waiting on you');
     expect(texts()).toContain('An agent is waiting on you');
@@ -254,15 +274,15 @@ describe('the summary and what waits', () => {
 
   test('a quiet page has no empty blocks', async () => {
     await draw();
-    expect(texts()).toContain('All quiet');
-    for (const heading of ['Waiting on you', 'Working now', 'Earlier']) expect(texts()).not.toContain(heading);
+    expect(headline()).toBe('All quiet');
+    for (const heading of ['Waiting on you', 'Working now', 'Today', 'Earlier']) expect(texts()).not.toContain(heading);
   });
 
   test('a run approval sits under the same heading and resolves with its feedback', async () => {
     mockGateway.pendingRunApproval = { runId: 'r9', prompt: 'Delete it' };
     await draw();
     expect(texts()).toContain('Waiting on you');
-    expect(texts()).toContain('1 waiting on you');
+    expect(headline()).toBe('1 waiting on you');
     root().findByType('ApprovalDecisionCard' as never).props.onResolve(false, 'not now');
     expect(mockGateway.resolveRunApproval).toHaveBeenCalledWith(false, 'not now');
   });
@@ -271,11 +291,12 @@ describe('the summary and what waits', () => {
     mockGateway.status = 'disconnected';
     mockGateway.pendingApprovalsState = 'unavailable';
     await draw();
-    expect(texts()).toContain('Alpha is offline.');
+    expect(headline()).toBe('Alpha is offline');
+    expect(texts()).not.toContain('Showing what this phone last saw.');
 
     mockGateway.activityRunsForActiveGateway = [run()];
     await redraw();
-    expect(texts()).toContain('Alpha is offline. Showing what this phone last saw.');
+    expect(texts()).toContain('Showing what this phone last saw.');
   });
 });
 
@@ -292,11 +313,10 @@ describe('not connected', () => {
 
   test('with nothing read: the panel, the faces and a way to reconnect', async () => {
     await draw();
-    expect(texts()).toContain('Studio is offline.');
+    expect(headline()).toBe('Studio is offline');
     expect(texts()).not.toContain('Ethanspc');
-    expect(texts()).toContain('Last 8 hours');
     expect(texts()).toContain("Your Bots' day shows here once Studio answers.");
-    expect(root().findAllByType('BotAvatar' as never).map((face) => face.props.botId)).toEqual(['writer', 'coder']);
+    expect(root().findAllByType('StandingGem' as never).map((gem) => gem.props.botId).sort()).toEqual(['coder', 'writer']);
     await press('Reconnect');
     expect(mockGateway.retryAutoConnect).toHaveBeenCalled();
   });
@@ -304,17 +324,17 @@ describe('not connected', () => {
   test('says when it is reaching, and Reconnect waits', async () => {
     mockGateway.status = 'connecting';
     await draw();
-    expect(texts()).toContain('Reaching Studio…');
+    expect(headline()).toBe('Reaching Studio…');
     expect(labelled('Reconnect').props.disabled).toBe(true);
     mockGateway.status = 'pairing';
     await redraw();
-    expect(texts()).toContain('Studio is waiting for this phone to be approved.');
+    expect(headline()).toBe('Studio is waiting for this phone to be approved');
   });
 
   test('with no gateway saved, adds one', async () => {
     Object.assign(mockGateway, { activeGateway: null, gateways: [], settings: {} });
     await draw();
-    expect(texts()).toContain('No gateway yet.');
+    expect(headline()).toBe('No gateway yet');
     expect(texts()).toContain("Your Bots' day shows here once a gateway is connected.");
     await press('Add a gateway');
     expect(mockPush).toHaveBeenCalledWith('/gateway/add');
@@ -332,18 +352,14 @@ describe('not connected', () => {
     mockGateway.status = 'disconnected';
     await redraw();
     await flush(5 * MIN);
-    expect(texts()).toContain('Studio is offline. Showing what this phone last saw.');
+    expect(headline()).toBe('Studio is offline');
+    expect(texts()).toContain('Showing what this phone last saw.');
     expect(texts()).not.toContain('Working now');
     expect(texts()).not.toContain('Replying to you');
-    const caption = async (lane: string) => {
-      const track = root().find(
-        (node) => node.props?.accessibilityRole === 'adjustable' && node.props.accessibilityLabel === lane,
-      );
-      await act(async () => track.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
-      return texts();
-    };
-    expect(await caption('Coder, 1 mark')).toContain('Coder, 2:50 PM, last seen 3:02 PM');
-    expect(await caption('Writer, 1 mark')).toContain('Writer, 2:30 PM, last seen 3:02 PM');
+    await step();
+    expect(texts()).toContain('Writer, 2:30 PM, last seen 3:02 PM');
+    await step();
+    expect(texts()).toContain('Coder, 2:50 PM, last seen 3:02 PM');
   });
 
   test('no error card: the summary already says why', async () => {
@@ -370,22 +386,27 @@ describe('not connected', () => {
 });
 
 describe('the day', () => {
-  test('lanes only for Bots with marks, and the rest in the quiet row', async () => {
+  test('every Bot is on the floor, and what one did is on the line', async () => {
     mockGateway.activityRunsForActiveGateway = [run()];
     await draw();
-    expect(labelled('Writer, 1 mark')).toBeDefined();
-    expect(labelled('Coder, 1 mark')).toBeUndefined();
-    expect(texts()).toContain('1 Bot was quiet');
+    expect(labelled('Last 8 hours, 1 mark')).toBeDefined();
+    expect(root().findAllByType('StandingGem' as never)).toHaveLength(2);
+  });
+
+  test('a quiet page says who wakes next, and stands them in front', async () => {
+    mockGateway.activityFeed.readRoutines.mockResolvedValue(
+      routines([routine('late', { botId: 'writer', nextRunAt: iso(now + 3 * HOUR) }), routine('soon', { botId: 'coder', nextRunAt: iso(now + 15 * MIN) })]),
+    );
+    await draw();
+    expect(headline()).toBe('All quiet');
+    expect(texts()).toContain('Coder wakes in 15 minutes');
+    expect(front()).toBe('coder');
   });
 
   test('a run mark shows its caption, and Open shows what it did', async () => {
     mockGateway.activityRunsForActiveGateway = [run()];
     await draw();
-    await act(async () => {
-      labelled('Writer, 1 mark').props.onAccessibilityAction?.({ nativeEvent: { actionName: 'increment' } });
-    });
-    const lane = root().find((node) => node.props?.accessibilityRole === 'adjustable' && typeof node.props.onPress === 'function');
-    await act(async () => lane.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+    await step();
     expect(root().findAll((node) => plain(String(node.props?.accessibilityLabel)) === 'Writer, 2:10 PM to 2:14 PM: Draft the reply')).not.toHaveLength(0);
 
     await press('Open');
@@ -405,8 +426,9 @@ describe('the day', () => {
     mockGateway.activityFeed.readTurns.mockResolvedValue([turn()]);
     await draw();
     expect(root().findByType('ErrorCard' as never).props.cause).toBe('Your PC did not answer.');
-    expect(labelled('Coder, 1 mark')).toBeDefined();
-    expect(texts()).toContain('1 working');
+    expect(labelled('Last 8 hours, 1 mark')).toBeDefined();
+    expect(headline()).toBe('1 working');
+    expect(front()).toBe('coder');
     expect(texts()).toContain('Replying to you');
   });
 
@@ -437,7 +459,7 @@ describe('working now', () => {
     await draw();
     expect(texts()).toContain('Outcome unknown');
     expect(labelled('Stop Writer')).toBeUndefined();
-    expect(texts()).toContain('All quiet');
+    expect(headline()).toBe('All quiet');
   });
 
   test('a live chat turn takes its conversation title and opens it', async () => {
@@ -454,17 +476,18 @@ describe('working now', () => {
     mockGateway.activityFeed.readActivity.mockResolvedValue(activity([session('s-t', { botId: 'coder', title: 'Fix the build' })]));
     mockGateway.activityFeed.readTurns.mockResolvedValue([turn({ botId: null })]);
     await draw();
-    expect(labelled('Coder, 1 mark')).toBeDefined();
+    expect(front()).toBe('coder');
     await press('Fix the build. Replying to you');
     expect(mockGateway.selectSession).toHaveBeenCalledWith('s-t', { backendId: 'h', botId: 'coder' });
   });
 
-  test('a lane nobody can name says so', async () => {
+  test('work nobody can name says so', async () => {
     mockGateway.activityFeed.readTurns.mockResolvedValue([
       turn({ botId: null, backendId: null, status: 'done', finishedAt: now - MIN }),
     ]);
     await draw();
-    expect(labelled('Not recorded, 1 mark')).toBeDefined();
+    await step();
+    expect(texts().join('|')).toContain('Not recorded, ');
   });
 });
 
@@ -528,8 +551,8 @@ describe('up next', () => {
     const sentence = root().find(
       (node) => String(node.type) === 'Text' && node.props.children === 'This gateway does not pause jobs.',
     );
-    // Under the name: past the 42 face and the gap beside it.
-    expect(StyleSheet.flatten(sentence.props.style)).toMatchObject({ paddingLeft: 54 });
+    // Under the name: past the 44 face and the gap beside it.
+    expect(StyleSheet.flatten(sentence.props.style)).toMatchObject({ paddingLeft: 58 });
   });
 
   test('none set up, not reported, and not readable', async () => {
@@ -604,11 +627,21 @@ describe('earlier', () => {
       activity([session('s1', { metrics: { turns: 14, costUsd: 0.02 } })]),
     );
     await draw();
-    expect(texts()).toContain('Failed 12 min ago');
-    expect(texts()).toContain(', Writer');
-    expect(texts()).toContain('Writer, 2 h ago, 14 turns, $0.02');
-    expect(labelled('Draft the reply. Failed 12 min ago, Writer')).toBeDefined();
-    expect(labelled('Thread s1. Writer, 2 h ago, 14 turns, $0.02')).toBeDefined();
+    expect(texts()).toContain('Today');
+    expect(texts()).toContain('Failed');
+    expect(texts()).toContain('2:48 PM');
+    expect(texts()).toContain('Writer, 14 turns, $0.02');
+    expect(labelled(/^Draft the reply\. Failed, Writer, after \d+ minutes, 2:48\sPM$/)).toBeDefined();
+    expect(labelled(/^Thread s1\. Writer, 14 turns, \$0\.02, 1:00\sPM$/)).toBeDefined();
+  });
+
+  test('each day has its own heading', async () => {
+    mockGateway.activityFeed.readActivity.mockResolvedValue(
+      activity([session('a'), session('b', { lastActiveAt: iso(now - 24 * HOUR) }), session('c', { lastActiveAt: iso(now - 72 * HOUR) })]),
+    );
+    await draw();
+    expect(texts().filter((text) => ['Today', 'Yesterday', 'Earlier'].includes(text))).toEqual(['Today', 'Yesterday', 'Earlier']);
+    expect(texts()).toContain('Sun');
   });
 
   test('five rows, then twenty more, then a backend filter', async () => {
@@ -709,7 +742,7 @@ const monograms = () =>
     .map(textOf);
 
 describe('backends told apart', () => {
-  test('each lane wears its monogram, on a lane, a card, a routine and a row', async () => {
+  test('each backend wears its monogram, on a card, a routine and a row', async () => {
     mockGateway.activityFeed.readActivity.mockResolvedValue(
       activity([unnamed('a', 'opencode-local'), unnamed('b', 'claude-code')], { backends }),
     );
@@ -718,9 +751,8 @@ describe('backends told apart', () => {
     );
     mockGateway.activityFeed.readTurns.mockResolvedValue([turn({ botId: null, backendId: 'opencode-local', sessionId: 'x' })]);
     await draw();
-    expect(labelled('OpenCode, 2 marks')).toBeDefined();
-    // Two lanes, the card, the routine and the two rows.
-    expect(monograms().sort()).toEqual(['CC', 'CC', 'CC', 'OC', 'OC', 'OC']);
+    // The card, the routine and the two rows.
+    expect(monograms().sort()).toEqual(['CC', 'CC', 'OC', 'OC']);
     const name = root().find((node) => String(node.type) === 'Text' && node.props.children === 'Routine soon');
     expect(name.props.numberOfLines).toBe(2);
   });
@@ -739,11 +771,8 @@ describe('backends told apart', () => {
     mockGateway.activityFeed.readActivity.mockResolvedValue(activity([unnamed('b', 'claude-code')], { backends }));
     await draw();
     expect(titles('earlier-row')).toEqual(['Claude Code chat']);
-    expect(labelled('Claude Code chat. just now')).toBeDefined();
-    const lane = root().find(
-      (node) => node.props?.accessibilityRole === 'adjustable' && node.props.accessibilityLabel === 'Claude Code, 1 mark',
-    );
-    await act(async () => lane.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+    expect(labelled(/^Claude Code chat\. 2:59\sPM$/)).toBeDefined();
+    await step();
     expect(texts()).toContain('Last active 2:59 PM');
     expect(texts().filter((text) => text === 'Claude Code chat')).toHaveLength(2);
   });
@@ -766,9 +795,8 @@ describe('what is known first', () => {
     mockGateway.activityRunsForActiveGateway = [run()];
     mockGateway.activityFeed.readActivity.mockImplementation(never);
     await draw();
-    expect(labelled('Writer, 1 mark')).toBeDefined();
-    expect(texts().join('|')).not.toContain('quiet');
-    expect(texts()).toContain('Reading the day…');
+    expect(labelled('Last 8 hours, 1 mark')).toBeDefined();
+    expect(headline()).toBe('Reading the day…');
   });
 
   test('never All quiet before the turns and the feed have answered or failed', async () => {
@@ -776,11 +804,10 @@ describe('what is known first', () => {
     mockGateway.activityFeed.readTurns.mockImplementation(() => new Promise<TurnMeta[]>((resolve) => (answer = resolve)));
     mockGateway.activityFeed.readActivity.mockRejectedValue(new Error('boom'));
     await draw();
-    expect(texts()).toContain('Reading the day…');
-    expect(texts()).not.toContain('All quiet');
+    expect(headline()).toBe('Reading the day…');
     await act(async () => answer([]));
     await flush();
-    expect(texts()).toContain('All quiet');
+    expect(headline()).toBe('All quiet');
   });
 });
 
@@ -800,7 +827,7 @@ test('a chat nothing was ever said in is not listed under Earlier', async () => 
     activity([session('empty', { title: 'Session', startedAt: opened, lastActiveAt: opened, metrics: {} })]),
   );
   await draw();
-  expect(texts()).not.toContain('Earlier');
+  for (const heading of ['Today', 'Earlier']) expect(texts()).not.toContain(heading);
 });
 
 test('dragging the page holds the stage light still, and keeps its own handlers', async () => {
@@ -829,7 +856,7 @@ describe('a half-read day', () => {
   });
   const said = (text: string) => texts().filter((line) => line === text).length;
 
-  test('offers no set-up, says the gap once in place of All quiet, and counts no unread Bot as quiet', async () => {
+  test('offers no set-up, and says the gap once in place of All quiet', async () => {
     mockGateway.activityFeed.readActivity.mockResolvedValue(activity([], { backends: half }));
     mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([], half));
     await draw();
@@ -837,15 +864,7 @@ describe('a half-read day', () => {
     expect(texts()).toContain('All routines');
     expect(said('Some Hermes routines could not be read.')).toBe(1);
     expect(said('Some Hermes work could not be read.')).toBe(1);
-    expect(texts()).not.toContain('All quiet');
-    expect(texts()).toContain('1 Bot was quiet');
-  });
-
-  test('says nothing of quiet Bots when every one of them went unread', async () => {
-    mockBots[1] = { ...mine[1], backendId: 'h' } as (typeof mockBots)[number];
-    mockGateway.activityFeed.readActivity.mockResolvedValue(activity([], { backends: half }));
-    await draw();
-    expect(texts().join(' ')).not.toContain('quiet');
+    expect(headline()).toBe('Part of the day is missing');
   });
 });
 

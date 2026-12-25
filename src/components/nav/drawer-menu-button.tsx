@@ -24,8 +24,8 @@ export function DrawerMenuButton({
       style={styles.hit}>
       <Icon
         name={{ ios: 'line.3.horizontal', android: 'menu', web: 'menu' }}
-        size={18}
-        color="textSecondary"
+        size={24}
+        color="textPrimary"
       />
     </PressableScale>
   );
@@ -33,8 +33,8 @@ export function DrawerMenuButton({
 
 const styles = StyleSheet.create({
   hit: {
-    width: 32,
-    height: 32,
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },

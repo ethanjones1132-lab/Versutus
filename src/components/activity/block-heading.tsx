@@ -1,16 +1,16 @@
 import { StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/ui';
-import { Spacing } from '@/constants/tokens';
+import { FontFamily } from '@/constants/tokens';
 
 export function BlockHeading({ children }: { children: string }) {
   return (
-    <View accessible accessibilityRole="header" style={styles.heading}>
-      <Text variant="callout" color="secondary">
-        {children}
-      </Text>
+    <View accessible accessibilityRole="header">
+      <Text style={styles.heading}>{children}</Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({ heading: { paddingHorizontal: Spacing.one } });
+const styles = StyleSheet.create({
+  heading: { fontFamily: FontFamily.serif, fontSize: 27, lineHeight: 34, letterSpacing: -0.3 },
+});

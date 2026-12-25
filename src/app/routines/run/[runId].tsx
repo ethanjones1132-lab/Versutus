@@ -1,26 +1,27 @@
 import * as Clipboard from 'expo-clipboard';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 
+import { MarkdownText } from '@/components/chat/markdown/markdown-text';
+import { DockShade, RoundKey, WideKey } from '@/components/material/keys';
+import { Wash } from '@/components/material/wash';
+import { BACK, HeaderIcon } from '@/components/nav/header-icon';
 import { InputSheet } from '@/components/routines/input-sheet';
-import { ResultBody, type EarlierResult } from '@/components/routines/result-body';
-import { DOCK_GROUND } from '@/components/routines/dock';
+import { Fold, ResultBody, ResultHead, type EarlierResult, type ResultFact } from '@/components/routines/result-body';
 import { StepChain, type ChainStep } from '@/components/routines/step-chain';
-import { AppHeader, Icon, PressableScale, Screen, Text, type IconName } from '@/components/ui';
-import { FontFamily, Spacing } from '@/constants/tokens';
+import { AppHeader, Screen, Text } from '@/components/ui';
 import { useBotRosterIfAny } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useRoutines } from '@/context/routines-provider';
-import { useTokens } from '@/hooks/use-tokens';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
-import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
 import { AutomationRequestError } from '@/lib/routines/automation-client';
 import { isOpenRun, type AutomationRun, type RunStep } from '@/lib/routines/automation-types';
-import { deviceHour12, resultWhen } from '@/lib/routines/day-arc';
+import { deviceHour12, nextLook, resultWhen } from '@/lib/routines/day-words';
 import {
   finalAnswer,
   goOnStep,
@@ -30,16 +31,17 @@ import {
   runningPace,
   startedMs,
   stepMark,
+  usualSpan,
 } from '@/lib/routines/result-copy';
 import { itemAsks } from '@/lib/routines/save-plan';
-import type { StageRoom } from '@/lib/stage/lamp';
+import { nextCronRun } from '@/lib/routines/schedule';
 
-const BACK = { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' } as const;
 const PLAY = { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' } as const;
 const PAUSE = { ios: 'pause.fill', android: 'pause', web: 'pause' } as const;
 const STOP = { ios: 'stop.fill', android: 'stop', web: 'stop' } as const;
 const COPY = { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' } as const;
 const COPIED = { ios: 'checkmark', android: 'check', web: 'check' } as const;
+const CHAT = { ios: 'bubble.left', android: 'chat_bubble', web: 'chat_bubble' } as const;
 const AGAIN = { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' } as const;
 
 function said(error: unknown, fallback: string): string {
@@ -103,10 +105,7 @@ function reasonFor(run: AutomationRun): string | undefined {
  */
 export default function RoutineRunPage() {
   const router = useRouter();
-  const tokens = useTokens();
   const focused = useIsFocused();
-  const ambient = useAmbientParallaxScroll();
-  const { width } = useWindowDimensions();
   const params = useLocalSearchParams<{ runId?: string | string[] }>();
   const runId = oneParam(params.runId);
   const roster = useBotRosterIfAny();
@@ -256,13 +255,11 @@ export default function RoutineRunPage() {
 
   const workingId = run?.steps.find((step) => step.status === 'running')?.botId
     ?? run?.steps.find((step) => step.botId)?.botId;
-  const room: StageRoom = workingId ? { kind: 'bot', botId: workingId } : { kind: 'lobby' };
   const pc = gatewayName(gateway.activeGateway);
   const target = run ? replyTarget(run) : undefined;
   const replyName = target?.botId ? (names.get(target.botId) ?? 'Bot') : '';
   const failed = run ? run.status === 'failed' || run.status === 'stopped' || run.status === 'interrupted' : false;
   const canAgain = Boolean(parent?.can.run);
-  const narrow = width < 360;
 
   const back = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -378,6 +375,21 @@ export default function RoutineRunPage() {
     })
     : '';
   const metaBot = target?.botId || workingId || run?.id || 'result';
+  const { tone } = useBotCrest((open ? workingId : metaBot) || metaBot, open ? names.get(workingId ?? '') : replyName);
+  const facts = useMemo<ResultFact[]>(() => {
+    if (!parent) return [];
+    const next = !parent.paused && parent.when.kind === 'cron' ? nextCronRun(parent.when.cron, new Date(now)) : null;
+    const usual = usualSpan(
+      results
+        .filter((row) => row.routineId === parent.id)
+        .map((row) => ({ id: row.id, from: startedMs(row), to: row.endedAt ? Date.parse(row.endedAt) : 0, failed: false })),
+    );
+    return [
+      ...(usual ? [{ label: 'Usually takes', value: usual }] : []),
+      ...(next ? [{ label: 'Next look', value: nextLook(next.getTime(), now, hour12) }] : []),
+    ];
+  }, [hour12, now, parent, results]);
+  const asked = run?.steps.length === 1 ? run.steps[0].prompt?.trim() : '';
   const pauseLabel = run?.status === 'paused' ? 'Resume' : run?.status === 'pausing' ? 'Pausing' : 'Pause after this step';
   const stopLabel = run?.status === 'stopping' || pending === 'stop' ? 'Stopping' : 'Stop';
   const stopDisabled = !run || pending !== null || run.status === 'stopping';
@@ -386,32 +398,16 @@ export default function RoutineRunPage() {
   return (
     <Screen
       edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })}
-      parallaxY={ambient.parallaxY}
-      room={room}>
+      ambient={false}>
+      {run ? <Wash ink={tone} at="22% 18%" reach="120% 46%" strength={0.62} /> : null}
       <BotFigureAnimationProvider active={focused}>
         <AppHeader
           variant="page"
           titleHidden
-          inset={Spacing.four - 4}
-          leading={(
-            <PressableScale
-              onPress={back}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              style={styles.back}>
-              <Icon name={BACK} size={20} color="textPrimary" />
-            </PressableScale>
-          )}
+          inset={24}
+          leading={<HeaderIcon name={BACK} label="Back" onPress={back} />}
           trailing={run && !open && answer ? (
-            <PressableScale
-              onPress={onCopy}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel={copied ? 'Copied' : 'Copy this result'}
-              style={styles.back}>
-              <Icon name={copied ? COPIED : COPY} size={20} color="textPrimary" />
-            </PressableScale>
+            <HeaderIcon name={copied ? COPIED : COPY} label={copied ? 'Copied' : 'Copy this result'} onPress={onCopy} />
           ) : undefined}
           status={notice ? <Text color="secondary" style={styles.status}>{notice}</Text> : undefined}
         />
@@ -425,15 +421,17 @@ export default function RoutineRunPage() {
           <View style={styles.body}>
             <ScrollView
               {...SCROLL_FADE}
-              onScroll={ambient.onScroll}
-              scrollEventThrottle={16}
               contentContainerStyle={styles.content}>
               {open ? (
                 <View>
-                  <View accessible accessibilityRole="header">
-                    <Text style={[styles.name, { color: tokens.textPrimary }]}>{run.name}</Text>
-                  </View>
-                  <Text color="secondary" style={styles.pace}>{pace(run, now)}</Text>
+                  <ResultHead
+                    botId={workingId || metaBot}
+                    botName={names.get(workingId ?? '') ?? 'Bot'}
+                    name={run.name}
+                    line={pace(run, now)}
+                    mood={run.status === 'paused' ? 'idle' : 'thinking'}
+                    active={focused}
+                  />
                   <StepChain steps={chain} />
                   <Text color="secondary" style={styles.keep}>
                     {run.status === 'paused'
@@ -442,91 +440,74 @@ export default function RoutineRunPage() {
                   </Text>
                 </View>
               ) : (
-                <View>
-                  <ResultBody
-                    title={heading.title}
-                    botId={metaBot}
-                    botName={replyName || 'Bot'}
-                    metaName={heading.title === run.name ? (replyName || 'Bot') : run.name}
-                    metaLine={metaLine}
-                    body={heading.body}
-                    reason={reasonFor(run)}
-                    earlier={earlier}
-                    onEarlier={openOther}
-                  />
+                <ResultBody
+                  title={heading.title}
+                  named={heading.title === run.name}
+                  botId={metaBot}
+                  botName={replyName || 'Bot'}
+                  metaName={heading.title === run.name ? (replyName || 'Bot') : run.name}
+                  metaLine={metaLine}
+                  body={heading.body}
+                  reason={reasonFor(run)}
+                  facts={facts}
+                  earlier={earlier}
+                  onEarlier={openOther}
+                  active={focused}>
                   {run.steps.length > 1 ? (
-                    <View style={styles.steps}>
-                      <Text style={[styles.section, { color: tokens.textPrimary }]}>Steps</Text>
+                    <Fold label="How it got there" note={`${run.steps.length} steps`}>
                       <StepChain steps={resultChain} />
-                    </View>
+                    </Fold>
                   ) : null}
-                </View>
+                  {asked ? (
+                    <Fold label="What it was asked">
+                      <MarkdownText text={asked} />
+                    </Fold>
+                  ) : null}
+                </ResultBody>
               )}
             </ScrollView>
-            {open || failed || canAgain || target?.botId ? (
-              open ? (
+            {open || failed || canAgain || target?.botId ? <DockShade /> : null}
+            {open ? (
               <View style={styles.dock}>
-                <View style={styles.dockRow}>
-                  <DockButton
-                    label={pauseLabel}
-                    icon={run.status === 'paused' ? PLAY : PAUSE}
-                    disabled={pauseDisabled}
-                    onPress={onPause}
-                    grow
-                  />
-                  <DockButton
-                    label={stopLabel}
-                    icon={STOP}
-                    disabled={stopDisabled}
-                    danger
-                    onPress={onStop}
-                    basis={narrow ? 96 : 108}
-                  />
-                </View>
+                <WideKey
+                  label={pauseLabel}
+                  icon={run.status === 'paused' ? PLAY : PAUSE}
+                  disabled={pauseDisabled}
+                  onPress={onPause}
+                  style={styles.grow}
+                />
+                <WideKey label={stopLabel} icon={STOP} danger disabled={stopDisabled} onPress={onStop} />
               </View>
-            ) : (
+            ) : failed || canAgain || target?.botId ? (
               <View style={styles.dock}>
-                {failed && target?.botId ? (
-                  <PressableScale
-                    accessibilityRole="button"
-                    accessibilityLabel={`Reply to ${replyName}`}
+                {failed ? (
+                  <WideKey
+                    label={`Go on from step ${goOnStep(run.steps)}`}
+                    icon={PLAY}
+                    ink={tone}
+                    disabled={pending !== null}
+                    onPress={onGo}
+                    style={styles.grow}
+                  />
+                ) : target?.botId ? (
+                  <WideKey
+                    label={`Reply to ${replyName}`}
+                    icon={CHAT}
+                    ink={tone}
+                    disabled={pending !== null}
                     onPress={onReply}
-                    style={styles.replyWide}>
-                    <Text style={styles.replyText}>{`Reply to ${replyName}`}</Text>
-                  </PressableScale>
+                    style={styles.grow}
+                  />
+                ) : (
+                  <WideKey label="Run again" icon={AGAIN} ink={tone} disabled={pending !== null} onPress={onAgain} style={styles.grow} />
+                )}
+                {failed && target?.botId ? (
+                  <RoundKey label={`Reply to ${replyName}`} icon={CHAT} disabled={pending !== null} onPress={onReply} />
                 ) : null}
-                <View style={styles.dockRow}>
-                  {failed ? (
-                    <DockButton
-                      label={`Go on from step ${goOnStep(run.steps)}`}
-                      icon={PLAY}
-                      disabled={pending !== null}
-                      onPress={onGo}
-                      grow
-                    />
-                  ) : null}
-                  {canAgain ? (
-                    <DockButton
-                      label="Run again"
-                      icon={AGAIN}
-                      disabled={pending !== null}
-                      onPress={onAgain}
-                      grow={!failed && !target?.botId}
-                      basis={failed || target?.botId ? 136 : undefined}
-                    />
-                  ) : null}
-                  {!failed && target?.botId ? (
-                    <DockButton
-                      label={`Reply to ${replyName}`}
-                      disabled={pending !== null}
-                      onPress={onReply}
-                      grow
-                      lit
-                    />
-                  ) : null}
-                </View>
+                {canAgain && (failed || target?.botId) ? (
+                  <RoundKey label="Run again" icon={failed ? AGAIN : PLAY} disabled={pending !== null} onPress={onAgain} />
+                ) : null}
               </View>
-              )
             ) : null}
           </View>
         )}
@@ -543,150 +524,12 @@ export default function RoutineRunPage() {
   );
 }
 
-function DockButton({
-  label,
-  icon,
-  disabled,
-  onPress,
-  grow,
-  basis,
-  lit,
-  danger,
-}: {
-  label: string;
-  icon?: IconName;
-  disabled: boolean;
-  onPress: () => void;
-  grow?: boolean;
-  basis?: number;
-  lit?: boolean;
-  danger?: boolean;
-}) {
-  const tokens = useTokens();
-  // Solid: the answer scrolls under these.
-  const fill = lit && !disabled ? tokens.textPrimary : DOCK_GROUND;
-  const iconColor = disabled ? 'textTertiary' : danger ? 'statusDisconnected' : lit ? 'textInverse' : 'textPrimary';
-  const labelColor = disabled ? 'tertiary' : danger ? 'statusDisconnected' : lit ? 'inverse' : 'primary';
-  return (
-    <PressableScale
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={[
-        styles.dockButton,
-        { backgroundColor: fill },
-        grow ? styles.dockGrow : null,
-        basis !== undefined ? { flexBasis: basis, flexGrow: 0 } : null,
-      ]}>
-      {icon ? <Icon name={icon} size={16} color={iconColor} /> : null}
-      <Text numberOfLines={2} color={labelColor} style={styles.dockLabel}>{label}</Text>
-    </PressableScale>
-  );
-}
-
 const styles = StyleSheet.create({
-  body: {
-    flex: 1,
-  },
-  missing: {
-    flex: 1,
-    paddingHorizontal: 22,
-    paddingTop: 24,
-  },
-  content: {
-    paddingHorizontal: 22,
-    paddingBottom: 140,
-  },
-  back: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  status: {
-    flexGrow: 1,
-    fontSize: 14,
-    lineHeight: 18,
-  },
-  name: {
-    flexGrow: 1,
-    fontFamily: FontFamily.serif,
-    fontSize: 40,
-    lineHeight: 44,
-    textAlign: 'center',
-    marginTop: 14,
-  },
-  pace: {
-    flexGrow: 1,
-    fontSize: 15,
-    lineHeight: 20,
-    textAlign: 'center',
-    marginTop: 8,
-    marginBottom: 26,
-  },
-  keep: {
-    flexGrow: 1,
-    fontSize: 14.5,
-    lineHeight: 20,
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  steps: {
-    marginTop: 8,
-  },
-  section: {
-    fontFamily: FontFamily.serif,
-    fontSize: 25,
-    lineHeight: 30,
-    marginBottom: 14,
-  },
-  dock: {
-    position: 'absolute',
-    left: 22,
-    right: 22,
-    bottom: 26,
-    gap: 10,
-  },
-  dockRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  replyWide: {
-    minHeight: 44,
-    borderRadius: 22,
-    backgroundColor: DOCK_GROUND,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  replyText: {
-    alignSelf: 'stretch',
-    fontFamily: FontFamily.sansSemiBold,
-    fontSize: 16,
-    lineHeight: 22,
-    textAlign: 'center',
-  },
-  dockButton: {
-    minHeight: 54,
-    borderRadius: 27,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  dockGrow: {
-    flexGrow: 1,
-    flexShrink: 1,
-  },
-  dockLabel: {
-    flexGrow: 1,
-    flexShrink: 1,
-    fontFamily: FontFamily.sansSemiBold,
-    fontSize: 16,
-    lineHeight: 20,
-    textAlign: 'center',
-  },
+  body: { flex: 1 },
+  missing: { flex: 1, paddingHorizontal: 24, paddingTop: 24 },
+  content: { paddingHorizontal: 24, paddingBottom: 130 },
+  status: { fontSize: 14.5, lineHeight: 20 },
+  keep: { fontSize: 14.5, lineHeight: 20, marginTop: 8 },
+  dock: { position: 'absolute', left: 24, right: 24, bottom: 26, flexDirection: 'row', gap: 12 },
+  grow: { flex: 1 },
 });

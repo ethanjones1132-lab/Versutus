@@ -2,11 +2,11 @@ import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 
 import { EffortStops } from '@/components/usage/effort-stops';
-import { PlanGlass } from '@/components/usage/plan-glass';
+import { PlanShelf } from '@/components/usage/plan-shelf';
 import { UsagePlans } from '@/components/usage/usage-plans';
 import { resetUsageStore } from '@/lib/usage/reading-store';
 import { effortLabel, effortStops, planLook, planRgb, signInCommand } from '@/lib/usage/plan-look';
-import { leftByDay, paceSentence, planSentence } from '@/lib/usage/forecast';
+import { dryWords, evenLeft, leftByDay, limitNote, outlook, paceSentence, planSentence, plansOutlook } from '@/lib/usage/forecast';
 import type { UsagePlan } from '@/lib/usage/types';
 
 jest.mock('react-native-reanimated', () => ({
@@ -57,10 +57,10 @@ const WEEK: UsagePlan = {
 
 describe('plan colours and effort names', () => {
   test('each plan has one colour, and effort names are the words people say', () => {
-    expect(planLook('chatgpt').lit).toBe('132 148 255');
-    expect(planLook('claude').lit).toBe('222 126 94');
-    expect(planLook('opencode-go').lit).toBe('224 220 208');
-    expect(planRgb('chatgpt', 0.55)).toBe('rgba(132, 148, 255, 0.55)');
+    expect(planLook('chatgpt').lit).toBe('143 155 255');
+    expect(planLook('claude').lit).toBe('238 142 108');
+    expect(planLook('opencode-go').lit).toBe('241 235 220');
+    expect(planRgb('chatgpt', 0.55)).toBe('rgba(143, 155, 255, 0.55)');
     expect(planRgb('claude')).not.toContain('/');
     expect(effortLabel('low')).toBe('Low');
     expect(effortLabel('extra_high')).toBe('Extra high');
@@ -87,26 +87,61 @@ describe('a glass says the plan in one sentence', () => {
     expect(sentence).toMatch(/refills Saturday /);
     let renderer!: ReturnType<typeof create>;
     act(() => {
-      renderer = create(createElement(PlanGlass, { plan: WEEK, now, locale: 'en-US', size: 'shelf' }));
+      renderer = create(createElement(PlanShelf, { plans: [WEEK], now, locale: 'en-US', onOpenPlan: () => undefined }));
     });
     expect(JSON.stringify(renderer.toJSON())).toContain(sentence);
   });
 
   test('the sentence under the large percent names the days left in the week', () => {
     const now = new Date(2026, 11, 24, 8, 0, 0, 0);
-    const sentence = paceSentence(WEEK.limits[0], now, 'en-US');
+    const sentence = paceSentence(WEEK.limits[0], now);
     expect(sentence).toContain('left this week');
     expect(sentence).toContain('two days to go');
+    // Two days of seven are still to come, whatever the phone's time zone.
+    expect(evenLeft(WEEK.limits[0], now)).toBeGreaterThanOrEqual(25);
+    expect(evenLeft(WEEK.limits[0], now)).toBeLessThanOrEqual(40);
   });
 
   test('a pace that runs out on another day names that day', () => {
-    const at = (percent: number, startDay: number, resetDay: number) => paceSentence({
+    const at = (percent: number, startDay: number, resetDay: number) => outlook({
       id: 'x', name: 'Month', percent, minutes: 43200, out: false,
       startsAt: new Date(2026, 11, startDay, 12).toISOString(), resetsAt: new Date(2026, 11, resetDay, 12).toISOString(),
-    }, new Date(2026, 11, 20, 12), 'en-US');
-    expect(at(75, 17, 31)).toContain('runs out about 12 PM tomorrow.');
-    expect(at(50, 17, 31)).toContain('runs out on Wednesday.');
-    expect(at(50, 11, 31)).toContain('runs out about Dec 29.');
+    }, new Date(2026, 11, 20, 12), 'en-US')?.mark;
+    expect(at(75, 17, 31)).toBe('about 12 PM tomorrow');
+    expect(at(50, 17, 31)).toBe('on Wednesday');
+    expect(at(50, 11, 31)).toBe('about Dec 29');
+  });
+});
+
+describe('the one line under the glasses', () => {
+  const now = new Date(2026, 11, 24, 12);
+  const limit = (percent: number, over: object = {}) => ({
+    id: 'w', name: 'Week', percent, minutes: 10080, out: percent >= 100,
+    startsAt: new Date(2026, 11, 20, 12).toISOString(), resetsAt: new Date(2026, 11, 27, 16, 58).toISOString(), ...over,
+  });
+  const plan = (id: UsagePlan['id'], percent: number): UsagePlan => ({ id, state: 'ok', limits: [limit(percent)] });
+  const said = (plans: UsagePlan[]) => {
+    const line = plansOutlook(plans, now, 'en-US');
+    return line ? `${line.before}${line.mark}${line.after}` : '';
+  };
+
+  test('the first plan to run dry is named, with its refill', () => {
+    expect(said([plan('claude', 60), plan('chatgpt', 80)])).toBe('ChatGPT runs dry tomorrow afternoon. It refills Sunday at 4:58 PM.');
+  });
+
+  test('a spent plan says so, plans that last say so, and unread ones say nothing', () => {
+    expect(said([plan('chatgpt', 100)])).toBe('ChatGPT is spent. It refills Sunday at 4:58 PM.');
+    expect(said([plan('chatgpt', 20), plan('claude', 10)])).toBe('At this pace, everything lasts until it refills.');
+    expect(said([{ id: 'claude', state: 'signed-out', limits: [] }])).toBe('');
+  });
+
+  test('the hour picks the words, and a tube has only a few', () => {
+    expect(dryWords(new Date(2026, 11, 24, 21), now)).toBe('tonight');
+    expect(dryWords(new Date(2026, 11, 25, 2), now)).toBe('overnight');
+    expect(dryWords(new Date(2026, 11, 25, 9), now)).toBe('tomorrow morning');
+    expect(limitNote(limit(0), now)).toEqual({ text: 'Not started', warn: false });
+    expect(limitNote(limit(80), now, 'en-US')).toEqual({ text: 'Out tomorrow', warn: true });
+    expect(limitNote(limit(20), now, 'en-US')).toEqual({ text: 'Refills Sunday', warn: false });
   });
 });
 
@@ -258,13 +293,13 @@ describe('what stands where', () => {
 
 describe('the pages', () => {
   beforeEach(() => act(() => resetUsageStore()));
-  test('Spend redirects, and the glass fill rises by transform for 600 ms', () => {
+  test('Spend redirects, and the glasses are the Bots’ own liquid', () => {
     const spend = readSource('src', 'app', 'gateway', 'spend.tsx');
     expect(spend).toContain('<Redirect href="/usage" />');
-    const glass = readSource('src', 'components', 'usage', 'plan-glass.tsx');
-    expect(glass).toContain('translateY');
-    expect(glass).toContain('duration: 600');
-    expect(glass).not.toContain('Animated.createAnimatedComponent(Svg');
+    expect(readSource('src', 'components', 'usage', 'plan-shelf.tsx')).toContain('<LiquidShelf');
+    const liquid = '${LIQUID_SKSL}';
+    expect(readSource('src', 'lib', 'material', 'glass-shader.ts')).toContain(liquid);
+    expect(readSource('src', 'lib', 'avatar', 'stone-shader.ts')).toContain(liquid);
     const page = readSource('src', 'app', 'usage', 'index.tsx');
     expect(page).toContain('{...SCROLL_FADE}');
     expect(page).toContain('title="Usage"');

@@ -20,7 +20,7 @@ jest.mock('@/components/ui', () => ({
 }));
 jest.mock('@/components/tools/terminal-card', () => ({
   TerminalCard: 'TerminalCard',
-  connectionLine: (name: string, connected: boolean) => `${connected ? 'Connected to' : 'Can’t reach'} ${name}`,
+  connectionLine: (name: string, connected: boolean) => `${connected ? 'On' : 'Can’t reach'} ${name}`,
 }));
 jest.mock('@/components/tools/terminal-full', () => ({ TerminalFull: 'TerminalFull' }));
 jest.mock('@/components/chat/chat-empty-state', () => ({ ChatEmptyState: 'ChatEmptyState' }));
@@ -36,9 +36,7 @@ jest.mock('@/components/nav/drawer-menu-button', () => ({ DrawerMenuButton: 'Dra
 jest.mock('@/components/nav/tab-bar', () => ({ TabBar: 'TabBar' }));
 jest.mock('@/lib/stage/use-stage-hold', () => ({ useStageHold: () => ({ onScroll: () => undefined }) }));
 jest.mock('@/hooks/use-tokens', () => ({ useTokens: () => ({}) }));
-jest.mock('@/lib/motion/ambient-parallax', () => ({
-  useAmbientParallaxScroll: () => ({ parallaxY: 0, onScroll: () => undefined }),
-}));
+jest.mock('@/components/material/wash', () => ({ Wash: 'Wash' }));
 jest.mock('@/lib/motion/screen-edges', () => ({ screenEdgesFor: () => [] }));
 jest.mock('@/context/tools-provider', () => ({
   useTools: () => ({ scope: 'gw', setView: () => undefined, disarm: () => undefined, folders: [], workflows: { workflows: [], runs: [] } }),
@@ -58,7 +56,7 @@ test('Tools names the connected PC, not a saved address', () => {
     renderer = create(createElement(ToolsPage));
   });
   const drawn = JSON.stringify(renderer.toJSON());
-  expect(drawn).toContain('Connected to Studio');
+  expect(drawn).toContain('On Studio');
   expect(drawn).not.toContain('Ethanspc');
   act(() => renderer.unmount());
 });

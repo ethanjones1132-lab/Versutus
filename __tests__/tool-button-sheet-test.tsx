@@ -40,7 +40,7 @@ jest.mock('@/context/bot-roster-provider', () => ({
 jest.mock('@/lib/gateway/bot-home-store', () => ({ useBotHome: () => ({ defaultId: 'b' }) }));
 jest.mock('@/lib/gateway/client', () => ({ createTurnId: () => 'new' }));
 jest.mock('expo-router', () => ({ useRouter: () => ({}) }));
-jest.mock('@/components/tools/button-key', () => ({ ButtonKey: 'Key', icons: {} }));
+jest.mock('@/components/tools/button-key', () => ({ ButtonKey: 'Key', NewKey: 'NewKey', icons: {} }));
 jest.mock('@/components/tools/bot-pick', () => ({ BotPick: 'BotPick' }));
 jest.mock('@/components/tools/use-front-bot', () => ({
   useFrontBot: () => ({ tone: { from: '#ffffff', to: '#000000' } }),

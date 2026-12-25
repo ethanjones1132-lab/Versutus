@@ -3,14 +3,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
-import { AppHeader, Icon, PressableScale, Screen, Text } from '@/components/ui';
+import { AppHeader, PressableScale, Screen, Text } from '@/components/ui';
 import { BotAvatar } from '@/components/chat/bot-avatar';
+import { BACK, BELL, HeaderIcon } from '@/components/nav/header-icon';
 import { AlertsSheet } from '@/components/usage/alerts-sheet';
-import { LimitRow } from '@/components/usage/limit-row';
-import { PlanGlass } from '@/components/usage/plan-glass';
+import { DayGlasses, type DayGlass } from '@/components/usage/day-glasses';
+import { LimitTubes } from '@/components/usage/limit-tubes';
+import { PlanHero } from '@/components/usage/plan-hero';
+import { Said } from '@/components/usage/said';
 import { SignedOut } from '@/components/usage/signed-out';
-import { UsageBars, type UsageBar } from '@/components/usage/usage-bars';
-import { UsageMark } from '@/components/usage/usage-mark';
 import { FontFamily } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useOpenBotChat } from '@/hooks/use-open-bot-chat';
@@ -20,14 +21,14 @@ import { GatewayHttpError } from '@/lib/gateway/errors';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import type { UsageAlerts } from '@/lib/usage/alerts';
-import { fullest, leftByDay, paceSentence, wholeLeft } from '@/lib/usage/forecast';
+import { evenLeft, fullest, leftByDay, outlook, paceSentence, wholeLeft } from '@/lib/usage/forecast';
 import { planDisplayName, planOfModel } from '@/lib/usage/plans';
-import { planRgb, planRoom } from '@/lib/usage/plan-look';
+import { planRgb } from '@/lib/usage/plan-look';
 import { isPlanId, type PlanId } from '@/lib/usage/types';
 
 type BotSlot = { gatewayId?: string; bots: PublicBot[] | null; failed: boolean };
 
-const INSET = 20;
+const INSET = 24;
 
 /** One plan: the large percent left, every limit, the days kept so far, and the Bots on it. */
 export default function UsagePlanScreen() {
@@ -95,7 +96,7 @@ export default function UsagePlanScreen() {
 
   if (plan?.state === 'signed-out') {
     return (
-      <Screen edges={['top', 'bottom']} room={planRoom(id)}>
+      <Screen edges={['top', 'bottom']} ambient={false}>
         <AppHeader variant="page" title={planDisplayName(id)} inset={INSET} leading={<Back onPress={back} />} />
         <View style={styles.column}>
           <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
@@ -119,88 +120,91 @@ export default function UsagePlanScreen() {
 
   const limit = plan && plan.state === 'ok' ? fullest(plan) : undefined;
   const left = limit ? wholeLeft(limit) : null;
-  const bars = plan ? dayBars(leftByDay(plan, now), now) : [];
+  const even = limit ? evenLeft(limit, now) : null;
+  const line = limit ? outlook(limit, now) : null;
+  const days = plan ? dayGlasses(leftByDay(plan, now), now) : [];
   const onPlan = (bots ?? []).filter((bot) => planOfModel(
     { providerId: bot.model?.provider ?? '', modelId: bot.model?.default ?? '' },
     bot.backendId ?? bot.runtime,
   ) === id);
 
   return (
-    <Screen edges={['top', 'bottom']} room={planRoom(id)}>
+    <Screen edges={['top', 'bottom']} ambient={false}>
       <AppHeader
         variant="page"
         title={planDisplayName(id)}
         inset={INSET}
         leading={<Back onPress={back} />}
-        onTrailingPress={() => setBell(true)}
-        trailingIcon={{ ios: 'bell', android: 'notifications', web: 'notifications' }}
-        trailingLabel="Tell me when"
+        trailing={<HeaderIcon name={BELL} label="Tell me when" onPress={() => setBell(true)} />}
       />
       <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
         {!plan && plans.status === 'reading' ? <Text color="secondary">Reading your plans</Text> : null}
         {!plan && plans.status !== 'reading' ? <Text>Add a plan</Text> : null}
         {plan && limit && left != null ? (
-          <View style={styles.hero}>
-            <View style={styles.heroCopy}>
-              <Text style={styles.percent}>
+          <View style={styles.wide}>
+            <PlanHero plan={plan} now={now} inset={INSET}>
+              <Text maxFontSizeMultiplier={1.1} style={styles.percent}>
                 {left}
-                <Text style={styles.unit}>%</Text>
+                <Text maxFontSizeMultiplier={1.1} style={styles.unit}>%</Text>
               </Text>
-              <Text style={styles.pace}>{paceSentence(limit, now)}</Text>
-            </View>
-            <PlanGlass plan={plan} now={now} size="hero" />
+              <Text style={styles.pace}>
+                {paceSentence(limit, now)}
+                {even != null ? (
+                  <>
+                    {' Even use would have left '}
+                    <Text style={[styles.pace, styles.even]}>{`${even}%`}</Text>
+                    {'.'}
+                  </>
+                ) : null}
+              </Text>
+            </PlanHero>
           </View>
         ) : null}
-        {plan && plan.state === 'ok'
-          ? plan.limits.map((item) => (
-            <LimitRow key={item.id} planId={plan.id} limit={item} now={now} />
-          ))
-          : null}
+        {line ? <Said line={line} /> : null}
         {plan && plan.state === 'unavailable' ? (
           <Text color="secondary">{`${planDisplayName(id)} could not be read`}</Text>
         ) : null}
-        <View style={styles.sectionRow}>
-          <Text style={[styles.section, styles.sectionInRow]}>This week</Text>
-          <Text color="secondary">Left after each day</Text>
-        </View>
-        {bars.length > 0 ? (
-          <UsageBars bars={bars} color={planRgb(id)} full={100} />
-        ) : (
-          <Text color="secondary">Starts today</Text>
-        )}
-        {botsFailed || onPlan.length > 0 ? <Text style={styles.section}>Bots on this plan</Text> : null}
-        {botsFailed ? <Text color="secondary">Could not be read</Text> : null}
-        {onPlan.map((bot) => (
+        {days.length > 1 ? (
+          <View style={styles.days}>
+            <DayGlasses planId={id} days={days} inset={INSET} />
+          </View>
+        ) : null}
+        {plan && plan.state === 'ok' && plan.limits.length > 0 ? (
+          <View style={styles.limits}>
+            <LimitTubes planId={plan.id} limits={plan.limits} now={now} inset={INSET} />
+          </View>
+        ) : null}
+        {botsFailed ? <Text color="secondary" style={styles.unread}>The Bots on this plan could not be read</Text> : null}
+        {onPlan.length > 0 ? <View style={styles.bots}>{onPlan.map((bot) => (
           <View key={bot.id} style={styles.bot}>
-            <BotAvatar botId={bot.id} name={bot.displayName} size={38} animated={false} />
-            <Text style={styles.botName}>{bot.displayName}</Text>
+            <BotAvatar botId={bot.id} name={bot.displayName} size={46} animated={false} />
+            <View style={styles.botCopy}>
+              <Text style={styles.botName}>{bot.displayName}</Text>
+              <Text color="secondary" style={styles.botNote}>Runs on this plan</Text>
+            </View>
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel={`Move ${bot.displayName}`}
               onPress={() => openBot(bot.id)}
               style={styles.move}>
-              <Text>Move</Text>
-              <UsageMark name="chevronRight" size={16} color="rgba(244, 241, 234, 0.7)" />
+              <Text style={[styles.moveText, { color: planRgb(id) }]}>Move it</Text>
             </PressableScale>
           </View>
-        ))}
+        ))}</View> : null}
       </ScrollView>
       <AlertsSheet visible={bell} onClose={() => setBell(false)} load={loadAlerts} save={saveAlerts} />
     </Screen>
   );
 }
 
-function dayBars(days: { date: string; left: number }[], now: Date): UsageBar[] {
+function dayGlasses(days: { date: string; left: number }[], now: Date): DayGlass[] {
   const today = localDate(now);
-  return days.map((day) => {
-    const isToday = day.date === today;
-    return {
-      label: isToday ? 'Today' : weekday(day.date),
-      value: day.left,
-      text: `${Math.round(day.left)}%`,
-      today: isToday,
-    };
-  });
+  return days.map((day) => ({
+    key: day.date,
+    label: day.date === today ? 'Today' : weekday(day.date),
+    left: day.left,
+    today: day.date === today,
+  }));
 }
 
 function localDate(now: Date): string {
@@ -216,37 +220,25 @@ function weekday(date: string): string {
 }
 
 function Back({ onPress }: { onPress: () => void }) {
-  return (
-    <PressableScale
-      onPress={onPress}
-      hitSlop={10}
-      accessibilityRole="button"
-      accessibilityLabel="Back"
-      style={styles.back}>
-      <Icon name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} size={20} color="textSecondary" />
-    </PressableScale>
-  );
+  return <HeaderIcon name={BACK} label="Back" onPress={onPress} />;
 }
 
 const styles = StyleSheet.create({
   column: { flex: 1 },
-  content: { paddingHorizontal: INSET, paddingBottom: 28 },
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 26, marginTop: 14, marginBottom: 8 },
-  heroCopy: { flex: 1 },
-  percent: { fontFamily: FontFamily.serif, fontSize: 92, lineHeight: 80, letterSpacing: -3.2 },
-  unit: { fontFamily: FontFamily.serif, fontSize: 46, lineHeight: 50 },
-  pace: { flexGrow: 1, fontSize: 16, lineHeight: 23, marginTop: 13, color: '#d9dce3' },
-  sectionRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 12,
-    marginTop: 14,
-  },
-  section: { marginTop: 18, flexGrow: 1, fontFamily: FontFamily.serif, fontSize: 22, lineHeight: 28 },
-  sectionInRow: { marginTop: 0 },
-  bot: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 14 },
-  botName: { flex: 1, flexGrow: 1, fontSize: 16, lineHeight: 22 },
-  move: { minWidth: 72, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
-  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  content: { paddingHorizontal: INSET, paddingBottom: 36 },
+  wide: { marginHorizontal: -INSET, marginBottom: 22 },
+  percent: { fontFamily: FontFamily.serif, fontSize: 124, lineHeight: 116, letterSpacing: -5.5 },
+  unit: { fontFamily: FontFamily.serif, fontSize: 58, lineHeight: 116, letterSpacing: 0 },
+  pace: { fontSize: 17, lineHeight: 24, marginTop: 12, color: '#d6d8e2' },
+  even: { fontFamily: FontFamily.sansSemiBold, color: '#ffffff' },
+  days: { marginTop: 22 },
+  limits: { marginTop: 22 },
+  unread: { marginTop: 26 },
+  bots: { marginTop: 26 },
+  bot: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  botCopy: { flex: 1 },
+  botName: { fontSize: 16.5, lineHeight: 22, fontFamily: FontFamily.sans },
+  botNote: { fontSize: 14, lineHeight: 19 },
+  move: { minWidth: 64, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  moveText: { fontFamily: FontFamily.sans },
 });

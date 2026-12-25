@@ -5,6 +5,7 @@ import { useStageHold } from '@/lib/stage/use-stage-hold';
 import { AppHeader, BaseSheet, Screen, Text, Button } from '@/components/ui';
 import { TerminalCard, connectionLine, type Origin } from './terminal-card';
 import { TerminalFull } from './terminal-full';
+import { Wash } from '@/components/material/wash';
 import { ChatEmptyState } from '@/components/chat/chat-empty-state';
 import { useTools } from '@/context/tools-provider';
 import { folderFromPrompt } from '@/lib/terminal/typed-command';
@@ -19,7 +20,6 @@ import { UsageCard } from './usage-card';
 import { useFrontBot } from './use-front-bot';
 import { useGateway } from '@/context/gateway-provider';
 import { useTokens } from '@/hooks/use-tokens';
-import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
 import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
 import { TabBar } from '@/components/nav/tab-bar';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
@@ -45,7 +45,6 @@ function Workbench() {
   const { setView, canRunCommands, canAsk, folders, workflows, error, ready, disarm } = useTools();
   const tokens = useTokens();
   const { tone } = useFrontBot();
-  const ambient = useAmbientParallaxScroll();
   const hold = useStageHold(focused);
   const [from, setFrom] = useState<Origin>();
   const [panel, show] = useState<Panel>();
@@ -70,7 +69,7 @@ function Workbench() {
   useEffect(() => {
     if (focused && open === 'terminal' && connected && support === 'ready') {
       router.setParams({ open: undefined });
-      requestAnimationFrame(() => setFrom({ x: 20, y: 126, width: 300, height: 190 }));
+      requestAnimationFrame(() => setFrom({ x: 24, y: 176, width: 336, height: 216 }));
     }
   }, [focused, open, connected, support, router]);
   if (!activeGateway) {
@@ -88,23 +87,25 @@ function Workbench() {
   }
   const name = gatewayName(activeGateway);
   return (
-    <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} parallaxY={ambient.parallaxY}>
+    <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} ambient={false}>
+      <Wash ink={tone} at="50% 40%" reach="110% 40%" strength={0.46} />
       <AppHeader
         variant="page"
         title="Tools"
-        inset={20}
+        inset={24}
         leading={<DrawerMenuButton />}
         status={
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
             <View
               style={{
-                width: 7,
-                height: 7,
+                width: 8,
+                height: 8,
                 borderRadius: 4,
-                backgroundColor: connected ? '#63d7a6' : tokens.statusDisconnected,
+                backgroundColor: connected ? '#5fd39a' : tokens.statusDisconnected,
+                boxShadow: connected ? '0px 0px 10px #5fd39a' : undefined,
               }}
             />
-            <Text color="secondary" numberOfLines={1}>
+            <Text color="secondary" numberOfLines={1} style={{ fontSize: 15.5, lineHeight: 21 }}>
               {connectionLine(name, connected)}
             </Text>
           </View>
@@ -113,13 +114,9 @@ function Workbench() {
       <ScrollView
         {...SCROLL_FADE}
         {...hold}
-        onScroll={(event) => {
-          hold.onScroll();
-          ambient.onScroll(event);
-        }}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 48 }}
+        contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 14, paddingBottom: 48 }}
       >
         {!connected && <Button label="Reconnect" onPress={() => void retryAutoConnect()} />}
         <TerminalCard

@@ -11,5 +11,5 @@ test('the preview keeps the last six non-empty lines and their colours', () => {
 });
 test('a disconnected Gate is named honestly', () => {
   expect(connectionLine('PC', false)).toBe('Can’t reach PC');
-  expect(connectionLine('PC', true)).toBe('Connected to PC');
+  expect(connectionLine('PC', true)).toBe('On PC');
 });

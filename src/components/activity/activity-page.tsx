@@ -3,24 +3,24 @@ import { StyleSheet, View } from 'react-native';
 
 import { ApprovalDecisionCard } from '@/components/activity/approval-decision-card';
 import { ApprovalInbox } from '@/components/activity/approval-inbox';
+import { CrewStage } from '@/components/activity/crew-stage';
 import { BlockHeading } from '@/components/activity/block-heading';
 import { DayAway, DayTimeline } from '@/components/activity/day-timeline';
 import { FinishedList, type SessionTarget } from '@/components/activity/finished-list';
-import { UpNext, withGateRoutines } from '@/components/activity/up-next';
+import { hermesBackends, nextWake, UpNext, withGateRoutines } from '@/components/activity/up-next';
 import { WorkingNow } from '@/components/activity/working-now';
-import { ErrorCard, Text } from '@/components/ui';
+import { ErrorCard } from '@/components/ui';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useRoutines } from '@/context/routines-provider';
 import type { useActivityDay } from '@/hooks/use-activity-day';
 import { useNow } from '@/hooks/use-now';
-import { backendBook, backendName, gapLine, UNTITLED_SESSION, untitledName } from '@/lib/activity/backends';
+import { backendBook, gapLine, UNTITLED_SESSION, untitledName } from '@/lib/activity/backends';
 import { foldDay, withFeedBots, type DayMark } from '@/lib/activity/day-spans';
 import { runIsInFlight } from '@/lib/activity/run-partition';
-import { activitySummary } from '@/lib/activity/summary';
+import { activitySaid, longWait, type ActivitySaid } from '@/lib/activity/summary';
 import { resolveDefaultBot } from '@/lib/gateway/bot-home';
 import { useBotHome } from '@/lib/gateway/bot-home-store';
-import { botRuntimeFamily } from '@/lib/gateway/bots';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import type { TurnMeta } from '@/lib/gateway/turns';
 import { awayLine } from '@/lib/home/greeting';
@@ -54,6 +54,7 @@ export function ActivityPage({
     resolveRunApproval,
     stopActivityRun,
     gateways,
+    backends: runtimes = [],
     retryAutoConnect,
   } = useGateway();
   const roster = useBotRoster();
@@ -85,50 +86,37 @@ export function ActivityPage({
     pendingQuestions.length +
     (pendingRunApproval && !pendingApprovals.some((row) => row.runId === pendingRunApproval.runId) ? 1 : 0);
 
-  const fold = useMemo(() => {
-    const input = {
-      now,
-      turns: day.turns,
-      runs,
-      items: feed?.items ?? [],
-      routines: routines?.routines ?? [],
-      away: day.away,
-    };
-    return { marks: foldDay(input), todayMarks: foldDay({ ...input, since: new Date(now).setHours(0, 0, 0, 0) }) };
-  }, [now, day.turns, runs, feed, routines, day.away]);
+  const marks = useMemo(
+    () => foldDay({ now, turns: day.turns, runs, items: feed?.items ?? [], routines: routines?.routines ?? [], away: day.away }),
+    [now, day.turns, runs, feed, routines, day.away],
+  );
 
   const nothingRead = !feed && !routines && !turns.length && !runs.length;
   const noGateway = !activeGateway && gateways?.length === 0;
   const pcName = gatewayName(activeGateway);
   const reaching = status === 'connecting' || status === 'reconnecting';
   const gone = awayLine(pcName, status);
-  // "Reaching Studio…" already ends itself.
-  const why = gone.endsWith('…') ? gone : `${gone}.`;
   const busy = working.filter((run) => run.status === 'running').length + liveTurns.length;
   // Quiet is only known once the turns and the feed have both answered.
   const unread = !day.turnsRead || (!day.activity.loaded && !day.activity.failed);
   // A day with a part unread cannot be called quiet.
   const gap = feed ? gapLine(feed.backends) : undefined;
-  const counted = activitySummary(waiting, busy);
   const gapInSummary = !noGateway && connected && !unread && !waiting && !busy && !!gap;
-  const unreadBackends = (feed?.backends ?? []).filter((backend) => backend.status !== 'complete');
-  const wentUnread = (bot: (typeof bots)[number]) =>
-    bot.backendId
-      ? unreadBackends.some((backend) => backend.id === bot.backendId)
-      : // A Gate with one runtime names no backend on its Bots: they are Hermes.
-        botRuntimeFamily(bot.runtime) === 'hermes' &&
-        unreadBackends.some((backend) => backendName(backend.label, backend.id) === 'Hermes');
-  const summary = noGateway
-    ? 'No gateway yet.'
-    : connected
-      ? !waiting && !busy && unread
-        ? 'Reading the day…'
-        : gapInSummary
-          ? gap
-          : counted
-      : nothingRead
-        ? why
-        : `${why} Showing what this phone last saw.`;
+  const wake = connected ? nextWake(routines?.routines ?? [], hermesBackends(runtimes), now) : undefined;
+  const wakes = wake ? `${nameOf(wake.botId) ?? wake.name} wakes in ${longWait(wake.at - now)}` : undefined;
+  const said = ((): ActivitySaid => {
+    if (noGateway) return { before: 'No gateway ', mark: 'yet' };
+    if (!connected) return { before: gone, mark: '', ...(nothingRead ? {} : { under: 'Showing what this phone last saw.' }) };
+    if (!waiting && !busy && unread) return { before: 'Reading ', mark: 'the day', after: '…' };
+    if (gapInSummary) return { before: 'Part of the day ', mark: 'is missing', under: gap };
+    return activitySaid({ waiting, working: busy, wakes });
+  })();
+  // Who stands in front: whoever waits on you, then whoever works, then who wakes next.
+  const waitingBot =
+    pendingApprovals.find((row) => row.botId)?.botId ?? pendingQuestions.find((question) => question.botId)?.botId;
+  const workingBot =
+    working.find((run) => run.botId)?.botId ?? liveTurns.find((turn) => turn.botId)?.botId ?? undefined;
+  const leadId = (waitingBot ?? workingBot ?? wake?.botId) || resolveDefaultBot(defaultId, bots)?.id;
 
   const titleOf = (turn: TurnMeta) => {
     const title =
@@ -157,7 +145,9 @@ export function ActivityPage({
 
   return (
     <View style={styles.page}>
-      <Text variant="callout" color="secondary">{summary}</Text>
+      <View style={styles.stage}>
+        <CrewStage bots={bots} leadId={leadId} busy={busy > 0 && !waitingBot} active={focused} said={said} />
+      </View>
 
       <ApprovalInbox heading={<BlockHeading>Waiting on you</BlockHeading>}>
         {pendingRunApproval ? (
@@ -180,7 +170,6 @@ export function ActivityPage({
 
       {noGateway || (!connected && nothingRead) ? (
         <DayAway
-          bots={bots}
           text={
             noGateway
               ? "Your Bots' day shows here once a gateway is connected."
@@ -193,11 +182,8 @@ export function ActivityPage({
       ) : (
         <DayTimeline
           now={now}
-          marks={fold.marks}
-          todayMarks={fold.todayMarks}
+          marks={marks}
           bots={bots}
-          wentUnread={wentUnread}
-          defaultBotId={resolveDefaultBot(defaultId, bots)?.id}
           backends={backends}
           focused={focused}
           loading={connected && !day.activity.loaded && !day.activity.failed}
@@ -220,8 +206,6 @@ export function ActivityPage({
         onStop={stopActivityRun}
       />
 
-      <UpNext state={routineState} connected={connected} now={now} book={book} onAll={onAllRoutines} />
-
       <FinishedList
         runs={runs}
         activity={day.activity}
@@ -234,8 +218,14 @@ export function ActivityPage({
         onOpenSession={onOpenSession}
         gapsSaid={gapInSummary}
       />
+
+      <UpNext state={routineState} connected={connected} now={now} book={book} onAll={onAllRoutines} />
     </View>
   );
 }
 
-const styles = StyleSheet.create({ page: { gap: 26 } });
+const styles = StyleSheet.create({
+  page: { gap: 30 },
+  // The floor runs the width of the screen, past the page's own margin.
+  stage: { marginHorizontal: -24, marginBottom: -6 },
+});

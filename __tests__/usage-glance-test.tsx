@@ -141,12 +141,12 @@ describe('the plan in the drawer', () => {
     probeOpen = false;
   });
 
-  test('draws a 15 by 24 glass and says it, else the chart icon', () => {
+  test('draws the plan’s glass and says it, else the chart icon', () => {
     const foot = (glass: ReturnType<typeof useDrawerPlan>) => {
       let r!: ReactTestRenderer;
       act(() => {
         r = create(createElement(DrawerFoot, {
-          status: 'connected', gateName: 'PC', gateSubtitle: 's', bottomInset: 0, glass,
+          status: 'connected', gateName: 'PC', gateSubtitle: 's', bottomInset: 0, glass, council: [], day: 0.5,
           places: { council: jest.fn(), routines: jest.fn(), usage: jest.fn(), settings: jest.fn() },
           onOpenGate: jest.fn(), onStartChat: jest.fn(),
         }));
@@ -159,7 +159,7 @@ describe('the plan in the drawer', () => {
       r.root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'mini-glass');
     const lit = foot({ planId: 'chatgpt', left: 11, said: 'ChatGPT, 11 percent left this week' });
     expect(labels(lit)).toContain('Usage, ChatGPT, 11 percent left this week');
-    expect(StyleSheet.flatten(glassOf(lit)[0]!.props.style)).toMatchObject({ width: 15, height: 24 });
+    expect(StyleSheet.flatten(glassOf(lit)[0]!.props.style)).toMatchObject({ width: 27, height: 46 });
     const plain = foot(null);
     expect(labels(plain)).toContain('Usage');
     expect(glassOf(plain)).toHaveLength(0);

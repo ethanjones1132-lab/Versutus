@@ -105,7 +105,7 @@ export function WorkingNow({
             </View>
             <View pointerEvents="none" style={styles.text}>
               <Text variant="body" numberOfLines={2} style={styles.title}>{card.title}</Text>
-              <Text variant="caption" color="secondary" numberOfLines={1}>{card.line}</Text>
+              <Text color="secondary" numberOfLines={1} style={styles.line}>{card.line}</Text>
             </View>
             {card.startedAt !== undefined ? (
               <Text variant="caption" color="secondary" style={styles.clock}>
@@ -136,6 +136,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   text: { flex: 1, minWidth: 0, gap: 2 },
   title: { fontSize: 16.5, lineHeight: 21, fontFamily: FontFamily.sansSemiBold },
+  line: { fontSize: 14, lineHeight: 19 },
   clock: { fontVariant: ['tabular-nums'] },
   stop: {
     width: 46,

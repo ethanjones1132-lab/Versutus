@@ -82,12 +82,11 @@ export function UsageCard({
 const styles = StyleSheet.create({
   card: {
     marginTop: 22,
-    marginHorizontal: -8,
     borderRadius: 26,
     padding: 17,
     backgroundColor: '#101014',
   },
-  title: { fontFamily: FontFamily.serif, fontSize: 24, lineHeight: 30, marginBottom: 10 },
+  title: { fontFamily: FontFamily.serif, fontSize: 27, lineHeight: 32, marginBottom: 10 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 18, rowGap: 12 },
   stacked: { flexDirection: 'column', alignItems: 'flex-start' },
   plan: { flexDirection: 'row', alignItems: 'center', gap: 9 },

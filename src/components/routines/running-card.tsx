@@ -1,12 +1,13 @@
 import { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { litGround } from '@/components/material/ground';
+import { Glyph } from '@/components/material/glyph';
 import { Icon, PressableScale, Text } from '@/components/ui';
-import { FontFamily, Palette } from '@/constants/tokens';
+import { FontFamily } from '@/constants/tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
 import type { AutomationRun } from '@/lib/routines/automation-types';
-import { glow } from '@/lib/motion/glow';
 import { hexAlpha } from '@/lib/stage/composer-light';
 
 const PAUSE = { ios: 'pause.fill', android: 'pause', web: 'pause' } as const;
@@ -50,10 +51,7 @@ function RunningCardInner({ run, botName, disabled, onPause, onResume, onStop }:
     <View
       style={[
         styles.card,
-        glow(
-          `radial-gradient(110% 150% at 20% 0%, ${hexAlpha(crest.tone.to, 1)}, ${hexAlpha(crest.tone.to, 0.25)} 80%), #101014`,
-        ),
-        { borderTopColor: hexAlpha(crest.tone.from, 0.55) },
+        litGround(crest.tone, 1.25),
       ]}>
       <View style={styles.row}>
         <View style={styles.copy}>
@@ -67,7 +65,7 @@ function RunningCardInner({ run, botName, disabled, onPause, onResume, onStop }:
           disabled={disabled}
           onPress={() => (paused ? onResume(run.id) : onPause(run.id))}
           style={styles.go}>
-          <Icon name={paused ? PLAY : PAUSE} size={18} color={disabled ? 'textTertiary' : 'textPrimary'} />
+          <Glyph name={paused ? PLAY : PAUSE} size={18} color={disabled ? 'textTertiary' : 'textPrimary'} />
         </PressableScale>
         <PressableScale
           accessibilityRole="button"
@@ -106,16 +104,13 @@ export const RunningCard = memo(RunningCardInner, sameCard);
 
 const styles = StyleSheet.create({
   card: {
-    marginHorizontal: -10,
-    marginTop: 4,
-    borderRadius: 28,
+    marginTop: 11,
+    borderRadius: 26,
     overflow: 'hidden',
     paddingTop: 16,
     paddingRight: 14,
     paddingBottom: 16,
     paddingLeft: 16,
-    borderTopWidth: 1,
-    backgroundColor: Palette.backgroundInset,
   },
   row: {
     flexDirection: 'row',

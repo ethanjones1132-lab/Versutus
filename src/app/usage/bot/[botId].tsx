@@ -4,7 +4,8 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { SpendPerBotSection } from '@/components/gateway/spend-per-bot-section';
-import { AppHeader, ErrorCard, Icon, PressableScale, Screen, Skeleton, Text } from '@/components/ui';
+import { BACK, HeaderIcon } from '@/components/nav/header-icon';
+import { AppHeader, ErrorCard, Screen, Skeleton, Text } from '@/components/ui';
 import { LineRow } from '@/components/usage/line-row';
 import { UsageBars, type UsageBar } from '@/components/usage/usage-bars';
 import { FontFamily } from '@/constants/tokens';
@@ -36,7 +37,7 @@ type Held = {
 };
 
 const EMPTY: Held = { sessions: [], rowCount: 0, failed: false, settled: false };
-const INSET = 20;
+const INSET = 24;
 
 /** One Bot: the week, the biggest chats, what it cost, and the cap on this phone. */
 export default function UsageBotScreen() {
@@ -186,16 +187,7 @@ function dayLabel(startMs: number, now: number): string {
 }
 
 function Back({ onPress }: { onPress: () => void }) {
-  return (
-    <PressableScale
-      onPress={onPress}
-      hitSlop={10}
-      accessibilityRole="button"
-      accessibilityLabel="Back"
-      style={styles.back}>
-      <Icon name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} size={20} color="textSecondary" />
-    </PressableScale>
-  );
+  return <HeaderIcon name={BACK} label="Back" onPress={onPress} />;
 }
 
 const styles = StyleSheet.create({
@@ -205,8 +197,7 @@ const styles = StyleSheet.create({
   name: { flexGrow: 1, fontFamily: FontFamily.serif, fontSize: 40, lineHeight: 44 },
   count: { flexGrow: 1, fontSize: 15, lineHeight: 20, marginTop: 4 },
   sectionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginTop: 28 },
-  section: { marginTop: 22, flexGrow: 1, fontFamily: FontFamily.serif, fontSize: 22, lineHeight: 28 },
+  section: { marginTop: 22, flexGrow: 1, fontFamily: FontFamily.serif, fontSize: 27, lineHeight: 32 },
   sectionInRow: { marginTop: 0 },
   bound: { flexGrow: 1, textAlign: 'right' },
-  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

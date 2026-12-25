@@ -10,7 +10,7 @@ jest.mock('@/context/shell-provider', () => ({
 }));
 jest.mock('@/hooks/use-tokens', () => ({ useTokens: () => ({ accent: '#8888ff', accentDeep: '#222266' }) }));
 jest.mock('@/components/ui/Icon', () => ({ Icon: 'Icon' }));
-jest.mock('@/components/tools/top-light', () => ({ TopLight: 'Light' }));
+jest.mock('@/components/tools/top-light', () => ({ FootLight: 'FootLight', GlassSheen: 'GlassSheen', UnderPool: 'UnderPool' }));
 
 let view: ReactTestRenderer;
 const said = () => JSON.stringify(view.toJSON());
@@ -18,7 +18,7 @@ afterEach(async () => {
   await act(async () => view.unmount());
 });
 
-test('with no shell to open the card is its header alone', async () => {
+test('with no shell to open the card only says why', async () => {
   await act(async () => {
     view = create(<TerminalCard onOpen={() => {}} unavailable="No shell on this gateway" />);
   });

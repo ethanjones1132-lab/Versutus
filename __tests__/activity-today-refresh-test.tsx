@@ -7,6 +7,7 @@ import ActivityScreen from '@/app/(tabs)/activity';
 import type { ActivityFeed, ActivityItem, RoutineEntry, RoutineFeed } from '@/lib/gateway/activity-feed';
 import type { ActivityRun } from '@/lib/gateway/runs';
 
+jest.mock('@/components/avatar/live-gem', () => ({ LiveGem: 'LiveGem' }));
 jest.mock('react-native-reanimated', () => {
   const chain = (): unknown => {
     const proxy: unknown = new Proxy(function () {}, {
@@ -317,7 +318,7 @@ describe('a backend chip narrows only what it sits above', () => {
     await act(async () => chip.props.onPress());
 
     expect(titles('earlier-row')).toHaveLength(4);
-    expect(texts()).toContain('2 waiting on you, 1 working');
+    expect(texts()).toEqual(expect.arrayContaining(['2 ', 'waiting on you', '1 working']));
     expect(texts()).toContain('Working now');
   });
 });

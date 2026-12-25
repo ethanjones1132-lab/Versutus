@@ -2,7 +2,6 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Pressable, Text, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   useAnimatedProps,
-  useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withTiming,
@@ -21,7 +20,8 @@ import { getStageSignals, subscribeStageSignals } from '@/lib/stage/signals';
 import { useAppForeground } from '@/hooks/use-app-foreground';
 import type { ToolButton, ToolSymbol, ButtonLine } from '@/lib/tools/buttons';
 import { KeyFace } from './key-face';
-import { PC_TONE } from '@/lib/tools/tones';
+import { KEY_CAP } from '@/lib/material/key-shader';
+import { PC_TONE, SYMBOL_TONES } from '@/lib/tools/tones';
 
 const symbol = (ios: IconName['ios'], android: string): IconName => ({ ios, android, web: android });
 export const icons: Record<ToolSymbol, IconName> = {
@@ -45,7 +45,7 @@ function RunningEdge() {
   const focused = useIsFocused(),
     foreground = useAppForeground();
   const phase = useSharedValue(0);
-  const length = 2 * (w + h - 8) - 8 * 23 + 2 * Math.PI * 23;
+  const length = 2 * (w + h - 4) - 8 * KEY_CAP.radius + 2 * Math.PI * KEY_CAP.radius;
   useEffect(() => {
     if (!moving && focused && foreground) {
       phase.value = 0;
@@ -57,19 +57,19 @@ function RunningEdge() {
   return (
     <View
       pointerEvents="none"
-      style={StyleSheet.absoluteFill}
+      style={styles.edge}
       onLayout={(e) => set({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
     >
       {w > 10 && (
         <Svg width={w} height={h}>
           <Edge
-            x={2}
-            y={2}
-            width={w - 4}
-            height={h - 4}
-            rx={23}
+            x={1}
+            y={1}
+            width={w - 2}
+            height={h - 2}
+            rx={KEY_CAP.radius}
             stroke="#eef2ff"
-            strokeWidth={2.5}
+            strokeWidth={2}
             fill="none"
             strokeLinecap="round"
             strokeDasharray={[length * 0.23, length * 0.77]}
@@ -80,7 +80,9 @@ function RunningEdge() {
     </View>
   );
 }
-const tones = { good: '#9bf0cb', bad: '#ffb0b0', wait: '#f0d48c', soft: '#e3e6ee' };
+const tones = { good: '#9bf0cb', bad: '#ffb0b0', wait: '#f0d48c', soft: '#a9acb8' };
+/** Waiting for the second tap. */
+const ARMED = { from: '#FFD27A', to: '#8A5A12' };
 export function ButtonKey({
   button: b,
   line,
@@ -110,13 +112,13 @@ export function ButtonKey({
 }) {
   const stone = given ?? (b.kind === 'bot' && b.botId ? { id: b.botId, name: owner } : undefined);
   const { tone } = useBotCrest(stone?.id ?? '', stone?.name);
-  const { from: light, to: base } = stone ? tone : PC_TONE;
+  const { from: light, to: base } = armed ? ARMED : stone ? tone : (SYMBOL_TONES[b.symbol] ?? PC_TONE);
   const reduced = useReducedMotion(),
     large = useWindowDimensions().fontScale >= 1.5;
-  const [down, press] = useState(false);
-  const motion = useAnimatedStyle(() => ({
-    transform: [{ translateY: reduced ? 0 : withTiming(down || running ? 5 : 0, { duration: 130 }) }],
-  }));
+  const [held, press] = useState(false);
+  const down = held || !!running;
+  // Before it has ever run, a key says what it does.
+  const sub = line ? { text: drawn, color: tones[line.tone] } : { text: b.kind === 'command' ? b.command : owner, color: tones.soft };
   return (
     <Pressable
       accessibilityRole="button"
@@ -131,57 +133,69 @@ export function ButtonKey({
       onPress={onPress}
       onPressIn={() => press(true)}
       onPressOut={() => press(false)}
-      style={[styles.base, { opacity: dim ? 0.6 : 1, backgroundColor: base + '88' }]}
+      style={[styles.key, { opacity: dim ? 0.6 : 1 }]}
     >
-      <Animated.View
-        style={[
-          styles.face,
-          motion,
-          {
-            borderColor: armed ? '#ecc271' : light + '55',
-            borderTopColor: armed ? '#ffda80' : light + 'b0',
-            borderWidth: armed ? 2 : 1,
-          },
-        ]}
-      >
-        <KeyFace base={base} light={light} />
+      <KeyFace base={base} light={light} on={armed || running ? 1.5 : 1} down={down} />
+      <View style={[styles.words, down && styles.wordsDown]}>
         <View style={styles.top}>
-          <Icon name={icons[b.symbol] ?? icons.terminal} size={27} color="#ffffff" />
+          {stone ? (
+            <BotAvatar botId={stone.id} name={stone.name} size={26} animated={false} />
+          ) : (
+            <Icon name={icons[b.symbol] ?? icons.terminal} size={22} color={light} />
+          )}
           {editing ? (
             <View style={styles.edit}>
               <Text style={styles.editText}>Edit</Text>
             </View>
-          ) : (
-            stone && <BotAvatar botId={stone.id} name={stone.name} size={34} animated={false} />
-          )}
+          ) : null}
         </View>
-        <Text style={styles.name} numberOfLines={large ? undefined : 3}>
+        <Text style={styles.name} numberOfLines={large ? undefined : 2}>
           {b.name || 'New button'}
         </Text>
-        {line && (
-          <Text numberOfLines={large ? undefined : 1} style={[styles.sub, { color: tones[line.tone] }]}>
-            {drawn}
+        {sub.text ? (
+          <Text numberOfLines={large ? undefined : 1} style={[styles.sub, { color: sub.color }]}>
+            {sub.text}
           </Text>
-        )}
-        {running && !reduced && <RunningEdge />}
-      </Animated.View>
+        ) : null}
+      </View>
+      {running && !reduced && <RunningEdge />}
     </Pressable>
   );
 }
+
+/** The last key, unlit: a place for one more. */
+export function NewKey({ onPress }: { onPress: () => void }) {
+  const [down, press] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="New button"
+      onPress={onPress}
+      onPressIn={() => press(true)}
+      onPressOut={() => press(false)}
+      style={styles.key}
+    >
+      <KeyFace base="#333344" light="#777788" on={0} down={down} />
+      <View style={[styles.words, down && styles.wordsDown]}>
+        <View style={styles.top}>
+          <Icon name={{ ios: 'plus', android: 'add', web: 'add' }} size={24} color="#d9dbe6" />
+        </View>
+        <Text style={styles.name}>New button</Text>
+        <Text style={[styles.sub, { color: tones.soft }]}>Command or ask</Text>
+      </View>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  base: { borderRadius: 25, paddingBottom: 6, flex: 1, boxShadow: '0 12px 18px -5px #000000a0' },
-  face: {
-    borderRadius: 25,
-    minHeight: 112,
-    overflow: 'hidden',
-    paddingTop: 13,
-    paddingHorizontal: 12,
-    paddingBottom: 11,
-    flex: 1,
-  },
-  top: { flexGrow: 1, minHeight: 36, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  // The picture's own margin holds the key's light, so neighbours may touch.
+  key: { flex: 1, minHeight: 138 },
+  words: { flex: 1, paddingTop: 27, paddingLeft: 33, paddingRight: 25, paddingBottom: 36 },
+  wordsDown: { transform: [{ translateY: 3.5 }] },
+  top: { minHeight: 29, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  edge: { position: 'absolute', left: KEY_CAP.side, right: KEY_CAP.side, top: KEY_CAP.top + 3.5, bottom: KEY_CAP.bottom - 3.5 },
   edit: { backgroundColor: '#ffffff', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 1 },
   editText: { color: '#121118', fontFamily: FontFamily.sansSemiBold, fontSize: 13, lineHeight: 18 },
-  name: { color: '#fff', fontFamily: FontFamily.sansSemiBold, fontSize: 14.5, lineHeight: 18 },
-  sub: { fontFamily: FontFamily.sans, fontSize: 13, lineHeight: 16, marginTop: 2 },
+  name: { color: '#fff', fontFamily: FontFamily.sansSemiBold, fontSize: 15.5, lineHeight: 19 },
+  sub: { fontFamily: FontFamily.sans, fontSize: 13.5, lineHeight: 18 },
 });

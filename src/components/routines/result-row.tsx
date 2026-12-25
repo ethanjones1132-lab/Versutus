@@ -5,7 +5,7 @@ import { BotAvatar } from '@/components/chat/bot-avatar';
 import { PressableScale, Text } from '@/components/ui';
 import { FontFamily, Palette } from '@/constants/tokens';
 import { useTokens } from '@/hooks/use-tokens';
-import type { ResultTone } from '@/lib/routines/day-arc';
+import type { ResultTone } from '@/lib/routines/day-words';
 
 type ResultRowProps = {
   runId: string;

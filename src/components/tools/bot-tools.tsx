@@ -46,7 +46,7 @@ export function BotTools({ council, workflows }: { council?: () => void; workflo
             <Defs>
               <LinearGradient id="link">
                 <Stop stopColor="#f59ab4" />
-                <Stop offset=".5" stopColor="#62b6f2" />
+                <Stop offset="0.5" stopColor="#62b6f2" />
                 <Stop offset="1" stopColor="#f190c8" />
               </LinearGradient>
             </Defs>

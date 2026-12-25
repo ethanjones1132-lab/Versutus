@@ -111,6 +111,8 @@ export type TextProps = {
   adjustsFontSizeToFit?: boolean;
   /** Allow long-press copy — worth it for diagnostics the user must relay. */
   selectable?: boolean;
+  /** For words inside a sentence that can be pressed. A line of its own is a button instead. */
+  onPress?: () => void;
 };
 
 export type TextFieldValidationState = 'default' | 'valid' | 'invalid';

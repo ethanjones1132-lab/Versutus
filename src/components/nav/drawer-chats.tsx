@@ -1,54 +1,64 @@
 /** Every Bot in the drawer with its newest chats under it, and what a held one can do. */
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { VersutusMark } from '@/components/brand/versutus-mark';
-import { BotAvatar } from '@/components/chat/bot-avatar';
 import { HeldActions, SaidLine, unreadLine, useChatActions, useListNow } from '@/components/chat/chat-actions';
 import { ChatRow, chatKey, chatWhen, type ChatRowState } from '@/components/chat/chat-row';
+import { litGround } from '@/components/material/ground';
+import { StandingGem } from '@/components/material/standing-gem';
 import { Icon, PressableScale, Text } from '@/components/ui';
 import type { useAllChats } from '@/hooks/use-all-chats';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
+import { FontFamily } from '@/constants/tokens';
 import { chatsByBot, type AllChat } from '@/lib/gateway/all-chats';
-import { glow } from '@/lib/motion/glow';
-import { hexAlpha } from '@/lib/stage/composer-light';
 
-/** Whose chats these are. A press opens the rest of them. */
-const BotHead = memo(function BotHead({
-  botId,
-  name,
-  onPress,
-}: {
-  botId?: string;
-  name: string;
-  onPress: (botId?: string) => void;
-}) {
+const GEM = 62;
+/** The ground of chats that no Bot holds. */
+const NO_BOT = { from: '#B9BCCB', to: '#4A4D5C' };
+
+/** The stone on its card, drawn again only when it is another Bot's. */
+const CardGem = memo(function CardGem({ botId, name }: { botId?: string; name: string }) {
   return (
-    <PressableScale
-      onPress={() => onPress(botId)}
-      accessibilityRole="button"
-      accessibilityLabel={`All of ${name}’s chats`}
-      style={styles.head}>
-      {botId ? <BotAvatar botId={botId} name={name} size={30} /> : <VersutusMark size={30} />}
-      <Text variant="headline" numberOfLines={1} style={styles.name}>
-        {name}
-      </Text>
-      <Icon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={16} color="textTertiary" />
-    </PressableScale>
+    <View pointerEvents="none" style={styles.gem}>
+      {botId ? <StandingGem botId={botId} name={name} size={GEM} pool={0.75} mirror={0.22} /> : <VersutusMark size={GEM - 8} />}
+    </View>
   );
 });
 
-/** The Bot's own light, run down beside its chats. */
-function Thread({ botId, name }: { botId?: string; name: string }) {
+/** One Bot's card: its stone in its own light, its name, and its newest chats. The name opens the rest of them. */
+function BotCard({
+  botId,
+  name,
+  far,
+  onPress,
+  children,
+}: {
+  botId?: string;
+  name: string;
+  /** A held chat stands in front of it. */
+  far: boolean;
+  onPress: (botId?: string) => void;
+  children: ReactNode;
+}) {
   const { tone } = useBotCrest(botId ?? '', name);
   return (
-    <View
-      pointerEvents="none"
-      style={[
-        styles.thread,
-        glow(`linear-gradient(180deg, ${hexAlpha(tone.from, 0.6)} 0%, ${hexAlpha(tone.from, 0.06)} 100%)`),
-      ]}
-    />
+    <View style={[styles.card, litGround(botId ? tone : NO_BOT, 0.9)]}>
+      <View style={far ? styles.far : undefined}>
+        <CardGem botId={botId} name={name} />
+        <PressableScale
+          onPress={() => onPress(botId)}
+          accessibilityRole="button"
+          accessibilityLabel={`All of ${name}’s chats`}
+          style={styles.head}>
+          <Text numberOfLines={1} style={styles.name}>
+            {name}
+          </Text>
+          <Icon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={18} color="textTertiary" />
+        </PressableScale>
+      </View>
+      {children}
+    </View>
   );
 }
 
@@ -100,7 +110,7 @@ export function DrawerChats({
   const shown = [...pinned, ...groups.flatMap((group) => group.chats)];
   const line = words ? <SaidLine words={words.words} /> : null;
 
-  const row = (chat: AllChat, under: boolean) => {
+  const row = (chat: AllChat, under: boolean, quiet = false) => {
     const key = chatKey(chat);
     const held = key === heldKey;
     return (
@@ -111,6 +121,7 @@ export function DrawerChats({
           lit={key === openKey}
           held={held}
           under={under}
+          quiet={quiet}
           botName={chat.scope.botId ? botNames.get(chat.scope.botId) : undefined}
           when={chatWhen(chat.lastActive, now)}
           onPress={press}
@@ -140,15 +151,9 @@ export function DrawerChats({
         const name =
           (scope.botId ? botNames.get(scope.botId) : backendNames.get(scope.backendId)) ?? scope.botId ?? 'Direct chats';
         return (
-          <View key={key} style={styles.group}>
-            <View style={heldKey ? styles.far : undefined}>
-              <BotHead botId={scope.botId} name={name} onPress={onAllChats} />
-            </View>
-            <View>
-              <Thread botId={scope.botId} name={name} />
-              {newest.map((chat) => row(chat, true))}
-            </View>
-          </View>
+          <BotCard key={key} botId={scope.botId} name={name} far={heldKey !== null} onPress={onAllChats}>
+            {newest.map((chat, index) => row(chat, true, index > 0))}
+          </BotCard>
         );
       })}
 
@@ -187,9 +192,11 @@ export function DrawerChats({
 
 const styles = StyleSheet.create({
   group: { marginBottom: 14 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 44, paddingRight: 12 },
-  name: { flex: 1, fontSize: 16, lineHeight: 21 },
-  thread: { position: 'absolute', left: 14.25, top: 2, bottom: 8, width: 1.5, borderRadius: 1 },
+  // Tall enough for the stone and the light under it, whatever is beside them.
+  card: { minHeight: 128, borderRadius: 26, marginBottom: 12, paddingLeft: 100, paddingRight: 16, paddingTop: 6, paddingBottom: 10, overflow: 'hidden' },
+  gem: { position: 'absolute', left: 18 - 100, top: 27 - 6, width: GEM, height: GEM, alignItems: 'center', justifyContent: 'center' },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
+  name: { flex: 1, fontFamily: FontFamily.serif, fontSize: 23, lineHeight: 28 },
   far: { opacity: 0.3 },
   line: { paddingVertical: 10, alignSelf: 'flex-start' },
   more: { minHeight: 44, justifyContent: 'center' },

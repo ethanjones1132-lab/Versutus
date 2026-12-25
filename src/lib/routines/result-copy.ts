@@ -1,4 +1,4 @@
-import { plainLine, resultSubtitle, resultWhen, type ResultTone } from '@/lib/routines/day-arc';
+import { plainLine, resultSubtitle, resultWhen, type ResultTone } from '@/lib/routines/day-words';
 
 export type ResultHeading = {
   title: string;
@@ -14,14 +14,25 @@ function firstContent(answer: string): { line: string; rest: string } | null {
   return { line, rest };
 }
 
+/** The first sentence of a long line, where cutting there leaves no mark half open. */
+function firstSentence(answer: string): { title: string; body: string } | null {
+  const text = answer.replace(/\r\n/g, '\n').trimStart();
+  const [line] = text.split('\n');
+  const said = /^(\S.{6,78}?[.!?])\s+(?=\S)/.exec(line)?.[1];
+  if (!said || /[[\]`|]/.test(said) || (said.match(/\*\*/g)?.length ?? 0) % 2 || (said.match(/__/g)?.length ?? 0) % 2) return null;
+  return { title: plainLine(said), body: text.slice(said.length).trim() };
+}
+
 /**
  * The result's title is the answer's first line when that line is under 80
- * characters. Otherwise it is the routine's name, and the answer stays whole.
+ * characters, or that line's first sentence. Otherwise it is the routine's
+ * name, and the answer stays whole.
  */
 export function resultTitle(input: { name: string; answer?: string }): ResultHeading {
   const answer = input.answer?.trim() ?? '';
   const found = answer ? firstContent(answer) : null;
-  if (!found?.line || found.line.length >= 80) return { title: input.name, body: answer };
+  if (!found?.line) return { title: input.name, body: answer };
+  if (found.line.length >= 80) return firstSentence(answer) ?? { title: input.name, body: answer };
   return { title: found.line, body: found.rest };
 }
 
@@ -63,6 +74,32 @@ export function spanWords(ms: number): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+export type RunBar = { key: string; ms: number; failed: boolean };
+
+type TimedRun = { id: string; from: number; to: number; failed: boolean };
+
+/** How long it usually takes, once there are enough runs to say. */
+export function usualSpan(runs: readonly TimedRun[]): string {
+  const spans = lately(runs).bars.map((bar) => bar.ms).sort((a, b) => a - b);
+  return spans.length ? spanWords(spans[Math.floor(spans.length / 2)]) : '';
+}
+
+/** The last runs that were timed, oldest first, and what they say together. */
+export function lately(runs: readonly TimedRun[]): { bars: RunBar[]; line: string } {
+  const bars = runs
+    .filter((run) => Number.isFinite(run.from) && run.from > 0 && Number.isFinite(run.to) && run.to >= run.from)
+    .sort((a, b) => a.from - b.from)
+    .slice(-14)
+    .map((run) => ({ key: run.id, ms: run.to - run.from, failed: run.failed }));
+  if (bars.length < 3) return { bars: [], line: '' };
+  const spans = bars.map((bar) => bar.ms).sort((a, b) => a - b);
+  const usual = spanWords(spans[Math.floor(spans.length / 2)]);
+  const longest = spanWords(spans[spans.length - 1]);
+  const failed = bars.filter((bar) => bar.failed).length;
+  const pace = usual === longest ? `Takes about ${usual}` : `Usually ${usual}, ${longest} at the longest`;
+  return { bars, line: failed > 0 ? `${pace}. ${failed} did not finish` : pace };
 }
 
 function sameDay(at: number, now: number): boolean {

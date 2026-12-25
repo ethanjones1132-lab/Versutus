@@ -1,0 +1,9 @@
+import type { ComponentType } from 'react';
+
+import type { DayRingProps, LiquidShelfProps, LiquidTubeProps } from './liquid-props';
+
+export type LiveLiquid = {
+  LiveShelf: ComponentType<LiquidShelfProps>;
+  LiveTube: ComponentType<LiquidTubeProps>;
+  LiveRing: ComponentType<DayRingProps>;
+};

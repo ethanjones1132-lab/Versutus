@@ -11,7 +11,9 @@ import {
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { BotAvatar } from '@/components/chat/bot-avatar';
-import { DOCK_GROUND } from '@/components/routines/dock';
+import { MarkFace, WARM, WideKey } from '@/components/material/keys';
+import { Wash } from '@/components/material/wash';
+import { DraftRing, RoutineSentence } from '@/components/routines/sentence';
 import { InputSheet } from '@/components/routines/input-sheet';
 import { StepEditorSheet } from '@/components/routines/step-editor-sheet';
 import { WhenSheet } from '@/components/routines/when-sheet';
@@ -39,10 +41,10 @@ import { botReportedRoutable } from '@/lib/gateway/roster-tap';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
-import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
 import { AutomationRequestError } from '@/lib/routines/automation-client';
 import type { AutomationStep, When } from '@/lib/routines/automation-types';
-import { deviceHour12 } from '@/lib/routines/day-arc';
+import { hourTone } from '@/lib/material/day-hours';
+import { dayFraction, deviceHour12 } from '@/lib/routines/day-words';
 import {
   clearDraft,
   holdDraft,
@@ -54,19 +56,19 @@ import {
 } from '@/lib/routines/edit-draft';
 import { homeBotId, type RoutineItem } from '@/lib/routines/routine-list';
 import { asksForInput, OLD_GATE, type Saved } from '@/lib/routines/save-plan';
-import { whenFromCron, whenToCron, whenWords, type WhenChoice } from '@/lib/routines/when';
+import { suggestedName } from '@/lib/routines/sentence';
+import { whenFromCron, whenToCron, type WhenChoice } from '@/lib/routines/when';
 import { hexAlpha } from '@/lib/stage/composer-light';
-import type { StageRoom } from '@/lib/stage/lamp';
 
 const CLOSE: IconName = { ios: 'xmark', android: 'close', web: 'close' };
 const BACK: IconName = { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' };
 const PLAY: IconName = { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' };
 const PLUS: IconName = { ios: 'plus', android: 'add', web: 'add' };
-const CLOCK: IconName = { ios: 'clock', android: 'schedule', web: 'schedule' };
+const NAMED: IconName = { ios: 'pencil', android: 'edit', web: 'edit' };
 const BELL: IconName = { ios: 'bell', android: 'notifications', web: 'notifications' };
-const CHEVRON: IconName = { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' };
 const GRAB: IconName = { ios: 'line.3.horizontal', android: 'drag_handle', web: 'drag_handle' };
 const STEP_CAP = 8;
+const INSET = 24;
 
 const TEMPLATE_BOT: Record<string, string> = {
   'morning-briefing': 'scout',
@@ -172,10 +174,15 @@ function editorFromItem(item: RoutineItem, names: ReadonlyMap<string, string>, w
   };
 }
 
+/** What it is called: its own name, or one from what it does. */
+function nameOf(editor: EditorState): string {
+  return editor.name.trim() || suggestedName(editor.steps[0]?.prompt ?? '');
+}
+
 function problem(editor: EditorState): string | null {
-  if (!editor.name.trim()) return 'Give this routine a name.';
+  if (editor.steps.length === 0) return 'Choose a Bot and what it does first.';
+  if (!nameOf(editor)) return 'Give this routine a name.';
   if (editor.name.trim().length > 80) return 'Keep the name to 80 characters.';
-  if (editor.steps.length === 0) return 'Add a step first.';
   if (editor.steps.length > STEP_CAP) return 'A routine can have up to 8 steps.';
   if (editor.steps.some((step) => !step.prompt.trim())) return 'Give each step something to do.';
   if (editor.steps.some((step) => !step.botId)) return 'Choose a Bot for each step.';
@@ -208,7 +215,6 @@ export default function EditRoutinePage() {
   const router = useRouter();
   const tokens = useTokens();
   const focused = useIsFocused();
-  const ambient = useAmbientParallaxScroll();
   const params = useLocalSearchParams<{ id?: string | string[]; template?: string | string[] }>();
   const id = oneParam(params.id);
   const template = oneParam(params.template);
@@ -363,21 +369,13 @@ export default function EditRoutinePage() {
     return () => subscription.remove();
   }, [askLeave, back, busy, editor.dirty, key, stepSheet, whenOpen]);
 
-  const botIds = editor.steps.map((step) => step.botId).filter((botId) => botId.length > 0);
-  const only = botIds[0];
-  const room: StageRoom = botIds.length === 1 && only
-    ? { kind: 'bot', botId: only }
-    : botIds.length > 1
-      ? { kind: 'room', memberIds: botIds.slice(0, 3) }
-      : { kind: 'lobby' };
-
   function patch(next: Partial<EditorState>) {
     setEditor((prev) => ({ ...prev, ...next, dirty: true }));
   }
 
   const onReorder = useCallback((steps: DraftStep[]) => {
     setEditor((prev) => ({ ...prev, steps, dirty: true }));
-  }, []);
+  }, [setEditor]);
 
   const openStep = useCallback((index: number) => {
     const step = editor.steps[index];
@@ -409,9 +407,14 @@ export default function EditRoutinePage() {
     setStepSheet(null);
   }
 
+  function removeStep(index: number) {
+    setEditor((prev) => ({ ...prev, steps: prev.steps.filter((_, at) => at !== index), dirty: true }));
+    setStepSheet(null);
+  }
+
   async function writeSaved(): Promise<Saved> {
     const draft = {
-      name: editor.name.trim(),
+      name: nameOf(editor),
       steps: toSteps(editor.steps),
       when: toWhen(editor.when),
       notify: editor.notify,
@@ -463,7 +466,7 @@ export default function EditRoutinePage() {
     setBusy('try');
     setNotice(null);
     try {
-      const run = await tryIt({ name: editor.name.trim(), steps: toSteps(editor.steps), ...(input ? { input } : {}) });
+      const run = await tryIt({ name: nameOf(editor), steps: toSteps(editor.steps), ...(input ? { input } : {}) });
       router.replace({ pathname: '/routines/run/[runId]', params: { runId: run.id } });
     } catch (caught) {
       if (caught instanceof AutomationRequestError && caught.runId) {
@@ -482,13 +485,13 @@ export default function EditRoutinePage() {
   return (
     <Screen
       edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })}
-      parallaxY={ambient.parallaxY}
-      room={room}>
+      ambient={false}>
+      <Wash ink={hourTone(dayFraction(new Date()))} at="50% 24%" reach="110% 38%" strength={0.42} />
       <BotFigureAnimationProvider active={focused}>
         <AppHeader
           variant="page"
           title={editing ? 'Edit routine' : 'New routine'}
-          inset={18}
+          inset={INSET}
           leading={(
             <PressableScale
               onPress={requestLeave}
@@ -496,7 +499,7 @@ export default function EditRoutinePage() {
               accessibilityRole="button"
               accessibilityLabel={editing ? 'Back' : 'Close'}
               style={styles.back}>
-              <Icon name={editing ? BACK : CLOSE} size={20} color="textPrimary" />
+              <Icon name={editing ? BACK : CLOSE} size={24} color="textPrimary" />
             </PressableScale>
           )}
           status={notice ? <Text color="secondary" style={styles.status}>{notice}</Text> : undefined}
@@ -520,45 +523,31 @@ export default function EditRoutinePage() {
           <View style={styles.body}>
             <ScrollView
               {...SCROLL_FADE}
-              onScroll={ambient.onScroll}
-              scrollEventThrottle={16}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.content}>
-              <TextField
-                value={editor.name}
-                onChangeText={(name) => patch({ name })}
-                placeholder="Name"
-                accessibilityLabel="Routine name"
-                autoCapitalize="sentences"
-                editable={!locked}
-                style={styles.name}
+              <DraftRing steps={editor.steps} when={editor.when} active={focused} onAdd={addStep} />
+              <View style={styles.sheet}>
+              <RoutineSentence
+                steps={editor.steps}
+                when={editor.when}
+                hour12={hour12}
+                onWhen={() => setWhenOpen(true)}
+                onStep={() => (editor.steps.length > 0 ? openStep(0) : addStep())}
               />
-              <StepList steps={editor.steps} onOpen={openStep} onReorder={onReorder} />
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel="Add a step"
-                onPress={addStep}
-                style={styles.add}>
-                <View style={[styles.addMark, { borderColor: hexAlpha(tokens.accent, 0.55) }]}>
-                  <Icon name={PLUS} size={18} color={tokens.accent} />
+              {editor.steps.length > 1 ? (
+                <View style={styles.steps}>
+                  <StepList steps={editor.steps} onOpen={openStep} onReorder={onReorder} />
                 </View>
-                <Text style={[styles.addText, { color: tokens.accent }]}>Add a step</Text>
-              </PressableScale>
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel={`When. ${whenWords(editor.when, hour12)}`}
-                onPress={() => setWhenOpen(true)}
-                style={[styles.line, { borderTopColor: tokens.border }]}>
-                <Icon name={CLOCK} size={18} color="textSecondary" />
-                <Text color="secondary" style={styles.lineLabel}>When</Text>
-                <Text numberOfLines={2} style={styles.lineValue}>{whenWords(editor.when, hour12)}</Text>
-                <Icon name={CHEVRON} size={16} color="textTertiary" />
-              </PressableScale>
+              ) : <View style={styles.gap} />}
+              {editor.steps.length > 0 && editor.steps.length < STEP_CAP ? (
+                <PressableScale accessibilityRole="button" accessibilityLabel="Then hand it to another Bot" onPress={addStep} style={styles.line}>
+                  <MarkFace icon={PLUS} />
+                  <Text style={styles.lineText}>Then hand it to another Bot</Text>
+                </PressableScale>
+              ) : null}
               {showNotify ? (
-                <View style={styles.notify}>
-                  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                    <Icon name={BELL} size={18} color="textSecondary" />
-                  </View>
+                <View style={styles.line}>
+                  <MarkFace icon={BELL} />
                   <SwitchRow
                     title="Tell me when it’s done"
                     value={editor.notify}
@@ -567,30 +556,32 @@ export default function EditRoutinePage() {
                   />
                 </View>
               ) : null}
+              <View style={styles.line}>
+                <MarkFace icon={NAMED} />
+                <TextField
+                  value={editor.name}
+                  onChangeText={(name) => patch({ name })}
+                  placeholder={nameOf(editor) || 'Name'}
+                  accessibilityLabel="Routine name"
+                  autoCapitalize="sentences"
+                  editable={!locked}
+                  style={styles.name}
+                />
+              </View>
               {state === 'old-gate' ? <Text color="secondary" style={styles.note}>{OLD_GATE}</Text> : null}
+              </View>
             </ScrollView>
             <View style={styles.dock}>
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel="Try it"
-                accessibilityState={{ disabled: locked || missing }}
+              <WideKey label={busy === 'try' ? 'Trying' : 'Try it'} said="Try it" icon={PLAY} disabled={locked || missing} busy={busy === 'try'} onPress={() => void onTry()} />
+              <WideKey
+                label={busy === 'save' ? 'Saving' : 'Save routine'}
+                said="Save routine"
+                ink={WARM}
                 disabled={locked || missing}
-                onPress={() => void onTry()}
-                style={[styles.try, { backgroundColor: DOCK_GROUND }]}>
-                <Icon name={PLAY} size={16} color={locked ? 'textTertiary' : 'textPrimary'} />
-                <Text color={locked ? 'tertiary' : 'primary'} style={styles.tryText}>Try it</Text>
-              </PressableScale>
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel="Save routine"
-                accessibilityState={{ disabled: locked || missing, busy: busy === 'save' }}
-                disabled={locked || missing}
+                busy={busy === 'save'}
                 onPress={() => void onSave()}
-                style={[styles.save, { backgroundColor: locked ? DOCK_GROUND : tokens.accent }]}>
-                <Text color={locked ? 'tertiary' : 'inverse'} style={styles.saveText}>
-                  {busy === 'save' ? 'Saving' : 'Save routine'}
-                </Text>
-              </PressableScale>
+                style={styles.save}
+              />
             </View>
           </View>
         )}
@@ -602,6 +593,7 @@ export default function EditRoutinePage() {
             loading={Boolean(roster?.loading)}
             onClose={() => setStepSheet(null)}
             onDone={commitStep}
+            onRemove={stepSheet?.index != null && editor.steps.length > 1 ? () => removeStep(stepSheet.index ?? 0) : undefined}
           />
         ) : null}
         <WhenSheet
@@ -630,7 +622,7 @@ export default function EditRoutinePage() {
           }}
         />
         <InputSheet
-          name={asking ? (editor.name.trim() || 'Try it') : null}
+          name={asking ? (nameOf(editor) || 'Try it') : null}
           onClose={() => setAsking(false)}
           onRun={(input) => {
             setAsking(false);
@@ -850,13 +842,13 @@ const styles = StyleSheet.create({
   retry: { minHeight: 44, justifyContent: 'center' },
   retryText: { fontFamily: FontFamily.sansSemiBold, fontSize: 15, lineHeight: 20 },
   body: { flex: 1 },
-  content: {
-    paddingHorizontal: 22,
-    paddingBottom: 140,
-  },
+  content: { paddingBottom: 28 },
+  sheet: { paddingHorizontal: INSET },
+  steps: { marginTop: 22 },
+  gap: { height: 14 },
   back: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -866,17 +858,19 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   missing: {
-    paddingHorizontal: 22,
+    paddingHorizontal: INSET,
     paddingTop: 12,
   },
   name: {
-    height: 58,
-    borderRadius: 20,
-    fontSize: 17,
-    lineHeight: 22,
-    paddingHorizontal: 18,
-    marginTop: 8,
-    marginBottom: 18,
+    flexGrow: 1,
+    flexShrink: 1,
+    minHeight: 48,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    fontSize: 16.5,
+    backgroundColor: 'rgba(0, 0, 0, 0)',
+    borderWidth: 0,
+    borderRadius: 0,
   },
   step: {
     flexDirection: 'row',
@@ -928,53 +922,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  add: {
-    minHeight: 46,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-    marginBottom: 12,
-  },
-  addMark: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addText: {
-    flexGrow: 1,
-    fontFamily: FontFamily.sans,
-    fontSize: 16,
-    lineHeight: 22,
-  },
   line: {
-    minHeight: 58,
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    marginTop: 14,
+    gap: 13,
   },
-  lineLabel: {
-    fontSize: 16,
-    lineHeight: 22,
-  },
-  lineValue: {
-    flexGrow: 1,
+  lineText: {
     flexShrink: 1,
-    textAlign: 'right',
-    fontFamily: FontFamily.sans,
-    fontSize: 16,
+    fontSize: 16.5,
     lineHeight: 22,
-  },
-  notify: {
-    minHeight: 58,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
   },
   switch: {
     flexGrow: 1,
@@ -987,44 +944,14 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   dock: {
-    position: 'absolute',
-    left: 22,
-    right: 22,
-    bottom: 26,
     flexDirection: 'row',
-    gap: 10,
-  },
-  try: {
-    flexBasis: 122,
-    flexGrow: 0,
-    minHeight: 54,
-    borderRadius: 27,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
-    paddingHorizontal: 14,
+    gap: 12,
+    paddingHorizontal: INSET,
+    paddingTop: 8,
+    paddingBottom: 20,
   },
   save: {
     flexGrow: 1,
     flexShrink: 1,
-    minHeight: 54,
-    borderRadius: 27,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-  },
-  tryText: {
-    flexShrink: 1,
-    fontFamily: FontFamily.sansSemiBold,
-    fontSize: 16,
-    lineHeight: 20,
-  },
-  saveText: {
-    alignSelf: 'stretch',
-    fontFamily: FontFamily.sansSemiBold,
-    fontSize: 16,
-    lineHeight: 20,
-    textAlign: 'center',
   },
 });

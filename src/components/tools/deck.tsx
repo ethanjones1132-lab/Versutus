@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { View, Pressable, useWindowDimensions, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { BaseSheet, Icon, Text, TextField } from '@/components/ui';
+import { BaseSheet, Text, TextField } from '@/components/ui';
 import { useTools } from '@/context/tools-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useBotRoster } from '@/context/bot-roster-provider';
@@ -10,10 +10,13 @@ import { workflowNeedsInput } from '@/lib/gateway/workflow-model';
 import { buttonLine, keyText, unsettled, type ToolButton } from '@/lib/tools/buttons';
 import { keyAction, columnsFor } from '@/lib/tools/key-actions';
 import type { Seed } from './button-sheet';
-import { ButtonKey } from './button-key';
+import { ButtonKey, NewKey } from './button-key';
 import { QuietLink, SectionHead } from './section-head';
 import { BigButton, fieldLines, SHEET_PAD } from './tool-controls';
 import { useFrontBot } from './use-front-bot';
+
+/** How far a key's picture reaches past the page's column. */
+const OVER = 14;
 
 export function Deck({
   edit,
@@ -39,7 +42,8 @@ export function Deck({
   const { tone } = useFrontBot();
   const { fontScale, width } = useWindowDimensions();
   const cols = columnsFor(fontScale);
-  const size = Math.floor((width - 40 - (cols - 1) * 11) / cols);
+  // Past the page's 24 by the light each key keeps at its own edge.
+  const size = Math.floor((width - 48 + OVER * 2 - (cols - 1) * 2) / cols);
   const last = buttons.filter((b) => b.last).sort((a, b) => b.last!.startedAt - a.last!.startedAt)[0];
   const frontBot = bots.find((b) => b.id === defaultId) ?? bots.find((b) => b.routable);
   useEffect(() => {
@@ -84,22 +88,6 @@ export function Deck({
       tools.error('Couldn’t open that Bot’s conversation.');
     }
   }
-  // The new-button place takes what is left of the last row, or a low row of its own.
-  const span = cols - (buttons.length % cols);
-  const wide = span === cols;
-  const newButton = () => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="New button"
-      onPress={() => edit()}
-      style={[styles.add, wide ? styles.addWide : { width: span * size + (span - 1) * 11, minHeight: 112 }]}
-    >
-      <Icon name={{ ios: 'plus', android: 'add', web: 'add' }} size={22} color="textSecondary" />
-      <Text color="secondary" style={{ fontSize: 14.5 }}>
-        New button
-      </Text>
-    </Pressable>
-  );
   /** Whose stone a key carries: its Bot, or the Bot that opens its workflow. */
   const stoneOf = (b: ToolButton, flow?: { steps: { botId?: string }[] }) => {
     const id =
@@ -108,7 +96,7 @@ export function Deck({
     return { id, name: bots.find((item) => item.id === id)?.displayName ?? id };
   };
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: 4 }}>
       <SectionHead
         title="Your buttons"
         link={
@@ -163,7 +151,11 @@ export function Deck({
                   </View>
                 );
               })}
-              {(tools.canRunCommands || tools.canAsk) && newButton()}
+              {(tools.canRunCommands || tools.canAsk) && (
+                <View style={{ width: size }}>
+                  <NewKey onPress={() => edit()} />
+                </View>
+              )}
             </View>
             {!buttons.length && (tools.canRunCommands || (tools.canAsk && frontBot)) && (
               <View style={{ gap: 4 }}>
@@ -286,18 +278,7 @@ function Suggestion({ name, job, color, onPress }: { name: string; job: string; 
   );
 }
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 11, rowGap: 14 },
-  add: {
-    borderColor: '#ffffff26',
-    borderWidth: 1.5,
-    borderRadius: 25,
-    alignSelf: 'flex-start',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    padding: 6,
-  },
-  addWide: { width: '100%', minHeight: 56, borderRadius: 22, flexDirection: 'row' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 2, rowGap: 0, marginHorizontal: -OVER },
   lastRun: { flex: 1, flexDirection: 'row' },
   result: {
     borderBottomColor: '#ffffff12',

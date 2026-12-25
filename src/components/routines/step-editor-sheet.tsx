@@ -31,6 +31,7 @@ export function StepEditorSheet({
   loading,
   onClose,
   onDone,
+  onRemove,
 }: {
   visible: boolean;
   step: DraftStep;
@@ -38,6 +39,8 @@ export function StepEditorSheet({
   loading: boolean;
   onClose: () => void;
   onDone: (step: DraftStep) => void;
+  /** Absent for the only step, and for one not added yet. */
+  onRemove?: () => void;
 }) {
   const tokens = useTokens();
   const [prompt, setPrompt] = useState(step.prompt);
@@ -140,6 +143,11 @@ export function StepEditorSheet({
             bot={bot}
           />
         ))}
+        {onRemove ? (
+          <PressableScale accessibilityRole="button" accessibilityLabel="Remove this step" onPress={onRemove} style={styles.remove}>
+            <Text color="statusDisconnected" style={styles.removeText}>Remove this step</Text>
+          </PressableScale>
+        ) : null}
       </ScrollView>
     </BaseSheet>
   );
@@ -194,6 +202,8 @@ const BotChoice = memo(function BotChoice({
 }, sameBotChoice);
 
 const styles = StyleSheet.create({
+  remove: { minHeight: 48, justifyContent: 'center', marginTop: 8 },
+  removeText: { fontFamily: FontFamily.sans, fontSize: 16, lineHeight: 22 },
   body: {
     gap: 8,
     paddingBottom: 12,

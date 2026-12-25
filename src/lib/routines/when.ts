@@ -124,7 +124,7 @@ export function whenFromCron(cron: string | null): WhenChoice {
 }
 
 /**
- * A clock time with no leading zero. The same face as `clockFace` in day-arc.
+ * A clock time with no leading zero. The same face as `clockFace` in day-words.
  * It lives here so the arc can ask for these words without a cycle.
  */
 export function timeWords(hour: number, minute: number, hour12: boolean): string {

@@ -4,12 +4,13 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { SpendPerBotSection } from '@/components/gateway/spend-per-bot-section';
 import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
+import { BELL, HeaderIcon } from '@/components/nav/header-icon';
 import { AppHeader, EmptyState, ErrorCard, Screen, Skeleton, Text } from '@/components/ui';
 import { AlertsSheet } from '@/components/usage/alerts-sheet';
 import { BotsUsed } from '@/components/usage/bots-used';
 import { LineRow } from '@/components/usage/line-row';
 import { UsagePlans, type UsagePlansStatus } from '@/components/usage/usage-plans';
-import { FontFamily, Spacing } from '@/constants/tokens';
+import { FontFamily } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useGatewaySpend } from '@/hooks/use-gateway-spend';
 import { useUsage, type UsageStatus } from '@/hooks/use-usage';
@@ -28,6 +29,8 @@ type UsageCaller = {
   readUsageAlerts?: () => Promise<UsageAlerts>;
   saveUsageAlerts?: (alerts: UsageAlerts) => Promise<UsageAlerts>;
 };
+
+const INSET = 24;
 
 function missingUsage<T>(): Promise<T> {
   return Promise.reject(new GatewayHttpError('Not Found', 404));
@@ -100,15 +103,13 @@ export default function UsageScreen() {
   };
 
   return (
-    <Screen edges={['top', 'bottom']}>
+    <Screen edges={['top', 'bottom']} ambient={false}>
       <AppHeader
         variant="page"
         title="Usage"
-        inset={20}
+        inset={INSET}
         leading={<DrawerMenuButton />}
-        onTrailingPress={() => setBell(true)}
-        trailingIcon={{ ios: 'bell', android: 'notifications', web: 'notifications' }}
-        trailingLabel="Tell me when"
+        trailing={<HeaderIcon name={BELL} label="Tell me when" onPress={() => setBell(true)} />}
       />
       <ScrollView
         {...SCROLL_FADE}
@@ -121,6 +122,7 @@ export default function UsageScreen() {
           label={plans.label}
           now={new Date()}
           pcName={gatewayName(activeGateway)}
+          inset={INSET}
           onOpenPlan={(id) => router.push(`/usage/${id}`)}
         />
 
@@ -184,10 +186,9 @@ export default function UsageScreen() {
 
 const styles = StyleSheet.create({
   content: {
-    paddingHorizontal: Spacing.four - 4,
-    paddingTop: Spacing.two,
-    paddingBottom: Spacing.four,
-    gap: Spacing.three,
+    paddingHorizontal: INSET,
+    paddingBottom: 40,
+    gap: 14,
   },
   sectionRow: {
     flexDirection: 'row',
@@ -196,10 +197,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   section: {
-    marginTop: 8,
+    marginTop: 30,
     flexGrow: 1,
     fontFamily: FontFamily.serif,
-    fontSize: 22,
-    lineHeight: 28,
+    fontSize: 27,
+    lineHeight: 32,
   },
 });

@@ -1,15 +1,16 @@
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
-import { DayArcView } from '@/components/routines/day-arc';
+import { Wash } from '@/components/material/wash';
+import { DayHero } from '@/components/routines/day-hero';
 import { InputSheet } from '@/components/routines/input-sheet';
 import { ResultRow } from '@/components/routines/result-row';
-import { RoutineRow, TemplateRow } from '@/components/routines/routine-row';
+import { RoutineCard } from '@/components/routines/routine-card';
 import { RunningCard } from '@/components/routines/running-card';
 import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
 import { AppHeader, Icon, PressableScale, Screen, Text } from '@/components/ui';
-import { FontFamily, Spacing } from '@/constants/tokens';
+import { FontFamily } from '@/constants/tokens';
 import { useBotRosterIfAny } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useRoutines } from '@/context/routines-provider';
@@ -18,22 +19,14 @@ import { ROUTINE_TEMPLATES } from '@/lib/gateway/routine-templates';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
-import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
+import { hourTone } from '@/lib/material/day-hours';
 import { AutomationRequestError } from '@/lib/routines/automation-client';
 import type { AutomationRun } from '@/lib/routines/automation-types';
-import {
-  dayArc,
-  deviceHour12,
-  resultSubtitle,
-  resultWhen,
-  scheduleLine,
-  type DayArcItem,
-  type DayArcResult,
-} from '@/lib/routines/day-arc';
+import { dayRing, type RingItem, type RingResult } from '@/lib/routines/day-ring';
+import { cadenceLine, clockFace, deviceHour12, resultSubtitle, resultWhen, scheduleLine } from '@/lib/routines/day-words';
 import { newestFirst, startedMs } from '@/lib/routines/result-copy';
 import { homeBotId, type RoutineItem } from '@/lib/routines/routine-list';
 import { itemAsks } from '@/lib/routines/save-plan';
-import { nextCronRun } from '@/lib/routines/schedule';
 
 const PLUS = { ios: 'plus', android: 'add', web: 'add' } as const;
 const TEMPLATE_BOT: Record<string, string> = {
@@ -43,6 +36,8 @@ const TEMPLATE_BOT: Record<string, string> = {
   'weekly-code-review': 'forge',
 };
 const SHOWN_RESULTS = 6;
+const DAY_MS = 86_400_000;
+const INSET = 24;
 const OLD_GATE = 'Update the Gate to build routines with steps.';
 
 function said(error: unknown, fallback: string): string {
@@ -62,7 +57,7 @@ function botPile(item: RoutineItem): string {
   return ids.slice(0, 3).join('\n');
 }
 
-function toArcItem(item: RoutineItem): DayArcItem {
+function toRingItem(item: RoutineItem): RingItem {
   const botId = stepBot(item);
   return {
     key: item.key,
@@ -73,46 +68,43 @@ function toArcItem(item: RoutineItem): DayArcItem {
   };
 }
 
-function toArcResult(run: AutomationRun): DayArcResult {
-  const botId = run.steps.find((step) => step.botId)?.botId;
+function toRingResult(run: AutomationRun): RingResult {
   return {
     id: run.id,
     routineKey: run.routineId ? `gate:${run.routineId}` : run.id,
     name: run.name,
     ...(run.startedAt ? { startedAt: run.startedAt } : {}),
-    ...(botId ? { botId } : {}),
   };
 }
 
-function ordered(items: readonly RoutineItem[], now: Date): RoutineItem[] {
-  const score = (item: RoutineItem): number => {
-    if (item.paused) return Number.MAX_SAFE_INTEGER - 1;
-    if (item.when.kind !== 'cron') return Number.MAX_SAFE_INTEGER - 2;
-    const at = nextCronRun(item.when.cron, new Date(now.getTime() - 60_000));
-    return at ? at.getTime() : Number.MAX_SAFE_INTEGER - 2;
-  };
-  return items.slice().sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name));
-}
+type Card = {
+  item: RoutineItem;
+  line: string;
+  said: string;
+  clock?: string;
+  meridiem?: string;
+};
 
-function rowLine(item: RoutineItem, hour12: boolean, going: 'running' | 'started' | null): string {
-  if (going) return going === 'running' ? 'Running' : 'Started';
-  return scheduleLine({
-    cron: item.when.kind === 'cron' ? item.when.cron : null,
-    paused: item.paused,
-    steps: item.steps?.length ?? 1,
-    hour12,
-  });
+/** A card that has a time: today's or tomorrow's by the clock, further out by its day. */
+function timedCard(item: RoutineItem, at: number, now: number, hour12: boolean, going: string | null): Card {
+  const cron = item.when.kind === 'cron' ? item.when.cron : '';
+  const steps = item.steps?.length ?? 1;
+  const face = at - now < DAY_MS ? clockFace(new Date(at), hour12) : { clock: resultWhen(at, now, hour12) };
+  return {
+    item,
+    line: going ?? cadenceLine({ cron, steps, hour12 }),
+    said: `${item.name}. ${going ?? scheduleLine({ cron, paused: false, steps, hour12 })}`,
+    ...face,
+  };
 }
 
 /**
- * The day, what is running, and every routine. One list. The arc is a summary.
+ * The day as it goes round, what is running, and every routine after that.
  */
 export default function RoutinesHome() {
   const router = useRouter();
   const tokens = useTokens();
-  const { width, fontScale } = useWindowDimensions();
   const focused = useIsFocused();
-  const ambient = useAmbientParallaxScroll();
   const roster = useBotRosterIfAny();
   const { activeGateway } = useGateway();
   const {
@@ -177,19 +169,35 @@ export default function RoutinesHome() {
     return map;
   }, [roster?.bots]);
 
-  const arc = useMemo(
-    () => dayArc({
-      now,
-      items: routines.map(toArcItem),
-      results: results.map(toArcResult),
-      width,
-      hour12,
-    }),
-    [hour12, now, results, routines, width],
+  const ring = useMemo(
+    () => dayRing({ now, items: routines.map(toRingItem), results: results.map(toRingResult), hour12 }),
+    [hour12, now, results, routines],
   );
-  const rows = useMemo(() => ordered(routines, now), [now, routines]);
   const newest = useMemo(() => newestFirst(results), [results]);
   const going = useMemo(() => new Set(running.map((run) => run.routineId)), [running]);
+  const [timed, onTap, paused] = useMemo(() => {
+    const word = (item: RoutineItem) =>
+      item.source === 'gate' && going.has(item.id) ? 'Running' : started === item.key ? 'Started' : null;
+    const plain = (item: RoutineItem): Card => {
+      const line = word(item) ?? scheduleLine({
+        cron: item.when.kind === 'cron' ? item.when.cron : null,
+        paused: item.paused,
+        steps: item.steps?.length ?? 1,
+        hour12,
+      });
+      return { item, line, said: `${item.name}. ${line}` };
+    };
+    const byKey = new Map(routines.map((item) => [item.key, item]));
+    const withTime = ring.after.flatMap((fire) => {
+      const item = byKey.get(fire.key);
+      return item ? [timedCard(item, fire.at, now.getTime(), hour12, word(item))] : [];
+    });
+    const placed = new Set(withTime.map((card) => card.item.key));
+    const rest = routines
+      .filter((item) => !placed.has(item.key))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return [withTime, rest.filter((item) => !item.paused).map(plain), rest.filter((item) => item.paused).map(plain)];
+  }, [going, hour12, now, ring.after, routines, started]);
   const shownResults = allResults ? newest : newest.slice(0, SHOWN_RESULTS);
 
   const openRoutine = useCallback((key: string) => {
@@ -253,16 +261,56 @@ export default function RoutinesHome() {
     return match?.id ?? key;
   }, [roster?.bots]);
 
+  const openTemplate = useCallback((key: string) => {
+    if (!locked) openEdit(key);
+  }, [locked, openEdit]);
+
   const status = notice ?? error;
+  const cardsOf = (title: string, cards: readonly Card[], act = false) =>
+    cards.length === 0 ? null : (
+      <>
+        <Section title={title} />
+        {cards.map(({ item, ...card }) => (
+          <RoutineCard
+            key={item.key}
+            itemKey={item.key}
+            name={item.name}
+            {...card}
+            paused={item.paused}
+            bots={botPile(item)}
+            act={act && item.can.run ? 'run' : undefined}
+            disabled={locked}
+            busy={busy === item.key}
+            onOpen={openRoutine}
+            onAct={onRun}
+          />
+        ))}
+      </>
+    );
 
   return (
-    <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} parallaxY={ambient.parallaxY}>
+    <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} ambient={false}>
+      <Wash ink={hourTone(ring.nowHour)} />
       <BotFigureAnimationProvider active={focused}>
         <AppHeader
           variant="page"
           title="Routines"
-          inset={Spacing.four - 4}
+          inset={INSET}
           leading={<DrawerMenuButton />}
+          trailing={(
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="New routine"
+              accessibilityState={{ disabled: locked || loading }}
+              disabled={locked || loading}
+              onPress={() => openEdit()}
+              style={[styles.pill, { backgroundColor: locked || loading ? tokens.backgroundElevated : tokens.textPrimary }]}>
+              <Icon name={PLUS} size={18} color={locked || loading ? 'textSecondary' : 'textInverse'} />
+              <Text maxFontSizeMultiplier={1.4} style={[styles.pillText, { color: locked || loading ? tokens.textSecondary : tokens.textInverse }]}>
+                New
+              </Text>
+            </PressableScale>
+          )}
           status={status ? <Text color="secondary" style={styles.status}>{status}</Text> : undefined}
         />
         <View style={styles.body}>
@@ -271,8 +319,6 @@ export default function RoutinesHome() {
           ) : (
             <ScrollView
               {...SCROLL_FADE}
-              onScroll={ambient.onScroll}
-              scrollEventThrottle={16}
               refreshControl={(
                 <RefreshControl
                   refreshing={refreshing}
@@ -282,14 +328,16 @@ export default function RoutinesHome() {
                 />
               )}
               contentContainerStyle={styles.content}>
-              <DayArcView
-                arc={arc}
+              <DayHero
+                ring={ring}
                 now={now}
                 hour12={hour12}
-                stacked={fontScale > 1.15}
+                active={focused}
                 empty={routines.length === 0}
-                idle={routines.every((item) => item.paused) ? 'Paused ones stay in the list.' : 'These run when you tap.'}
+                idle={routines.length > 0 && routines.every((item) => item.paused) ? 'Paused ones stay in the list' : 'These run when you tap'}
+                onOpen={openRoutine}
               />
+              <View style={styles.list}>
               {state === 'old-gate' ? <Text color="secondary" style={styles.note}>{OLD_GATE}</Text> : null}
               {notMoved ? <Text color="secondary" style={styles.note}>{notMoved}</Text> : null}
               {running.map((run) => {
@@ -309,37 +357,25 @@ export default function RoutinesHome() {
               })}
               {routines.length > 0 ? (
                 <>
-                  <Section title="Yours" trailing={`${routines.length} ${routines.length === 1 ? 'routine' : 'routines'}`} />
-                  {rows.map((item, index) => (
-                    <RoutineRow
-                      key={item.key}
-                      itemKey={item.key}
-                      name={item.name}
-                      line={rowLine(item, hour12, item.source === 'gate' && going.has(item.id) ? 'running' : started === item.key ? 'started' : null)}
-                      paused={item.paused}
-                      bots={botPile(item)}
-                      first={index === 0}
-                      showRun={item.can.run}
-                      disabled={locked || !item.can.run}
-                      busy={busy === item.key}
-                      onOpen={openRoutine}
-                      onRun={onRun}
-                    />
-                  ))}
+                  {cardsOf('After that', timed)}
+                  {cardsOf('When you tap', onTap, true)}
+                  {cardsOf('Paused', paused, true)}
                 </>
               ) : (
                 <>
                   <Section title="Start with one" />
-                  {ROUTINE_TEMPLATES.map((template, index) => (
-                    <TemplateRow
+                  {ROUTINE_TEMPLATES.map((template) => (
+                    <RoutineCard
                       key={template.key}
-                      templateKey={template.key}
+                      itemKey={template.key}
                       name={template.label}
                       line={template.description}
-                      botId={templateBot(template.key)}
-                      first={index === 0}
+                      said={`${template.label}. ${template.description}`}
+                      bots={templateBot(template.key)}
+                      act="start"
                       disabled={locked}
-                      onPress={openEdit}
+                      onOpen={openTemplate}
+                      onAct={openTemplate}
                     />
                   ))}
                 </>
@@ -378,23 +414,9 @@ export default function RoutinesHome() {
                   ) : null}
                 </>
               ) : null}
+              </View>
             </ScrollView>
           )}
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="New routine"
-            accessibilityState={{ disabled: locked || loading }}
-            disabled={locked || loading}
-            onPress={() => openEdit()}
-            style={[
-              styles.pill,
-              { backgroundColor: locked || loading ? tokens.backgroundElevated : tokens.textPrimary },
-            ]}>
-            <Icon name={PLUS} size={18} color={locked || loading ? 'textSecondary' : 'textInverse'} />
-            <Text style={[styles.pillText, { color: locked || loading ? tokens.textSecondary : tokens.textInverse }]}>
-              New routine
-            </Text>
-          </PressableScale>
         </View>
         <InputSheet
           name={asking ? (routines.find((row) => row.key === asking)?.name ?? null) : null}
@@ -431,16 +453,10 @@ function StillShapes() {
   const tokens = useTokens();
   const block = { backgroundColor: tokens.backgroundElevated };
   return (
-    <View accessibilityLabel="Loading routines" style={styles.content}>
-      <View style={[styles.ghostArc, block]} />
-      {[0, 1, 2, 3].map((key) => (
-        <View key={key} style={styles.ghostRow}>
-          <View style={[styles.ghostFigure, block]} />
-          <View style={styles.ghostCopy}>
-            <View style={[styles.ghostLine, block]} />
-            <View style={[styles.ghostShort, block]} />
-          </View>
-        </View>
+    <View accessibilityLabel="Loading routines" style={styles.list}>
+      <View style={[styles.ghostRing, { borderColor: tokens.backgroundElevated }]} />
+      {[0, 1, 2].map((key) => (
+        <View key={key} style={[styles.ghostCard, block]} />
       ))}
     </View>
   );
@@ -451,8 +467,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: 22,
-    paddingBottom: 130,
+    paddingBottom: 40,
+  },
+  list: {
+    paddingHorizontal: 20,
   },
   status: {
     flexGrow: 1,
@@ -466,17 +484,17 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   section: {
-    marginTop: 26,
-    marginBottom: 6,
-    minHeight: 44,
+    marginTop: 24,
+    marginHorizontal: 4,
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
   },
   sectionTitle: {
     fontFamily: FontFamily.serif,
-    fontSize: 25,
-    lineHeight: 30,
+    fontSize: 27,
+    lineHeight: 32,
     flexGrow: 1,
   },
   sectionSide: {
@@ -489,53 +507,31 @@ const styles = StyleSheet.create({
     paddingLeft: 12,
   },
   pill: {
-    position: 'absolute',
-    right: 20,
-    bottom: 26,
-    maxWidth: '86%',
-    minHeight: 54,
-    borderRadius: 27,
-    paddingLeft: 18,
-    paddingRight: 22,
+    minHeight: 46,
+    borderRadius: 23,
+    paddingLeft: 13,
+    paddingRight: 18,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-    boxShadow: '0px 14px 34px rgba(0, 0, 0, 0.55)',
-  },
-  pillText: {
-    flexShrink: 1,
-    fontFamily: FontFamily.sansSemiBold,
-    fontSize: 16,
-    lineHeight: 20,
-  },
-  ghostArc: {
-    height: 180,
-    borderRadius: 28,
-    marginBottom: 18,
-  },
-  ghostRow: {
-    minHeight: 72,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  ghostFigure: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-  },
-  ghostCopy: {
-    flexGrow: 1,
     gap: 8,
   },
-  ghostLine: {
-    height: 14,
-    borderRadius: 7,
-    width: '72%',
+  pillText: {
+    fontFamily: FontFamily.sansSemiBold,
+    fontSize: 15.5,
+    lineHeight: 20,
   },
-  ghostShort: {
-    height: 12,
-    borderRadius: 6,
-    width: '46%',
+  ghostRing: {
+    width: 286,
+    height: 286,
+    borderRadius: 143,
+    borderWidth: 39,
+    alignSelf: 'center',
+    marginTop: 26,
+    marginBottom: 56,
+  },
+  ghostCard: {
+    height: 92,
+    borderRadius: 26,
+    marginTop: 11,
   },
 });

@@ -5,12 +5,11 @@ import { BlockHeading } from '@/components/activity/block-heading';
 import { Face } from '@/components/activity/lit-shell';
 import { BackendFilterRow } from '@/components/ui/backend-filter-row';
 import { PressableScale, Text } from '@/components/ui';
-import { Spacing } from '@/constants/tokens';
+import { FontFamily, Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
-import { saidNothing } from '@/lib/activity/day-spans';
-import { ago } from '@/lib/activity/bot-state';
+import { clockTime, saidNothing } from '@/lib/activity/day-spans';
 import { runIsInFlight } from '@/lib/activity/run-partition';
-import { canTryAgain, RETRY_REFUSED_COPY, RUN_QUEUED_COPY } from '@/lib/activity/summary';
+import { canTryAgain, longWait, RETRY_REFUSED_COPY, RUN_QUEUED_COPY } from '@/lib/activity/summary';
 import { gapLine, UNTITLED_SESSION, untitledName, type BackendBook } from '@/lib/activity/backends';
 import { type ActivityItem, type ActivityState } from '@/lib/gateway/activity-feed';
 import type { ActivityRun } from '@/lib/gateway/runs';
@@ -31,6 +30,8 @@ type Row = {
   botId?: string;
   backendId?: string;
   at: number;
+  /** How long the work took, where both ends are known. */
+  tookMs?: number;
   untitled?: boolean;
   end?: 'failed' | 'stopped' | 'unknown';
   metrics?: ActivityItem['metrics'];
@@ -66,6 +67,7 @@ function earlierRows(runs: ActivityRun[], items: ActivityItem[], turns: TurnMeta
       botId: run.botId ?? twin?.botId,
       backendId: twin?.backendId,
       at: run.finishedAt ?? run.startedAt,
+      tookMs: run.finishedAt === undefined ? undefined : run.finishedAt - run.startedAt,
       end: endOf(run.status),
       metrics: twin?.metrics,
       run,
@@ -84,6 +86,7 @@ function earlierRows(runs: ActivityRun[], items: ActivityItem[], turns: TurnMeta
       botId: item.botId,
       backendId: item.backendId,
       at: Number.isFinite(finished) ? finished : stamp(item.startedAt),
+      tookMs: isRun ? finished - stamp(item.startedAt) : undefined,
       end: isRun ? endOf(item.status) : undefined,
       metrics: item.metrics,
       // A Gate archive run has no screen here to open.
@@ -101,7 +104,21 @@ function earlierRows(runs: ActivityRun[], items: ActivityItem[], turns: TurnMeta
   return rows.sort((a, b) => b.at - a.at);
 }
 
-const END_WORD = { failed: 'Failed', stopped: 'Stopped', unknown: 'Outcome unknown,' } as const;
+const END_WORD = { failed: 'Failed', stopped: 'Stopped', unknown: 'Outcome unknown' } as const;
+
+const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+
+/** The heading a row stands under. */
+function dayName(at: number, now: number): string {
+  const days = Math.round((dayOf(now) - dayOf(at)) / 86_400_000);
+  return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier';
+}
+
+/** Its time, or before yesterday its day. */
+function rowTime(at: number, now: number): string {
+  if (!Number.isFinite(at)) return '';
+  return dayName(at, now) === 'Earlier' ? new Date(at).toLocaleDateString([], { weekday: 'short' }) : clockTime(at);
+}
 
 const clock = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -187,7 +204,6 @@ export function FinishedList({
 
   return (
     <View style={styles.block}>
-      {all.length ? <BlockHeading>Earlier</BlockHeading> : null}
       {filterable ? (
         <BackendFilterRow
           filters={backends.map(({ id, label }) => ({ id, label: book.name(id) ?? label }))}
@@ -197,29 +213,34 @@ export function FinishedList({
           oneLineInset={Spacing.four - 4}
         />
       ) : null}
-      {rows.slice(0, count).map((row) => {
+      {rows.slice(0, count).map((row, index, shown) => {
         const { run, session } = row;
+        const day = dayName(row.at, now);
         const who = nameOf(row.botId) ?? book.name(row.backendId);
         // An untitled chat is called after who ran it, so that is not said twice.
         const title = row.untitled ? untitledName(who) : row.title;
         const turnsCount = row.metrics?.turns;
         const cost = row.metrics?.costUsd;
-        const when = Number.isFinite(row.at) ? ago(now - row.at) : '';
-        // How it ended leads; otherwise who, then when.
-        const ending = row.end ? `${END_WORD[row.end]} ${when}`.trim() : undefined;
+        const when = rowTime(row.at, now);
+        const took = row.tookMs !== undefined && row.tookMs >= 30_000 ? longWait(row.tookMs) : undefined;
+        // How it ended leads; otherwise who.
+        const ending = row.end ? END_WORD[row.end] : undefined;
         const detail = [
           row.untitled ? undefined : who,
-          ending ? undefined : when,
+          took ? `${row.end === 'failed' || row.end === 'stopped' ? 'after' : 'took'} ${took}` : undefined,
           typeof turnsCount === 'number' ? `${turnsCount} ${turnsCount === 1 ? 'turn' : 'turns'}` : undefined,
-          typeof cost === 'number' ? `$${cost.toFixed(2)}` : undefined,
+          typeof cost === 'number' && cost >= 0.005 ? `$${cost.toFixed(2)}` : undefined,
         ]
           .filter(Boolean)
           .join(', ');
-        const said = [ending, detail].filter(Boolean).join(', ');
+        const said = [ending, detail, when].filter(Boolean).join(', ');
         const open = run ? () => onOpenRun(run.id) : session ? () => onOpenSession(session) : undefined;
         const retry = run && canTryAgain(run) && (run.botId || !selectedBotId) ? run : undefined;
         return (
           <View key={row.key}>
+            {index === 0 || dayName(shown[index - 1].at, now) !== day ? (
+              <View style={index === 0 ? null : styles.later}><BlockHeading>{day}</BlockHeading></View>
+            ) : null}
             <View testID="earlier-row">
               <Pressable
                 disabled={!open}
@@ -235,20 +256,19 @@ export function FinishedList({
                 accessibilityRole={open ? 'button' : undefined}
                 accessibilityLabel={[title, said].filter(Boolean).join('. ')}
                 style={styles.row}>
-                <Face botId={row.botId} mark={book.mark(row.backendId)} size={42} />
+                <Face botId={row.botId} mark={book.mark(row.backendId)} size={44} />
                 <View style={styles.text}>
-                  <Text variant="callout" numberOfLines={1}>{title}</Text>
-                  {said ? (
-                    <Text variant="caption" color="secondary" numberOfLines={1}>
+                  <Text numberOfLines={1} style={styles.title}>{title}</Text>
+                  {ending || detail ? (
+                    <Text color="secondary" numberOfLines={1} style={styles.sub}>
                       {ending ? (
-                        <Text variant="caption" color={row.end === 'failed' ? 'statusDisconnected' : 'secondary'}>
-                          {ending}
-                        </Text>
+                        <Text color={row.end === 'failed' ? 'statusDisconnected' : 'secondary'} style={styles.sub}>{ending}</Text>
                       ) : null}
                       {ending && detail ? `, ${detail}` : detail}
                     </Text>
                   ) : null}
                 </View>
+                {when ? <Text color="secondary" style={styles.time}>{when}</Text> : null}
               </Pressable>
             </View>
             {retry ? (
@@ -285,8 +305,12 @@ export function FinishedList({
 
 const styles = StyleSheet.create({
   block: { gap: Spacing.one },
-  row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: Spacing.three - 4 },
-  text: { flex: 1, minWidth: 0 },
+  later: { marginTop: Spacing.three },
+  row: { minHeight: 70, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  text: { flex: 1, minWidth: 0, gap: 1 },
+  title: { fontFamily: FontFamily.sans, fontSize: 16.5, lineHeight: 22 },
+  sub: { fontSize: 14, lineHeight: 19 },
+  time: { fontSize: 14, lineHeight: 19 },
   pill: {
     alignSelf: 'flex-start',
     height: 44,

@@ -58,6 +58,7 @@ export function Text({
   maxFontSizeMultiplier,
   adjustsFontSizeToFit,
   selectable,
+  onPress,
 }: TextProps) {
   const tokens = useTokens();
   const tokenKey = colorKey[color];
@@ -66,6 +67,7 @@ export function Text({
     <RNText
       numberOfLines={numberOfLines}
       selectable={selectable}
+      onPress={onPress}
       adjustsFontSizeToFit={adjustsFontSizeToFit}
       maxFontSizeMultiplier={maxFontSizeMultiplier ?? variantFontScaleCap[variant]}
       style={[

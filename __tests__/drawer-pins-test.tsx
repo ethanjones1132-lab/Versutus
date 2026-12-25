@@ -154,7 +154,12 @@ async function redraw(patch: Record<string, unknown> = {}, drawerStatus: 'open' 
 
 const avatars = (root: ReactTestInstance) =>
   root.findAllByType('BotAvatar' as never).map((node) => node.props.name as string);
-const names = () => avatars(renderer!.root);
+/** Every Bot drawn, but for the small ones in Council's picture. */
+const names = () =>
+  renderer!.root
+    .findAllByType('BotAvatar' as never)
+    .filter((node) => node.props.size >= 40)
+    .map((node) => node.props.name as string);
 const section = (title: string) => avatars(renderer!.root.findAll((node) => node.props.testID === `drawer-${title}`)[0]);
 
 function said(): string {

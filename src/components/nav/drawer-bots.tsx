@@ -2,7 +2,7 @@
 import { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { BotAvatar } from '@/components/chat/bot-avatar';
+import { StandingGem } from '@/components/material/standing-gem';
 import { PressableScale, Text } from '@/components/ui';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
@@ -76,7 +76,7 @@ const DrawerBotGem = memo(function DrawerBotGem({
       }}
       style={styles.gem}>
       <View>
-        <BotAvatar botId={botId} name={name} size={56} />
+        <StandingGem botId={botId} name={name} size={52} pool={0.6} mirror={0.22} />
         {state === 'waiting' || state === 'working' ? (
           <View style={[styles.dot, { backgroundColor: dot, borderColor: tokens.background }]} />
         ) : null}
@@ -164,12 +164,12 @@ export function DrawerBots({
 }
 
 const styles = StyleSheet.create({
-  section: { marginBottom: 22 },
+  section: { marginBottom: 26 },
   hint: { marginTop: 10 },
   gems: { flexDirection: 'row', gap: 4, marginLeft: -6 },
   // Four across 316; narrower phones share what there is.
-  gem: { flex: 1, maxWidth: 72, minHeight: 44, alignItems: 'center', gap: 8 },
+  gem: { flex: 1, maxWidth: 78, minHeight: 44, alignItems: 'center', gap: 15 },
   dot: { position: 'absolute', top: -3, right: -3, width: 17, height: 17, borderRadius: 9, borderWidth: 3 },
-  label: { textAlign: 'center', alignSelf: 'stretch' },
+  label: { fontSize: 13.5, lineHeight: 17, textAlign: 'center', alignSelf: 'stretch' },
   note: { minHeight: 44, justifyContent: 'center' },
 });

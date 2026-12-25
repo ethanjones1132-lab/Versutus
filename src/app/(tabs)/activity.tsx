@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AgenticRunSheet } from '@/components/activity/agentic-run-sheet';
 import { ActivityPage } from '@/components/activity/activity-page';
+import { Wash } from '@/components/material/wash';
 import { AppHeader, ErrorCard, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
@@ -17,9 +18,12 @@ import { useTokens } from '@/hooks/use-tokens';
 import { useStageHold } from '@/lib/stage/use-stage-hold';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
-import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { tabContentPaddingBottom } from '@/lib/motion/tab-insets';
+
+/** The slate a quiet room is lit in. No Bot's colour, so each keeps its own. */
+const NIGHT = { from: '#9aa0c0', to: '#4e5268' };
+
 /** Activity: what waits, the day, and what comes next. */
 export default function ActivityScreen() {
   const router = useRouter();
@@ -33,8 +37,6 @@ export default function ActivityScreen() {
   // A refused refresh read is named below the header instead of ending the
   // spinner as if the pull succeeded; cleared by the next success.
   const [refreshError, setRefreshError] = useState<string | null>(null);
-  const ambient = useAmbientParallaxScroll();
-  const { onScroll } = ambient;
   const insets = useSafeAreaInsets();
   // A run here is one agent's work, not a routine's result, so it opens as
   // what that agent did. A notice about one asks for it the same way.
@@ -76,11 +78,7 @@ export default function ActivityScreen() {
 
   const scroll = useRef<ScrollView>(null);
   const scrollTo = useCallback((y: number) => scroll.current?.scrollTo({ y, animated: false }), []);
-  const stageFollows = useCallback(
-    (y: number) => onScroll({ nativeEvent: { contentOffset: { x: 0, y } } } as Parameters<typeof onScroll>[0]),
-    [onScroll],
-  );
-  const clamp = useScrollClamp({ scrollTo, onMoved: stageFollows });
+  const clamp = useScrollClamp({ scrollTo });
   // Another Gate's day starts at the top.
   const { toTop } = clamp;
   const gateId = activeGateway?.id;
@@ -98,8 +96,9 @@ export default function ActivityScreen() {
   }, [refreshRoutines, toTop]);
 
   return (
-    <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} parallaxY={ambient.parallaxY}>
-      <AppHeader variant="page" title="Activity" inset={Spacing.four - 4} leading={<DrawerMenuButton />} />
+    <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} ambient={false}>
+      <Wash ink={NIGHT} at="50% 34%" reach="100% 36%" strength={0.55} />
+      <AppHeader variant="page" title="Activity" inset={24} leading={<DrawerMenuButton />} />
       <ScrollView
         {...SCROLL_FADE}
         ref={scroll}
@@ -110,7 +109,6 @@ export default function ActivityScreen() {
         ]}
         onScroll={(event) => {
           clamp.onScroll(event);
-          onScroll(event);
           stageHold.onScroll();
         }}
         onScrollEndDrag={stageHold.onScrollEndDrag}
@@ -181,8 +179,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listContent: {
-    paddingHorizontal: Spacing.four - 4,
-    paddingTop: Spacing.two,
+    paddingHorizontal: 24,
     paddingBottom: Spacing.four,
     gap: Spacing.four,
     flexGrow: 1,

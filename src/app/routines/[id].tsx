@@ -2,12 +2,17 @@ import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'e
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
-import { CronRunSheet } from '@/components/activity/cron-run-sheet';
+import { LiveGem } from '@/components/avatar/live-gem';
+import { RoundKey, WideKey } from '@/components/material/keys';
+import { StandingGem } from '@/components/material/standing-gem';
+import { Wash } from '@/components/material/wash';
+import { BACK, HeaderIcon } from '@/components/nav/header-icon';
 import { BotStrand } from '@/components/routines/bot-strand';
 import { InputSheet } from '@/components/routines/input-sheet';
+import { RunBars } from '@/components/routines/run-bars';
 import { StepChain, type ChainStep } from '@/components/routines/step-chain';
-import { AppHeader, ConfirmSheet, Icon, PressableScale, Screen, Text, type IconName } from '@/components/ui';
-import { FontFamily, Palette, Spacing } from '@/constants/tokens';
+import { AppHeader, ConfirmSheet, Icon, PressableScale, Screen, Text } from '@/components/ui';
+import { FontFamily, Palette } from '@/constants/tokens';
 import { useBotRosterIfAny } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useRoutines } from '@/context/routines-provider';
@@ -18,24 +23,27 @@ import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { cronRunVerdict, type CronRun } from '@/lib/gateway/cron';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
-import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
 import { AutomationRequestError } from '@/lib/routines/automation-client';
 import type { AutomationRun } from '@/lib/routines/automation-types';
-import { deviceHour12, relativeUntil, resultWhen, scheduleLine } from '@/lib/routines/day-arc';
-import { newestFirst, resultListTitle, spanWords, startedMs } from '@/lib/routines/result-copy';
-import { backendScope, homeBotId, type RoutineItem } from '@/lib/routines/routine-list';
+import { deviceHour12, relativeUntil, resultWhen, scheduleLine } from '@/lib/routines/day-words';
+import { lately, newestFirst, resultListTitle, spanWords, startedMs } from '@/lib/routines/result-copy';
+import { homeBotId, type RoutineItem } from '@/lib/routines/routine-list';
 import { itemAsks, OLD_GATE } from '@/lib/routines/save-plan';
 import { nextCronRun } from '@/lib/routines/schedule';
-import type { StageRoom } from '@/lib/stage/lamp';
 
-const BACK = { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' } as const;
 const PLAY = { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' } as const;
 const PAUSE = { ios: 'pause.fill', android: 'pause', web: 'pause' } as const;
 const EDIT = { ios: 'pencil', android: 'edit', web: 'edit' } as const;
 const COPY = { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' } as const;
 const BIN = { ios: 'trash', android: 'delete', web: 'delete' } as const;
+const GEM = 132;
+const INSET = 24;
+/** Past this, what it does opens folded. */
+const FOLDED_LINES = 5;
 const SHOWN = 6;
 const OWN_SHOWN = 12;
+/** A run still open after this was cut off, not at work. */
+const ONE_DAY = 86_400_000;
 
 function said(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -62,7 +70,7 @@ function detailLine(item: RoutineItem, hour12: boolean, now: Date): string {
   if (item.paused || item.when.kind !== 'cron') return words;
   const next = nextCronRun(item.when.cron, new Date(now.getTime() - 60_000));
   if (!next || next.getTime() <= now.getTime()) return words;
-  return `${words}, next ${relativeUntil(next.getTime(), now.getTime())}`;
+  return `${words}\nNext ${relativeUntil(next.getTime(), now.getTime())}`;
 }
 
 function chainOf(item: RoutineItem, names: ReadonlyMap<string, string>, words: string): ChainStep[] {
@@ -81,8 +89,9 @@ function chainOf(item: RoutineItem, names: ReadonlyMap<string, string>, words: s
 }
 
 /** The Bot keeps a transcript, not an answer, so its row says how it went. */
-function ownRunLine(run: CronRun): { text: string; took: string; failed: boolean } {
+function ownRunLine(run: CronRun, now: number): { text: string; took: string; failed: boolean } {
   const verdict = cronRunVerdict(run);
+  if (verdict.tone === 'running' && run.startedAt && now - run.startedAt > ONE_DAY) return { text: 'Never finished', took: '', failed: false };
   const label = verdict.tone === 'done' ? 'Finished' : `${verdict.label.charAt(0).toUpperCase()}${verdict.label.slice(1)}`;
   const took = run.startedAt && run.finishedAt ? spanWords(run.finishedAt - run.startedAt) : '';
   return {
@@ -105,7 +114,6 @@ export default function RoutinePage() {
   const router = useRouter();
   const tokens = useTokens();
   const focused = useIsFocused();
-  const ambient = useAmbientParallaxScroll();
   const { width } = useWindowDimensions();
   const params = useLocalSearchParams<{ id?: string | string[]; warning?: string | string[] }>();
   const id = oneParam(params.id);
@@ -137,8 +145,6 @@ export default function RoutinePage() {
   // A Bot's own routine keeps its words and its results on the Bot.
   const { detail: own, read: readOwn, watch: watchOwn } = useBackendRoutine(item, focused);
   const [asking, setAsking] = useState(false);
-  const [openCron, setOpenCron] = useState<string | null>(null);
-  const cronScope = useMemo(() => (item ? backendScope(item) : undefined), [item]);
 
   const warned = useRef('');
   useEffect(() => {
@@ -171,7 +177,6 @@ export default function RoutinePage() {
     setAskDelete(false);
     setAllResults(false);
     setAsking(false);
-    setOpenCron(null);
   }
 
   const names = useMemo(() => {
@@ -186,17 +191,22 @@ export default function RoutinePage() {
   );
   const bots = useMemo(() => steps.map((step) => step.botId), [steps]);
   const lead = useBotCrest(bots[0] ?? id, steps[0]?.botName ?? 'Bot');
-  const room: StageRoom = bots.length === 1
-    ? { kind: 'bot', botId: bots[0] }
-    : bots.length > 1
-      ? { kind: 'room', memberIds: bots.slice(0, 3) }
-      : { kind: 'lobby' };
   const mine = useMemo(() => {
     if (!item || item.source !== 'gate') return [];
     return newestFirst(results.filter((run) => run.routineId === item.id));
   }, [item, results]);
   const shown = allResults ? mine : mine.slice(0, SHOWN);
-  const contentWidth = Math.max(1, width - 44);
+  const contentWidth = Math.max(1, width - INSET * 2);
+  const pastRuns = lately(
+    own.runs.length > 0
+      ? own.runs.map((run) => ({ id: run.id, from: run.startedAt ?? 0, to: run.finishedAt ?? 0, failed: cronRunVerdict(run).tone === 'failed' }))
+      : mine.map((run) => ({
+        id: run.id,
+        from: startedMs(run),
+        to: run.endedAt ? Date.parse(run.endedAt) : 0,
+        failed: run.status !== 'done',
+      })),
+  );
 
   const back = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -288,23 +298,14 @@ export default function RoutinePage() {
   return (
     <Screen
       edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })}
-      parallaxY={ambient.parallaxY}
-      room={room}>
+      ambient={false}>
+      <Wash ink={lead.tone} at="50% 22%" reach="110% 42%" strength={0.62} />
       <BotFigureAnimationProvider active={focused}>
         <AppHeader
           variant="page"
           titleHidden
-          inset={Spacing.four - 4}
-          leading={(
-            <PressableScale
-              onPress={back}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              style={styles.back}>
-              <Icon name={BACK} size={20} color="textPrimary" />
-            </PressableScale>
-          )}
+          inset={INSET}
+          leading={<HeaderIcon name={BACK} label="Back" onPress={back} />}
           status={status ? <Text color="secondary" style={styles.status}>{status}</Text> : undefined}
         />
         {!item ? (
@@ -317,8 +318,6 @@ export default function RoutinePage() {
           <View style={styles.body}>
             <ScrollView
               {...SCROLL_FADE}
-              onScroll={ambient.onScroll}
-              scrollEventThrottle={16}
               refreshControl={(
                 <RefreshControl
                   refreshing={refreshing}
@@ -328,44 +327,63 @@ export default function RoutinePage() {
                 />
               )}
               contentContainerStyle={styles.content}>
-              <BotStrand bots={bots} width={contentWidth} />
+              {bots.length > 1 ? (
+                <BotStrand bots={bots} width={contentWidth} />
+              ) : (
+                <View style={styles.gem}>
+                  <StandingGem botId={bots[0] ?? id} name={steps[0]?.botName} size={GEM} pool={0.85} mirror={0.32}>
+                    <LiveGem botId={bots[0] ?? id} name={steps[0]?.botName} size={GEM} active={focused} />
+                  </StandingGem>
+                </View>
+              )}
               <View accessible accessibilityRole="header">
-                <Text style={[styles.name, { color: tokens.textPrimary }]}>{item.name}</Text>
+                <Text style={styles.name}>{item.name}</Text>
               </View>
               <Text color="secondary" style={styles.when}>{detailLine(item, hour12, now)}</Text>
               <View style={styles.keys}>
                 {item.can.run ? (
-                  <Key
-                    label="Run now"
+                  <WideKey
+                    label={busy === 'run' ? 'Starting' : 'Run it now'}
                     icon={PLAY}
-                    fill={lead.tone.from}
+                    ink={lead.tone}
                     disabled={locked || busy !== null}
+                    busy={busy === 'run'}
                     onPress={onRun}
+                    style={styles.run}
                   />
                 ) : null}
                 {item.can.pause ? (
-                  <Key
+                  <RoundKey
                     label={item.paused ? 'Resume' : 'Pause'}
-                    icon={item.paused ? PLAY : PAUSE}
+                    icon={PAUSE}
+                    on={item.paused ? lead.tone : undefined}
                     disabled={locked || busy !== null}
                     onPress={onPause}
                   />
                 ) : null}
                 {item.can.edit ? (
-                  <Key label="Edit" icon={EDIT} disabled={locked || busy !== null} onPress={onEdit} />
+                  <RoundKey label="Edit" icon={EDIT} disabled={locked || busy !== null} onPress={onEdit} />
                 ) : null}
               </View>
               {state === 'old-gate' ? <Text color="secondary" style={styles.note}>{OLD_GATE}</Text> : null}
-              {steps.length > 0 ? (
+              {steps.length > 1 ? (
                 <View>
-                  <Text style={[styles.section, { color: tokens.textPrimary }]}>Steps</Text>
+                  <Text style={styles.section}>Steps</Text>
                   <StepChain steps={steps} />
+                </View>
+              ) : steps[0]?.prompt ? (
+                <WhatItDoes key={item.key} text={steps[0].prompt} color={lead.tone.from} />
+              ) : null}
+              {pastRuns.bars.length > 0 ? (
+                <View>
+                  <Text style={styles.section}>Lately</Text>
+                  <RunBars bars={pastRuns.bars} line={pastRuns.line} ink={lead.tone} />
                 </View>
               ) : null}
               {mine.length > 0 ? (
                 <View>
                   <View style={styles.sectionRow}>
-                    <Text style={[styles.section, styles.sectionInRow, { color: tokens.textPrimary }]}>Results</Text>
+                    <Text style={[styles.section, styles.sectionInRow]}>Results</Text>
                     {mine.length > SHOWN && !allResults ? (
                       <PressableScale
                         accessibilityRole="button"
@@ -403,9 +421,9 @@ export default function RoutinePage() {
               ) : null}
               {own.runs.length > 0 ? (
                 <View>
-                  <Text style={[styles.section, { color: tokens.textPrimary }]}>Results</Text>
+                  <Text style={styles.section}>Results</Text>
                   {own.runs.slice(0, OWN_SHOWN).map((run, index) => {
-                    const line = ownRunLine(run);
+                    const line = ownRunLine(run, now.getTime());
                     const at = run.startedAt ?? 0;
                     const when = at ? resultWhen(at, now.getTime(), hour12) : '';
                     return (
@@ -413,7 +431,7 @@ export default function RoutinePage() {
                         key={run.id}
                         accessibilityRole="button"
                         accessibilityLabel={[line.text, line.took, when].filter(Boolean).join('. ')}
-                        onPress={() => setOpenCron(run.id)}
+                        onPress={() => router.push({ pathname: '/routines/own/[runId]', params: { runId: run.id, id } })}
                         style={[styles.result, index === 0 ? styles.resultFirst : { borderTopColor: tokens.border }]}>
                         <View style={styles.resultCopy}>
                           <Text
@@ -481,50 +499,29 @@ export default function RoutinePage() {
             start(input);
           }}
         />
-        <CronRunSheet key={openCron ?? 'none'} runId={openCron} scope={cronScope} onClose={() => setOpenCron(null)} />
       </BotFigureAnimationProvider>
     </Screen>
   );
 }
 
-function Key({
-  label,
-  icon,
-  fill,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  icon: IconName;
-  /** The lead Bot's colour, for the one key that starts it. */
-  fill?: string;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const tokens = useTokens();
+/** A one-step routine's words, folded when they are long. */
+function WhatItDoes({ text, color }: { text: string; color: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 220 || text.split('\n').length > FOLDED_LINES;
   return (
-    <PressableScale
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={styles.key}>
-      <View
-        style={[
-          styles.keyFace,
-          fill && !disabled
-            ? { backgroundColor: fill }
-            : { backgroundColor: 'rgba(255, 255, 255, 0.075)' },
-        ]}>
-        <Icon
-          name={icon}
-          size={18}
-          color={disabled ? 'textTertiary' : fill ? 'textInverse' : 'textPrimary'}
-        />
-      </View>
-      <Text color={disabled ? 'tertiary' : 'secondary'} style={styles.keyLabel}>{label}</Text>
-    </PressableScale>
+    <View>
+      <Text style={styles.section}>What it does</Text>
+      <Text numberOfLines={long && !open ? FOLDED_LINES : undefined} style={styles.does}>{text}</Text>
+      {long ? (
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={() => setOpen((was) => !was)}
+          style={styles.more}>
+          <Text style={[styles.moreText, { color }]}>{open ? 'Show less' : 'Read all of it'}</Text>
+        </PressableScale>
+      ) : null}
+    </View>
   );
 }
 
@@ -534,18 +531,17 @@ const styles = StyleSheet.create({
   },
   missing: {
     flex: 1,
-    paddingHorizontal: 22,
+    paddingHorizontal: INSET,
     paddingTop: 24,
   },
   content: {
-    paddingHorizontal: 22,
+    paddingHorizontal: INSET,
     paddingBottom: 40,
   },
-  back: {
-    width: 44,
-    height: 44,
+  gem: {
     alignItems: 'center',
-    justifyContent: 'center',
+    paddingTop: 6,
+    marginBottom: 44,
   },
   status: {
     flexGrow: 1,
@@ -553,44 +549,44 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   name: {
-    flexGrow: 1,
     fontFamily: FontFamily.serif,
-    fontSize: 40,
-    lineHeight: 44,
+    fontSize: 36,
+    lineHeight: 38,
+    letterSpacing: -0.4,
     textAlign: 'center',
-    marginTop: 8,
+    alignSelf: 'stretch',
   },
   when: {
-    flexGrow: 1,
-    fontSize: 15,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 22,
     textAlign: 'center',
+    alignSelf: 'stretch',
     marginTop: 8,
   },
   keys: {
     flexDirection: 'row',
-    justifyContent: 'space-evenly',
-    marginTop: 22,
-    marginBottom: 8,
-  },
-  key: {
-    width: 76,
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 44,
-  },
-  keyFace: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    alignItems: 'center',
     justifyContent: 'center',
+    gap: 12,
+    marginTop: 24,
   },
-  keyLabel: {
+  run: {
     flexGrow: 1,
-    fontSize: 13.5,
-    lineHeight: 18,
-    textAlign: 'center',
+    flexShrink: 1,
+  },
+  does: {
+    fontSize: 16.5,
+    lineHeight: 25,
+  },
+  more: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingRight: 16,
+  },
+  moreText: {
+    fontFamily: FontFamily.sans,
+    fontSize: 15.5,
+    lineHeight: 20,
   },
   note: {
     flexGrow: 1,
@@ -600,10 +596,10 @@ const styles = StyleSheet.create({
   },
   section: {
     fontFamily: FontFamily.serif,
-    fontSize: 25,
-    lineHeight: 30,
-    marginTop: 16,
-    marginBottom: 14,
+    fontSize: 27,
+    lineHeight: 32,
+    marginTop: 30,
+    marginBottom: 10,
   },
   sectionRow: {
     flexDirection: 'row',
@@ -637,13 +633,13 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   resultTitle: {
-    flexGrow: 1,
+    alignSelf: 'stretch',
     fontFamily: FontFamily.sans,
     fontSize: 16.5,
     lineHeight: 22,
   },
   resultSub: {
-    flexGrow: 1,
+    alignSelf: 'stretch',
     fontSize: 14,
     lineHeight: 18,
     marginTop: 2,

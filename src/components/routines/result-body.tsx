@@ -1,11 +1,17 @@
-import { memo } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { BotAvatar } from '@/components/chat/bot-avatar';
+import { LiveGem } from '@/components/avatar/live-gem';
 import { MarkdownText } from '@/components/chat/markdown/markdown-text';
-import { PressableScale, Text } from '@/components/ui';
+import { litGround } from '@/components/material/ground';
+import { StandingGem } from '@/components/material/standing-gem';
+import { Icon, PressableScale, Text } from '@/components/ui';
 import { FontFamily } from '@/constants/tokens';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
+import type { OwnStep } from '@/lib/routines/own-run';
+
+const GEM = 84;
 
 export type EarlierResult = {
   id: string;
@@ -13,38 +19,107 @@ export type EarlierResult = {
   when: string;
 };
 
+export type ResultFact = { label: string; value: string };
+
 type ResultBodyProps = {
   title: string;
+  /** The title is the routine's own name, not words from the answer. */
+  named: boolean;
   botId: string;
   botName: string;
   metaName: string;
   metaLine: string;
   body: string;
   reason?: string;
+  facts: readonly ResultFact[];
   earlier: readonly EarlierResult[];
   onEarlier: (id: string) => void;
+  active: boolean;
+  /** The folded rows. */
+  children?: ReactNode;
 };
 
-function sameBody(prev: ResultBodyProps, next: ResultBodyProps): boolean {
-  if (prev.title !== next.title || prev.body !== next.body || prev.reason !== next.reason) return false;
-  if (prev.botId !== next.botId || prev.botName !== next.botName) return false;
-  if (prev.metaName !== next.metaName || prev.metaLine !== next.metaLine) return false;
-  if (prev.onEarlier !== next.onEarlier || prev.earlier.length !== next.earlier.length) return false;
-  return prev.earlier.every((row, index) => {
-    const other = next.earlier[index];
-    return row.id === other.id && row.title === other.title && row.when === other.when;
-  });
+/** The last word leans, where it is a plain word with others before it. */
+function leaning(title: string): [string, string] {
+  const at = title.lastIndexOf(' ');
+  const last = title.slice(at + 1);
+  return at > 0 && /^\p{L}[\p{L}’'-]*[.!?]?$/u.test(last) ? [title.slice(0, at + 1), last] : [title, ''];
 }
 
-function EarlierRow({
-  row,
-  first,
-  onOpen,
+const titleSize = (length: number) =>
+  length <= 34 ? { fontSize: 46, lineHeight: 48 } : length <= 58 ? { fontSize: 38, lineHeight: 41 } : { fontSize: 31, lineHeight: 35 };
+
+/** Who did it and when, beside their stone on its lit floor. */
+export function ResultHead({
+  botId,
+  botName,
+  name,
+  line,
+  mood,
+  active,
 }: {
-  row: EarlierResult;
-  first: boolean;
-  onOpen: (id: string) => void;
+  botId: string;
+  botName: string;
+  name: string;
+  line: string;
+  mood?: 'idle' | 'thinking';
+  active: boolean;
 }) {
+  return (
+    <View style={styles.head}>
+      <StandingGem botId={botId} name={botName} size={GEM} pool={0.8} mirror={0.3}>
+        <LiveGem botId={botId} name={botName} size={GEM} active={active} mood={mood} />
+      </StandingGem>
+      <View style={styles.headCopy}>
+        <Text numberOfLines={3} style={styles.metaName}>{name}</Text>
+        {line ? <Text color="secondary" style={styles.metaLine}>{line}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+/** A quiet row that opens in place. */
+export function Fold({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
+  const tokens = useTokens();
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={[styles.fold, { borderTopColor: tokens.border }]}>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={note ? `${label}, ${note}` : label}
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((was) => !was)}
+        style={styles.foldRow}>
+        <Text style={styles.foldLabel}>{label}</Text>
+        {note ? <Text color="secondary" style={styles.foldNote}>{note}</Text> : null}
+        <View style={open ? styles.turned : null}>
+          <Icon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={22} color="textSecondary" />
+        </View>
+      </PressableScale>
+      {open ? <View style={styles.foldBody}>{children}</View> : null}
+    </View>
+  );
+}
+
+/** What a Bot did on the way, a line each: its own words bright, a tool by its name. */
+export function OwnSteps({ steps }: { steps: readonly OwnStep[] }) {
+  return (
+    <View style={styles.steps}>
+      {steps.map((step) =>
+        step.tool ? (
+          <View key={step.id} style={styles.tool}>
+            <Icon name={{ ios: 'terminal', android: 'terminal', web: 'terminal' }} size={16} color="textTertiary" />
+            <Text color="secondary" numberOfLines={1} style={styles.toolName}>{step.tool}</Text>
+          </View>
+        ) : (
+          <Text key={step.id} style={styles.words}>{step.text}</Text>
+        ),
+      )}
+    </View>
+  );
+}
+
+function EarlierRow({ row, first, onOpen }: { row: EarlierResult; first: boolean; onOpen: (id: string) => void }) {
   const tokens = useTokens();
   return (
     <PressableScale
@@ -52,42 +127,61 @@ function EarlierRow({
       accessibilityLabel={`${row.title}. ${row.when}`}
       onPress={() => onOpen(row.id)}
       style={[styles.earlier, first ? styles.first : { borderTopColor: tokens.border }]}>
-      <Text numberOfLines={2} style={[styles.earlierTitle, { color: tokens.textPrimary }]}>{row.title}</Text>
+      <Text numberOfLines={2} style={styles.earlierTitle}>{row.title}</Text>
       <Text numberOfLines={1} color="secondary" style={styles.when}>{row.when}</Text>
     </PressableScale>
   );
 }
 
-function ResultBodyInner({
+/** A finished result: who, the answer in one line, the rest of it, and what stands behind it. */
+export const ResultBody = memo(function ResultBody({
   title,
+  named,
   botId,
   botName,
   metaName,
   metaLine,
   body,
   reason,
+  facts,
   earlier,
   onEarlier,
+  active,
+  children,
 }: ResultBodyProps) {
   const tokens = useTokens();
+  const { tone } = useBotCrest(botId, botName);
+  const [start, last] = named ? [title, ''] : leaning(title);
   return (
     <View>
+      <ResultHead botId={botId} botName={botName} name={metaName} line={metaLine} active={active} />
       <View accessible accessibilityRole="header">
-        <Text style={[styles.title, { color: tokens.textPrimary }]}>{title}</Text>
-      </View>
-      <View style={styles.meta}>
-        <BotAvatar botId={botId} name={botName} size={44} animated={false} />
-        <View style={styles.metaCopy}>
-          <Text numberOfLines={2} style={[styles.metaName, { color: tokens.textPrimary }]}>{metaName}</Text>
-          {metaLine ? <Text color="secondary" style={styles.metaLine}>{metaLine}</Text> : null}
-        </View>
+        <Text style={[styles.title, titleSize(title.length)]}>
+          {start}
+          {last ? <Text style={[styles.lean, titleSize(title.length)]}>{last}</Text> : null}
+        </Text>
       </View>
       {reason ? <Text color="statusDisconnected" style={styles.reason}>{reason}</Text> : null}
-      {body ? <MarkdownText text={body} /> : null}
+      {body ? <View style={styles.body}><MarkdownText text={body} /></View> : null}
+      {facts.length > 1 ? (
+        <View style={[styles.facts, litGround(tone, 0.55)]}>
+          {facts.map((fact, index) => (
+            <View
+              key={fact.label}
+              accessible
+              accessibilityLabel={`${fact.label}, ${fact.value}`}
+              style={[styles.fact, index === 0 ? styles.first : { borderTopColor: tokens.border }]}>
+              <Text color="secondary" style={styles.factLabel}>{fact.label}</Text>
+              <Text style={styles.factValue}>{fact.value}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {children ? <View style={styles.folds}>{children}</View> : null}
       {earlier.length > 0 ? (
         <View>
           <View accessible accessibilityRole="header">
-            <Text style={[styles.earlierHead, { color: tokens.textPrimary }]}>Earlier</Text>
+            <Text style={styles.earlierHead}>Earlier</Text>
           </View>
           {earlier.map((row, index) => (
             <EarlierRow key={row.id} row={row} first={index === 0} onOpen={onEarlier} />
@@ -96,74 +190,36 @@ function ResultBodyInner({
       ) : null}
     </View>
   );
-}
-
-export const ResultBody = memo(ResultBodyInner, sameBody);
+});
 
 const styles = StyleSheet.create({
-  title: {
-    flexGrow: 1,
-    fontFamily: FontFamily.serif,
-    fontSize: 36,
-    lineHeight: 38,
-    marginTop: 10,
-  },
-  meta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    marginTop: 14,
-    marginBottom: 18,
-  },
-  metaCopy: {
-    flexGrow: 1,
-    flexShrink: 1,
-  },
-  metaName: {
-    flexGrow: 1,
-    fontFamily: FontFamily.sans,
-    fontSize: 16.5,
-    lineHeight: 22,
-  },
-  metaLine: {
-    flexGrow: 1,
-    fontSize: 14,
-    lineHeight: 18,
-    marginTop: 2,
-  },
-  reason: {
-    flexGrow: 1,
-    fontSize: 16,
-    lineHeight: 24,
-    marginBottom: 12,
-  },
-  earlierHead: {
-    fontFamily: FontFamily.serif,
-    fontSize: 22,
-    lineHeight: 28,
-    marginTop: 20,
-    marginBottom: 6,
-  },
-  earlier: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderTopWidth: 1,
-  },
-  first: {
-    borderTopWidth: 0,
-  },
-  earlierTitle: {
-    flexGrow: 1,
-    flexShrink: 1,
-    fontFamily: FontFamily.sans,
-    fontSize: 16.5,
-    lineHeight: 22,
-  },
-  when: {
-    flexShrink: 0,
-    fontSize: 14,
-    lineHeight: 18,
-  },
+  // The stone stands a little in from the edge, so its light has room.
+  head: { flexDirection: 'row', alignItems: 'center', gap: 24, paddingLeft: 6, paddingTop: 14, marginBottom: 44 },
+  headCopy: { flex: 1, minWidth: 0, gap: 3 },
+  metaName: { fontFamily: FontFamily.sansSemiBold, fontSize: 16.5, lineHeight: 23 },
+  metaLine: { fontSize: 14.5, lineHeight: 20 },
+  title: { fontFamily: FontFamily.serif, letterSpacing: -0.5 },
+  lean: { fontFamily: FontFamily.serifItalic, letterSpacing: -0.5 },
+  reason: { fontSize: 16, lineHeight: 24, marginTop: 14 },
+  body: { marginTop: 18 },
+  facts: { marginTop: 26, borderRadius: 26, paddingHorizontal: 18, paddingVertical: 6 },
+  fact: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 16, borderTopWidth: 1 },
+  factLabel: { flex: 1, fontSize: 15.5, lineHeight: 21 },
+  factValue: { flexShrink: 1, fontFamily: FontFamily.sansSemiBold, fontSize: 15.5, lineHeight: 21, textAlign: 'right' },
+  folds: { marginTop: 26 },
+  fold: { borderTopWidth: 1 },
+  foldRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  foldLabel: { flex: 1, fontFamily: FontFamily.sans, fontSize: 16.5, lineHeight: 22 },
+  foldNote: { fontSize: 14.5, lineHeight: 20 },
+  foldBody: { paddingBottom: 22 },
+  turned: { transform: [{ rotate: '90deg' }] },
+  steps: { gap: 12 },
+  words: { fontSize: 15.5, lineHeight: 23 },
+  tool: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  toolName: { flex: 1, fontFamily: FontFamily.mono, fontSize: 13.5, lineHeight: 19 },
+  earlierHead: { fontFamily: FontFamily.serif, fontSize: 27, lineHeight: 32, marginTop: 30, marginBottom: 8 },
+  earlier: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: 1 },
+  first: { borderTopWidth: 0 },
+  earlierTitle: { flex: 1, fontFamily: FontFamily.sans, fontSize: 16.5, lineHeight: 22 },
+  when: { fontSize: 14, lineHeight: 18 },
 });

@@ -1,19 +1,16 @@
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/ui';
 import { PlanBlock } from '@/components/usage/plan-block';
-import { PlanGlass } from '@/components/usage/plan-glass';
-import { UsageMark } from '@/components/usage/usage-mark';
-import { FontFamily } from '@/constants/tokens';
-import { evenMark, fullest, refillWords, runsOutAt } from '@/lib/usage/forecast';
-import { glow } from '@/lib/motion/glow';
-import { planDisplayName } from '@/lib/usage/plans';
-import type { PlanId, UsageLimit, UsagePlan, UsageReading } from '@/lib/usage/types';
+import { PlanShelf } from '@/components/usage/plan-shelf';
+import { Said } from '@/components/usage/said';
+import { evenMark, fullest, plansOutlook } from '@/lib/usage/forecast';
+import type { PlanId, UsagePlan, UsageReading } from '@/lib/usage/types';
 
 export type UsagePlansStatus = 'idle' | 'reading' | 'ready' | 'unsupported' | 'unauthorized' | 'offline' | 'failed';
 
 /**
- * The glasses, the one warning, and every limit.
+ * The glasses, the one line worth saying, and every limit.
  * A plan that is not linked is absent. "Add a plan" sits under an empty list.
  */
 export function UsagePlans({
@@ -25,6 +22,7 @@ export function UsagePlans({
   locale,
   pcName,
   onOpenPlan,
+  inset = 24,
 }: {
   status: UsagePlansStatus;
   reading: UsageReading | null;
@@ -34,9 +32,11 @@ export function UsagePlans({
   locale?: string;
   pcName: string;
   onOpenPlan: (id: PlanId) => void;
+  /** The page's side margin, which the glasses stand past. */
+  inset?: number;
 }) {
   const plans = ordered(reading?.plans ?? []);
-  const warning = soonestWarning(plans, now, locale);
+  const line = plansOutlook(plans, now, locale);
   const marked = plans.some((plan) => plan.state === 'ok' && plan.limits.some((limit) => evenMark(limit, now) != null));
 
   if (status === 'reading' && plans.length === 0) {
@@ -52,48 +52,29 @@ export function UsagePlans({
   return (
     <View>
       {plans.length > 0 ? (
-        <ScrollView horizontal={plans.length > 3} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>
-          {plans.map((plan) => (
-            <PlanGlass
-              key={plan.id}
-              plan={plan}
-              now={now}
-              locale={locale}
-              size="shelf"
-              onPress={() => onOpenPlan(plan.id)}
-            />
-          ))}
-        </ScrollView>
+        <View style={{ marginHorizontal: -inset }}>
+          <PlanShelf plans={plans} now={now} locale={locale} onOpenPlan={onOpenPlan} />
+        </View>
       ) : null}
-      {warning ? (
+      {stale && label ? <Text color="secondary" style={styles.stale}>{label}</Text> : null}
+      {line ? (
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${warning.title}. ${warning.detail}`}
-          onPress={() => onOpenPlan(warning.planId)}
-          style={[
-            styles.warning,
-            glow('radial-gradient(120% 170% at 12% 0%, rgba(214, 183, 106, 0.24), rgba(214, 183, 106, 0.06) 80%)'),
-          ]}>
-          <UsageMark name="warn" size={23} color="#D6B76A" />
-          <View style={styles.warningCopy}>
-            <Text style={styles.warningTitle}>{warning.title}</Text>
-            {warning.detail ? <Text variant="caption" color="secondary" style={styles.warningDetail}>{warning.detail}</Text> : null}
-          </View>
-          <UsageMark name="chevronRight" size={18} color="rgba(244, 241, 234, 0.7)" />
+          accessibilityRole={line.planId ? 'button' : 'text'}
+          accessibilityLabel={`${line.before}${line.mark}${line.after}`}
+          disabled={!line.planId}
+          onPress={() => (line.planId ? onOpenPlan(line.planId) : undefined)}
+          style={styles.said}>
+          <Said line={line} />
         </Pressable>
       ) : null}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Your plans</Text>
-        <Text variant="caption" color="secondary">{stale || label ? label : ''}</Text>
-      </View>
       {plans.length === 0 ? <Text>Add a plan</Text> : null}
-      {plans.map((plan, index) => (
-        <PlanBlock key={plan.id} plan={plan} now={now} locale={locale} pcName={pcName} first={index === 0} />
+      {plans.map((plan) => (
+        <PlanBlock key={plan.id} plan={plan} now={now} locale={locale} pcName={pcName} inset={inset} />
       ))}
       {marked ? (
         <View style={styles.key}>
           <View style={styles.keyMark} />
-          <Text variant="caption" color="secondary" style={styles.keyText}>What even use would leave by now</Text>
+          <Text color="secondary" style={styles.keyText}>What even use would leave by now</Text>
         </View>
       ) : null}
     </View>
@@ -116,58 +97,10 @@ function planRank(plan: UsagePlan): number {
   return out + limit.percent * 1_000_000 + (limit.minutes ?? 0);
 }
 
-function soonestWarning(
-  plans: UsagePlan[],
-  now: Date,
-  locale?: string,
-): { planId: PlanId; title: string; detail: string } | null {
-  let best: { at: number; planId: PlanId; title: string; detail: string } | null = null;
-  for (const plan of plans) {
-    if (plan.state !== 'ok') continue;
-    for (const limit of plan.limits) {
-      const at = runsOutAt(limit, now);
-      if (!at || (best && at.getTime() >= best.at)) continue;
-      best = { at: at.getTime(), planId: plan.id, ...warningCopy(plan, limit, now, locale) };
-    }
-  }
-  return best ? { planId: best.planId, title: best.title, detail: best.detail } : null;
-}
-
-/** One future run-out. A reset already past has no line. */
-function warningCopy(plan: UsagePlan, limit: UsageLimit, now: Date, locale?: string): { title: string; detail: string } {
-  const words = refillWords(limit, now, locale);
-  const comma = words.indexOf(', ');
-  const head = comma >= 0 ? words.slice(0, comma) : words;
-  const tail = comma >= 0 ? words.slice(comma + 2) : '';
-  const name = planDisplayName(plan.id);
-  const title = head
-    ? `${name} ${head.charAt(0).toLowerCase()}${head.slice(1)}`
-    : `${name} is nearly out`;
-  const detail = tail ? `It ${tail.charAt(0).toLowerCase()}${tail.slice(1)}` : '';
-  return { title, detail };
-}
-
 const styles = StyleSheet.create({
-  shelf: { flexGrow: 1, flexDirection: 'row', marginHorizontal: -8, marginTop: 20 },
-  key: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 3 },
-  keyMark: { width: 2, height: 16, borderRadius: 1, backgroundColor: '#ffffff' },
-  grow: { flexGrow: 1 },
-  warning: {
-    marginTop: 22,
-    marginHorizontal: -10,
-    borderRadius: 26,
-    minHeight: 68,
-    paddingVertical: 13,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
-    backgroundColor: '#111013',
-  },
-  warningCopy: { flex: 1 },
-  warningTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600', flexGrow: 1 },
-  warningDetail: { flexGrow: 1, fontSize: 14, lineHeight: 18, marginTop: 2 },
-  keyText: { flexGrow: 1, fontSize: 13.5, lineHeight: 18 },
-  section: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 22 },
-  sectionTitle: { fontSize: 22, lineHeight: 28, fontFamily: FontFamily.serif, flexGrow: 1 },
+  stale: { marginTop: 18, fontSize: 14, lineHeight: 19, textAlign: 'center' },
+  said: { marginTop: 30 },
+  key: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 30 },
+  keyMark: { width: 22, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.72)' },
+  keyText: { flexGrow: 1, fontSize: 14, lineHeight: 19 },
 });

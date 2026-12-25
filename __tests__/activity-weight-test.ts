@@ -58,8 +58,7 @@ describe('Activity carries quieter violet weight than Chat', () => {
     expect(screen).toContain('<ActivityPage');
     expect(readSource('src', 'components', 'activity', 'activity-page.tsx')).toContain('<WorkingNow');
     const day = readSource('src', 'components', 'activity', 'day-timeline.tsx');
-    expect(day).toContain("backgroundColor: '#111115'");
-    expect(day).toContain('<Skeleton height={LANE} />');
+    expect(day).toContain('styles.waiting}><Skeleton height={2} />');
     expect(readSource('src', 'components', 'activity', 'routines-section.tsx')).toContain(
       '<Card variant="stage" padding={Spacing.three} style={styles.skeleton}>',
     );

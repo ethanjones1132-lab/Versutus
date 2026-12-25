@@ -1,16 +1,10 @@
 import { StyleSheet, View } from 'react-native';
-import { useReducedMotion, useSharedValue } from 'react-native-reanimated';
 
-import { FaceLayer } from '@/components/avatar/face-layer';
-import { STONE_FPS, StoneStage } from '@/components/avatar/stone-stage';
-import { useFaceTracks } from '@/components/avatar/use-face-tracks';
-import { BotAvatar } from '@/components/chat/bot-avatar';
+import { LiveGem } from '@/components/avatar/live-gem';
 import { Icon, PressableScale, Text } from '@/components/ui';
 import { FontFamily, Spacing } from '@/constants/tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
-import { useBotLook } from '@/hooks/use-bot-look';
 import { botStateLine, type BotState } from '@/lib/activity/bot-state';
-import { figureAnimationPlan, type FigureMood } from '@/lib/avatar/figure-motion';
 import { botPurpose } from '@/lib/gateway/bot-purpose';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { haptics } from '@/lib/haptics';
@@ -53,11 +47,7 @@ export function DefaultBotCard({ bot, state = READY, now, active, onOpen, onDeta
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={styles.top}>
-        {STONE_FPS > 0 ? (
-          <LiveStone key={bot.id} bot={bot} active={active} mood={mood} />
-        ) : (
-          <BotAvatar botId={bot.id} name={bot.displayName} size={STONE} mood={mood} />
-        )}
+        <LiveGem botId={bot.id} name={bot.displayName} size={STONE} active={active} mood={mood} />
         <View style={styles.words}>
           <Text variant="caption" numberOfLines={1} style={{ color: tone.from }}>
             Opens first
@@ -100,20 +90,6 @@ export function DefaultBotCard({ bot, state = READY, now, active, onOpen, onDeta
         {detail ? <MoreButton name={bot.displayName} onPress={detail} style={styles.roundGround} /> : null}
       </View>
     </LitCard>
-  );
-}
-
-function LiveStone({ bot, active, mood }: { bot: PublicBot; active: boolean; mood: FigureMood }) {
-  const look = useBotLook(bot.id, bot.displayName);
-  const reducedMotion = useReducedMotion();
-  const plan = figureAnimationPlan({ animated: true, animationActive: active, reducedMotion, size: STONE, mood, face: look.face });
-  const tracks = useFaceTracks({ plan, seed: bot.id, mood });
-  const lamp = useSharedValue(1);
-  const level = useSharedValue(0);
-  return (
-    <StoneStage look={look} size={STONE} active={active} on={lamp} joy={tracks.joy} tiltX={level} tiltY={level}>
-      <FaceLayer look={look} size={STONE} tracks={tracks} />
-    </StoneStage>
   );
 }
 

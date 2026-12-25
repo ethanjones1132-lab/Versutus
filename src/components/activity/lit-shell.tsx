@@ -71,14 +71,14 @@ export function Face({
 }) {
   const tokens = useTokens();
   if (botId) return <BotAvatar botId={botId} size={size} mood={mood} />;
-  const circle = [styles.tile, { width: size, height: size, borderRadius: size / 2, backgroundColor: tokens.accentMuted }];
+  const circle = [styles.tile, { width: size, height: size, borderRadius: size / 2, backgroundColor: '#1d1d23', boxShadow: 'inset 0px 1px 0px rgba(255, 255, 255, 0.16)' }];
   if (mark) {
     // A picture, not words: the row beside it already says the name.
     return (
       <View style={circle} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <RNText
           allowFontScaling={false}
-          style={{ fontFamily: FontFamily.sansSemiBold, fontSize: size * 0.36, color: tokens.accent }}>
+          style={{ fontFamily: FontFamily.sansSemiBold, fontSize: size * 0.34, color: tokens.textSecondary }}>
           {mark}
         </RNText>
       </View>
@@ -93,7 +93,7 @@ export function Face({
             : { ios: 'terminal', android: 'terminal', web: 'terminal' }
         }
         size={Math.round(size * 0.48)}
-        color="accent"
+        color="textSecondary"
       />
     </View>
   );

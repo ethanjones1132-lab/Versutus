@@ -5,7 +5,7 @@ import { plainCause } from '@/lib/gateway/error-humanizer';
 import { BlockHeading } from '@/components/activity/block-heading';
 import { Face } from '@/components/activity/lit-shell';
 import { Icon, PressableScale, Text } from '@/components/ui';
-import { Spacing } from '@/constants/tokens';
+import { FontFamily, Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useRoutines } from '@/context/routines-provider';
 import { useTokens } from '@/hooks/use-tokens';
@@ -14,7 +14,7 @@ import { gapLine, type BackendBook } from '@/lib/activity/backends';
 import { clockTime } from '@/lib/activity/day-spans';
 import { routineIdentity, type RoutineEntry, type RoutineFeed } from '@/lib/gateway/activity-feed';
 import { haptics } from '@/lib/haptics';
-import { deviceHour12, scheduleLine } from '@/lib/routines/day-arc';
+import { deviceHour12, scheduleLine } from '@/lib/routines/day-words';
 import { activityEntry, GATE_KEEPER, homeBotId, type RoutineItem } from '@/lib/routines/routine-list';
 
 const SHOWN = 4;
@@ -35,6 +35,28 @@ export function withGateRoutines(state: RoutineState, known: readonly RoutineIte
 }
 
 const onTap = (routine: RoutineEntry) => routine.backendId === GATE_KEEPER && !routine.schedule;
+
+/** Who runs it. Hermes runs a routine that names no Bot as its own first one, as Routines shows it. */
+function runnerOf(routine: RoutineEntry, hermes: ReadonlySet<string>): string | undefined {
+  return routine.botId ?? (hermes.has(routine.backendId) ? homeBotId(routine) : undefined);
+}
+
+/** The backends whose routines fall to Hermes's first Bot. */
+export function hermesBackends(backends: readonly { id: string; adapterId?: string }[]): Set<string> {
+  return new Set(backends.filter((backend) => backend.adapterId === 'hermes').map((backend) => backend.id));
+}
+
+/** The next routine due, and who it wakes. */
+export function nextWake(
+  routines: readonly RoutineEntry[],
+  hermes: ReadonlySet<string>,
+  now: number,
+): { at: number; name: string; botId?: string } | undefined {
+  const due = routines
+    .filter((routine) => !routine.paused && !onTap(routine) && nextAt(routine) > now)
+    .sort((a, b) => nextAt(a) - nextAt(b))[0];
+  return due ? { at: nextAt(due), name: due.name, botId: runnerOf(due, hermes) } : undefined;
+}
 
 /** Enabled by next run, then those with no known time, then paused. */
 function upNext(routines: readonly RoutineEntry[]): RoutineEntry[] {
@@ -73,8 +95,7 @@ export function UpNext({
   onAll: (mode?: 'setup' | 'list') => void;
 }) {
   const { botJobs, backends = [] } = useGateway();
-  // Hermes runs a routine that names no Bot as its own first one, as Routines shows it.
-  const hermes = new Set(backends.filter((backend) => backend.adapterId === 'hermes').map((backend) => backend.id));
+  const hermes = hermesBackends(backends);
   const { routines: known, pause, resume } = useRoutines();
   const tokens = useTokens();
   const [flips, setFlips] = useState<Record<string, Flip>>({});
@@ -114,9 +135,9 @@ export function UpNext({
     <View style={styles.block}>
       <BlockHeading>Up next</BlockHeading>
       {failed ? (
-        <Text variant="caption" color="tertiary" style={styles.note}>Routines could not be read.</Text>
+        <Text variant="caption" color="tertiary">Routines could not be read.</Text>
       ) : null}
-      {gap ? <Text variant="caption" color="tertiary" style={styles.note}>{gap}</Text> : null}
+      {gap ? <Text variant="caption" color="tertiary">{gap}</Text> : null}
       {upNext(feed?.routines ?? []).map((routine) => {
         const id = routineIdentity(routine);
         const held = flips[id];
@@ -127,10 +148,10 @@ export function UpNext({
           <View key={id}>
             <View testID="routine-row" style={styles.row}>
               <View style={[styles.main, paused && styles.dim]}>
-                <Face botId={routine.botId ?? (hermes.has(routine.backendId) ? homeBotId(routine) : undefined)} mark={book.mark(routine.backendId)} size={42} />
+                <Face botId={runnerOf(routine, hermes)} mark={book.mark(routine.backendId)} size={44} />
                 <View style={styles.text}>
-                  <Text variant="callout" numberOfLines={2}>{routine.name}</Text>
-                  <Text variant="caption" color="secondary" numberOfLines={1}>{caption(routine, paused, now)}</Text>
+                  <Text numberOfLines={2} style={styles.name}>{routine.name}</Text>
+                  <Text color="secondary" numberOfLines={1} style={styles.sub}>{caption(routine, paused, now)}</Text>
                 </View>
               </View>
               <Switch
@@ -157,7 +178,7 @@ export function UpNext({
         accessibilityRole="button"
         accessibilityLabel={total ? `${allLabel}, ${total}` : allLabel}
         style={[styles.row, styles.all]}>
-        <Text variant="callout" style={styles.text}>{allLabel}</Text>
+        <Text style={[styles.text, styles.name]}>{allLabel}</Text>
         {total ? <Text variant="caption" color="tertiary">{String(total)}</Text> : null}
         <Icon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={18} color="textTertiary" />
       </PressableScale>
@@ -167,12 +188,13 @@ export function UpNext({
 
 const styles = StyleSheet.create({
   block: { gap: Spacing.one },
-  row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: Spacing.three - 4 },
-  main: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: Spacing.three - 4 },
+  row: { minHeight: 70, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  main: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 14 },
   dim: { opacity: 0.6 },
   text: { flex: 1, minWidth: 0 },
-  note: { paddingHorizontal: Spacing.one },
-  // Under the name: past the 42 face and the gap beside it.
-  refused: { paddingLeft: 42 + Spacing.three - 4 },
-  all: { minHeight: 48, paddingHorizontal: Spacing.one },
+  name: { fontFamily: FontFamily.sans, fontSize: 16.5, lineHeight: 22 },
+  sub: { fontSize: 14, lineHeight: 19 },
+  // Under the name: past the 44 face and the gap beside it.
+  refused: { paddingLeft: 44 + 14 },
+  all: { minHeight: 52 },
 });

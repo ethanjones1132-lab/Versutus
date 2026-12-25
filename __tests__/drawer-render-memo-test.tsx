@@ -96,8 +96,8 @@ jest.mock('@/lib/cache/swr-store', () => ({
   writeCached: jest.fn(async () => undefined),
 }));
 
-/** `avatar` is the gems across the top; `row` is the chats' own, by Bot. */
-type Renders = { avatar: number; avatarByBot: Record<string, number>; row: Record<string, number>; dot: number };
+/** `avatar` is the gems across the top; `row` is the chat cards' own, by Bot; `council` is Council's small picture. */
+type Renders = { council: number; avatar: number; avatarByBot: Record<string, number>; row: Record<string, number>; dot: number };
 
 /**
  * One Bot's avatar — the SVG figure the drawer draws per teammate — counted per
@@ -107,8 +107,10 @@ jest.mock('@/components/chat/bot-avatar', () => {
   const react = jest.requireActual<typeof import('react')>('react');
   return {
     BotAvatar: ({ botId, name, size }: { botId: string; name?: string; size?: number }) => {
-      // A Bot's heading over its chats, first painted when the list arrives.
-      if (size === 30) {
+      // A Bot's card of chats, first painted when the list arrives.
+      if (size !== undefined && size < 40) {
+        mockRenders.council += 1;
+      } else if (size === 62) {
         mockRenders.row[botId] = (mockRenders.row[botId] ?? 0) + 1;
       } else {
         mockRenders.avatar += 1;
@@ -198,7 +200,7 @@ let gates = 0;
 
 beforeEach(() => {
   jest.useFakeTimers();
-  mockRenders = { avatar: 0, avatarByBot: {}, row: {}, dot: 0 };
+  mockRenders = { council: 0, avatar: 0, avatarByBot: {}, row: {}, dot: 0 };
   mockEnv = {
     router: { push: (...args: unknown[]) => mockEnv.push(...args) },
     push: jest.fn() as unknown as jest.Mock,
@@ -319,6 +321,7 @@ describe('opening the drawer redraws nothing that did not change', () => {
 
     expect(mockRenders.avatar).toBe(before.avatar);
     expect(mockRenders.dot).toBe(before.dot);
+    expect(mockRenders.council).toBe(before.council);
     // ...and the drawer is still the same drawer.
     expect(texts(renderer!)).toContain('forge notes');
     expect(texts(renderer!)).toContain('forge');
@@ -438,9 +441,9 @@ test('the drawer reads top to bottom: search, your Bots, your chats, the places,
     'All of ledger’s chats',
     expect.stringMatching(/^ledger notes, ledger, /),
     'All chats',
-    'Council',
-    'Routines',
     'Usage',
+    'Routines',
+    'Council',
     'Settings',
     'Gate status: Connected. Studio. Open Gate details.',
     'New chat',

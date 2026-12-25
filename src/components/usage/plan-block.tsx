@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { BackendLogo } from '@/components/brand/backend-logo';
 import { Text } from '@/components/ui';
-import { LimitRow } from '@/components/usage/limit-row';
+import { LimitTubes } from '@/components/usage/limit-tubes';
 import { planDisplayName } from '@/lib/usage/plans';
 import type { PlanId, UsagePlan } from '@/lib/usage/types';
 
@@ -18,21 +18,21 @@ export function PlanBlock({
   now,
   locale,
   pcName,
-  first = false,
+  inset,
 }: {
   plan: UsagePlan;
   now: Date;
   locale?: string;
   pcName?: string;
-  first?: boolean;
+  inset: number;
 }) {
   return (
-    <View style={[styles.block, first ? styles.first : null]}>
+    <View style={styles.block}>
       <View style={styles.head}>
-        <BackendLogo backend={{ id: MARK[plan.id] }} size={22} />
+        <BackendLogo backend={{ id: MARK[plan.id] }} size={21} />
         <Text style={styles.name}>{planDisplayName(plan.id)}</Text>
         {plan.plan ? (
-          <Text variant="caption" color="secondary">{plan.plan}</Text>
+          <Text color="secondary" style={styles.tier}>{plan.plan}</Text>
         ) : null}
       </View>
       {plan.state === 'signed-out' ? (
@@ -42,18 +42,16 @@ export function PlanBlock({
       ) : plan.state === 'unavailable' || plan.limits.length === 0 ? (
         <Text color="secondary">{planDisplayName(plan.id)} could not be read</Text>
       ) : (
-        plan.limits.map((limit) => (
-          <LimitRow key={limit.id} planId={plan.id} limit={limit} now={now} locale={locale} />
-        ))
+        <LimitTubes planId={plan.id} limits={plan.limits} now={now} locale={locale} inset={inset} />
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  block: { paddingVertical: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.08)' },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 11 },
-  name: { flex: 1, flexGrow: 1, fontSize: 17, lineHeight: 22, fontWeight: '600' },
-  first: { borderTopWidth: 0 },
-  signedOut: { fontSize: 15, lineHeight: 21 },
+  block: { marginTop: 34 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  name: { flex: 1, flexGrow: 1, fontSize: 16.5, lineHeight: 22, fontWeight: '600' },
+  tier: { fontSize: 14.5, lineHeight: 20 },
+  signedOut: { fontSize: 15, lineHeight: 21, marginTop: 8 },
 });

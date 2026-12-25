@@ -5,8 +5,8 @@ test('press, hold, unread and missing actions do not start overlapping jobs', ()
   expect(keyAction({ missing: true })).toBe('edit');
   expect(keyAction({ running: true })).toBe('open');
   expect(keyAction({ unread: true })).toBe('open');
-  expect(columnsFor(2)).toBe(2);
-  expect(columnsFor(1)).toBe(3);
+  expect(columnsFor(2)).toBe(1);
+  expect(columnsFor(1)).toBe(2);
 });
 test('risky edits default to confirmation until deliberately turned off', () => {
   expect(shouldConfirm('git push --force', undefined)).toBe(true);

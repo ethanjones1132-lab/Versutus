@@ -14,6 +14,7 @@
  */
 
 import type { BotCrestTone } from '@/lib/bot-avatar';
+import { LIQUID_SKSL, NOISE_SKSL } from '@/lib/material/liquid';
 import { hexToLinear } from '@/lib/stage/lamp';
 
 import type { AvatarForm } from './forms';
@@ -56,37 +57,8 @@ ${DECLARATIONS}
 
 const float BW = ${num(STONE_BEVEL)};
 
-float h12(float2 q) {
-  float3 v = fract(q.xyx * 0.1031);
-  v += dot(v, v.yzx + 33.33);
-  return fract((v.x + v.y) * v.z);
-}
-
-float vn(float2 q) {
-  float2 i = floor(q);
-  float2 f = fract(q);
-  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  return mix(
-    mix(h12(i), h12(i + float2(1.0, 0.0)), f.x),
-    mix(h12(i + float2(0.0, 1.0)), h12(i + float2(1.0, 1.0)), f.x), f.y);
-}
-
-float fbm(float2 q) {
-  float s = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 4; i++) {
-    s += a * vn(q);
-    q = float2(1.6 * q.x - 1.2 * q.y, 1.2 * q.x + 1.6 * q.y) + float2(1.7, 9.2);
-    a *= 0.5;
-  }
-  return s / 0.9375;
-}
-
-float3 srgb(float3 c) {
-  c = max(c, float3(0.0));
-  return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(float3(0.0031308), c));
-}
-
+${NOISE_SKSL}
+${LIQUID_SKSL}
 float line(float x, float w) {
   return 1.0 - smoothstep(w, w + uPixel * 1.2, abs(x));
 }
@@ -144,27 +116,10 @@ float3 stone(float2 q) {
   float diff = dot(float3(n, sqrt(1.0 - dot(n, n))), L);
 
   // The living part: slow veins of light held inside a dense body.
-  float2 in2 = q - n * 0.22;
-  float s = fbm(in2 * 2.7 + float2(uTime * 0.055, -uTime * 0.075) + fbm(in2 * 2.1 - uTime * 0.045) * 1.8);
   float inner = smoothstep(BW, BW + 0.13, d);
-  float sat = smoothstep(0.04, 0.3, max(uLit.r, max(uLit.g, uLit.b)) - min(uLit.r, min(uLit.g, uLit.b)));
-  float veil = smoothstep(0.34, 0.7, s);
-  float veinAt = (s - 0.53) / 0.017;
-  float vein = exp(-veinAt * veinAt);
-  float3 ink = uDeep * 0.13;
-  float3 heart = mix(uDeep, uLit * uLit * 1.1 + uDeep * 0.3, 0.42);
-  float level = 0.47 + (diff - 0.6) * 0.95 - (q.y - 0.5) * 0.34 + (veil - 0.5) * mix(0.2, 0.32, sat) * inner + (1.0 - sat) * 0.1;
-  float3 col = mix(ink, heart, smoothstep(-0.05, 0.5, level));
-  col = mix(col, uLit, smoothstep(0.46, 1.06, level) * 0.92);
-  col += mix(heart, uLit, 0.8) * vein * 0.3 * inner;
-  // A few bright grains, far apart.
-  float2 g = in2 * 17.0;
-  float2 cell = floor(g);
-  float seed = h12(cell + 3.7);
-  float2 grainAt = fract(g) - 0.3 - 0.4 * float2(h12(cell), h12(cell + 9.0));
-  float grain = step(seed, 0.075) * (1.0 - smoothstep(0.05, 0.16, length(grainAt)));
-  float shimmer = 0.5 + 0.5 * sin(uTime * (1.0 + seed * 9.0) + seed * 90.0);
-  col += mix(uLit, float3(1.0), 0.5) * grain * inner * (0.25 + 0.55 * shimmer * shimmer * shimmer);
+  float3 ink = liquidInk(uDeep);
+  float3 heart = liquidHeart(uLit, uDeep);
+  float3 col = liquid(q, n, diff, q.y - 0.5, inner, uLit, uDeep, uTime);
 
   // The bevel carries the contrast: bright toward the lamp, near-dark away from it.
   float3 bevel = mix(ink * 0.8, heart * 0.9, smoothstep(-0.8, 0.2, side));

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
 import { Text } from '@/components/ui';
-import { PlanGlass } from '@/components/usage/plan-glass';
+import { PlanHero } from '@/components/usage/plan-hero';
 import { UsageMark } from '@/components/usage/usage-mark';
 import { FontFamily } from '@/constants/tokens';
 import { signInCommand, signInNote } from '@/lib/usage/plan-look';
@@ -55,13 +55,12 @@ export function SignedOut({
   return (
     <View>
       <View style={styles.hero}>
-        <View style={styles.copy}>
+        <PlanHero plan={plan} now={now} inset={24}>
           <Text style={styles.title}>{`Signed out on ${pcName || 'your PC'}`}</Text>
           <Text color="secondary" style={styles.note}>
             {`Sign in there once and its limits show up here.`}
           </Text>
-        </View>
-        <PlanGlass plan={plan} now={now} size="hero" />
+        </PlanHero>
       </View>
       <Text style={styles.section}>Sign in on your PC</Text>
       <View style={styles.code}>
@@ -95,11 +94,10 @@ export function SignedOut({
 }
 
 const styles = StyleSheet.create({
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 26, marginTop: 14 },
-  copy: { flex: 1 },
+  hero: { marginHorizontal: -24 },
   title: { flexGrow: 1, fontFamily: FontFamily.serif, fontSize: 34, lineHeight: 36 },
   note: { flexGrow: 1, fontSize: 16, lineHeight: 23, marginTop: 13 },
-  section: { marginTop: 22, fontSize: 22, lineHeight: 28, fontFamily: FontFamily.serif },
+  section: { marginTop: 22, fontSize: 27, lineHeight: 32, fontFamily: FontFamily.serif },
   code: {
     marginTop: 16,
     borderRadius: 18,
@@ -115,7 +113,7 @@ const styles = StyleSheet.create({
   copyHit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   explain: { fontSize: 15, lineHeight: 22, marginTop: 14 },
   dock: { flexDirection: 'row', gap: 10, marginTop: 22 },
-  dockBar: { marginTop: 0, paddingHorizontal: 20, paddingBottom: 16 },
+  dockBar: { marginTop: 0, paddingHorizontal: 24, paddingBottom: 16 },
   wide: { height: 56, borderRadius: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },
   ghost: { width: 128, backgroundColor: 'rgba(255,255,255,0.085)' },
   light: { flex: 1, backgroundColor: '#ECEAF6' },

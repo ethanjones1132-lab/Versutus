@@ -5,9 +5,9 @@ import type { PlanId } from '@/lib/usage/types';
 export type PlanInk = { lit: string; deep: string };
 
 const LOOK: Record<PlanId, PlanInk> = {
-  chatgpt: { lit: '132 148 255', deep: '44 50 128' },
-  claude: { lit: '222 126 94', deep: '112 48 28' },
-  'opencode-go': { lit: '224 220 208', deep: '70 66 58' },
+  chatgpt: { lit: '143 155 255', deep: '43 50 168' },
+  claude: { lit: '238 142 108', deep: '142 54 24' },
+  'opencode-go': { lit: '241 235 220', deep: '107 99 80' },
 };
 
 export function planLook(id: PlanId): PlanInk {
@@ -27,7 +27,12 @@ export function planRgb(id: PlanId, alpha = 1): string {
 
 /** A plan's page stands in that plan's light, hung by the stage every page has. */
 export function planRoom(id: PlanId): StageRoom {
-  return { kind: 'tone', id, from: hex(LOOK[id].lit), to: hex(LOOK[id].deep) };
+  return { kind: 'tone', id, ...planInkHex(id) };
+}
+
+/** The same two colours as hex, for the liquid. */
+export function planInkHex(id: PlanId): { from: string; to: string } {
+  return { from: hex(LOOK[id].lit), to: hex(LOOK[id].deep) };
 }
 
 function hex(spec: string): string {

@@ -1,4 +1,4 @@
-import { activitySummary, canTryAgain, elapsedClock } from '@/lib/activity/summary';
+import { activitySaid, canTryAgain, elapsedClock, longWait } from '@/lib/activity/summary';
 import type { ActivityRun } from '@/lib/gateway/runs';
 
 const run = (patch: Partial<ActivityRun> = {}): ActivityRun => ({
@@ -10,11 +10,25 @@ const run = (patch: Partial<ActivityRun> = {}): ActivityRun => ({
   ...patch,
 });
 
-test('the summary says what waits and what works', () => {
-  expect(activitySummary(2, 1)).toBe('2 waiting on you, 1 working');
-  expect(activitySummary(2, 0)).toBe('2 waiting on you');
-  expect(activitySummary(0, 1)).toBe('1 working');
-  expect(activitySummary(0, 0)).toBe('All quiet');
+test('the large line says what waits, then what works, then who wakes next', () => {
+  expect(activitySaid({ waiting: 2, working: 1, wakes: 'x' })).toEqual({ before: '2 ', mark: 'waiting on you', under: '1 working' });
+  expect(activitySaid({ waiting: 0, working: 1, wakes: 'x' })).toEqual({ before: '1 ', mark: 'working' });
+  expect(activitySaid({ waiting: 0, working: 0, wakes: 'Curator wakes in 15 minutes' })).toEqual({
+    before: 'All ',
+    mark: 'quiet',
+    under: 'Curator wakes in 15 minutes',
+  });
+  expect(activitySaid({ waiting: 0, working: 0 })).toEqual({ before: 'All ', mark: 'quiet' });
+});
+
+test('a wait is said in whole units', () => {
+  expect([1_000, 15 * 60_000, 60 * 60_000, 170 * 60_000, 3 * 24 * 3_600_000].map(longWait)).toEqual([
+    '1 minute',
+    '15 minutes',
+    '1 hour',
+    '3 hours',
+    '3 days',
+  ]);
 });
 
 test('only a failed run with a prompt can be tried again', () => {

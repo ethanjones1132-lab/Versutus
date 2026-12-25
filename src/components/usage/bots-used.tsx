@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { BotAvatar } from '@/components/chat/bot-avatar';
 import { Text } from '@/components/ui';
 import { formatTokenCount } from '@/lib/format';
+import { glow } from '@/lib/motion/glow';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import type { BotSpendReport } from '@/lib/gateway/spend-report';
 
@@ -19,8 +20,8 @@ export function BotsUsed({
   const peak = Math.max(1, rows[0]?.weekTokens ?? 0);
   return (
     <View>
-      {rows.map((row, index) => (
-        <BotUsedRow key={row.botId} row={row} peak={peak} first={index === 0} onOpen={onOpen} />
+      {rows.map((row) => (
+        <BotUsedRow key={row.botId} row={row} peak={peak} onOpen={onOpen} />
       ))}
     </View>
   );
@@ -29,12 +30,10 @@ export function BotsUsed({
 function BotUsedRow({
   row,
   peak,
-  first,
   onOpen,
 }: {
   row: BotSpendReport['rows'][number];
   peak: number;
-  first: boolean;
   onOpen?: (botId: string) => void;
 }) {
   const crest = useBotCrest(row.botId, row.label);
@@ -45,12 +44,12 @@ function BotUsedRow({
       accessibilityRole="button"
       accessibilityLabel={row.label}
       onPress={() => onOpen?.(row.botId)}
-      style={[styles.row, first ? styles.first : null]}>
+      style={styles.row}>
       <BotAvatar botId={row.botId} name={row.label} size={44} animated={false} />
       <View style={styles.body}>
         <Text style={styles.name}>{row.label}</Text>
         <View style={styles.track}>
-          <View style={[styles.fill, { width: `${width}%`, backgroundColor: crest.tone.from }]} />
+          <View style={[styles.fill, { width: `${width}%` }, glow(`linear-gradient(90deg, ${crest.tone.to}, ${crest.tone.from})`)]} />
         </View>
       </View>
       {row.failed ? (
@@ -67,14 +66,11 @@ function BotUsedRow({
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 68,
+    minHeight: 72,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.08)',
   },
-  first: { borderTopWidth: 0 },
   body: { flex: 1 },
   name: { fontSize: 17, lineHeight: 22, fontWeight: '500' },
   track: { height: 6, borderRadius: 3, marginTop: 9, backgroundColor: 'rgba(255,255,255,0.09)', overflow: 'hidden' },

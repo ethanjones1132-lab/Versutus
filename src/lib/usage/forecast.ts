@@ -205,7 +205,7 @@ function aboutClock(date: Date, locale: string | undefined): string {
 }
 
 /** A clock time only while it is near enough to mean something. */
-function whenOut(eta: Date, now: Date, locale: string | undefined): string {
+export function whenOut(eta: Date, now: Date, locale: string | undefined): string {
   const days = daysAfter(eta, now);
   if (days <= 0) return `about ${aboutClock(eta, locale)}`;
   if (days === 1) return `about ${aboutClock(eta, locale)} tomorrow`;
@@ -215,9 +215,9 @@ function whenOut(eta: Date, now: Date, locale: string | undefined): string {
 
 /**
  * The sentence under the large percent left. The number itself sits above it,
- * so this line names the window, the days left, and when this pace runs out.
+ * so this line names the window and the days left.
  */
-export function paceSentence(limit: UsageLimit, now: Date, locale?: string): string {
+export function paceSentence(limit: UsageLimit, now: Date): string {
   const reset = stamp(limit.resetsAt);
   let left = '';
   if (Number.isFinite(reset)) {
@@ -226,9 +226,109 @@ export function paceSentence(limit: UsageLimit, now: Date, locale?: string): str
     else if (days === 1) left = ', with one day to go';
     else left = `, with ${countWord(days)} days to go`;
   }
+  return `${leftWords(limit)}${left}.`;
+}
+
+/** What even use would have left by now, as a whole percent. Blank where there is no mark. */
+export function evenLeft(limit: UsageLimit, now: Date): number | null {
+  const even = evenMark(limit, now);
+  return even == null ? null : Math.round(100 - even);
+}
+
+/** The part of the day a plan runs dry in: "tomorrow morning". */
+export function dryWords(eta: Date, now: Date, locale?: string): string {
+  const days = daysAfter(eta, now);
+  const hour = eta.getHours();
+  const part = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'night';
+  if (days <= 0) return part === 'night' ? 'tonight' : `this ${part}`;
+  if (days === 1) return hour < 5 ? 'overnight' : `tomorrow ${part}`;
+  if (days < 7) return `on ${weekday(eta, locale, 'long')}`;
+  return `about ${monthDay(eta, locale)}`;
+}
+
+/** "Saturday at 4:58 PM", after "It refills". Blank when the refill is unknown or past. */
+export function refillWhen(limit: UsageLimit, now: Date, locale?: string): string {
+  const reset = stamp(limit.resetsAt);
+  if (!Number.isFinite(reset) || reset <= now.getTime()) return '';
+  const when = new Date(reset);
+  const days = daysAfter(when, now);
+  const time = clock(when, locale);
+  if (days === 0) return `at ${time}`;
+  if (days === 1) return `tomorrow at ${time}`;
+  if (days < 7) return `${weekday(when, locale, 'long')} at ${time}`;
+  return `on ${monthDay(when, locale)}`;
+}
+
+/** The few words under one tube. `warn` when this pace runs it dry before its refill. */
+export function limitNote(limit: UsageLimit, now: Date, locale?: string): { text: string; warn: boolean } {
+  if (!limit.out && limit.percent <= 0) return { text: 'Not started', warn: false };
   const eta = runsOutAt(limit, now);
-  const rate = eta ? ` At this rate it runs out ${whenOut(eta, now, locale)}.` : '';
-  return `${leftWords(limit)}${left}.${rate}`;
+  if (eta) {
+    const days = daysAfter(eta, now);
+    const text = days <= 0 ? 'Out today' : days === 1 ? 'Out tomorrow' : days < 7 ? `Out ${weekday(eta, locale, 'long')}` : `Out ${monthDay(eta, locale)}`;
+    return { text, warn: true };
+  }
+  const reset = stamp(limit.resetsAt);
+  if (!Number.isFinite(reset) || reset <= now.getTime()) return { text: '', warn: false };
+  const when = new Date(reset);
+  const days = daysAfter(when, now);
+  const at = days === 0 ? clock(when, locale) : days < 7 ? weekday(when, locale, 'long') : monthDay(when, locale);
+  return { text: `Refills ${at}`, warn: false };
+}
+
+/** One spoken line with the part that matters set apart. */
+export type SaidLine = { before: string; mark: string; after: string };
+
+/** True once a limit is far enough in for its pace to mean something. */
+function paceKnown(limit: UsageLimit, now: Date): boolean {
+  return (evenUse(limit, now) ?? 0) >= 10;
+}
+
+/** What one limit is heading for, said after its number. */
+export function outlook(limit: UsageLimit, now: Date, locale?: string): SaidLine | null {
+  const refill = refillWhen(limit, now, locale);
+  if (limit.out) return refill ? { before: 'Nothing left. It refills ', mark: refill, after: '.' } : null;
+  if (limit.percent <= 0) return { before: 'It starts with ', mark: 'your next message', after: '.' };
+  const eta = runsOutAt(limit, now);
+  if (eta) return { before: 'At this pace it runs dry ', mark: whenOut(eta, now, locale), after: '.' };
+  if (!refill) return null;
+  if (paceKnown(limit, now)) return { before: 'At this pace it lasts. It refills ', mark: refill, after: '.' };
+  return { before: 'It refills ', mark: refill, after: '.' };
+}
+
+/** The one thing to know about every plan: the first to run dry, or that they all last. */
+export function plansOutlook(
+  plans: readonly UsagePlan[],
+  now: Date,
+  locale?: string,
+): (SaidLine & { planId?: UsagePlan['id'] }) | null {
+  const read = plans.flatMap((plan) => (plan.state === 'ok' ? plan.limits.map((limit) => ({ plan, limit })) : []));
+  const spent = read.find(({ limit }) => limit.out && refillWhen(limit, now, locale));
+  let dry: { at: Date; plan: UsagePlan; limit: UsageLimit } | undefined;
+  for (const { plan, limit } of read) {
+    const at = runsOutAt(limit, now);
+    if (at && (!dry || at.getTime() < dry.at.getTime())) dry = { at, plan, limit };
+  }
+  if (dry) {
+    const refill = refillWhen(dry.limit, now, locale);
+    return {
+      planId: dry.plan.id,
+      before: `${planDisplayName(dry.plan.id)} runs dry `,
+      mark: dryWords(dry.at, now, locale),
+      after: refill ? `. It refills ${refill}.` : '.',
+    };
+  }
+  if (spent) {
+    return {
+      planId: spent.plan.id,
+      before: `${planDisplayName(spent.plan.id)} is spent. It refills `,
+      mark: refillWhen(spent.limit, now, locale),
+      after: '.',
+    };
+  }
+  const used = read.filter(({ limit }) => limit.percent > 0);
+  if (used.length === 0 || !used.every(({ limit }) => paceKnown(limit, now))) return null;
+  return { before: 'At this pace, ', mark: used.length > 1 ? 'everything lasts' : 'it lasts', after: ' until it refills.' };
 }
 
 /** What one glass says, in one sentence a screen reader can read straight through. */

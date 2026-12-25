@@ -13,4 +13,4 @@ export function keyAction({
   return editing || missing ? 'edit' : running || unread ? 'open' : 'run';
 }
 export const shouldConfirm = (command: string, choice?: boolean) => choice ?? looksDestructive(command);
-export const columnsFor = (scale: number) => (scale >= 1.5 ? 2 : 3);
+export const columnsFor = (scale: number) => (scale >= 1.5 ? 1 : 2);

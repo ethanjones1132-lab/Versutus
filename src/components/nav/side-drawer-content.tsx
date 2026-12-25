@@ -4,7 +4,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { VersutusMark } from '@/components/brand/versutus-mark';
 import { chatRowStates } from '@/components/chat/chat-actions';
 import { chatKey } from '@/components/chat/chat-row';
 import { statusLabel } from '@/components/connection-badge';
@@ -15,6 +14,7 @@ import { Icon, PressableScale, Text } from '@/components/ui';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useAllChats } from '@/hooks/use-all-chats';
+import { useDayFraction } from '@/hooks/use-day-fraction';
 import { useDrawerPlan } from '@/hooks/use-drawer-plan';
 import { useGatewayTurns } from '@/hooks/use-gateway-turns';
 import { useOpenChat } from '@/hooks/use-open-chat';
@@ -36,9 +36,9 @@ type NavPresses = Record<NavHref, () => void>;
 
 /** The places in the foot, and where each one goes. */
 const PLACES: { place: DrawerPlace; href: NavHref }[] = [
-  { place: 'council', href: '/council' },
-  { place: 'routines', href: '/routines' },
   { place: 'usage', href: '/usage' },
+  { place: 'routines', href: '/routines' },
+  { place: 'council', href: '/council' },
   { place: 'settings', href: '/gateway/settings' },
 ];
 
@@ -86,15 +86,6 @@ const NO_BACKENDS: GatewayBackend[] = [];
 const NO_QUESTIONS: readonly AgentQuestion[] = [];
 /** Nothing to draw while the roster belongs to another gateway. */
 const NO_BOTS: readonly PublicBot[] = [];
-/** A few points of light in the lamp, placed once. Fractions of the window. */
-const MOTES = [
-  [0.29, 0.115, 5],
-  [0.69, 0.14, 4],
-  [0.21, 0.37, 4],
-  [0.45, 0.27, 5],
-  [0.8, 0.22, 3],
-] as const;
-
 /**
  * The room behind the page: the house violet pooling from above, painted by the
  * phone itself and as wide as the window, so it shows around the page too.
@@ -109,28 +100,17 @@ const DrawerLight = memo(function DrawerLight({ width, height }: { width: number
         styles.lamp,
         { width, backgroundColor: tokens.background },
         glow(
-          `radial-gradient(120% 62% at 62% -6%, ${hexAlpha(tokens.accentDeep, 0.5)} 0%, ${hexAlpha(tokens.accentDeep, 0.22)} 34%, ${hexAlpha(tokens.accentDeep, 0)} 100%)`,
+          `radial-gradient(100% 40% at 50% 14%, ${hexAlpha(tokens.accentDeep, 0.46)} 0%, ${hexAlpha(tokens.accentDeep, 0.2)} 52%, ${hexAlpha(tokens.accentDeep, 0)} 100%)`,
         ),
-      ]}>
-      {MOTES.map(([x, y, size]) => (
-        <View
-          key={`${x}-${y}`}
-          style={[
-            styles.mote,
-            { left: x * width, top: y * height, width: size, height: size, backgroundColor: hexAlpha(tokens.accent, 0.45) },
-          ]}
-        />
-      ))}
-    </View>
+      ]}
+    />
   );
 });
 
-/** The mark, and the way to every chat. */
+/** The name, and the way to every chat. */
 const BrandRow = memo(function BrandRow({ onSearch }: { onSearch: () => void }) {
-  const tokens = useTokens();
   return (
     <View style={styles.brand}>
-      <VersutusMark size={30} />
       <Text variant="title" numberOfLines={1} style={styles.wordmark}>
         Versutus
       </Text>
@@ -141,16 +121,16 @@ const BrandRow = memo(function BrandRow({ onSearch }: { onSearch: () => void }) 
         }}
         accessibilityRole="button"
         accessibilityLabel="Find a chat"
-        style={[styles.round, { backgroundColor: tokens.stageGlass }]}>
-        <Icon name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={21} color="textPrimary" />
+        style={styles.round}>
+        <Icon name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={25} color="textPrimary" />
       </PressableScale>
     </View>
   );
 });
 
 /**
- * The drawer is the room behind the page: your pinned Bots, every chat by day,
- * the places the bottom tabs do not hold (Council, Runs, Usage, Settings), the
+ * The drawer is the room behind the page: your pinned Bots, each Bot's newest
+ * chats, the places the bottom tabs do not hold (Usage, Routines, Council, Settings), the
  * PC, and a new chat. Chat, Bots, Activity and Tools are the tabs (tab-bar.tsx),
  * which slide aside with the page.
  *
@@ -213,6 +193,8 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   const owned = gatewayId !== null && roster.gatewayId === gatewayId;
   const bots = owned ? roster.bots : NO_BOTS;
   const shown = useMemo(() => drawerBots({ pins, recents: [], bots }), [pins, bots]);
+  const council = useMemo(() => bots.filter((bot) => bot.routable).slice(0, 3), [bots]);
+  const day = useDayFraction(drawerOpen);
   const journal = useGatewayTurns(drawerOpen);
   const states = useMemo(
     () =>
@@ -401,6 +383,8 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
         onOpenGate={openGate}
         onStartChat={startNewChat}
         glass={usageGlass}
+        council={council}
+        day={day}
       />
     </View>
   );
@@ -470,10 +454,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
   },
-  mote: {
-    position: 'absolute',
-    borderRadius: 3,
-  },
   brand: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -483,8 +463,8 @@ const styles = StyleSheet.create({
   },
   wordmark: {
     flex: 1,
-    fontSize: 30,
-    lineHeight: 36,
+    fontSize: 31,
+    lineHeight: 37,
   },
   round: {
     width: 44,
