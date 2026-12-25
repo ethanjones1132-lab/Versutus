@@ -148,7 +148,7 @@ import {
   spokenDraftText,
 } from '@/lib/gateway/composer-draft';
 import { composeRequestApplies } from '@/lib/gateway/compose-request';
-import { effectiveModel, resolveSendModel, scopeModelsToBackend } from '@/lib/gateway/model-selection';
+import { effectiveModel, modelPickerName, resolveSendModel, scopeModelsToBackend } from '@/lib/gateway/model-selection';
 import {
   chatAttachmentsFromPicker,
   chatFilesFromPicker,
@@ -1444,7 +1444,7 @@ export function ChatScreen() {
     [modelCatalog, selectedBackendId, threadModel, activeGateway?.modelLocks],
   );
 
-  const modelLabel = threadModel ?? 'Default model';
+  const modelLabel = threadModel ? modelPickerName({ id: threadModel }) : 'Default model';
   // On the opening nothing is open yet: this is what the first message will go to.
   const openingModelId = effectiveModel(activeGateway, selectedBackendId, openingBotId) ?? openingBot?.model?.default;
   const openingModel = openingModelId ?? 'Default model';

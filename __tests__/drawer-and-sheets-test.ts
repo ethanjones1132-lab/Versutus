@@ -95,7 +95,7 @@ describe('the model sheet', () => {
     expect(screen).toContain(
       "currentModel={modelPicker.mode === 'default' ? threadModel ?? activeGateway.model : activeGateway.model}",
     );
-    expect(screen).toContain('const modelLabel = threadModel ?? \'Default model\';');
+    expect(screen).toContain('const modelLabel = threadModel ? modelPickerName({ id: threadModel }) : \'Default model\';');
   });
 
   test('a collapsed provider still shows its true count', () => {
