@@ -66,11 +66,11 @@ describe('Navigation — Chat root, our own tabs, side drawer', () => {
     expect(readHome()).toContain('<Redirect href="/chat" />');
   });
 
-  test('drawer content lists what the tabs do not: Council, Runs, Spend, settings, and Gate status', () => {
+  test('drawer content lists what the tabs do not: Council, Routines, Usage, settings, and Gate status', () => {
     const src = readDrawerContent();
     expect(src).toContain("href: '/council'");
-    expect(src).toContain("href: '/runs'");
-    expect(src).toContain("href: '/gateway/spend'");
+    expect(src).toContain("href: '/routines'");
+    expect(src).toContain("href: '/usage'");
     for (const tab of ['/chat', '/activity', '/terminal']) expect(src).not.toContain(`href: '${tab}'`);
     expect(src).toContain("href: '/gateway/settings'");
     expect(src).toContain("go('/gateway/setup')");

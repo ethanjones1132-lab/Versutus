@@ -67,7 +67,7 @@ describe('the Stack registers the Spend route as a modal, like gateway/settings'
   test('gateway/spend is registered with its own title', () => {
     const block = stackScreen(layout(), 'gateway/spend');
     expect(block).not.toBe('');
-    expect(block).toContain("title: 'Spend'");
+    expect(block).toContain("title: 'Usage'");
   });
 
   test('its modal treatment matches gateway/settings exactly', () => {

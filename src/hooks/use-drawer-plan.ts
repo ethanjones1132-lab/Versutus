@@ -4,6 +4,7 @@ import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { resolveDefaultBot } from '@/lib/gateway/bot-home';
 import { useBotHome } from '@/lib/gateway/bot-home-store';
+import { usePlanReading } from '@/hooks/use-plan-reading';
 import { readRecentBots } from '@/lib/gateway/shortcut-donation';
 import { glanceOf, type PlanGlance } from '@/lib/usage/glance';
 import { planOfModel } from '@/lib/usage/plans';
@@ -11,9 +12,10 @@ import { lastWrittenBot, noteBotWritten, subscribeUsage, usageSlot } from '@/lib
 
 /**
  * The plan of the Bot last written to on this PC, else the default Bot's, with
- * its numbers from the shared reading. It never asks the PC for one.
+ * its numbers from the shared reading. Read once when the PC connects and again
+ * when the drawer opens on an old one; the drawer never waits for the answer.
  */
-export function useDrawerPlan(): PlanGlance | null {
+export function useDrawerPlan(open: boolean): PlanGlance | null {
   const { activeGateway } = useGateway();
   const roster = useBotRoster();
   const gatewayId = activeGateway?.id;
@@ -21,6 +23,7 @@ export function useDrawerPlan(): PlanGlance | null {
   const slot = () => usageSlot(gatewayId);
   const last = () => lastWrittenBot(gatewayId);
   const { reading } = useSyncExternalStore(subscribeUsage, slot, slot);
+  usePlanReading(open || !reading);
   const written = useSyncExternalStore(subscribeUsage, last, last);
 
   // What the launcher remembers, for the time before the first send. A send wins.

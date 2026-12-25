@@ -777,7 +777,7 @@ export default function RootLayout() {
                         presentation: 'modal',
                         // The page draws its own serif title in the lamp's light.
                         headerShown: false,
-                        title: 'Spend',
+                        title: 'Usage',
                       }}
                     />
                     <Stack.Screen

@@ -84,8 +84,9 @@ beforeEach(() => {
 });
 
 let seen: ReturnType<typeof useDrawerPlan> = null;
+let probeOpen = false;
 function Probe() {
-  const plan = useDrawerPlan();
+  const plan = useDrawerPlan(probeOpen);
   useEffect(() => {
     seen = plan;
   });
@@ -127,13 +128,26 @@ describe('the plan in the drawer', () => {
     expect(seen).toBeNull();
   });
 
+  test('reads the plans once when there are none, then only when the drawer opens', async () => {
+    probeOpen = false;
+    let probe!: ReactTestRenderer;
+    await settle(() => { probe = create(createElement(Probe)); });
+    expect(mockRead).toHaveBeenLastCalledWith(true);
+    await settle(() => void readUsageFor('pc-a', async () => READING));
+    expect(mockRead).toHaveBeenLastCalledWith(false);
+    probeOpen = true;
+    await settle(() => probe.update(createElement(Probe)));
+    expect(mockRead).toHaveBeenLastCalledWith(true);
+    probeOpen = false;
+  });
+
   test('draws a 15 by 24 glass and says it, else the chart icon', () => {
     const foot = (glass: ReturnType<typeof useDrawerPlan>) => {
       let r!: ReactTestRenderer;
       act(() => {
         r = create(createElement(DrawerFoot, {
           status: 'connected', gateName: 'PC', gateSubtitle: 's', bottomInset: 0, glass,
-          places: { council: jest.fn(), runs: jest.fn(), usage: jest.fn(), settings: jest.fn() },
+          places: { council: jest.fn(), routines: jest.fn(), usage: jest.fn(), settings: jest.fn() },
           onOpenGate: jest.fn(), onStartChat: jest.fn(),
         }));
       });

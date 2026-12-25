@@ -26,7 +26,7 @@ export function planDisplayName(id: PlanId): string {
  * Which linked plan a model draws on.
  * Codex is ChatGPT. Claude Code is Claude. OpenCode Go is its own plan.
  * OpenAI on OpenCode is that app's ChatGPT sign-in. The same model on Hermes
- * is paid by use, so it is not one of these plans.
+ * is paid by use, so it is not one of these plans, unless Hermes holds the sign-in.
  */
 export function planOfModel(model: UsageModel | string | null | undefined, backendId?: string | null): PlanId | null {
   const backend = (backendId ?? '').toLowerCase();
@@ -40,7 +40,11 @@ export function planOfModel(model: UsageModel | string | null | undefined, backe
     provider = (model.providerId ?? '').toLowerCase();
     id = (model.modelId ?? model.id ?? '').toLowerCase();
   }
-  if (provider === 'opencode-go' || id.startsWith('opencode-go/')) return 'opencode-go';
+  const owner = provider || id.slice(0, Math.max(0, id.indexOf('/')));
+  // Hermes can carry a plan under its own name: `opencode-go-session` is the
+  // stand-in it uses for OpenCode Go, `openai-codex` its ChatGPT sign-in.
+  if (owner === 'opencode-go' || owner.startsWith('opencode-go-')) return 'opencode-go';
+  if (owner === 'openai-codex') return 'chatgpt';
   if (backend.includes('claude')) return 'claude';
   if (backend.includes('codex')) return 'chatgpt';
   if (backend.includes('opencode') && provider === 'openai') return 'chatgpt';

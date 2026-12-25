@@ -38,7 +38,7 @@ describe('the Spend screen opens from gateway settings', () => {
   });
 
   test('the row itself targets the Spend route, which is what makes both links that route', () => {
-    expect(entryRow()).toContain('<Link href="/gateway/spend" asChild>');
+    expect(entryRow()).toContain('<Link href="/usage" asChild>');
   });
 });
 
@@ -46,7 +46,7 @@ describe('the row is offered only while the connection can answer', () => {
   test('the connection decides before the link is built', () => {
     const src = entryRow();
     const gate = src.indexOf("if (status !== 'connected') return null;");
-    const link = src.indexOf('<Link href="/gateway/spend" asChild>');
+    const link = src.indexOf('<Link href="/usage" asChild>');
     expect(gate).toBeGreaterThanOrEqual(0);
     expect(link).toBeGreaterThan(gate);
   });

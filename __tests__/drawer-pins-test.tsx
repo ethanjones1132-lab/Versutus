@@ -290,8 +290,8 @@ test('the tabs hold Chat, Activity and Tools; the drawer holds the rest', async 
   }
   for (const [label, href] of [
     ['Council', '/council'],
-    ['Runs', '/runs'],
-    ['Usage', '/gateway/spend'],
+    ['Routines', '/routines'],
+    ['Usage', '/usage'],
     ['Settings', '/gateway/settings'],
     ['Gate status', '/gateway/setup'],
   ]) {

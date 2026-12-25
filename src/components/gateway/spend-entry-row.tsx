@@ -26,7 +26,7 @@ export function SpendEntryRow() {
   const name = gatewayName(activeGateway, '');
 
   return (
-    <Link href="/gateway/spend" asChild>
+    <Link href="/usage" asChild>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Usage. Your plans, and tokens and cost across this gateway's chats, per Bot where the gateway can split them.">

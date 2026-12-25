@@ -10,7 +10,7 @@ import type { ConnectionStatus } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
 import type { PlanGlance } from '@/lib/usage/glance';
 
-export type DrawerPlace = 'council' | 'runs' | 'usage' | 'settings';
+export type DrawerPlace = 'council' | 'routines' | 'usage' | 'settings';
 
 /** Usage’s mark: the plan’s small glass, or the chart where there is no plan to show. */
 function UsageMark({ glass }: { glass: PlanGlance | null | undefined }) {
@@ -27,8 +27,8 @@ const PLACES: { place: DrawerPlace; title: string; mark: ReactNode }[] = [
     mark: <Icon name={{ ios: 'person.3', android: 'groups', web: 'groups' }} size={21} color="textSecondary" />,
   },
   {
-    place: 'runs',
-    title: 'Runs',
+    place: 'routines',
+    title: 'Routines',
     mark: <Icon name={{ ios: 'arrow.triangle.2.circlepath', android: 'sync', web: 'sync' }} size={21} color="textSecondary" />,
   },
   { place: 'usage', title: 'Usage', mark: null },

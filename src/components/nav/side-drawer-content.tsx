@@ -30,14 +30,14 @@ import { haptics } from '@/lib/haptics';
 import { glow } from '@/lib/motion/glow';
 import { hexAlpha } from '@/lib/stage/composer-light';
 
-type NavHref = '/council' | '/runs' | '/gateway/spend' | '/gateway/settings' | '/gateway/setup';
+type NavHref = '/council' | '/routines' | '/usage' | '/gateway/settings' | '/gateway/setup';
 type NavPresses = Record<NavHref, () => void>;
 
 /** The places in the foot, and where each one goes. */
 const PLACES: { place: DrawerPlace; href: NavHref }[] = [
   { place: 'council', href: '/council' },
-  { place: 'runs', href: '/runs' },
-  { place: 'usage', href: '/gateway/spend' },
+  { place: 'routines', href: '/routines' },
+  { place: 'usage', href: '/usage' },
   { place: 'settings', href: '/gateway/settings' },
 ];
 
@@ -191,7 +191,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   const { pins } = useBotHome(gatewayId);
   // Both asked for, so the hint never shows for a moment to someone who has pinned.
   const pinsAsked = useBotHomeAsked();
-  const usageGlass = useDrawerPlan();
+  const usageGlass = useDrawerPlan(drawerOpen);
   const pinnedBefore = useEverPinned();
   // What a press just had to say. It names the gateway it is about, so A's
   // failed tap is never painted beside B's Bots.
@@ -272,8 +272,8 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   const presses = useMemo<NavPresses>(
     () => ({
       '/council': () => go('/council'),
-      '/runs': () => go('/runs'),
-      '/gateway/spend': () => go('/gateway/spend'),
+      '/routines': () => go('/routines'),
+      '/usage': () => go('/usage'),
       '/gateway/settings': () => go('/gateway/settings'),
       '/gateway/setup': () => go('/gateway/setup'),
     }),

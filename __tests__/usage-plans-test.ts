@@ -11,6 +11,11 @@ describe('which plan a model draws on', () => {
     expect(planOfModel({ providerId: 'anthropic', modelId: 'claude-opus' }, 'claude-code')).toBe('claude');
     expect(planOfModel({ providerId: 'opencode-go', modelId: 'kimi' }, 'opencode-local')).toBe('opencode-go');
     expect(planOfModel('opencode-go/deepseek', 'hermes-local')).toBe('opencode-go');
+    // Hermes's own stand-in for the same plan, and its ChatGPT sign-in.
+    expect(planOfModel({ providerId: 'opencode-go-session', modelId: 'deepseek' }, 'hermes-local')).toBe('opencode-go');
+    expect(planOfModel('opencode-go-session/deepseek', 'hermes-local')).toBe('opencode-go');
+    expect(planOfModel('openai-codex/gpt-6.1-sol', 'hermes-local')).toBe('chatgpt');
+    expect(planOfModel('opencode-gold/x', 'hermes-local')).toBeNull();
   });
 
   test('a paid-by-use model on Hermes is not one of these plans', () => {
