@@ -2,12 +2,12 @@ import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
 import { TabBar } from '@/components/nav/tab-bar';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Platform, RefreshControl, ScrollView, StyleSheet } from 'react-native';
+import { Platform, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AgenticRunSheet } from '@/components/activity/agentic-run-sheet';
 import { ActivityPage } from '@/components/activity/activity-page';
-import { RoutinesSection } from '@/components/activity/routines-section';
-import { AppHeader, ErrorCard, Icon, PressableScale, Screen } from '@/components/ui';
+import { AppHeader, ErrorCard, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useActivityDay } from '@/hooks/use-activity-day';
@@ -24,8 +24,7 @@ import { tabContentPaddingBottom } from '@/lib/motion/tab-insets';
 export default function ActivityScreen() {
   const router = useRouter();
   const tokens = useTokens();
-  const { status, activeGateway, requestRunFocus, selectSession, requestSurface, refreshPendingApprovals } =
-    useGateway();
+  const { status, activeGateway, selectSession, requestSurface, refreshPendingApprovals, loadRunEvents, requestedRunFocus, clearRequestedRunFocus } = useGateway();
   const focused = useIsFocused();
   const day = useActivityDay(focused);
   const stageHold = useStageHold(focused);
@@ -34,21 +33,29 @@ export default function ActivityScreen() {
   // A refused refresh read is named below the header instead of ending the
   // spinner as if the pull succeeded; cleared by the next success.
   const [refreshError, setRefreshError] = useState<string | null>(null);
-  // All routines reads its own list, so a pull has to tell it.
-  const [routinesReloadSignal, setRoutinesReloadSignal] = useState(0);
-  const [allRoutines, setAllRoutines] = useState(false);
   const ambient = useAmbientParallaxScroll();
   const { onScroll } = ambient;
   const insets = useSafeAreaInsets();
-  // Any run on Activity opens Runs *on that run*: the same door a run
-  // notice uses, so Runs finds it, scrolls to it and lights its edge.
-  const openRun = useCallback(
-    (runId: string) => {
-      requestRunFocus({ runId });
-      router.push('/runs');
-    },
-    [requestRunFocus, router],
-  );
+  // A run here is one agent's work, not a routine's result, so it opens as
+  // what that agent did. A notice about one asks for it the same way.
+  const [openRunId, setOpenRunId] = useState<string | null>(null);
+  const gatewayId = activeGateway?.id;
+  const [runGate, setRunGate] = useState(gatewayId);
+  if (runGate !== gatewayId) {
+    setRunGate(gatewayId);
+    setOpenRunId(null);
+  }
+  useEffect(() => {
+    if (!requestedRunFocus) return undefined;
+    const timer = setTimeout(() => {
+      setOpenRunId(requestedRunFocus.runId);
+      clearRequestedRunFocus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [clearRequestedRunFocus, requestedRunFocus]);
+  const openRoutines = (mode?: 'setup' | 'list') => {
+    router.push(mode === 'setup' ? '/routines/edit' : '/routines');
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -60,7 +67,6 @@ export default function ActivityScreen() {
     } catch (caught) {
       setRefreshError(caught instanceof Error ? caught.message : String(caught));
     }
-    setRoutinesReloadSignal((n) => n + 1);
     void day.refresh();
     // Hold the spinner briefly so recovery isn't a disorienting flash.
     const elapsed = Date.now() - started;
@@ -68,72 +74,32 @@ export default function ActivityScreen() {
     setRefreshing(false);
   };
 
-  // Where the page was left for All routines, to go back to.
   const scroll = useRef<ScrollView>(null);
-  const leftAt = useRef(0);
-  const restoreTo = useRef<number | null>(null);
   const scrollTo = useCallback((y: number) => scroll.current?.scrollTo({ y, animated: false }), []);
   const stageFollows = useCallback(
     (y: number) => onScroll({ nativeEvent: { contentOffset: { x: 0, y } } } as Parameters<typeof onScroll>[0]),
     [onScroll],
   );
-  const restoring = useCallback(() => (allRoutines ? null : restoreTo.current), [allRoutines]);
-  const clamp = useScrollClamp({ scrollTo, onMoved: stageFollows, wanted: restoring });
-  // Another Gate's day starts at the top; a place saved in the last one means nothing there.
+  const clamp = useScrollClamp({ scrollTo, onMoved: stageFollows });
+  // Another Gate's day starts at the top.
   const { toTop } = clamp;
   const gateId = activeGateway?.id;
   const shownGate = useRef(gateId);
   useEffect(() => {
     if (shownGate.current === gateId) return;
     shownGate.current = gateId;
-    leftAt.current = 0;
-    restoreTo.current = null;
     toTop();
   }, [gateId, toTop]);
-  const openRoutines = () => {
-    leftAt.current = clamp.offset();
-    restoreTo.current = null;
-    scroll.current?.scrollTo({ y: 0, animated: false });
-    setAllRoutines(true);
-  };
-
   const { refreshRoutines } = day;
-  const leaveRoutines = useCallback(() => {
-    if (allRoutines) restoreTo.current = leftAt.current;
-    setAllRoutines(false);
+  // Reselecting the tab scrolls to the top and reads the day's routines again.
+  const reselect = useCallback(() => {
+    toTop();
     void refreshRoutines();
-  }, [allRoutines, refreshRoutines]);
-  // Android's Back leaves All routines before it leaves the tab.
-  useEffect(() => {
-    if (!allRoutines || !focused) return undefined;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      leaveRoutines();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [allRoutines, focused, leaveRoutines]);
+  }, [refreshRoutines, toTop]);
 
   return (
     <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} parallaxY={ambient.parallaxY}>
-      <AppHeader
-        variant="page"
-        title={allRoutines ? 'Routines' : 'Activity'}
-        inset={Spacing.four - 4}
-        leading={
-          allRoutines ? (
-            <PressableScale
-              onPress={leaveRoutines}
-              accessibilityRole="button"
-              accessibilityLabel="Back to Activity"
-              hitSlop={6}
-              style={styles.back}>
-              <Icon name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} size={22} />
-            </PressableScale>
-          ) : (
-            <DrawerMenuButton />
-          )
-        }
-      />
+      <AppHeader variant="page" title="Activity" inset={Spacing.four - 4} leading={<DrawerMenuButton />} />
       <ScrollView
         {...SCROLL_FADE}
         ref={scroll}
@@ -153,10 +119,7 @@ export default function ActivityScreen() {
         // The page is laid out again in stages, so a restore is retried as it grows.
         onLayout={clamp.onLayout}
         onContentSizeChange={clamp.onContentSizeChange}
-        onScrollBeginDrag={() => {
-          restoreTo.current = null;
-          stageHold.onScrollBeginDrag();
-        }}
+        onScrollBeginDrag={stageHold.onScrollBeginDrag}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         refreshControl={
@@ -167,47 +130,48 @@ export default function ActivityScreen() {
             colors={[tokens.accent]}
             progressBackgroundColor={tokens.backgroundElevated}
           />
-
         }>
-          {status === 'connected' && refreshError ? (
-            <ErrorCard
-              cause={humanizeGatewayError(refreshError).cause}
-              affected="Activity's approvals inbox"
-              next="Retry the refresh."
-              onRetry={() => void onRefresh()}
-              onDismiss={() => setRefreshError(null)}
-            />
-          ) : null}
+        {status === 'connected' && refreshError ? (
+          <ErrorCard
+            cause={humanizeGatewayError(refreshError).cause}
+            affected="Activity's approvals inbox"
+            next="Retry the refresh."
+            onRetry={() => void onRefresh()}
+            onDismiss={() => setRefreshError(null)}
+          />
+        ) : null}
 
-          {allRoutines ? (
-            <RoutinesSection reloadSignal={routinesReloadSignal} />
-          ) : (
-            <BotFigureAnimationProvider active={focused}>
-              <ActivityPage
-                day={day}
-                focused={focused}
-                onOpenRun={openRun}
-                onOpenSession={({ sessionId, backendId, botId }) => {
-                  // The same door the session sheet uses: validate, switch the
-                  // thread, then show it. The row's own backend and Bot travel
-                  // with the tap so it opens that exact scope, never the
-                  // conversation that happened to be selected.
-                  requestSurface(botId ? { kind: 'bot', botId } : { kind: 'configurable' });
-                  let opened: unknown;
-                  opened = selectSession(sessionId, { backendId, botId });
-                  router.push('/chat');
-                  // One that would not open leaves the opening, not another Bot's thread.
-                  void (opened as Promise<boolean | undefined> | undefined)?.then((ok) => {
-                    if (!ok) requestSurface({ kind: 'opening' });
-                  });
-                }}
-                onAllRoutines={openRoutines}
-                onAddGateway={() => router.push('/gateway/add')}
-              />
-            </BotFigureAnimationProvider>
-          )}
+        <BotFigureAnimationProvider active={focused}>
+          <ActivityPage
+            day={day}
+            focused={focused}
+            onOpenRun={setOpenRunId}
+            onOpenSession={({ sessionId, backendId, botId }) => {
+              // The same door the session sheet uses: validate, switch the
+              // thread, then show it. The row's own backend and Bot travel
+              // with the tap so it opens that exact scope, never the
+              // conversation that happened to be selected.
+              requestSurface(botId ? { kind: 'bot', botId } : { kind: 'configurable' });
+              let opened: unknown;
+              opened = selectSession(sessionId, { backendId, botId });
+              router.push('/chat');
+              // One that would not open leaves the opening, not another Bot's thread.
+              void (opened as Promise<boolean | undefined> | undefined)?.then((ok) => {
+                if (!ok) requestSurface({ kind: 'opening' });
+              });
+            }}
+            onAllRoutines={openRoutines}
+            onAddGateway={() => router.push('/gateway/add')}
+          />
+        </BotFigureAnimationProvider>
       </ScrollView>
-      <TabBar active="activity" onReselect={leaveRoutines} />
+      <TabBar active="activity" onReselect={reselect} />
+      <AgenticRunSheet
+        key={openRunId ?? 'none'}
+        runId={openRunId}
+        loadEvents={loadRunEvents}
+        onClose={() => setOpenRunId(null)}
+      />
     </Screen>
   );
 }
@@ -222,12 +186,5 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.four,
     gap: Spacing.four,
     flexGrow: 1,
-  },
-  // The drawer button's box, so the title does not move; hitSlop makes it 44.
-  back: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

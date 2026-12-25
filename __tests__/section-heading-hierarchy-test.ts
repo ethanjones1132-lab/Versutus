@@ -48,16 +48,16 @@ describe('named screens carry exactly one title-level heading in their own body'
     const src = activityScreen();
     expect(countTitles(src)).toBe(0);
     expect((src.match(/<AppHeader/g) ?? []).length).toBe(1);
-    expect(src).toContain("title={allRoutines ? 'Routines' : 'Activity'}");
+    expect(src).toContain('title="Activity"');
+    expect(src).not.toContain('allRoutines');
   });
 
-  test('Runs', () => {
-    // Runs opens as Activity does: the shared page header, and nothing inside
-    // it promoted to a second title.
+  test('Runs redirects and carries no title of its own', () => {
     const src = runsScreen();
     expect(countTitles(src)).toBe(0);
-    expect((src.match(/<AppHeader/g) ?? []).length).toBe(1);
-    expect(src).toContain('title="Runs"');
+    expect(src).not.toContain('<AppHeader');
+    expect(src).toContain('<Redirect href="/routines" />');
+    expect(src).not.toContain('title="Runs"');
   });
 
   test('Capabilities', () => {
@@ -106,7 +106,8 @@ describe('Activity sections use one headline level beneath the page title', () =
     const screen = activityScreen();
     const page = activityPage();
     const routines = routinesSection();
-    expect(screen).toContain('{allRoutines ? (');
+    expect(screen).toContain('title="Activity"');
+    expect(screen).not.toContain('allRoutines');
     expect(page).toContain('<BlockHeading>Waiting on you</BlockHeading>');
     expect(workingNow()).toContain('<BlockHeading>Working now</BlockHeading>');
     expect(routines).toMatch(/<SectionHeader title=\{`Routines/);
@@ -177,11 +178,12 @@ describe('keep-working: copy, badges, and mounts under the demoted headings', ()
     const page = activityPage();
     expect(page).toContain('<ApprovalInbox ');
     expect(activity).toContain('<ActivityPage');
-    expect(activity).toContain('<RoutinesSection');
+    expect(activity).not.toContain('<RoutinesSection');
     expect(activity).not.toContain('<CronSection');
     expect(activity).not.toContain('<AgentTargets');
     const runs = runsScreen();
-    expect(runs).toContain('<ScorecardsSection');
+    expect(runs).toContain('<Redirect href="/routines" />');
+    expect(readSource('src', 'components', 'bots', 'this-week.tsx')).toContain('This week');
     const capabilities = capabilitiesScreen();
     expect(capabilities).toContain('<CapabilitiesSection />');
     expect(capabilities).toContain('<ToolsetsSection />');

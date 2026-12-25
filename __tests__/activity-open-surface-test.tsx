@@ -12,6 +12,9 @@ const mockGateway = {
   refreshPendingApprovals: jest.fn(),
   selectSession: jest.fn(),
   requestSurface: jest.fn(),
+  loadRunEvents: jest.fn(),
+  requestedRunFocus: null as { runId: string } | null,
+  clearRequestedRunFocus: jest.fn(),
 };
 const mockPush = jest.fn();
 
@@ -35,6 +38,7 @@ jest.mock('@/lib/motion/ambient-parallax', () => ({
   useAmbientParallaxScroll: () => ({ parallaxY: undefined, onScroll: jest.fn() }),
 }));
 jest.mock('@/components/activity/activity-page', () => ({ ActivityPage: 'ActivityPage' }));
+jest.mock('@/components/activity/agentic-run-sheet', () => ({ AgenticRunSheet: 'AgenticRunSheet' }));
 jest.mock('@/components/activity/routines-section', () => ({ RoutinesSection: 'RoutinesSection' }));
 jest.mock('@/components/nav/drawer-menu-button', () => ({ DrawerMenuButton: () => null }));
 jest.mock('@/components/nav/tab-bar', () => ({ TabBar: () => null }));
@@ -89,4 +93,34 @@ test('a row with no Bot ends on Direct chat', async () => {
 test('a conversation that would not open ends on the opening', async () => {
   mockGateway.selectSession.mockResolvedValue(false);
   expect(await tap({ sessionId: 's', backendId: 'b', botId: 'writer' })).toEqual({ kind: 'opening' });
+});
+
+describe('a run', () => {
+  const shown = (renderer: ReactTestRenderer) =>
+    (renderer.root.findByType('AgenticRunSheet' as never).props as { runId: string | null }).runId;
+
+  test('opens what the agent did, not a routine’s result page', async () => {
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(createElement(ActivityScreen)); });
+    expect(shown(renderer)).toBeNull();
+    await act(async () => {
+      (renderer.root.findByType('ActivityPage' as never).props as { onOpenRun: (id: string) => void }).onOpenRun('run-7');
+    });
+    expect(shown(renderer)).toBe('run-7');
+    expect(mockPush).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  test('a notice about one opens it once', async () => {
+    jest.useFakeTimers();
+    mockGateway.requestedRunFocus = { runId: 'run-9' };
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(createElement(ActivityScreen)); });
+    await act(async () => { jest.runOnlyPendingTimers(); });
+    expect(shown(renderer)).toBe('run-9');
+    expect(mockGateway.clearRequestedRunFocus).toHaveBeenCalledTimes(1);
+    mockGateway.requestedRunFocus = null;
+    await act(async () => renderer.unmount());
+    jest.useRealTimers();
+  });
 });

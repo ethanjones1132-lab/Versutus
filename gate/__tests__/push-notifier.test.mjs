@@ -934,3 +934,32 @@ test('widgetSnapshot words the Gate state for the home-screen card', () => {
   });
   assert.equal('connected' in widgetSnapshot({ connected: true }), false);
 });
+
+test('an automation result tells you once, on the routine channel', async () => {
+  const tokens = {
+    listEnabled: async () => [row({ richBody: true })],
+    removeByToken: async () => false,
+  };
+  const sent = [];
+  const notifier = createPushNotifier({
+    tokens,
+    send: async (messages) => {
+      sent.push(...messages);
+      return { ok: true };
+    },
+  });
+  const event = {
+    trigger: 'automation',
+    runId: 'run-1',
+    name: 'Sort the invoices',
+    text: 'Filed the overnight batch.',
+    state: 'done',
+  };
+  await notifier.notify(event);
+  await notifier.notify(event);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].title, 'Sort the invoices');
+  assert.equal(sent[0].body, 'Filed the overnight batch.');
+  assert.equal(sent[0].channelId, 'routine-results');
+  assert.deepEqual(sent[0].data, { kind: 'automation', runId: 'run-1' });
+});

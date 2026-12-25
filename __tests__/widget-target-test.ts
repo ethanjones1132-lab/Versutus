@@ -450,7 +450,8 @@ describe('the provider writes the snapshot as run state changes', () => {
     expect(provider()).toContain('void saveActivityRuns(activityRuns).catch(');
     expect(provider()).toContain('}, [activityRuns, isBootstrapped]);');
     // The Runs destination now reads activityRunsForActiveGateway (scoped to active gateway).
-    expect(readSource('src', 'app', 'runs.tsx')).toContain('runs={activityRunsForActiveGateway}');
+    expect(readSource('src', 'components', 'bots', 'this-week.tsx')).toContain('activityRunsForActiveGateway');
+    expect(readSource('src', 'app', 'runs.tsx')).toContain('<Redirect href="/routines" />');
   });
 });
 

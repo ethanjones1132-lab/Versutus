@@ -137,12 +137,10 @@ import { createElement, type ElementType } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { OnboardingScreen } from '@/components/onboarding/onboarding-screen';
-import RunsScreen from '@/app/runs';
 
 // Stand-in host names for the mocked UI primitives; not real JSX intrinsics,
 // so they need an ElementType cast for findAllByType.
 const BUTTON = 'Button' as ElementType;
-const TEXT_FIELD = 'TextField' as ElementType;
 const ERROR_CARD = 'ErrorCard' as ElementType;
 
 const gateway = (id: string) => ({ id, url: 'http://localhost', token: 't', name: 'Home PC', kind: 'hermes' });
@@ -190,16 +188,6 @@ function buttonWithLabel(label: string): { label: string; onPress?: () => void; 
   const found = renderer.root.findAllByType(BUTTON).filter((node) => node.props?.label === label);
   expect(found.length).toBeGreaterThan(0);
   return found[0].props as { label: string; onPress?: () => void; disabled?: boolean; busy?: boolean };
-}
-
-async function typeInto(label: string, text: string): Promise<void> {
-  const field = renderer.root
-    .findAllByType(TEXT_FIELD)
-    .find((node) => node.props?.accessibilityLabel === label);
-  expect(field).toBeTruthy();
-  await act(async () => {
-    ((field as unknown as { props: { onChangeText: (next: string) => void } }).props.onChangeText)(text);
-  });
 }
 
 /** Drain the microtask queue and anything the screen deferred to a timer. */
@@ -250,51 +238,6 @@ afterEach(async () => {
   }
   jest.clearAllTimers();
   jest.useRealTimers();
-});
-
-describe("Runs' startRun cannot be stopped by a haptic (HAPTIC-1)", () => {
-  test('the run is sent and the card settles when the native call rejects', async () => {
-    await mount(createElement(RunsScreen));
-    await typeInto('Run prompt', 'summarise the log');
-    await settle();
-    await act(async () => {
-      press('Run task');
-    });
-    await settle();
-
-    expect(mockGateway.sendChatInput).toHaveBeenCalledWith('/run summarise the log');
-    // The `finally` ran, so the button is the idle one again rather than a
-    // card wedged on "Starting…" until the screen remounts.
-    expect(buttonWithLabel('Run task').busy).not.toBe(true);
-  });
-
-  test('the run is sent and the card settles when the native call throws synchronously', async () => {
-    mockHapticsMode.throws = true;
-    await mount(createElement(RunsScreen));
-    await typeInto('Run prompt', 'summarise the log');
-    await settle();
-    await act(async () => {
-      press('Run task');
-    });
-    await settle();
-
-    expect(mockGateway.sendChatInput).toHaveBeenCalledWith('/run summarise the log');
-    expect(buttonWithLabel('Run task').busy).not.toBe(true);
-  });
-
-  test('a refusal from the send still settles the card', async () => {
-    mockGateway.sendChatInput.mockImplementation(async () => 'error');
-    await mount(createElement(RunsScreen));
-    await typeInto('Run prompt', 'summarise the log');
-    await settle();
-    await act(async () => {
-      press('Run task');
-    });
-    await settle();
-
-    expect(mockGateway.sendChatInput).toHaveBeenCalled();
-    expect(buttonWithLabel('Run task').busy).not.toBe(true);
-  });
 });
 
 describe("Onboarding's Connect cannot be stopped by a haptic (ONB-3)", () => {

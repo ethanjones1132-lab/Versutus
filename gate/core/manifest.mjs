@@ -132,6 +132,9 @@ export function buildManifest({
       // what is still running. Unconditional with the Gate itself, like Stop.
       turns: '/v1/turns',
       turnEvents: '/v1/turns/{turnId}/events',
+      // Routines the Gate runs itself, on this PC. Unconditional: they do not
+      // belong to a backend, and an old phone that ignores the name is unchanged.
+      automations: '/v1/automations',
       providers: '/v1/providers',
       environments: '/v1/environments',
       capabilitiesRpc: '/v1/capabilities/rpc',

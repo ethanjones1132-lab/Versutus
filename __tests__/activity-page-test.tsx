@@ -48,6 +48,7 @@ jest.mock('@/components/nav/tab-bar', () => ({
     return null;
   },
 }));
+jest.mock('@/components/activity/agentic-run-sheet', () => ({ AgenticRunSheet: 'AgenticRunSheet' }));
 jest.mock('@/components/nav/drawer-menu-button', () => ({ DrawerMenuButton: 'DrawerMenuButton' }));
 jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
 jest.mock('@/components/chat/question-card', () => ({ QuestionCard: 'QuestionCard' }));
@@ -86,6 +87,8 @@ jest.mock('@/context/bot-roster-provider', () => ({
 jest.mock('@/lib/gateway/bot-home-store', () => ({ useBotHome: () => ({ defaultId: 'writer' }) }));
 
 const mockGateway: Record<string, any> = {};
+const mockRoutines: Record<string, any> = { routines: [], pause: jest.fn(async () => {}), resume: jest.fn(async () => {}) };
+jest.mock('@/context/routines-provider', () => ({ useRoutines: () => mockRoutines }));
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
 
 const coverage = [{ id: 'h', label: 'Hermes', status: 'complete' as const }];
@@ -160,6 +163,7 @@ const redraw = async () => {
   await flush();
 };
 const root = () => renderer!.root;
+const openRun = () => (root().findByType('AgenticRunSheet' as never).props as { runId: string | null }).runId;
 // Times carry a no-break space before AM and PM.
 const plain = (text: string) => text.replace(/\u00a0/g, ' ');
 const textOf = (node: ReactTestInstance) =>
@@ -374,7 +378,7 @@ describe('the day', () => {
     expect(texts()).toContain('1 Bot was quiet');
   });
 
-  test('a run mark shows its caption, and Open goes to Runs', async () => {
+  test('a run mark shows its caption, and Open shows what it did', async () => {
     mockGateway.activityRunsForActiveGateway = [run()];
     await draw();
     await act(async () => {
@@ -385,8 +389,9 @@ describe('the day', () => {
     expect(root().findAll((node) => plain(String(node.props?.accessibilityLabel)) === 'Writer, 2:10 PM to 2:14 PM: Draft the reply')).not.toHaveLength(0);
 
     await press('Open');
-    expect(mockGateway.requestRunFocus).toHaveBeenCalledWith({ runId: 'r1' });
-    expect(mockPush).toHaveBeenCalledWith('/runs');
+    expect(mockGateway.requestRunFocus).not.toHaveBeenCalled();
+    expect(openRun()).toBe('r1');
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   test('a Gate with no journal says so', async () => {
@@ -423,7 +428,8 @@ describe('working now', () => {
     await press('Stop Writer');
     expect(mockGateway.stopActivityRun).toHaveBeenCalledWith('r1');
     await press('Draft the reply. Working');
-    expect(mockPush).toHaveBeenCalledWith('/runs');
+    expect(openRun()).toBe('r1');
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   test('an unknown outcome has no clock and no Stop, and is not counted as working', async () => {
@@ -480,6 +486,26 @@ describe('up next', () => {
     expect(texts()).toContain('All routines');
   });
 
+  test('a routine the PC keeps is listed, counted and paused where it lives', async () => {
+    const own = (id: string, name: string, when: unknown, nextRunAt?: string) => ({
+      key: `gate:${id}`, source: 'gate', id, name, paused: false, can: {}, when, steps: [{ id: 's', botId: 'writer', prompt: 'x' }], ...(nextRunAt ? { nextRunAt } : {}),
+    });
+    const mail = own('mail', 'Morning mail', { kind: 'cron', cron: '0 19 * * *' }, iso(at(19)));
+    mockRoutines.routines = [mail, own('tap', 'Look up a company', { kind: 'tap' })];
+    try {
+      mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([routine('soon')]));
+      await draw();
+      expect(titles('routine-row')).toEqual(['Routine soon', 'Morning mail']);
+      expect(labelled('All routines, 3')).toBeDefined();
+      await act(async () => switchFor('Morning mail').props.onValueChange(false));
+      await flush();
+      expect(mockRoutines.pause).toHaveBeenCalledWith(mail);
+      expect(mockGateway.botJobs.pause).not.toHaveBeenCalled();
+    } finally {
+      mockRoutines.routines = [];
+    }
+  });
+
   test('a flipped row stays put and pauses its exact job', async () => {
     mockGateway.activityFeed.readRoutines.mockResolvedValue(routines(listed));
     await draw();
@@ -509,6 +535,8 @@ describe('up next', () => {
   test('none set up, not reported, and not readable', async () => {
     await draw();
     expect(texts()).toContain('Set up a routine');
+    await press('Set up a routine');
+    expect(mockPush).toHaveBeenCalledWith('/routines/edit');
 
     act(() => renderer!.unmount());
     mockGateway.activityFeed.readRoutines.mockRejectedValue(new Error('boom'));
@@ -523,38 +551,22 @@ describe('up next', () => {
     expect(texts()).not.toContain('Up next');
   });
 
-  test('All routines swaps the body, and Back, Android back and the tab return', async () => {
+  test('All routines opens the list and the header stays Activity', async () => {
     mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([routine('soon')]));
     await draw();
     expect(backHandlers).toHaveLength(0);
 
     await press(/^All routines/);
-    expect(header()).toBe('Routines');
-    expect(root().findAllByType('RoutinesSection' as never)).toHaveLength(1);
-    expect(titles('routine-row')).toEqual([]);
-
-    const reads = mockGateway.activityFeed.readRoutines.mock.calls.length;
-    let handled: unknown;
-    await act(async () => {
-      handled = backHandlers[0]();
-    });
-    await flush();
-    expect(handled).toBe(true);
+    expect(mockPush).toHaveBeenCalledWith('/routines');
     expect(header()).toBe('Activity');
-    expect(mockGateway.activityFeed.readRoutines.mock.calls.length).toBeGreaterThan(reads);
-
-    await press(/^All routines/);
-    await press('Back to Activity');
-    expect(header()).toBe('Activity');
-
-    await press(/^All routines/);
-    await act(async () => mockTabs.onReselect?.());
-    expect(header()).toBe('Activity');
+    expect(root().findAllByType('RoutinesSection' as never)).toHaveLength(0);
+    expect(titles('routine-row')).toEqual(['Routine soon']);
+    expect(backHandlers).toHaveLength(0);
   });
 });
 
-describe('the way back from All routines', () => {
-  test('returns to where the page was left, and the header does not jump', async () => {
+describe('reselecting Activity scrolls to the top', () => {
+  test('does not jump the page to zero just to open the list', async () => {
     mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([routine('soon')]));
     await draw();
     const scroll = () => root().findByType(ScrollView);
@@ -562,13 +574,11 @@ describe('the way back from All routines', () => {
     scroll().instance.scrollTo = scrollTo;
     await act(async () => scroll().props.onScroll({ nativeEvent: { contentOffset: { y: 420 } } }));
     await press(/^All routines/);
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
-    const back = labelled('Back to Activity');
-    expect(StyleSheet.flatten(back.props.style)).toMatchObject({ width: 32, height: 32 });
-    expect(back.props.hitSlop).toBe(6);
-    await press('Back to Activity');
-    await act(async () => scroll().props.onContentSizeChange(360, 1500));
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 420, animated: false });
+    expect(mockPush).toHaveBeenCalledWith('/routines');
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(header()).toBe('Activity');
+    await act(async () => mockTabs.onReselect?.());
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
   });
 });
 
@@ -854,26 +864,24 @@ describe('a page that gets shorter', () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
   });
 
-  test('goes to the top for another Gate and forgets the place saved for All routines', async () => {
+  test('goes to the top for another Gate', async () => {
     await press(/^All routines/);
+    expect(mockPush).toHaveBeenCalledWith('/routines');
+    scrollTo.mockClear();
     mockGateway.activeGateway = { id: 'gw-b', name: 'Beta' };
     await redraw();
-    scrollTo.mockClear();
-    await press('Back to Activity');
-    await sized(2000);
-    expect(scrollTo).not.toHaveBeenCalledWith({ y: 900, animated: false });
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
     await scrolledTo(900);
     mockGateway.activeGateway = { id: 'gw-a', name: 'Alpha' };
     await redraw();
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
   });
 
-  test('a restore goes as far as the growing page allows, then lands', async () => {
+  test('opening Routines does not save a place to restore', async () => {
     await press(/^All routines/);
-    await press('Back to Activity');
-    await sized(700);
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 100, animated: false });
+    expect(mockPush).toHaveBeenCalledWith('/routines');
+    expect(scrollTo).not.toHaveBeenCalled();
     await sized(1800);
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 900, animated: false });
+    expect(scrollTo).not.toHaveBeenCalledWith({ y: 900, animated: false });
   });
 });

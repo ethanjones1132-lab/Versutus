@@ -84,6 +84,7 @@ jest.mock('@/context/bot-roster-provider', () => ({
 jest.mock('@/lib/gateway/bot-home-store', () => ({ useBotHome: () => ({ defaultId: 'writer' }) }));
 
 const mockGateway: Record<string, any> = {};
+jest.mock('@/context/routines-provider', () => ({ useRoutines: () => ({ routines: [], pause: jest.fn(), resume: jest.fn() }) }));
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
 
 const coverage = [{ id: 'h', label: 'Hermes', status: 'complete' as const }];

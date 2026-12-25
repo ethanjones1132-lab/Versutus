@@ -68,54 +68,10 @@ describe('run card retry affordance', () => {
 });
 
 describe('runs screen retry wiring', () => {
-  test('the finished RunCard renders onRetry that re-runs the same prompt through sendChatInput', () => {
-    // The screen already routes Start-a-run through sendChatInput('/run <prompt>')
-    // (runs.tsx). Retry must land on the same path so the operator does
-    // not see a different run lifecycle whether they started a run from the
-    // composer or re-tried a failed one from the runs card.
+  test('the Runs page no longer retries a card through sendChatInput', () => {
     const screen = readSource('src', 'app', 'runs.tsx');
-    expect(screen).toMatch(/const retryRun = useCallback\(\s*\n\s*\(run: ActivityRun\) => \{/);
-    expect(screen).toMatch(/void sendChatInput\(`\/run \$\{prompt\}`\)/);
-
-    // The finished card passes an arrow that wraps retryRun, so a tap fires
-    // sendChatInput(`/run ${run.prompt}`) — the same path the Start-a-run
-    // card uses. The arrow's body must call retryRun with item.run (and the
-    // prompt it received from the card) so a future swap of the callback
-    // signature still fires the same slash command. V-1 since added the pending
-    // guard in front of that arrow, so the prop is now conditional on it.
-    expect(screen).toMatch(
-      /case 'finished':[\s\S]*?<RunCard[\s\S]*?onOpenTranscript=\{setOpenAgenticRunId\}[\s\S]*?onRetry=\{[^}]*\(prompt\)\s*=>\s*retryRun\(\{\s*\.\.\.item\.run,\s*prompt\s*\}\)[^}]*\}\s*\/>/,
-    );
-    expect(screen).toMatch(/\[stopActivityRun, retryRun, focusedRunId, retryingRunId, retryNotes\]/);
-  });
-
-  test('retryRun trims an empty or whitespace-only prompt and never fires sendChatInput', () => {
-    // Defensive guard mirroring the trim guard in startRun (runs.tsx)
-    // and in the slash command itself (slash-commands.ts:693). Without it a
-    // run row whose prompt was somehow lost (the ActivityRun shape makes
-    // prompt: string required but a future test or migration might leave it
-    // empty) would send `/run  ` and the gateway would reply with its usage
-    // line — visibly noise in chat. V-1 added the pending guard after it, so
-    // the second early return is the same guard as the button's.
-    const screen = readSource('src', 'app', 'runs.tsx');
-    expect(screen).toMatch(
-      /const retryRun = useCallback\(\s*\n\s*\(run: ActivityRun\) => \{\s*\n\s*if \(!runsSupported\) return;\s*\n\s*const prompt = run\.prompt\.trim\(\);\s*\n\s*if \(!prompt\) return;\s*\n\s*if \(retryingRef\.current\) return;\s*\n\s*retryingRef\.current = run\.id;/,
-    );
-    expect(screen.indexOf('if (!prompt) return;')).toBeLessThan(
-      screen.indexOf('void sendChatInput(`/run ${prompt}`)'),
-    );
-  });
-
-  test('the live (active) RunCard does not pass onRetry', () => {
-    // must-still: a live run has its own Stop-run affordance and a Retry
-    // alongside would either be inert (the slash path will keep trying) or
-    // create a second in-flight run the operator did not ask for. The card
-    // prop is optional and the live call site stays untouched.
-    const screen = readSource('src', 'app', 'runs.tsx');
-    // A live card may carry the focus highlight (a notice or an Activity tap
-    // named it) but never the finished-run handlers.
-    expect(screen).toMatch(
-      /case 'active':\s*return <RunCard run=\{item\.run\} highlighted=\{item\.id === focusedRunId\} onStop=\{stopActivityRun\} \/>/,
-    );
+    expect(screen).toContain('<Redirect href="/routines" />');
+    expect(screen).not.toContain('retryRun');
+    expect(screen).not.toContain('sendChatInput');
   });
 });

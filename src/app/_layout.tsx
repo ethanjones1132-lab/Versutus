@@ -29,6 +29,8 @@ import {
 import { DemoGatewayProvider } from '@/context/demo-gateway-provider';
 import { HandsfreeVoiceProvider } from '@/context/handsfree-voice-provider';
 import { ToolsProvider } from '@/context/tools-provider';
+import { BotRosterProvider } from '@/context/bot-roster-provider';
+import { RoutinesProvider } from '@/context/routines-provider';
 import { ShellProvider } from '@/context/shell-provider';
 import { isShowcaseMode } from '@/lib/demo/showcase-mode';
 import { installGlobalFailureHandlers, recordFailure } from '@/lib/diagnostics/failure-log';
@@ -192,7 +194,13 @@ export function NotificationRouter() {
   // first-run redirect (the wait GatewayDeepLinkRouter already does). A tap
   // delivered to the live listener during that same window is held here too.
   const launchReadRef = useRef(false);
-  type TapTarget = '/chat' | '/runs' | '/activity' | {pathname:'/terminal';params:{run:string;pc?:string}};
+  type TapTarget =
+    | '/chat'
+    | '/activity'
+    | '/routines'
+    | '/bots'
+    | { pathname: '/terminal'; params: { run: string; pc?: string } }
+    | { pathname: '/routines/run/[runId]'; params: { runId: string } };
   const pendingTapRef = useRef<TapTarget | null>(null);
   // The run a held tap named, applied with the held destination. A run notice
   // is usually tapped from a cold start, and a focus dropped on the way through
@@ -298,35 +306,30 @@ export function NotificationRouter() {
   }, []);
 
   useEffect(() => {
-    // Route on the payload's kind: a routine notice and a finished model reply
-    // both open Chat — the roster for a routine, and the exact conversation for
-    // a reply (the session id rides beside the destination, since Chat is one
-    // tab and there is no route to carry it). A run, an approval, or a weekly
-    // report opens the Runs destination, where the run history and the
-    // scorecards live (Workflows slice 3b) — an approval opens the run
-    // awaiting the decision, named beside the destination by the run focus
-    // below. Anything unrecognized stays on Activity, where the scheduled work
-    // is monitored.
+    // Route on the payload's kind. A routine notice and a finished model reply
+    // both open Chat. A Gate automation opens that result. A Hermes or CLI run
+    // is not a Gate result, so it opens Routines. An approval opens Activity,
+    // where the decision waits. A weekly report opens Bots. Anything
+    // unrecognized stays on Activity.
     const destinationFor = (data: unknown): TapTarget => {
       const route = routeForTap(data);
       if (route?.kind === 'button') {
         return { pathname: '/terminal', params: { run: route.runId, pc: route.gatewayKey } };
       }
       if (route?.kind === 'routine' || route?.kind === 'reply') return '/chat';
-      if (route?.kind === 'run' || route?.kind === 'approval' || route?.kind === 'weekly-report') return '/runs';
+      if (route?.kind === 'automation') {
+        return { pathname: '/routines/run/[runId]', params: { runId: route.runId } };
+      }
+      if (route?.kind === 'weekly-report') return '/bots';
       return '/activity';
     };
 
-    // The run a payload named, if it named one. The destination above drops the
-    // id — Runs is one screen, so there is no route to carry it — and the run
-    // rides beside it instead: the tab drops whatever Bot filter could be
-    // hiding it. A run notice and an approval notice both name the run they are
-    // about (an approval names the run awaiting the decision); a notice naming
-    // no run asks for no focus at all, and the id never selects a row: a run
-    // this device does not hold has no row to reach.
+    // The run a notice named. Activity is one page with no route for a run, so
+    // the run rides beside the destination and Activity opens it. An approval
+    // waits at the top of that page, so it asks for nothing more.
     const runFocusFor = (data: unknown): RunFocus | null => {
       const route = routeForTap(data);
-      return route?.kind === 'run' || route?.kind === 'approval' ? { runId: route.runId } : null;
+      return route?.kind === 'run' ? { runId: route.runId } : null;
     };
 
     // The session a reply payload named, if it named one. The destination above
@@ -675,6 +678,8 @@ export default function RootLayout() {
     // wait, not after it. The native splash still hides on font resolution
     // and AppBootstrap still gates the Stack on isBootstrapped.
     <GatewayProvider>
+      <BotRosterProvider>
+      <RoutinesProvider>
       {/* Above the screens, so leaving a page does not end the shell. */}
       <ShellProvider>
         <ToolsProvider>
@@ -818,6 +823,8 @@ export default function RootLayout() {
         </HandsfreeVoiceProvider>
         </ToolsProvider>
       </ShellProvider>
+      </RoutinesProvider>
+      </BotRosterProvider>
     </GatewayProvider>
   );
 }

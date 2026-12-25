@@ -7,12 +7,15 @@ import { Face } from '@/components/activity/lit-shell';
 import { Icon, PressableScale, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
+import { useRoutines } from '@/context/routines-provider';
 import { useTokens } from '@/hooks/use-tokens';
 import type { RoutineState } from '@/hooks/use-activity-day';
 import { gapLine, type BackendBook } from '@/lib/activity/backends';
 import { clockTime } from '@/lib/activity/day-spans';
 import { routineIdentity, type RoutineEntry, type RoutineFeed } from '@/lib/gateway/activity-feed';
 import { haptics } from '@/lib/haptics';
+import { deviceHour12, scheduleLine } from '@/lib/routines/day-arc';
+import { activityEntry, GATE_KEEPER, type RoutineItem } from '@/lib/routines/routine-list';
 
 const SHOWN = 4;
 
@@ -23,10 +26,21 @@ function nextAt(routine: RoutineEntry): number {
   return routine.nextRunAt ? Date.parse(routine.nextRunAt) : NaN;
 }
 
+/** The Bots' own routines and those the Gate keeps, as one list. */
+export function withGateRoutines(state: RoutineState, known: readonly RoutineItem[]): RoutineState {
+  const own = known.filter((item) => item.source === 'gate').map(activityEntry);
+  if (own.length === 0) return state;
+  const feed = state.feed ?? { generatedAt: new Date().toISOString(), backends: [], routines: [] };
+  return { ...state, feed: { ...feed, routines: [...own, ...feed.routines] } };
+}
+
+const onTap = (routine: RoutineEntry) => routine.backendId === GATE_KEEPER && !routine.schedule;
+
 /** Enabled by next run, then those with no known time, then paused. */
 function upNext(routines: readonly RoutineEntry[]): RoutineEntry[] {
   const rank = (routine: RoutineEntry) => (routine.paused ? 2 : Number.isFinite(nextAt(routine)) ? 0 : 1);
-  return [...routines]
+  return routines
+    .filter((routine) => !onTap(routine))
     .sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? nextAt(a) - nextAt(b) : 0))
     .slice(0, SHOWN);
 }
@@ -34,7 +48,8 @@ function upNext(routines: readonly RoutineEntry[]): RoutineEntry[] {
 function caption(routine: RoutineEntry, paused: boolean, now: number): string {
   if (paused) return 'Paused';
   const at = nextAt(routine);
-  const schedule = routine.scheduleDisplay ?? routine.schedule ?? '';
+  const schedule = routine.scheduleDisplay
+    ?? (routine.schedule ? scheduleLine({ cron: routine.schedule, paused: false, steps: 1, hour12: deviceHour12() }) : '');
   if (!Number.isFinite(at)) return schedule;
   const day = (stamp: number) => new Date(stamp).setHours(0, 0, 0, 0);
   const days = Math.round((day(at) - day(now)) / 86_400_000);
@@ -55,9 +70,10 @@ export function UpNext({
   connected: boolean;
   now: number;
   book: BackendBook;
-  onAll: () => void;
+  onAll: (mode?: 'setup' | 'list') => void;
 }) {
   const { botJobs } = useGateway();
+  const { routines: known, pause, resume } = useRoutines();
   const tokens = useTokens();
   const [flips, setFlips] = useState<Record<string, Flip>>({});
   // One request at a time per routine, decided before React re-renders.
@@ -74,7 +90,11 @@ export function UpNext({
     const set = (next: Omit<Flip, 'feed'>) => setFlips((all) => ({ ...all, [id]: { feed, ...next } }));
     set({ paused, busy: true });
     try {
-      await botJobs.pause(routine.id, paused, { backendId: routine.backendId, botId: routine.scopeBotId ?? null });
+      const own = routine.backendId === GATE_KEEPER
+        ? known.find((item) => item.source === 'gate' && item.id === routine.id)
+        : undefined;
+      if (own) await (paused ? pause(own) : resume(own));
+      else await botJobs.pause(routine.id, paused, { backendId: routine.backendId, botId: routine.scopeBotId ?? null });
       set({ paused, busy: false });
     } catch (caught) {
       set({ paused: was, busy: false, error: plainCause(caught) });
@@ -130,7 +150,7 @@ export function UpNext({
       <PressableScale
         onPress={() => {
           void haptics.selection();
-          onAll();
+          onAll(allLabel === 'Set up a routine' ? 'setup' : 'list');
         }}
         accessibilityRole="button"
         accessibilityLabel={total ? `${allLabel}, ${total}` : allLabel}

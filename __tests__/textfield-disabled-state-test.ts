@@ -58,19 +58,20 @@ describe('textfield disabled state', () => {
     }
   });
 
-  test('the three editable gates stay byte-identical', () => {
+  test('the composer and approval gates stay, and Runs no longer has a prompt', () => {
     expect(readComposer()).toContain('editable={inputEditable}');
     // The composer gate picks up the hands-free call lock (a call owns the
     // microphone and its own auto-send), and nothing else.
     expect(readComposer()).toContain('const inputEditable = !callActive && canSend && (!isStreaming || lining);');
     expect(readApprovalCard()).toContain('editable={!busy}');
-    expect(readRuns()).toContain("editable={!starting && status === 'connected'}");
+    expect(readRuns()).toContain('<Redirect href="/routines" />');
+    expect(readRuns()).not.toContain('editable=');
   });
 
-  test('the three field labels stay byte-identical', () => {
+  test('the composer and approval labels stay, and Runs has no prompt', () => {
     expect(readComposer()).toContain('accessibilityLabel="Message input"');
     expect(readApprovalCard()).toContain('accessibilityLabel="Deny reply"');
-    expect(readRuns()).toContain('accessibilityLabel="Run prompt"');
+    expect(readRuns()).not.toContain('accessibilityLabel="Run prompt"');
   });
 
   test('the validationState label fallback stays byte-identical in both impls', () => {

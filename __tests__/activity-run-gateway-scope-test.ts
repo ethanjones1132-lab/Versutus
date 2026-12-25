@@ -152,29 +152,14 @@ describe('HomeBriefingCard uses activityRunsForActiveGateway', () => {
   });
 });
 
-describe('RunsScreen uses activityRunsForActiveGateway', () => {
-  test('RunsScreen destructures activityRunsForActiveGateway from useGateway', () => {
-    const src = readSource('src', 'app', 'runs.tsx');
-    const destructure = between(src, 'const {', '} = useGateway();');
-    expect(destructure).toContain('activityRunsForActiveGateway');
-  });
-
-  test('visibleRuns filters activityRunsForActiveGateway by Bot', () => {
-    const src = readSource('src', 'app', 'runs.tsx');
-    const visibleRuns = between(src, 'const visibleRuns = useMemo(', '},');
-    expect(visibleRuns).toContain('activityRunsForActiveGateway');
-    expect(visibleRuns).toContain('filterRunsByBot');
-  });
-
-  test('ScorecardsSection receives activityRunsForActiveGateway', () => {
-    const src = readSource('src', 'app', 'runs.tsx');
-    const scorecards = between(src, '<ScorecardsSection ', ' />');
-    expect(scorecards).toContain('runs={activityRunsForActiveGateway}');
-  });
-
-  test('EmptyState checks activityRunsForActiveGateway.length', () => {
-    const src = readSource('src', 'app', 'runs.tsx');
-    expect(src).toContain('activityRunsForActiveGateway.length === 0');
+describe('one Bot’s week reads activityRunsForActiveGateway', () => {
+  test('This week filters the active gateway’s runs, and Runs itself only redirects', () => {
+    const week = readSource('src', 'components', 'bots', 'this-week.tsx');
+    expect(week).toContain('activityRunsForActiveGateway');
+    expect(week).toContain('filterRunsByBot');
+    const runs = readSource('src', 'app', 'runs.tsx');
+    expect(runs).toContain('<Redirect href="/routines" />');
+    expect(runs).not.toContain('activityRunsForActiveGateway');
   });
 });
 

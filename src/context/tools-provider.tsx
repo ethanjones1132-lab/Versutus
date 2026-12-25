@@ -31,6 +31,9 @@ import { useDeviceScope } from '@/lib/tools/use-device-scope';
 import { useWorkflows } from '@/hooks/use-workflows';
 import { needsInput } from '@/lib/tools/pending-input';
 import { gatewayName } from '@/lib/gateway/gateway-name';
+import { workflowStorage } from '@/lib/gateway/workflows';
+import { createAutomationClient, transportFromFetch } from '@/lib/routines/automation-client';
+import { phoneRunInProgress, runButtonView, runWorkflowOnGate, workflowRunTarget } from '@/lib/routines/workflow-import';
 
 const clock = () => Date.now();
 const failed = (line: string): ButtonResultPatch => ({ state: 'failed', finishedAt: Date.now(), line });
@@ -96,8 +99,13 @@ function useToolState() {
       const state = readState();
       if (state.id !== id || !state.connected) return state.offline;
       if (state.storage.unreadable || !state.storage.ready) return 'Buttons can’t be read on this phone.';
-      if (b.kind === 'command' ? !state.canRunCommands : !state.canAsk)
-        return 'Update the Gate to run this button.';
+      const automations = Boolean(state.gateway.activeManifest?.endpoints?.automations);
+      const allowed = b.kind === 'command'
+        ? state.canRunCommands
+        : b.kind === 'workflow'
+          ? state.canAsk || automations
+          : state.canAsk;
+      if (!allowed) return 'Update the Gate to run this button.';
     }
     return createButtonRuns({
       makeId: createTurnId,
@@ -142,8 +150,31 @@ function useToolState() {
               };
             return { state: 'running', sessionId: ask.sessionId };
           }
-          await w.start(b.workflowId, input, runId);
-          return { state: 'running' };
+          const workflow = w.workflows.find((item) => item.id === b.workflowId);
+          if (!workflow) throw new Error('Workflow not found');
+          const onPhone = workflowRunTarget({
+            automations: Boolean(g.activeManifest?.endpoints?.automations),
+            phoneRunInProgress: phoneRunInProgress(w.runs, workflow.id),
+          }) === 'phone';
+          if (onPhone) {
+            await w.start(b.workflowId, input, runId);
+            return { state: 'running' };
+          }
+          const gatewayId = g.activeGateway?.id;
+          if (!gatewayId) throw new Error('Gateway not connected');
+          const client = createAutomationClient(transportFromFetch(g.gatewayFetch));
+          const started = await runWorkflowOnGate({
+            workflow,
+            text: input,
+            client,
+            store: workflowStorage,
+            gatewayId,
+            follow: false,
+          });
+          const step = started.run.steps.length > 0
+            ? { at: Math.min(started.run.steps.length, started.run.at + 1), of: started.run.steps.length }
+            : undefined;
+          return { state: 'running', gateRunId: started.run.id, ...(step ? { step } : {}) };
         } catch (e) {
           if (e instanceof AskUnconfirmed) return { state: 'unknown', sessionId: e.sessionId };
           if (b.kind === 'command' && (!(e instanceof CommandError) || e.status >= 500)) throw e;
@@ -165,6 +196,19 @@ function useToolState() {
           }
         }
         if (b.kind === 'workflow') {
+          const gateRunId = b.last?.gateRunId;
+          if (gateRunId) {
+            const client = createAutomationClient(transportFromFetch(readState().gateway.gatewayFetch));
+            const run = await client.readRun(gateRunId);
+            const view = runButtonView(run);
+            return {
+              state: view.state,
+              ...(view.line ? { line: view.line } : {}),
+              ...(view.step ? { step: view.step } : {}),
+              gateRunId,
+              ...(view.finished ? { finishedAt: clock() } : {}),
+            };
+          }
           const w = readState().workflows;
           const run = w.runs.find((item) => item.runId === runId);
           if (!run)
@@ -208,7 +252,10 @@ function useToolState() {
         if (readState().id !== id || !readState().connected) throw Error('Offline');
         if (b.kind === 'command') await stopCommand(gatewayFetch, runId);
         else if (b.kind === 'bot') await cancelAsk(gatewayFetch, runId);
-        else await readState().workflows.stop(runId);
+        else if (b.last?.gateRunId) {
+          const client = createAutomationClient(transportFromFetch(readState().gateway.gatewayFetch));
+          await client.stopRun(b.last.gateRunId);
+        } else await readState().workflows.stop(runId);
       },
     });
   }, [id, saveList, gatewayFetch, error, readState]);

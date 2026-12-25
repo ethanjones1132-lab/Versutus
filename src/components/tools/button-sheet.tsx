@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Platform, ScrollView, Switch, View, StyleSheet, useWindowDimensions } from 'react-native';
 import { BaseSheet, ConfirmSheet, Text, TextField } from '@/components/ui';
+import { useRoutines } from '@/context/routines-provider';
 import { useTools } from '@/context/tools-provider';
+import { MOVED_LIST_COPY, visibleWorkflows } from '@/lib/routines/workflow-import';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { createTurnId } from '@/lib/gateway/client';
 import {
@@ -124,6 +126,8 @@ function placesFor(folders: RunFolder[], chosen?: RunLocation) {
 const NAME_HINT = { command: 'Run tests', bot: 'Morning catch-up', workflow: 'Ship a change' };
 export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton; onClose: () => void }) {
   const tools = useTools();
+  const routines = useRoutines();
+  const workflowChoices = visibleWorkflows(tools.workflows.workflows, new Set(routines.movedIds));
   const bots = useBotRoster().bots.filter((b) => b.routable);
   const { activeGateway } = useGateway();
   const { defaultId } = useBotHome(activeGateway?.id);
@@ -335,9 +339,11 @@ export function ButtonSheet({ initial, onClose }: { initial?: Seed | ToolButton;
             <FieldLabel>Which workflow</FieldLabel>
             {tools.workflows.workflows.length === 0 ? (
               <Text color="secondary">Make a workflow in Tools first.</Text>
+            ) : workflowChoices.length === 0 ? (
+              <Text color="secondary">{MOVED_LIST_COPY}</Text>
             ) : (
               <ChipRow radios>
-                {tools.workflows.workflows.map((w) => (
+                {workflowChoices.map((w) => (
                   <ChoiceChip
                     key={w.id}
                     role="radio"

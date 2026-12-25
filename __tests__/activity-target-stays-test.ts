@@ -32,7 +32,8 @@ describe('gateway selection stays on Fleet and Activity stays focused', () => {
   test('Activity shows Today and Routines without a profile switcher', () => {
     const activity = readActivity();
     expect(activity).toContain('<ActivityPage');
-    expect(activity).toContain('<RoutinesSection');
+    expect(activity).toContain("router.push(mode === 'setup' ? '/routines/edit' : '/routines')");
+    expect(activity).not.toContain('<RoutinesSection');
     expect(activity).not.toContain('<AgentTargets');
     expect(activity).not.toContain('connectGateway(');
   });
@@ -44,11 +45,10 @@ describe('gateway selection stays on Fleet and Activity stays focused', () => {
     expect(fleet).toContain('onPressNode={handlePressNode}');
   });
 
-  test('Start-a-run lives on the Runs destination Activity links to', () => {
+  test('the old Runs destination redirects to Routines', () => {
     const src = readRuns();
-    expect(src).toContain('Start a run');
-    expect(src).toContain("label={starting ? 'Starting…' : 'Run task'}");
-    expect(src).toContain('onPress={() => void startRun()}');
+    expect(src).toContain('<Redirect href="/routines" />');
+    expect(src).not.toContain('Start a run');
   });
 
   test('the Home dashboard Chat hops stay on that tab, not on a gateway tap', () => {

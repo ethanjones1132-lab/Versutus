@@ -4,7 +4,6 @@ import { Platform, useWindowDimensions, View } from 'react-native';
 
 import { DrawerPage, drawerFrameStyle, drawerWidthFor } from '@/components/nav/drawer-page';
 import { SideDrawerContent } from '@/components/nav/side-drawer-content';
-import { BotRosterProvider } from '@/context/bot-roster-provider';
 
 /**
  * The drawer's content renderer, built once at module level: a fresh function
@@ -30,7 +29,6 @@ const pageLayout = ({ children, route }: { children: ReactNode; route: { name: s
 export default function TabsLayout() {
   const { width } = useWindowDimensions();
   return (
-    <BotRosterProvider>
       <View style={drawerFrameStyle(Platform.OS)}>
         <Drawer
           initialRouteName="chat"
@@ -93,6 +91,5 @@ export default function TabsLayout() {
           />
         </Drawer>
       </View>
-    </BotRosterProvider>
   );
 }

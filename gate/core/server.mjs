@@ -81,6 +81,15 @@ import { createRelayService } from './relay/service.mjs';
 import { RELAY_MARK, RELAY_MARK_HEADER } from './relay/tunnel.mjs';
 import { loadGateIdentity } from './gate-identity.mjs';
 import { handleProviderRoute } from './routes/providers.mjs';
+import { createAutomationStore } from './automations/store.mjs';
+import { createAutomationSchedule } from './automations/schedule.mjs';
+import { createAutomationRunner } from './automations/runner.mjs';
+import { createAutomationTurns } from './automations/turns.mjs';
+import {
+  AUTOMATION_WRITE_SCOPES,
+  createAutomationHandler,
+  isAutomationRoute,
+} from './routes/automations.mjs';
 import { describeAuthFailure } from './auth-failure.mjs';
 import { selectDefaultBackend, unresolvedBackendResponse } from './backend-resolution.mjs';
 import {
@@ -916,6 +925,7 @@ const DEVICE_ACT_SCOPES = [
   { method: 'POST', path: /^\/v1\/jobs\/[^/]+\/resume$/, scope: 'routines:manage', action: 'resume a routine' },
   { method: 'DELETE', path: /^\/v1\/jobs\/[^/]+$/, scope: 'routines:manage', action: 'delete a routine' },
   { method: 'PATCH', path: /^\/v1\/jobs\/[^/]+$/, scope: 'routines:manage', action: 'edit a routine' },
+  ...AUTOMATION_WRITE_SCOPES,
 ];
 
 /**
@@ -3194,6 +3204,29 @@ export async function createGate(config = {}) {
     });
   }
 
+  // Routines this Gate runs itself. The turns are the same journaled path a
+  // chat uses, under a Gate-owned caller, so a step's approval or question
+  // reaches the phone the way a chat's does.
+  const automationStore = createAutomationStore({ directory: join(gateHome, 'automations') });
+  const automationTurns = createAutomationTurns({
+    journal: turnJournal,
+    approvals: environmentService.approvals,
+    questions,
+    resolveBackend: async ({ botId, backendId } = {}) => {
+      const scope = await resolveConversationScopeOrThrow(backendId, botId);
+      return { backend: scope.backend, backendId: scope.environmentId, botId: botId ?? null };
+    },
+  });
+  const automationRunner = createAutomationRunner({
+    store: automationStore,
+    turns: automationTurns,
+    notify: (event) => notifyPush(event),
+  });
+  const automationSchedule = createAutomationSchedule({
+    store: automationStore,
+    startRun: (snapshot, options) => automationRunner.occupy(snapshot, options),
+  });
+
   // Create HTTP server
   const server = createServer(async (req, res) => {
     // Whether this came through the Gate's own relay tunnel. The mark is read
@@ -3340,7 +3373,8 @@ export async function createGate(config = {}) {
         (method === 'GET' && /^\/v1\/runs\/[^/]+$/.test(pathname)) ||
         /^\/v1\/runs\/[^/]+\/(events|stop|approval)$/.test(pathname) ||
         (pathname === '/v1/capabilities/rpc' && method === 'POST') ||
-        /^\/p\/[^/]+\/v1\/capabilities\/rpc$/.test(pathname);
+        /^\/p\/[^/]+\/v1\/capabilities\/rpc$/.test(pathname) ||
+        isAutomationRoute(method, pathname);
 
       if (!isKnownAuthenticatedRoute) {
         // Unknown route - return 404
@@ -3580,6 +3614,15 @@ export async function createGate(config = {}) {
           writeScopeRefusal(res, requirement);
           return;
         }
+      }
+
+      if (isAutomationRoute(method, pathname)) {
+        const handle = createAutomationHandler({
+          store: automationStore,
+          runner: automationRunner,
+          readBody: (request) => readJsonBody(request, { maxBytes: AUTH_MAX_BODY_BYTES }),
+        });
+        if (await handle({ req, res, method, pathname, url })) return;
       }
 
       if ((pathname === '/v1/providers' || /^\/v1\/providers\/[^/]+$/.test(pathname)) &&
@@ -6185,6 +6228,10 @@ export async function createGate(config = {}) {
       // It writes its files as it starts: let it finish before letting go of the home.
       await relayStarting;
       await relay?.stop().catch(() => undefined);
+      // Stop the clocks before the journal and the question list close, so a
+      // tick cannot start a step into a Gate that is already going away.
+      automationSchedule.stop();
+      automationRunner.stop();
       environmentService.approvals.close();
       questions.close();
       await routineRegistry.stopAll();
@@ -6273,9 +6320,19 @@ export async function createGate(config = {}) {
   // restarted while they ran. Without this the phone's next `GET /v1/turns`
   // would report a turn that died with the process as still running.
   await turnJournal.recoverInterrupted();
+  await automationRunner.recover();
 
   // Start listening
   await gateObj.listen();
+  automationRunner.start();
+  try {
+    await automationSchedule.start();
+  } catch (error) {
+    const reason = typeof error?.message === 'string'
+      ? error.message
+      : 'The routine list on this PC could not be read.';
+    console.warn(`Routines did not start: ${reason}`);
+  }
   await routineRegistry.startAll();
 
   // The Gate is up and serving; the worker is warmed behind that, so a call

@@ -31,7 +31,8 @@ describe('approval decision history ownership', () => {
   test('Activity stays focused on Today and Routines', () => {
     const src = readSource(['src', 'app', '(tabs)', 'activity.tsx']);
     expect(src).toContain('<ActivityPage');
-    expect(src).toContain('<RoutinesSection');
+    expect(src).toContain("router.push(mode === 'setup' ? '/routines/edit' : '/routines')");
+    expect(src).not.toContain('<RoutinesSection');
     expect(src).not.toContain('Your decisions');
     expect(src).not.toContain('loadApprovalAudit');
   });

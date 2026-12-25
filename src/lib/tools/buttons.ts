@@ -11,6 +11,8 @@ export type ButtonResult = {
   line?: string;
   step?: { at: number; of: number };
   sessionId?: string;
+  /** The Gate result, when this button started the routine on the PC. */
+  gateRunId?: string;
 };
 export type ToolButton = {
   id: string;
