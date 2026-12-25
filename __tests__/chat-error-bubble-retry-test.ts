@@ -47,7 +47,7 @@ test('resume-gate-untouched: interrupted bubbles keep their own Send-again gate'
   expect(src).toContain('interruptedSendAgainLabel()');
 });
 
-test('verdict-copy-untouched: the failure verdict still lands as `Error: …` text', () => {
+test('verdict-copy-untouched: a failure still lands as `Error: …` text, and only a spent plan goes without it', () => {
   const src = reducerSrc();
-  expect(src).toContain('text: `Error: ${errorMessage}`');
+  expect(src).toContain('text: outOfPlan ? errorMessage : `Error: ${errorMessage}`');
 });

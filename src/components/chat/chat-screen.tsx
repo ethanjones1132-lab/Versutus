@@ -9,7 +9,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
 
 import { PlanOutHost } from '@/components/chat/plan-out-host';
+import { usePlansRead } from '@/hooks/use-plans-read';
 import { latestOutage } from '@/lib/usage/carry';
+import { planOfModel } from '@/lib/usage/plans';
 import { ApprovalSheet } from '@/components/chat/approval-sheet';
 import { BotChrome } from '@/components/chat/bot-chrome';
 import { BotPanelSheet } from '@/components/chat/bot-panel-sheet';
@@ -2323,6 +2325,10 @@ export function ChatScreen() {
   // A reply that failed because a plan is out keeps its line, and offers another plan.
   const outage = useMemo(() => latestOutage(messages), [messages]);
   const outageId = outage?.message.id;
+  const plansRead = usePlansRead(activeGateway?.id);
+  const canOfferPlans = Boolean(
+    outage && plansRead && (outage.outage.planId ?? planOfModel(outage.outage.model ?? threadModel, selectedBackendId)),
+  );
   const [planAsk, setPlanAsk] = useState(0);
   const openPlanOut = useCallback(() => setPlanAsk((count) => count + 1), []);
   const currentMessages = useCallback(() => messagesRef.current, []);
@@ -3051,7 +3057,7 @@ export function ChatScreen() {
               asked={canResumeTurn ? item.asked : undefined}
               onAskAgain={handleAskAgain}
               onResume={canResumeTurn ? handleResumeMessage : undefined}
-              onPlanOut={item.messages.some((message) => message.id === outageId) ? openPlanOut : undefined}
+              onPlanOut={canOfferPlans && item.messages.some((message) => message.id === outageId) ? openPlanOut : undefined}
               onLongPress={handleHold}
               voice={botVoice}
               callActive={handsfreeActive}
@@ -3080,15 +3086,16 @@ export function ChatScreen() {
               pcName={gatewayLabel}
               onRetry={retryCommand}
               onCancel={cancelCommand}
-              onResume={canResumeTurn ? handleResumeMessage : undefined}
-              onPlanOut={item.message.id === outageId ? openPlanOut : undefined}
+              // A spent plan already carried on has nothing left to try.
+              onResume={canResumeTurn && (!item.message.outOfPlan || item.message.id === outageId) ? handleResumeMessage : undefined}
+              onPlanOut={canOfferPlans && item.message.id === outageId ? openPlanOut : undefined}
               onLongPress={handleHold}
             />
           )}
         </View>
       );
     },
-    [botSurfaceId, botVoice, cancelCommand, canResumeTurn, chatBotName, currentSessionId, gatewayLabel, handleAskAgain, handleHold, handleResumeMessage, handsfreeActive, measureRow, openPlanOut, outageId, retryCommand, selectedBackendId, signalGone, phoneOffline, gateHoldsTurns, composerTone],
+    [botSurfaceId, botVoice, cancelCommand, canOfferPlans, canResumeTurn, chatBotName, currentSessionId, gatewayLabel, handleAskAgain, handleHold, handleResumeMessage, handsfreeActive, measureRow, openPlanOut, outageId, retryCommand, selectedBackendId, signalGone, phoneOffline, gateHoldsTurns, composerTone],
   );
 
   /** Your earlier words, where the held message is a reply. */

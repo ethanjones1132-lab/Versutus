@@ -225,18 +225,31 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
             </PressableScale>
           ) : null}
 
-          {!isCommand && !isInterrupted && !message.streaming && !isUser && onResume && message.text.startsWith('Error:') ? (
-            <PressableScale
-              onPress={async () => {
-                await haptics.light();
-                onResume(message);
-              }}
-              hitSlop={CHIP_HIT_SLOP}
-              style={styles.actionButton}>
-              <Text variant="caption" color="accent">
-                Retry
-              </Text>
-            </PressableScale>
+          {!isCommand && !isInterrupted && !message.streaming && !isUser && onResume && (message.text.startsWith('Error:') || message.outOfPlan) ? (
+            <View style={styles.actionRow}>
+              {onPlanOut ? (
+                <PressableScale
+                  onPress={onPlanOut}
+                  accessibilityRole="button"
+                  hitSlop={CHIP_HIT_SLOP}
+                  style={styles.actionButton}>
+                  <Text variant="caption" color="accent">
+                    Other plans
+                  </Text>
+                </PressableScale>
+              ) : null}
+              <PressableScale
+                onPress={async () => {
+                  await haptics.light();
+                  onResume(message);
+                }}
+                hitSlop={CHIP_HIT_SLOP}
+                style={styles.actionButton}>
+                <Text variant="caption" color="accent">
+                  Retry
+                </Text>
+              </PressableScale>
+            </View>
           ) : null}
 
           {message.command?.raw ? (
@@ -434,6 +447,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
   },
+  actionRow: { flexDirection: 'row', gap: Spacing.three },
   actionButton: {
     paddingHorizontal: Spacing.one,
     paddingVertical: 2,

@@ -6341,7 +6341,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               quota ? { turnId: runId, ...quota, ...(sentWith ? { model: sentWith } : {}) } : undefined,
             ),
           );
-          setLastError(message);
+          // A spent plan is no fault: its line and the plan sheet say it all.
+          if (!quota) setLastError(message);
           // The Gate answered and refused, so this is a real refusal rather than
           // a line that never left: re-sending it would fail the same way. That
           // is only true when the Gate ANSWERED, though, and `accepted` is the

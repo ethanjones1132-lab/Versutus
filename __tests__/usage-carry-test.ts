@@ -137,9 +137,10 @@ describe('what a failed turn keeps', () => {
     const streaming: ChatMessage = { id: 'run-t1', role: 'assistant', text: '', streaming: true, turnId: 't1' };
     const bare = convertStreamError([asked, streaming], 't1', 'spent', false, { turnId: 't1', planId: 'claude' });
     expect(bare[1]?.outOfPlan).toEqual({ turnId: 't1', planId: 'claude' });
+    expect(bare[1]).toMatchObject({ text: 'spent', synthetic: 'error' });
     const kept = convertStreamError([asked, { ...streaming, text: 'half' }], 't1', 'spent', false, { turnId: 't1' });
     expect(kept[1]?.outOfPlan).toBeUndefined();
-    expect(kept[2]?.outOfPlan).toEqual({ turnId: 't1' });
+    expect(kept[2]).toMatchObject({ text: 'spent', outOfPlan: { turnId: 't1' } });
     expect(convertStreamError([asked, streaming], 't1', 'spent', false)[1]?.outOfPlan).toBeUndefined();
   });
 

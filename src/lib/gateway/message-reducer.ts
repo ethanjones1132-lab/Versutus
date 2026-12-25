@@ -322,13 +322,13 @@ export function convertStreamError(
   // context, the way an error notice always was.
   if (copy[idx].text.trim()) {
     copy[idx] = { ...copy[idx], streaming: false, toolCalls: tools };
-    const noted = appendSystemNote(copy, `Error: ${errorMessage}`);
+    const noted = appendSystemNote(copy, outOfPlan ? errorMessage : `Error: ${errorMessage}`);
     if (outOfPlan) noted[noted.length - 1] = { ...noted[noted.length - 1]!, outOfPlan };
     return noted;
   }
   copy[idx] = {
     ...copy[idx],
-    text: `Error: ${errorMessage}`,
+    text: outOfPlan ? errorMessage : `Error: ${errorMessage}`,
     // This text is the app's notice, not a model turn: marked so outgoing
     // context leaves it out.
     synthetic: 'error',
