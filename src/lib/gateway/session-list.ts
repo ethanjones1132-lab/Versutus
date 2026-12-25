@@ -159,7 +159,9 @@ export function sessionCreateTitle(draft: string): string | undefined {
  * is Untitled, never a truncated id. Preview is a snippet, not a title.
  */
 export function sessionListTitle(title?: string | null): string {
-  const named = title?.trim();
+  // Claude Code names a chat by its first words, which can be a note its own
+  // tools put there. That is nobody's title, cut short or whole.
+  const named = title?.replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g, '').trim();
   return named ? named : 'Untitled';
 }
 

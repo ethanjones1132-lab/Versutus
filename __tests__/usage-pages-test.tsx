@@ -6,7 +6,7 @@ import { PlanGlass } from '@/components/usage/plan-glass';
 import { UsagePlans } from '@/components/usage/usage-plans';
 import { resetUsageStore } from '@/lib/usage/reading-store';
 import { effortLabel, effortStops, planLook, planRgb, signInCommand } from '@/lib/usage/plan-look';
-import { paceSentence, planSentence } from '@/lib/usage/forecast';
+import { leftByDay, paceSentence, planSentence } from '@/lib/usage/forecast';
 import type { UsagePlan } from '@/lib/usage/types';
 
 jest.mock('react-native-reanimated', () => ({
@@ -80,10 +80,10 @@ describe('plan colours and effort names', () => {
 });
 
 describe('a glass says the plan in one sentence', () => {
-  test('the glass reads the same sentence the forecast writes, including 89 percent of the week', () => {
+  test('the glass reads the same sentence the forecast writes, including 11 percent left of the week', () => {
     const now = new Date(2026, 11, 24, 8, 0, 0, 0);
     const sentence = planSentence(WEEK, now, 'en-US');
-    expect(sentence).toContain('ChatGPT, 89 percent of this week used');
+    expect(sentence).toContain('ChatGPT, 11 percent left this week');
     expect(sentence).toMatch(/refills Saturday /);
     let renderer!: ReturnType<typeof create>;
     act(() => {
@@ -95,7 +95,7 @@ describe('a glass says the plan in one sentence', () => {
   test('the sentence under the large percent names the days left in the week', () => {
     const now = new Date(2026, 11, 24, 8, 0, 0, 0);
     const sentence = paceSentence(WEEK.limits[0], now, 'en-US');
-    expect(sentence).toContain('of this week used');
+    expect(sentence).toContain('left this week');
     expect(sentence).toContain('two days to go');
   });
 
@@ -224,7 +224,7 @@ describe('what stands where', () => {
     const tree = draw([WEEK, { id: 'claude', state: 'signed-out', limits: [] }]);
     const signIn = tree.indexOf('Signed out. Sign in on Ethanspc and its limits show up here.');
     expect(signIn).toBeGreaterThan(-1);
-    expect(tree.indexOf('Where even use would be by now')).toBeGreaterThan(signIn);
+    expect(tree.indexOf('What even use would leave by now')).toBeGreaterThan(signIn);
   });
 
   test('the light on the warning is a list of gradients, which is all either renderer takes', () => {
@@ -232,9 +232,27 @@ describe('what stands where', () => {
     expect(source).not.toMatch(/glow\([^\n]*, ?#[0-9a-fA-F]{3,8}'\)/);
   });
 
+  test('the days count back from what is left now, and stop at the refill', () => {
+    const now = new Date(2026, 11, 24, 12);
+    const plan = {
+      limits: [{ id: 'w', name: 'Week', percent: 90, minutes: 10080, out: false, startsAt: new Date(2026, 11, 22, 9).toISOString() }],
+      days: [
+        { date: '2026-12-21', percent: 55 },
+        { date: '2026-12-22', percent: 20 },
+        { date: '2026-12-23', percent: 30 },
+        { date: '2026-12-24', percent: 40 },
+      ],
+    };
+    expect(leftByDay(plan, now)).toEqual([
+      { date: '2026-12-22', left: 80 },
+      { date: '2026-12-23', left: 50 },
+      { date: '2026-12-24', left: 10 },
+    ]);
+  });
+
   test('a limit that has not started has no even-use mark', () => {
     const unused: UsagePlan = { ...WEEK, limits: [{ ...WEEK.limits[0], percent: 0 }] };
-    expect(draw([unused])).not.toContain('Where even use would be by now');
+    expect(draw([unused])).not.toContain('What even use would leave by now');
   });
 });
 

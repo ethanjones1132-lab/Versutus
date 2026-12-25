@@ -73,6 +73,54 @@ export function wholePercent(limit: Pick<UsageLimit, 'percent' | 'out'>): number
   return rounded;
 }
 
+/** The same limit as what is left of it, the only number the app shows. 0 only when it is out. */
+export function wholeLeft(limit: Pick<UsageLimit, 'percent' | 'out'>): number {
+  return 100 - wholePercent(limit);
+}
+
+/** "left this week", said after a percent. */
+export function leftWords(limit: UsageLimit): string {
+  const words = windowWords(limit);
+  if (words === 'this limit') return 'left';
+  return /^(this|today)/.test(words) ? `left ${words}` : `left of ${words}`;
+}
+
+/** The limit the kept days belong to: the plan's longest. */
+function longest(limits: readonly UsageLimit[]): UsageLimit | undefined {
+  let best: UsageLimit | undefined;
+  for (const limit of limits) {
+    if (!best || (limit.minutes ?? 0) > (best.minutes ?? 0)) best = limit;
+  }
+  return best;
+}
+
+function dateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * What was left at the end of each day, up to the last seven. Counted back from
+ * now by what each day used, and never past the refill this window began with.
+ */
+export function leftByDay(plan: Pick<UsagePlan, 'limits' | 'days'>, now: Date): { date: string; left: number }[] {
+  const limit = longest(plan.limits);
+  if (!limit || !plan.days) return [];
+  const start = stamp(limit.startsAt);
+  const from = Number.isFinite(start) ? dateKey(new Date(start)) : '';
+  const today = dateKey(now);
+  const days = plan.days
+    .filter((day) => day.date >= from && day.date <= today)
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+    .slice(0, 7);
+  let left = limit.out ? 0 : Math.max(0, 100 - limit.percent);
+  const out: { date: string; left: number }[] = [];
+  for (const day of days) {
+    out.unshift({ date: day.date, left: Math.min(100, left) });
+    left += day.percent;
+  }
+  return out;
+}
+
 function dayNumber(date: Date): number {
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
 }
@@ -166,7 +214,7 @@ function whenOut(eta: Date, now: Date, locale: string | undefined): string {
 }
 
 /**
- * The sentence under the large percent. The number itself sits beside it,
+ * The sentence under the large percent left. The number itself sits above it,
  * so this line names the window, the days left, and when this pace runs out.
  */
 export function paceSentence(limit: UsageLimit, now: Date, locale?: string): string {
@@ -180,7 +228,7 @@ export function paceSentence(limit: UsageLimit, now: Date, locale?: string): str
   }
   const eta = runsOutAt(limit, now);
   const rate = eta ? ` At this rate it runs out ${whenOut(eta, now, locale)}.` : '';
-  return `of ${windowWords(limit)} used${left}.${rate}`;
+  return `${leftWords(limit)}${left}.${rate}`;
 }
 
 /** What one glass says, in one sentence a screen reader can read straight through. */
@@ -190,7 +238,7 @@ export function planSentence(plan: UsagePlan, now: Date, locale?: string): strin
   if (plan.state === 'unavailable') return `${name} could not be read`;
   const limit = fullest(plan);
   if (!limit) return `${name} could not be read`;
-  const parts = [`${name}, ${wholePercent(limit)} percent of ${windowWords(limit)} used`];
+  const parts = [`${name}, ${wholeLeft(limit)} percent ${leftWords(limit)}`];
   const likely = likelyPhrase(limit, now, locale);
   const refill = refillClause(limit, now, locale, 'long');
   if (likely) parts.push(likely);

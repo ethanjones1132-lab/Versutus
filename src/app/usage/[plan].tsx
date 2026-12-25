@@ -20,16 +20,16 @@ import { GatewayHttpError } from '@/lib/gateway/errors';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import type { UsageAlerts } from '@/lib/usage/alerts';
-import { fullest, paceSentence, wholePercent } from '@/lib/usage/forecast';
+import { fullest, leftByDay, paceSentence, wholeLeft } from '@/lib/usage/forecast';
 import { planDisplayName, planOfModel } from '@/lib/usage/plans';
 import { planRgb, planRoom } from '@/lib/usage/plan-look';
-import { isPlanId, type PlanId, type UsageDay } from '@/lib/usage/types';
+import { isPlanId, type PlanId } from '@/lib/usage/types';
 
 type BotSlot = { gatewayId?: string; bots: PublicBot[] | null; failed: boolean };
 
 const INSET = 20;
 
-/** One plan: the large percent, every limit, the days kept so far, and the Bots on it. */
+/** One plan: the large percent left, every limit, the days kept so far, and the Bots on it. */
 export default function UsagePlanScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ plan?: string }>();
@@ -118,7 +118,8 @@ export default function UsagePlanScreen() {
   }
 
   const limit = plan && plan.state === 'ok' ? fullest(plan) : undefined;
-  const percent = limit ? wholePercent(limit) : null;
+  const left = limit ? wholeLeft(limit) : null;
+  const bars = plan ? dayBars(leftByDay(plan, now), now) : [];
   const onPlan = (bots ?? []).filter((bot) => planOfModel(
     { providerId: bot.model?.provider ?? '', modelId: bot.model?.default ?? '' },
     bot.backendId ?? bot.runtime,
@@ -138,11 +139,11 @@ export default function UsagePlanScreen() {
       <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
         {!plan && plans.status === 'reading' ? <Text color="secondary">Reading your plans</Text> : null}
         {!plan && plans.status !== 'reading' ? <Text>Add a plan</Text> : null}
-        {plan && limit && percent != null ? (
+        {plan && limit && left != null ? (
           <View style={styles.hero}>
             <View style={styles.heroCopy}>
               <Text style={styles.percent}>
-                {percent}
+                {left}
                 <Text style={styles.unit}>%</Text>
               </Text>
               <Text style={styles.pace}>{paceSentence(limit, now)}</Text>
@@ -160,10 +161,10 @@ export default function UsagePlanScreen() {
         ) : null}
         <View style={styles.sectionRow}>
           <Text style={[styles.section, styles.sectionInRow]}>This week</Text>
-          <Text color="secondary">Share used each day</Text>
+          <Text color="secondary">Left after each day</Text>
         </View>
-        {plan && plan.days && plan.days.length > 0 ? (
-          <UsageBars bars={dayBars(plan.days, now)} color={planRgb(id)} />
+        {bars.length > 0 ? (
+          <UsageBars bars={bars} color={planRgb(id)} full={100} />
         ) : (
           <Text color="secondary">Starts today</Text>
         )}
@@ -189,14 +190,14 @@ export default function UsagePlanScreen() {
   );
 }
 
-function dayBars(days: UsageDay[], now: Date): UsageBar[] {
+function dayBars(days: { date: string; left: number }[], now: Date): UsageBar[] {
   const today = localDate(now);
   return days.map((day) => {
     const isToday = day.date === today;
     return {
       label: isToday ? 'Today' : weekday(day.date),
-      value: day.percent,
-      text: `${Math.round(day.percent)}%`,
+      value: day.left,
+      text: `${Math.round(day.left)}%`,
       today: isToday,
     };
   });

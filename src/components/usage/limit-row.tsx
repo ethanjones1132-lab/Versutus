@@ -1,12 +1,12 @@
 import { StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/ui';
-import { evenMark, refillWords, wholePercent } from '@/lib/usage/forecast';
+import { evenMark, refillWords, wholeLeft } from '@/lib/usage/forecast';
 import { glow } from '@/lib/motion/glow';
 import { planRgb } from '@/lib/usage/plan-look';
 import type { PlanId, UsageLimit } from '@/lib/usage/types';
 
-/** One limit: percent, the fill, the even-use mark, and when it refills. */
+/** One limit: how much is left, where even use would leave it, and when it refills. */
 export function LimitRow({
   planId,
   limit,
@@ -18,7 +18,7 @@ export function LimitRow({
   now: Date;
   locale?: string;
 }) {
-  const percent = wholePercent(limit);
+  const left = wholeLeft(limit);
   const even = evenMark(limit, now);
   const words = refillWords(limit, now, locale);
   const likely = words.startsWith('Likely');
@@ -31,18 +31,18 @@ export function LimitRow({
             <View
               style={[
                 styles.fill,
-                { width: `${percent}%` },
+                { width: `${left}%` },
                 glow(`linear-gradient(90deg, ${planRgb(planId, 0.55)}, ${planRgb(planId, 1)})`),
               ]}
             />
           </View>
           {even != null ? (
-            <View style={[styles.markHalo, { left: `${even}%` }]}>
+            <View style={[styles.markHalo, { left: `${100 - even}%` }]}>
               <View style={styles.mark} />
             </View>
           ) : null}
         </View>
-        <Text style={styles.percent}>{percent}%</Text>
+        <Text style={styles.percent}>{left}% left</Text>
       </View>
       {words ? (
         <Text variant="caption" color={likely ? 'statusConnecting' : 'secondary'} style={styles.words}>
@@ -81,6 +81,6 @@ const styles = StyleSheet.create({
     borderRadius: 1,
     backgroundColor: '#ffffff',
   },
-  percent: { width: 44, textAlign: 'right', fontWeight: '600', fontSize: 15, fontVariant: ['tabular-nums'] },
+  percent: { width: 72, textAlign: 'right', fontWeight: '600', fontSize: 15, fontVariant: ['tabular-nums'] },
   words: { marginLeft: 74, marginTop: 2, flexGrow: 1, fontSize: 13.5, lineHeight: 18 },
 });

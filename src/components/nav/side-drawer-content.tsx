@@ -26,6 +26,7 @@ import { togglePin, useBotHome, useBotHomeAsked, useEverPinned } from '@/lib/gat
 import type { PublicBot } from '@/lib/gateway/bots';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 import type { AgentQuestion } from '@/lib/gateway/questions';
+import type { GatewayBackend } from '@/lib/portal/manifest';
 import { haptics } from '@/lib/haptics';
 import { glow } from '@/lib/motion/glow';
 import { hexAlpha } from '@/lib/stage/composer-light';
@@ -79,7 +80,8 @@ export const DRAWER_TEAM_NOTE_TTL_MS = 10_000;
 /** How far a chat row reaches left of its words (chat-row.tsx). */
 const ROW_OVERHANG = 12;
 /** The same dissolve the pages use (Android), over the last 40 above the foot. */
-const LIST_FADE = { start: 0, end: 40 };
+const LIST_FADE = { start: 24, end: 40 };
+const NO_BACKENDS: GatewayBackend[] = [];
 
 const NO_QUESTIONS: readonly AgentQuestion[] = [];
 /** Nothing to draw while the roster belongs to another gateway. */
@@ -169,6 +171,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
     statusDetail,
     activeGateway,
     gateways,
+    backends = NO_BACKENDS,
     openBot,
     requestSurface,
     clearBot,
@@ -225,6 +228,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   );
   const list = useAllChats(drawerOpen);
   const botNames = useMemo(() => new Map(bots.map((bot) => [bot.id, bot.displayName])), [bots]);
+  const backendNames = useMemo(() => new Map(backends.map((backend) => [backend.id, backend.label])), [backends]);
   // The rest is on the Bot's gem.
   const chatStates = useMemo(
     () => chatRowStates(list.chats, pendingQuestions, journal.turns, status !== 'connected'),
@@ -285,10 +289,10 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   );
   const openGate = useCallback(() => presses['/gateway/setup'](), [presses]);
 
-  // The chats page: everything, or with the search field ready.
-  const allChats = useCallback(() => {
+  // The chats page: everything, one Bot's, or with the search field ready.
+  const allChats = useCallback((botId?: string) => {
     propsRef.current.navigation.closeDrawer();
-    router.push('/chats' as Href);
+    router.push((botId ? `/chats?bot=${encodeURIComponent(botId)}` : '/chats') as Href);
   }, [router]);
   const findChat = useCallback(() => {
     propsRef.current.navigation.closeDrawer();
@@ -411,8 +415,9 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
         {...props}
         // The rows dissolve into the foot; a foot that scrolls with them needs none.
         fadingEdgeLength={footScrolls ? undefined : LIST_FADE}
-        contentContainerStyle={[styles.scroll, { paddingTop: Math.max(insets.top, 12) + 16 }]}
-        style={styles.scrollView}
+        // The clock keeps its own strip: rows end under it, never behind it.
+        contentContainerStyle={styles.scroll}
+        style={[styles.scrollView, { marginTop: Math.max(insets.top, 12) }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         <Pressable accessible={false} onPress={heldKey ? () => hold(null) : undefined}>
@@ -436,6 +441,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
               list={list}
               states={chatStates}
               botNames={botNames}
+              backendNames={backendNames}
               openKey={openChatRow ? chatKey(openChatRow) : undefined}
               heldKey={heldKey}
               onHeld={hold}
@@ -494,6 +500,7 @@ const styles = StyleSheet.create({
   },
   // The navigator's own scroll view pads start and end; these replace that.
   scroll: {
+    paddingTop: 16,
     paddingStart: 0,
     paddingEnd: 0,
     paddingLeft: ROW_OVERHANG,

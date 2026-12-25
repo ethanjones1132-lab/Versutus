@@ -93,7 +93,7 @@ export function UsagePlans({
       {marked ? (
         <View style={styles.key}>
           <View style={styles.keyMark} />
-          <Text variant="caption" color="secondary" style={styles.keyText}>Where even use would be by now</Text>
+          <Text variant="caption" color="secondary" style={styles.keyText}>What even use would leave by now</Text>
         </View>
       ) : null}
     </View>

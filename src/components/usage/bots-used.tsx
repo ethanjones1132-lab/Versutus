@@ -76,10 +76,11 @@ const styles = StyleSheet.create({
   },
   first: { borderTopWidth: 0 },
   body: { flex: 1 },
-  name: { flexGrow: 1, fontSize: 17, lineHeight: 22, fontWeight: '500' },
+  name: { fontSize: 17, lineHeight: 22, fontWeight: '500' },
   track: { height: 6, borderRadius: 3, marginTop: 9, backgroundColor: 'rgba(255,255,255,0.09)', overflow: 'hidden' },
   fill: { height: 6, borderRadius: 3 },
-  amount: { flexDirection: 'row', alignItems: 'baseline', flexShrink: 1, gap: 4 },
+  amount: { flexDirection: 'row', alignItems: 'baseline', flexShrink: 0, gap: 4 },
   amountText: { fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'] },
-  amountUnit: { flexGrow: 1, fontSize: 14, lineHeight: 18 },
+  // Nothing here grows: on Android that took the whole row and left the name none.
+  amountUnit: { fontSize: 14, lineHeight: 18 },
 });

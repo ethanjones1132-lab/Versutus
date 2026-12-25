@@ -107,7 +107,8 @@ jest.mock('@/components/chat/bot-avatar', () => {
   const react = jest.requireActual<typeof import('react')>('react');
   return {
     BotAvatar: ({ botId, name, size }: { botId: string; name?: string; size?: number }) => {
-      if (size === 38) {
+      // A Bot's heading over its chats, first painted when the list arrives.
+      if (size === 30) {
         mockRenders.row[botId] = (mockRenders.row[botId] ?? 0) + 1;
       } else {
         mockRenders.avatar += 1;
@@ -364,7 +365,7 @@ describe('opening the drawer redraws nothing that did not change', () => {
   });
 });
 
-test('a list read again redraws no chat row that did not change', async () => {
+test('a list read again redraws no Bot’s chats that did not change', async () => {
   await mount();
   await redraw({}, { status: 'open' });
   const before = { ...mockRenders.row };
@@ -432,7 +433,9 @@ test('the drawer reads top to bottom: search, your Bots, your chats, the places,
     'Find a chat',
     'Chat with forge, waiting on you',
     'Chat with ledger, waiting on you',
+    'All of forge’s chats',
     expect.stringMatching(/^forge notes, forge, /),
+    'All of ledger’s chats',
     expect.stringMatching(/^ledger notes, ledger, /),
     'All chats',
     'Council',

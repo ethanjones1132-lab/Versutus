@@ -6,15 +6,15 @@ import { hexAlpha } from '@/lib/stage/composer-light';
 import { planRgb } from '@/lib/usage/plan-look';
 import type { PlanId } from '@/lib/usage/types';
 
-/** A small still glass: the drawer's (15 by 24) and the Tools card's (24 by 54). No animation. */
+/** A small still glass, filled to what is left: the drawer's (15 by 24) and the Tools card's (24 by 54). No animation. */
 export function MiniGlass({
   planId,
-  percent,
+  left,
   width,
   height,
 }: {
   planId: PlanId;
-  percent: number;
+  left: number;
   width: number;
   height: number;
 }) {
@@ -28,10 +28,10 @@ export function MiniGlass({
       importantForAccessibility="no-hide-descendants"
       style={[styles.glass, { width, height, borderRadius: radius, padding: pad - 1 }]}>
       <View style={[styles.well, { borderRadius: Math.max(1, radius - pad) }]}>
-        {percent > 0 ? (
+        {left > 0 ? (
           <View
             style={[
-              { height: Math.max(2, (inner * percent) / 100) },
+              { height: Math.max(2, (inner * left) / 100) },
               glow(`linear-gradient(180deg, ${planRgb(planId)}, ${planRgb(planId, 0.42)})`),
             ]}
           />

@@ -1,11 +1,12 @@
-import { fullest, likelyPhrase, runsOutAt, wholePercent, windowWords } from '@/lib/usage/forecast';
+import { fullest, leftWords, likelyPhrase, runsOutAt, wholeLeft } from '@/lib/usage/forecast';
 import { planDisplayName } from '@/lib/usage/plans';
 import type { PlanId, UsagePlan, UsageReading } from '@/lib/usage/types';
 
 export type PlanGlance = {
   planId: PlanId;
-  percent: number;
-  /** "ChatGPT, 89 percent of this week used". */
+  /** The percent left. */
+  left: number;
+  /** "ChatGPT, 11 percent left this week". */
   said: string;
 };
 
@@ -14,11 +15,11 @@ export function glanceOf(plan: UsagePlan | undefined): PlanGlance | null {
   if (!plan || plan.state !== 'ok') return null;
   const limit = fullest(plan);
   if (!limit) return null;
-  const percent = wholePercent(limit);
+  const left = wholeLeft(limit);
   return {
     planId: plan.id,
-    percent,
-    said: `${planDisplayName(plan.id)}, ${percent} percent of ${windowWords(limit)} used`,
+    left,
+    said: `${planDisplayName(plan.id)}, ${left} percent ${leftWords(limit)}`,
   };
 }
 

@@ -136,6 +136,29 @@ export function chatSections(found: AllChat[], now: number): { title: 'Pinned' |
   ];
 }
 
+/** How many of a Bot's chats the drawer lists. The rest are on the chats page. */
+export const CHATS_PER_BOT = 3;
+
+export type BotChats = { key: string; scope: ChatScope; chats: AllChat[] };
+
+/**
+ * What the drawer draws: each Bot with its newest chats under it, the Bot last
+ * talked to first. A backend with no Bot stands as one. Takes the merged list,
+ * which is newest first; pinned chats have their own place above.
+ */
+export function chatsByBot(chats: AllChat[], perBot = CHATS_PER_BOT): BotChats[] {
+  const groups = new Map<string, BotChats>();
+  for (const chat of chats) {
+    if (chat.pinned) continue;
+    const { botId, backendId } = chat.scope;
+    const key = botId ? `bot:${botId}` : `backend:${backendId}`;
+    const group = groups.get(key);
+    if (!group) groups.set(key, { key, scope: chat.scope, chats: [chat] });
+    else if (group.chats.length < perBot) group.chats.push(chat);
+  }
+  return [...groups.values()];
+}
+
 /**
  * The scope a chat is opened with. A gateway that names no backend, with no Bot
  * on either side, has nowhere to move to; an empty scope would only unset things.

@@ -1,5 +1,5 @@
 import { nextCronRun } from '@/lib/routines/schedule';
-import { whenFromCron, whenWords } from '@/lib/routines/when';
+import { dayWords, timeWords, whenFromCron, whenWords } from '@/lib/routines/when';
 
 /**
  * The day as the prototype draws it: a circle of radius 258 at 390 wide,
@@ -368,6 +368,18 @@ function cronWords(cron: string, hour12: boolean): string | null {
     if (Number.isInteger(every) && every >= 1 && every <= 23) {
       return every === 1 ? 'Every hour' : `Every ${every} hours`;
     }
+  }
+  if (/^\d+$/.test(minute) && /^\d+(,\d+)+$/.test(hour) && day === '*' && month === '*') {
+    const hours = [...new Set(hour.split(',').map(Number))].sort((a, b) => a - b);
+    const first = whenFromCron(`${minute} ${hours[0]} * * ${week}`);
+    if (first.kind !== 'days' || hours[hours.length - 1] > 23) return null;
+    const time = (at: number) => timeWords(at, Number(minute), hour12);
+    const gap = hours[1] - hours[0];
+    // The same gap all the way round the clock is a repeat, not a list.
+    const even = hours.length > 2 && hours.every((at, index) => (hours[index + 1] ?? hours[0] + 24) - at === gap);
+    if (even && first.days.length === 7) return `Every ${gap} hours from ${time(hours[0])}`;
+    if (hours.length > 3) return `${dayWords(first.days)}, ${hours.length} times from ${time(hours[0])}`;
+    return `${dayWords(first.days)} at ${hours.slice(0, -1).map(time).join(', ')} and ${time(hours[hours.length - 1])}`;
   }
   return null;
 }

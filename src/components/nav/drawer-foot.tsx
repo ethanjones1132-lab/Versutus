@@ -17,7 +17,7 @@ function UsageMark({ glass }: { glass: PlanGlance | null | undefined }) {
   if (!glass) {
     return <Icon name={{ ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart' }} size={21} color="textSecondary" />;
   }
-  return <MiniGlass planId={glass.planId} percent={glass.percent} width={15} height={24} />;
+  return <MiniGlass planId={glass.planId} left={glass.left} width={15} height={24} />;
 }
 
 const PLACES: { place: DrawerPlace; title: string; mark: ReactNode }[] = [

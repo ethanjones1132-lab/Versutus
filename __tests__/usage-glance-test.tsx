@@ -105,7 +105,7 @@ describe('the plan in the drawer', () => {
     await settle(() => { probe = create(createElement(Probe)); });
     expect(seen).toBeNull();
     await settle(() => void readUsageFor('pc-a', async () => READING));
-    expect(seen).toEqual({ planId: 'claude', percent: 38, said: 'Claude, 38 percent of this week used' });
+    expect(seen).toEqual({ planId: 'claude', left: 62, said: 'Claude, 62 percent left this week' });
     await settle(() => noteBotWritten('pc-a', 'forge'));
     expect(seen?.planId).toBe('chatgpt');
     // Its model is moved to another plan’s.
@@ -157,8 +157,8 @@ describe('the plan in the drawer', () => {
       r.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityRole === 'button').map((n) => n.props.accessibilityLabel);
     const glassOf = (r: ReactTestRenderer) =>
       r.root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'mini-glass');
-    const lit = foot({ planId: 'chatgpt', percent: 89, said: 'ChatGPT, 89 percent of this week used' });
-    expect(labels(lit)).toContain('Usage, ChatGPT, 89 percent of this week used');
+    const lit = foot({ planId: 'chatgpt', left: 11, said: 'ChatGPT, 11 percent left this week' });
+    expect(labels(lit)).toContain('Usage, ChatGPT, 11 percent left this week');
     expect(StyleSheet.flatten(glassOf(lit)[0]!.props.style)).toMatchObject({ width: 15, height: 24 });
     const plain = foot(null);
     expect(labels(plain)).toContain('Usage');
@@ -186,9 +186,9 @@ describe('the Usage card on Tools', () => {
     const r = card();
     const said = text(r.toJSON());
     expect(said).toContain('Usage');
-    expect(said).toContain('89 %');
+    expect(said).toContain('11 % left');
     expect(said).toContain('ChatGPT');
-    expect(said).toContain('38 %');
+    expect(said).toContain('62 % left');
     expect(said).toContain('Claude');
     expect(said).not.toContain('OpenCode');
     expect(said).toContain('ChatGPT likely runs out by morning');

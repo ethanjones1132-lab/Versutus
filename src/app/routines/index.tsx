@@ -503,7 +503,6 @@ const styles = StyleSheet.create({
     boxShadow: '0px 14px 34px rgba(0, 0, 0, 0.55)',
   },
   pillText: {
-    flexGrow: 1,
     flexShrink: 1,
     fontFamily: FontFamily.sansSemiBold,
     fontSize: 16,

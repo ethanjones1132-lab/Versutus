@@ -4,7 +4,7 @@ import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Rect, Stop } from 're
 
 import { Text } from '@/components/ui';
 import { FontFamily } from '@/constants/tokens';
-import { planSentence, fullest, wholePercent, evenUse } from '@/lib/usage/forecast';
+import { planSentence, fullest, wholeLeft, evenUse } from '@/lib/usage/forecast';
 import { glow } from '@/lib/motion/glow';
 import { planDisplayName } from '@/lib/usage/plans';
 import { planRgb } from '@/lib/usage/plan-look';
@@ -20,7 +20,7 @@ const BUBBLES: readonly (readonly [number, number, number])[] = [
 ];
 
 /**
- * A still glass. The liquid, its surface and its bubbles rise together,
+ * A still glass, filled to what is left. The liquid, its surface and its bubbles rise together,
  * by one transform. Reduced motion puts them where they belong.
  */
 export function PlanGlass({
@@ -39,26 +39,27 @@ export function PlanGlass({
   const box = size === 'hero' ? HERO : SHELF;
   const sentence = planSentence(plan, now, locale);
   const limit = plan.state === 'ok' ? fullest(plan) : undefined;
-  const percent = limit ? wholePercent(limit) : 0;
+  const left = limit ? wholeLeft(limit) : 0;
   const even = limit ? evenUse(limit, now) : null;
   const pad = box.width < 40 ? 2.6 : 5;
   const innerW = box.width - pad * 2;
   const innerH = box.height - pad * 2;
   const radius = box.width * 0.34;
-  const liquidH = innerH * (percent / 100);
+  const liquidH = innerH * (left / 100);
   const surface = innerH - liquidH;
   const meniscus = innerW * 0.085;
   const target = surface - meniscus;
   const [rise] = useState(() => new Animated.Value(innerH));
   const gid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const showMark = even != null && even > 0 && even < 100;
-  const markY = showMark ? pad + innerH * (1 - (even ?? 0) / 100) : 0;
+  // What even use would have left, so liquid under the mark is ahead of the pace.
+  const markY = showMark ? pad + (innerH * (even ?? 0)) / 100 : 0;
 
   useEffect(() => {
     let cancel = false;
     void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
       if (cancel) return;
-      if (reduced || percent <= 0) {
+      if (reduced || left <= 0) {
         rise.setValue(target);
         return;
       }
@@ -73,7 +74,7 @@ export function PlanGlass({
       cancel = true;
       rise.stopAnimation();
     };
-  }, [rise, target, percent]);
+  }, [rise, target, left]);
 
   const windowName = limit ? limit.name.toLowerCase() : '';
   const caption = !limit
@@ -81,12 +82,12 @@ export function PlanGlass({
       ? 'Signed out'
       : 'Could not be read'
     : windowName === 'week' || limit.minutes === 10080
-      ? 'this week'
+      ? 'left this week'
       : windowName === 'month' || (limit.minutes ?? 0) >= 28 * 1440
-        ? 'this month'
+        ? 'left this month'
         : windowName === 'day' || limit.minutes === 1440
-          ? 'today'
-          : limit.name;
+          ? 'left today'
+          : `left of ${limit.name.toLowerCase()}`;
   const ink = planRgb(plan.id);
   const column = size === 'hero' ? 118 : 104;
 
@@ -97,7 +98,7 @@ export function PlanGlass({
       onPress={onPress}
       style={[styles.glass, { width: column }]}>
       <View style={{ width: box.width, height: box.height, overflow: 'visible' }}>
-        {percent > 0 && box.width > 40 ? (
+        {left > 0 && box.width > 40 ? (
           <View
             pointerEvents="none"
             style={[
@@ -129,7 +130,7 @@ export function PlanGlass({
         <View
           pointerEvents="none"
           style={[styles.clip, { left: pad, top: pad, width: innerW, height: innerH, borderRadius: radius - pad }]}>
-          {percent > 0 ? (
+          {left > 0 ? (
             <Animated.View style={{ height: Math.max(liquidH, 1) + meniscus, transform: [{ translateY: rise }] }}>
               <Svg width={innerW} height={Math.max(liquidH, 1) + meniscus}>
                 <Defs>
@@ -201,7 +202,7 @@ export function PlanGlass({
       </View>
       {limit && size !== 'hero' ? (
         <Text style={styles.percent}>
-          {percent}
+          {left}
           <Text style={styles.unit}>%</Text>
         </Text>
       ) : null}
@@ -234,6 +235,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.8,
   },
   unit: { fontFamily: FontFamily.serif, fontSize: 24, lineHeight: 28 },
-  name: { marginTop: 5, fontSize: 15, lineHeight: 20, fontWeight: '500' },
-  caption: { fontSize: 14, lineHeight: 18, marginTop: 1 },
+  // Full width: Android wraps a centred name that is only as wide as its words.
+  name: { alignSelf: 'stretch', textAlign: 'center', marginTop: 5, fontSize: 15, lineHeight: 20, fontWeight: '500' },
+  caption: { alignSelf: 'stretch', textAlign: 'center', fontSize: 14, lineHeight: 18, marginTop: 1 },
 });

@@ -1,7 +1,7 @@
 import type { ChatMessage } from '@/lib/gateway/types';
 import { isReplyMessage } from '@/lib/chat/reply-blocks';
 import { retryableUserMessage } from '@/lib/chat/retry';
-import { fullest, wholePercent, windowWords } from '@/lib/usage/forecast';
+import { fullest, wholeLeft, windowWords } from '@/lib/usage/forecast';
 import { planDisplayName, planOfModel } from '@/lib/usage/plans';
 import type { OutOfPlan } from '@/lib/usage/quota';
 import type { PlanId, UsageLimit, UsageReading } from '@/lib/usage/types';
@@ -30,7 +30,7 @@ export type OfferedPlan<T extends CarryRow = CarryRow> = {
 export function roomWords(limit: UsageLimit): string {
   const words = windowWords(limit).replace(/^this (?!limit)/, 'the ');
   const of = words === 'today' ? 'the day' : words;
-  return `${100 - wholePercent(limit)}% of ${of} left`;
+  return `${wholeLeft(limit)}% of ${of} left`;
 }
 
 /**

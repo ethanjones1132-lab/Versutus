@@ -48,12 +48,12 @@ export function useDrawerPlan(open: boolean): PlanGlance | null {
       )
     : null;
   const glance = glanceOf(reading?.plans.find((plan) => plan.id === planId));
-  const percent = glance?.percent;
+  const left = glance?.left;
   const said = glance?.said;
   const id = glance?.planId;
   // The foot is memoised: it must get the same object until the words change.
   return useMemo(
-    () => (id !== undefined && percent !== undefined && said !== undefined ? { planId: id, percent, said } : null),
-    [id, percent, said],
+    () => (id !== undefined && left !== undefined && said !== undefined ? { planId: id, left, said } : null),
+    [id, left, said],
   );
 }

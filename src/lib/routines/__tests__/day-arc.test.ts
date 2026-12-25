@@ -247,6 +247,10 @@ describe('clock and list words', () => {
     expect(scheduleLine({ cron: '*/30 * * * *', paused: false, steps: 1, hour12: true })).toBe('Every 30 minutes');
     expect(scheduleLine({ cron: '0 */6 * * *', paused: false, steps: 1, hour12: false })).toBe('Every 6 hours');
     expect(scheduleLine({ cron: '0 18 * * 1-5', paused: false, steps: 3, hour12: true })).toBe('Weekdays at 6:00 PM, 3 steps');
+    const several = (cron: string) => scheduleLine({ cron, paused: false, steps: 1, hour12: true });
+    expect(several('56 3,9,15,21 * * *')).toBe('Every 6 hours from 3:56 AM');
+    expect(several('0 8,16 * * *')).toBe('Every day at 8:00 AM and 4:00 PM');
+    expect(several('0 8,12,16,20 * * 1-5')).toBe('Weekdays, 4 times from 8:00 AM');
     expect(scheduleLine({ cron: null, paused: false, steps: 1, hour12: true })).toBe('When you tap');
     expect(scheduleLine({ cron: '0 0 1 * *', paused: false, steps: 1, hour12: false })).toBe('0 0 1 * *');
     expect(scheduleLine({ cron: '5 9 * * *', paused: false, steps: 1, hour12: false })).toBe('Every day at 9:05');

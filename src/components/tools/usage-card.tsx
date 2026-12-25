@@ -62,9 +62,9 @@ export function UsageCard({
         <View style={[styles.row, large && styles.stacked]}>
           {plans.map((plan) => (
             <View key={plan.planId} style={styles.plan}>
-              <MiniGlass planId={plan.planId} percent={plan.percent} width={24} height={54} />
+              <MiniGlass planId={plan.planId} left={plan.left} width={24} height={54} />
               <View>
-                <Text style={styles.percent}>{plan.percent}%</Text>
+                <Text style={styles.percent}>{plan.left}% left</Text>
                 <Text variant="caption" style={styles.soft}>{shortName(plan.planId)}</Text>
               </View>
             </View>

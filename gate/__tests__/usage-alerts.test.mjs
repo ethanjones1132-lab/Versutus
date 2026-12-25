@@ -266,7 +266,7 @@ test('a usage notice goes out through the push notifier to that device only', as
     kind: 'nearlyOut',
     resetsAt: WEEK.resetsAt,
     title: 'ChatGPT is nearly out',
-    text: 'Week is at 92 percent.',
+    text: 'Week: 8% left.',
   });
   assert.equal(result.ok, true);
   assert.equal(messages.length, 1);

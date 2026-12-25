@@ -106,6 +106,11 @@ test('an untitled session reads as Untitled, not a truncated id', () => {
   expect(sessionListTitle(undefined)).not.toMatch(/^ses_/);
 });
 
+test('a note Claude Code’s own tools wrote is nobody’s title', () => {
+  expect(sessionListTitle('<system-reminder> Note: the file was')).toBe('Untitled');
+  expect(sessionListTitle('<system-reminder>x</system-reminder> Fix the relay')).toBe('Fix the relay');
+});
+
 test('a named session keeps the title the operator gave it', () => {
   expect(sessionListTitle('Crew chat')).toBe('Crew chat');
   expect(sessionListTitle('  Lab notes  ')).toBe('Lab notes');

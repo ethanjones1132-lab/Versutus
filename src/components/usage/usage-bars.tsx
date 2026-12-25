@@ -4,9 +4,9 @@ import { Text } from '@/components/ui';
 
 export type UsageBar = { label: string; value: number; text: string; today?: boolean };
 
-/** A week of bars. The tallest day fills the row. A zero day draws no bar. */
-export function UsageBars({ bars, color }: { bars: UsageBar[]; color: string }) {
-  const peak = Math.max(0, ...bars.map((bar) => bar.value));
+/** A week of bars. The tallest day fills the row, or `full` does. A zero day draws no bar. */
+export function UsageBars({ bars, color, full }: { bars: UsageBar[]; color: string; full?: number }) {
+  const peak = full ?? Math.max(0, ...bars.map((bar) => bar.value));
   return (
     <View style={styles.row}>
       {bars.map((bar) => {

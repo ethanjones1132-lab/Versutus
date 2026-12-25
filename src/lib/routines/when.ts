@@ -127,14 +127,14 @@ export function whenFromCron(cron: string | null): WhenChoice {
  * A clock time with no leading zero. The same face as `clockFace` in day-arc.
  * It lives here so the arc can ask for these words without a cycle.
  */
-function timeWords(hour: number, minute: number, hour12: boolean): string {
+export function timeWords(hour: number, minute: number, hour12: boolean): string {
   const minuteText = String(minute).padStart(2, '0');
   if (!hour12) return `${hour}:${minuteText}`;
   const suffix = hour >= 12 ? 'PM' : 'AM';
   return `${hour % 12 || 12}:${minuteText} ${suffix}`;
 }
 
-function dayWords(days: readonly number[]): string {
+export function dayWords(days: readonly number[]): string {
   if (days.length === 7) return 'Every day';
   if (days.length === 5 && days.every((day, index) => day === index + 1)) return 'Weekdays';
   const names = days.flatMap((day) => {

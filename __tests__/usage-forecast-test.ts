@@ -113,7 +113,7 @@ describe('refill and plan sentences', () => {
     expect(refillWords(row, now, LOCALE)).toBe('Likely out by morning, refills Sat 4:58 PM');
     const plan: UsagePlan = { id: 'chatgpt', state: 'ok', plan: 'Plus', limits: [row] };
     expect(planSentence(plan, now, LOCALE)).toBe(
-      'ChatGPT, 97 percent of this week used, likely out by morning, refills Saturday 4:58 PM',
+      'ChatGPT, 3 percent left this week, likely out by morning, refills Saturday 4:58 PM',
     );
   });
 

@@ -66,7 +66,7 @@ const FilterGem = memo(function FilterGem({
 export function ChatsPage() {
   const router = useRouter();
   const tokens = useTokens();
-  const { search } = useLocalSearchParams<{ search?: string }>();
+  const { search, bot: from } = useLocalSearchParams<{ search?: string; bot?: string }>();
   const { activeGateway, status, currentSessionId, selectedBotId, pendingQuestions = NONE } = useGateway();
   const gatewayId = activeGateway?.id ?? '';
   const roster = useBotRoster();
@@ -79,7 +79,7 @@ export function ChatsPage() {
 
   const [query, setQuery] = useState('');
   // A filter and a held chat belong to the PC they were chosen on.
-  const [chosen, setChosen] = useState<{ gatewayId: string; botId?: string }>({ gatewayId });
+  const [chosen, setChosen] = useState<{ gatewayId: string; botId?: string }>({ gatewayId, botId: from });
   const botId =
     chosen.gatewayId === gatewayId && bots.some((bot) => bot.id === chosen.botId) ? chosen.botId : undefined;
   const [heldOn, setHeldOn] = useState<{ gatewayId: string; key: string } | null>(null);

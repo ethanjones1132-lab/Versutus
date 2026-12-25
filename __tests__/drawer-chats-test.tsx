@@ -247,15 +247,16 @@ async function hold(label: RegExp) {
   await settle();
 }
 
-test('every Bot’s chats, newest first under their days, the open one lit', async () => {
+test('each Bot heads its own chats, newest first, the open one lit', async () => {
   await mount();
   const rows = labelled(/^(Keep|Launch|Relay)/).map((node) => node.props.accessibilityLabel);
   expect(rows.map((label: string) => label.split(',')[0])).toEqual([
     'Keep the PC awake',
-    'Launch post',
     'Relay drops at night',
+    'Launch post',
   ]);
-  expect(words()).toMatch(/Today.*Keep the PC awake.*Forge.*Launch post.*Muse.*Yesterday.*Relay drops/);
+  expect(words()).toMatch(/Forge.*Keep the PC awake.*Relay drops.*Muse.*Launch post/);
+  expect(words()).not.toMatch(/Today|Yesterday/);
   expect(labelled(/^Keep the PC awake/)[0].props.accessibilityState).toMatchObject({ selected: true });
   expect(labelled(/^Launch post/)[0].props.accessibilityState).toMatchObject({ selected: false });
 });
@@ -359,7 +360,7 @@ test('pinning puts the chat first, under Pinned', async () => {
   await mount();
   await hold(/^Relay drops/);
   await press('Pin chat');
-  expect(words()).toMatch(/Pinned.*Relay drops at night.*Today/);
+  expect(words()).toMatch(/Pinned.*Relay drops at night.*Keep the PC awake/);
 });
 
 test('a switch of PC drops the held chat and the other PC’s list', async () => {
@@ -371,7 +372,7 @@ test('a switch of PC drops the held chat and the other PC’s list', async () =>
   expect(labelled(/^Launch post/)).toHaveLength(0);
 });
 
-test('the newest thirty, then All chats; search opens the same page', async () => {
+test('three a Bot, then its own page, or All chats; search opens the same page', async () => {
   mockEnv.sessions = {
     forge: Array.from({ length: 40 }, (_, index) => ({
       id: `c${index}`,
@@ -380,7 +381,10 @@ test('the newest thirty, then All chats; search opens the same page', async () =
     })),
   };
   await mount();
-  expect(labelled(/^Chat \d+,/)).toHaveLength(30);
+  expect(labelled(/^Chat \d+,/)).toHaveLength(3);
+  expect(labelled(/^Chat [012],/)).toHaveLength(3);
+  await press('All of Forge’s chats');
+  expect(mockEnv.router.push).toHaveBeenLastCalledWith('/chats?bot=forge');
   await press('All chats');
   expect(mockEnv.router.push).toHaveBeenLastCalledWith('/chats');
   await press('Find a chat');
@@ -425,5 +429,5 @@ test('the list has room for a row’s overhang, and fades over its last 40 above
   const { style, contentContainerStyle, fadingEdgeLength } = scrollView().props;
   expect(StyleSheet.flatten(style)).toMatchObject({ marginLeft: -12 });
   expect(StyleSheet.flatten(contentContainerStyle)).toMatchObject({ paddingLeft: 12 });
-  expect(fadingEdgeLength).toEqual({ start: 0, end: 40 });
+  expect(fadingEdgeLength).toEqual({ start: 24, end: 40 });
 });

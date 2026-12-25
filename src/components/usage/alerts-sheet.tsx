@@ -5,7 +5,7 @@ import { BaseSheet, SwitchRow, Text } from '@/components/ui';
 import { USAGE_ALERT_DEFAULTS, type UsageAlerts } from '@/lib/usage/alerts';
 
 const ROWS: { key: keyof UsageAlerts; title: string; body: string }[] = [
-  { key: 'nearlyOut', title: 'A plan is nearly out', body: 'At 90% of any limit' },
+  { key: 'nearlyOut', title: 'A plan is nearly out', body: 'When 10% of any limit is left' },
   { key: 'runsOutEarly', title: 'It will run out early', body: 'At most once a day per plan' },
   { key: 'refilled', title: 'A full plan refills', body: 'So you can pick the work back up' },
   { key: 'newWeek', title: 'A new week starts', body: 'Every plan, every time' },

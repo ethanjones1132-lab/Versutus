@@ -258,7 +258,7 @@ export function createUsageAlerts({
               limitId: limit.id,
               kind: 'nearlyOut',
               resetsAt: limit.resetsAt,
-              text: `${limit.name ?? 'Limit'} is at ${Math.round(limit.percent)} percent.`,
+              text: `${limit.name ?? 'Limit'}: ${Math.max(1, 100 - Math.round(limit.percent))}% left.`,
             });
           }
           if (settings.runsOutEarly === true && runsOutBeforeRefill(limit, current)) {

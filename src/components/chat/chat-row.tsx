@@ -20,6 +20,9 @@ export function chatKey(chat: AllChat): string {
   return `${scopeKey(chat.scope)}:${chat.id}`;
 }
 
+/** Past the row's own 12, a 30 gem and the gap beside it. */
+const UNDER_INSET = 12 + 30 + 13;
+
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -56,6 +59,8 @@ type ChatRowProps = {
   detail?: string;
   /** No gem: the list already says whose chats these are. */
   bare?: boolean;
+  /** Under its Bot's own heading: one line, set in from the gem. */
+  under?: boolean;
   /** The light under the open chat, when it takes a Bot's colour. */
   tone?: string;
   when: string;
@@ -81,7 +86,7 @@ function Working({ botId, name }: { botId?: string; name?: string }) {
 }
 
 export const ChatRow = memo(
-  function ChatRow({ chat, state, lit, held, botName, detail, bare, tone, when, onPress, onHold, onAction }: ChatRowProps) {
+  function ChatRow({ chat, state, lit, held, botName, detail, bare, under, tone, when, onPress, onHold, onAction }: ChatRowProps) {
     const tokens = useTokens();
     const key = chatKey(chat);
     const botId = chat.scope.botId;
@@ -105,6 +110,7 @@ export const ChatRow = memo(
         onAccessibilityAction={(event) => onAction(key, event.nativeEvent.actionName as ChatAction)}
         style={[
           styles.row,
+          under && styles.under,
           lit &&
             !held && [
               glow(
@@ -115,14 +121,14 @@ export const ChatRow = memo(
             ],
           held && [styles.held, styles.lip, { backgroundColor: hexAlpha(tone ?? tokens.accentDeep, 0.24), borderTopColor: hexAlpha(tone ?? tokens.accent, 0.4) }],
         ]}>
-        {bare ? null : botId ? <BotGem botId={botId} name={botName} /> : <VersutusMark size={38} />}
+        {bare || under ? null : botId ? <BotGem botId={botId} name={botName} /> : <VersutusMark size={38} />}
         <View style={styles.words}>
           <Text variant="callout" numberOfLines={held ? 2 : 1} style={styles.title}>
             {chat.title}
           </Text>
           {state === 'working' ? (
             <Working botId={botId} name={botName} />
-          ) : second ? (
+          ) : second && !(under && !state) ? (
             <Text
               variant="caption"
               color={state === 'waiting' ? 'statusConnecting' : 'tertiary'}
@@ -152,6 +158,7 @@ export const ChatRow = memo(
     a.botName === b.botName &&
     a.detail === b.detail &&
     a.bare === b.bare &&
+    a.under === b.under &&
     a.tone === b.tone &&
     a.when === b.when &&
     a.onPress === b.onPress &&
@@ -171,6 +178,7 @@ const styles = StyleSheet.create({
     paddingRight: 14,
     borderRadius: 20,
   },
+  under: { minHeight: 44, paddingVertical: 4, paddingLeft: UNDER_INSET, borderRadius: 16 },
   lip: { borderTopWidth: 1 },
   held: { borderRadius: 22, marginTop: 4, paddingVertical: 8 },
   words: { flex: 1, minWidth: 0 },

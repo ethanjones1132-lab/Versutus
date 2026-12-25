@@ -15,7 +15,7 @@ import { clockTime } from '@/lib/activity/day-spans';
 import { routineIdentity, type RoutineEntry, type RoutineFeed } from '@/lib/gateway/activity-feed';
 import { haptics } from '@/lib/haptics';
 import { deviceHour12, scheduleLine } from '@/lib/routines/day-arc';
-import { activityEntry, GATE_KEEPER, type RoutineItem } from '@/lib/routines/routine-list';
+import { activityEntry, GATE_KEEPER, homeBotId, type RoutineItem } from '@/lib/routines/routine-list';
 
 const SHOWN = 4;
 
@@ -125,7 +125,7 @@ export function UpNext({
           <View key={id}>
             <View testID="routine-row" style={styles.row}>
               <View style={[styles.main, paused && styles.dim]}>
-                <Face botId={routine.botId} mark={book.mark(routine.backendId)} size={42} />
+                <Face botId={routine.botId ?? (routine.backendId === GATE_KEEPER ? undefined : homeBotId(routine))} mark={book.mark(routine.backendId)} size={42} />
                 <View style={styles.text}>
                   <Text variant="callout" numberOfLines={2}>{routine.name}</Text>
                   <Text variant="caption" color="secondary" numberOfLines={1}>{caption(routine, paused, now)}</Text>
