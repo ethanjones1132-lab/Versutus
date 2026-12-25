@@ -107,7 +107,7 @@ export default function UsageScreen() {
         inset={20}
         leading={<DrawerMenuButton />}
         onTrailingPress={() => setBell(true)}
-        trailingIcon={{ ios: 'bell', android: 'notifications', web: 'bell' }}
+        trailingIcon={{ ios: 'bell', android: 'notifications', web: 'notifications' }}
         trailingLabel="Tell me when"
       />
       <ScrollView

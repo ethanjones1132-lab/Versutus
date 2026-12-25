@@ -132,7 +132,7 @@ export default function UsagePlanScreen() {
         inset={INSET}
         leading={<Back onPress={back} />}
         onTrailingPress={() => setBell(true)}
-        trailingIcon={{ ios: 'bell', android: 'notifications', web: 'bell' }}
+        trailingIcon={{ ios: 'bell', android: 'notifications', web: 'notifications' }}
         trailingLabel="Tell me when"
       />
       <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
