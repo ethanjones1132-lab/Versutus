@@ -1,10 +1,10 @@
 // ─── The per-turn change row ───────────────────────────────────────
-// VS-094, slice 3: one quiet line under a finished assistant bubble.
+// VS-094, slice 3: one row under a finished reply.
 //
 // The copy is never invented here — `toTurnChangeSummary` decides it from the
 // record, so "changed" and counts exist only where a diff supplied them and a
-// turn with no write-like call produces no row at all. Tapping expands the
-// per-file list; a stored record that is missing prints one stable line.
+// turn with no write-like call produces no row at all, and neither does one
+// with no stored record. Tapping expands the per-file list.
 //
 // Read-only by design (§4): no approve, no reject, no wording that implies a
 // change can be undone from here.
@@ -19,10 +19,7 @@ import { useTurnChangeRow, type UseTurnChangeRowInput } from '@/hooks/use-turn-c
 import type { TurnChangeRowState } from '@/lib/chat/turn-change-row-state';
 import type { TurnChangeFile, TurnChangeStatus } from '@/lib/chat/turn-changes';
 import { toTurnChangeSummary } from '@/lib/chat/turn-changes';
-import { CHIP_HIT_SLOP } from '@/lib/motion/chip-hit-slop';
-
-/** The store answered `null`: one line, stable, never an empty list. */
-export const TURN_CHANGE_UNAVAILABLE_LABEL = 'Changes are unavailable for this turn';
+import { hexAlpha } from '@/lib/stage/composer-light';
 
 /** Tool-only evidence is a call, not a diff; the caption says so. */
 export const TURN_CHANGE_TOOL_CAPTION = 'The backend reports tool calls, not a diff';
@@ -61,23 +58,13 @@ export function turnChangeCountsLabel(file: TurnChangeFile): string | null {
  * Kept free of the store so tests can hand it a fixture state directly: a
  * stored record, an `unavailable` answer, or `none`.
  */
-export function TurnChangeRowView({ state }: { state: TurnChangeRowState | undefined }) {
+export function TurnChangeRowView({ state, lit }: { state: TurnChangeRowState | undefined; lit?: string }) {
   const tokens = useTokens();
   const [expanded, setExpanded] = useState(false);
 
-  // While the read is in flight, or when the turn has no changes at all, the
-  // transcript stays exactly as it was: absence is never a zero.
-  if (!state || state.status === 'none') return null;
-
-  if (state.status === 'unavailable') {
-    return (
-      <View style={styles.container}>
-        <Text variant="caption" color="tertiary">
-          {TURN_CHANGE_UNAVAILABLE_LABEL}
-        </Text>
-      </View>
-    );
-  }
+  // While the read is in flight, when the turn has no changes, or when there is
+  // no record of it, the transcript stays exactly as it was: absence is never a zero.
+  if (state?.status !== 'ready') return null;
 
   const record = state.record;
   const summary = toTurnChangeSummary(record);
@@ -85,6 +72,11 @@ export function TurnChangeRowView({ state }: { state: TurnChangeRowState | undef
 
   const omitted = record.truncated && record.omitted > 0 ? record.omitted : 0;
   const hasToolEvidence = record.files.some((file) => file.evidence === 'tool');
+  // The summary's first part names the row; line counts are coloured under it.
+  const [title, ...rest] = summary.label.split(' \u00b7 ');
+  const counts = rest.map((part) => part.match(/^(\+\d+) (\u2212\d+)$/)).find(Boolean);
+  const notes = rest.filter((part) => part !== counts?.[0]).join(' \u00b7 ');
+  const tint = lit ?? tokens.accent;
 
   return (
     <View style={styles.container}>
@@ -93,19 +85,37 @@ export function TurnChangeRowView({ state }: { state: TurnChangeRowState | undef
         accessibilityRole="button"
         accessibilityLabel={summary.label}
         accessibilityState={{ expanded }}
-        hitSlop={CHIP_HIT_SLOP}
         style={styles.summary}>
-        <Icon
-          name={{ ios: 'doc.text', android: 'description', web: 'description' }}
-          size={12}
-          color="textTertiary"
-        />
-        <Text variant="caption" color={summary.tone === 'warning' ? 'secondary' : 'tertiary'}>
-          {summary.label}
-        </Text>
+        <View style={[styles.tile, { backgroundColor: hexAlpha(tint, 0.17) }]}>
+          <Icon name={{ ios: 'doc.text', android: 'description', web: 'description' }} size={20} color={tint} />
+        </View>
+        <View style={styles.headline}>
+          <Text variant="body" color="primary">
+            {title}
+          </Text>
+          {counts || notes ? (
+            <View style={styles.counts}>
+              {counts ? (
+                <>
+                  <Text variant="caption" color="statusConnected">
+                    {counts[1]}
+                  </Text>
+                  <Text variant="caption" color="statusDisconnected">
+                    {counts[2]}
+                  </Text>
+                </>
+              ) : null}
+              {notes ? (
+                <Text variant="caption" color={summary.tone === 'warning' ? 'statusConnecting' : 'secondary'} style={styles.notes}>
+                  {notes}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
         <Icon
           name={expanded ? CHEVRON.up : CHEVRON.down}
-          size={12}
+          size={16}
           color="textTertiary"
         />
       </PressableScale>
@@ -151,7 +161,7 @@ export function TurnChangeRowView({ state }: { state: TurnChangeRowState | undef
   );
 }
 
-export type TurnChangeRowProps = UseTurnChangeRowInput;
+export type TurnChangeRowProps = UseTurnChangeRowInput & { lit?: string };
 
 /**
  * The connected row for one assistant turn.
@@ -162,22 +172,25 @@ export type TurnChangeRowProps = UseTurnChangeRowInput;
  */
 export const TurnChangeRow = memo(function TurnChangeRow(props: TurnChangeRowProps) {
   const state = useTurnChangeRow(props);
-  return <TurnChangeRowView state={state} />;
+  return <TurnChangeRowView state={state} lit={props.lit} />;
 });
 
 const styles = StyleSheet.create({
   container: {
-    alignSelf: 'flex-start',
-    maxWidth: '100%',
-    paddingHorizontal: Spacing.one,
+    alignSelf: 'stretch',
     paddingVertical: Spacing.half,
   },
   summary: {
-    minHeight: 28,
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.one + 2,
+    gap: 14,
   },
+  tile: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  headline: { flex: 1 },
+  counts: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 6 },
+  // Android drops the last word of auto-width text in a wrapping row.
+  notes: { flexGrow: 1 },
   list: {
     borderRadius: Radius.md,
     maxHeight: 260,

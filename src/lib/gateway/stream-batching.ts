@@ -4,20 +4,19 @@
 // `setMessages` per chunk triggers a FlatList identity change,
 // onContentSizeChange scroll, and a full MarkdownText re-parse inside
 // MessageBubble on every chunk. Coalescing deltas to at most one
-// React state write per animation frame removes the jank without
+// React state write every STREAM_BATCH_MS removes the jank without
 // changing what the operator eventually sees.
 //
 // The batcher is a tiny buffer: callers queue text / reasoning / tool
 // deltas as they arrive, and a single scheduled flush applies them
-// together with one `setMessages` call. `schedule` defaults to
-// `requestAnimationFrame` and falls back to a 16ms timeout when RAF
-// is absent (Jest / node). Callers may inject a custom scheduler for
-// deterministic tests.
+// together with one `setMessages` call. Callers may inject a custom
+// scheduler for deterministic tests.
 
 import { appendReasoningDelta, appendStreamDelta, appendToolCallDelta } from '@/lib/gateway/message-reducer';
 import type { ChatMessage, ChatToolCall } from '@/lib/gateway/types';
 
-export const STREAM_BATCH_MS = 16;
+/** At most twenty state writes a second; the reply paces its words between them. */
+export const STREAM_BATCH_MS = 50;
 
 /** One kind of content in arrival order inside a batch. */
 export type StreamBatchOp = 'text' | 'reasoning' | 'tool';
@@ -56,8 +55,8 @@ export function isBatchEmpty(batch: StreamBatch): boolean {
 
 /**
  * Coalesce many `append*Delta` applications into at most one `setMessages`
- * per frame. The batcher owns one pending `StreamBatch`; callers queue
- * into it and the next frame drains it with a single reducer pass.
+ * per STREAM_BATCH_MS. The batcher owns one pending `StreamBatch`; callers queue
+ * into it and the next flush drains it with a single reducer pass.
  *
  * A custom `schedule` / `cancel` pair may be supplied for tests.
  */
@@ -83,25 +82,10 @@ export function createStreamBatcher(options: {
   let flushCount = 0;
 
   const scheduleFn =
-    options.schedule ??
-    ((cb: () => void): number => {
-      if (typeof requestAnimationFrame === 'function') return requestAnimationFrame(cb) as unknown as number;
-      return setTimeout(cb, STREAM_BATCH_MS) as unknown as number;
-    });
+    options.schedule ?? ((cb: () => void): number => setTimeout(cb, STREAM_BATCH_MS) as unknown as number);
 
   const cancelFn =
-    options.cancel ??
-    ((id: number): void => {
-      if (typeof cancelAnimationFrame === 'function') {
-        try {
-          cancelAnimationFrame(id as unknown as number);
-          return;
-        } catch {
-          // fall through to clearTimeout
-        }
-      }
-      clearTimeout(id as unknown as number);
-    });
+    options.cancel ?? ((id: number): void => clearTimeout(id as unknown as number));
 
   const doFlush = (): void => {
     frame = null;

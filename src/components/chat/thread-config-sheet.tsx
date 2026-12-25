@@ -4,13 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
 
 import { BackendLogo } from '@/components/brand/backend-logo';
-import { Badge, BaseSheet, Button, ConfirmSheet, EmptyState, Icon, PressableScale, Text, TextField } from '@/components/ui';
+import { BaseSheet, EmptyState, Icon, PressableScale, Text, TextField } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
-import { sessionBotChatBadge } from '@/lib/gateway/bots';
-import { useSessionLabels } from '@/hooks/use-session-labels';
 import { environmentStateWord } from '@/lib/gateway/entity-actions';
 import { modelLockNote, type ModelTurnLock } from '@/lib/gateway/run-failures';
-import { formatCost, formatRelativeTime, formatTokenCount } from '@/lib/format';
 import {
   filterModels,
   groupByProvider,
@@ -20,15 +17,6 @@ import {
   OTHER_GROUP_KEY,
   type ModelSection,
 } from '@/lib/gateway/model-selection';
-import { filterSessions, sessionCreateTitle, sessionListTitle, sessionListWindowCopy } from '@/lib/gateway/session-list';
-import {
-  orderSessionsByLabel,
-  sessionLabelKey,
-  sessionLabelTitle,
-  type SessionLabel,
-} from '@/lib/gateway/session-labels';
-import { openSessionByIdFailureText } from '@/lib/gateway/session-open-by-id';
-import type { ThreadSwitchValidation } from '@/lib/gateway/thread-switch';
 import { glow } from '@/lib/motion/glow';
 import { entering } from '@/lib/motion/presets';
 import { hexAlpha, LIT_INK } from '@/lib/stage/composer-light';
@@ -62,11 +50,11 @@ function getKeyboardHeight(): number {
 }
 
 /**
- * The one host for a chat's three lists: its chats, its models and what it
- * runs on. Each is its own sheet, reached from This chat or from the screen.
- * Visibility stays owned where it always was (provider modelPicker and
- * sessionSelector flags, and the screen's backend flag); the host draws
- * whichever `mode` resolves to.
+ * The host for a chat's two lists: its models and what it runs on. Each is its
+ * own sheet, reached from This chat or from the screen. Visibility stays owned
+ * where it always was (the provider's modelPicker flag and the screen's backend
+ * flag); the host draws whichever `mode` resolves to. Its chats are
+ * bot-chats-sheet.tsx.
  */
 
 /**
@@ -87,17 +75,6 @@ function useDraft<T>(key: string, initial: T): [T, (next: T) => void] {
   );
   return [value, set];
 }
-
-export type SessionItem = {
-  id: string;
-  title?: string;
-  preview?: string;
-  status?: string;
-  updatedAt?: number;
-  numMessages?: number;
-  totalTokens?: number;
-  costUsd?: number | null;
-};
 
 type ModelItem = {
   id: string;
@@ -132,8 +109,8 @@ function formatContext(context?: number): string | undefined {
 }
 
 export type ThreadConfigSheetProps = {
-  /** Active section; null renders nothing (sheet closed). */
-  mode: ThreadConfigMode | null;
+  /** Active section; null renders nothing (sheet closed). Chats have their own sheet. */
+  mode: Exclude<ThreadConfigMode, 'sessions'> | null;
   onClose: () => void;
   /** Present when this was opened from This chat: back returns there. */
   onBack?: () => void;
@@ -141,38 +118,8 @@ export type ThreadConfigSheetProps = {
   keepDrafts?: boolean;
   /** The Bot this chat is with; it names the sheet and lends it its colour. */
   bot?: { id: string; name: string };
-  // Sessions section
-  sessions?: SessionItem[];
-  /** Set when the last session-list read failed. Empty is not "No sessions yet". */
-  sessionsError?: string;
-  /**
-   * The gateway whose sessions these are. Session pins and names are this
-   * device's and are keyed gateway + session, so with no id there is no key
-   * to read or write a label under — and the row offers no such control.
-   */
+  /** The PC these lists are of; what was typed does not follow to another. */
   gatewayId?: string;
-  /**
-   * True once a session read has landed. The sheet now opens BEFORE its read
-   * answers, so an empty list with this false is "still reading", not "none".
-   * Without it the sheet greets every open with a confident "No sessions yet".
-   */
-  sessionsLoaded?: boolean;
-  currentSessionId?: string;
-  onSelectSession?: (sessionId: string) => void;
-  onRefreshSessions?: () => void;
-  /** True when the last read filled its window — older threads may exist. */
-  hasMoreSessions?: boolean;
-  /** True while a widened "show older" read is in flight. */
-  loadingOlderSessions?: boolean;
-  /** Re-read the window one page wider so older threads appear. */
-  onShowOlderSessions?: () => void;
-  onNewSession?: (title?: string) => void;
-  onDeleteSession?: (sessionId: string) => void;
-  /**
-   * Exact-id read behind the sessions "Open by id" row (`session.get`).
-   * Absent hides the row (e.g. previews with no gateway).
-   */
-  onOpenSessionById?: (sessionId: string) => Promise<ThreadSwitchValidation>;
   // Models section
   models?: ModelItem[];
   currentModel?: string;
@@ -186,8 +133,7 @@ export type ThreadConfigSheetProps = {
   modelsError?: string;
   /**
    * True once a catalog read has settled. The sheet opens BEFORE its read
-   * answers, so an empty list with this false is "still reading", not "none" —
-   * the same gate the sessions section above already uses.
+   * answers, so an empty list with this false is "still reading", not "none".
    */
   modelsLoaded?: boolean;
   /** Names the backend the Models list is scoped to; absent when there is nothing to lock against. */
@@ -198,468 +144,6 @@ export type ThreadConfigSheetProps = {
   /** Selecting a backend also closes the sheet — switching restarts the session. */
   onSelectBackend?: (backendId: string) => void;
 };
-
-/** Formerly session-selector-sheet: list, switch, new, delete (confirm-gated). */
-function SessionsSection({
-  sessions = [],
-  sessionsError,
-  sessionsLoaded,
-  gatewayId,
-  currentSessionId,
-  onSelect,
-  onRefresh,
-  hasMoreSessions,
-  loadingOlderSessions,
-  onShowOlder,
-  onNewSession,
-  onDeleteSession,
-  onOpenById,
-}: {
-  sessions?: SessionItem[];
-  sessionsError?: string;
-  sessionsLoaded?: boolean;
-  gatewayId?: string;
-  currentSessionId?: string;
-  onSelect?: (sessionId: string) => void;
-  onRefresh?: () => void;
-  hasMoreSessions?: boolean;
-  loadingOlderSessions?: boolean;
-  onShowOlder?: () => void;
-  onNewSession?: (title?: string) => void;
-  onDeleteSession?: (sessionId: string) => void;
-  /**
-   * Exact-id read behind the "Open by id" row (`session.get`). The section
-   * calls the existing `onSelect` only after the read resolves — never on a
-   * missing id. Absent hides the row (e.g. previews with no gateway).
-   */
-  onOpenById?: (sessionId: string) => Promise<ThreadSwitchValidation>;
-}) {
-  const tokens = useTokens();
-  const { height: windowHeight } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const keyboardHeight = useSyncExternalStore(subscribeKeyboardHeight, getKeyboardHeight, () => 0);
-  const listMaxHeight = threadConfigListMaxHeight({
-    windowHeight,
-    insetTop: insets.top,
-    insetBottom: insets.bottom,
-    keyboardHeight,
-  });
-  const [deleteCandidate, setDeleteCandidate] = useState<SessionItem | null>(null);
-  const [nameDraft, setNameDraft] = useDraft('sessions.nameDraft', '');
-  const [query, setQuery] = useDraft('sessions.query', '');
-  const [idDraft, setIdDraft] = useDraft('sessions.idDraft', '');
-  const [openError, setOpenError] = useState<string | null>(null);
-  const [opening, setOpening] = useState(false);
-  // P3's pin/rename half: the pins and names THIS device keeps, keyed gateway
-  // + session by the store and shared with every other list of chats.
-  const { labels, update: updateLabel } = useSessionLabels();
-  const [renamingId, setRenamingId] = useDraft<string | null>('sessions.renamingId', null);
-  const [renameDraft, setRenameDraft] = useDraft('sessions.renameDraft', '');
-  const labelFor = useCallback(
-    (sessionId: string) => (gatewayId ? labels[sessionLabelKey(gatewayId, sessionId)] : undefined),
-    [gatewayId, labels],
-  );
-  // Pinned first, then the read's own order. This runs BEFORE the search
-  // narrows the list, so a search keeps the pinned-first ordering.
-  const ordered = useMemo(
-    () => orderSessionsByLabel(sessions, labels, gatewayId),
-    [sessions, labels, gatewayId],
-  );
-  const visibleSessions = useMemo(() => filterSessions(ordered, query), [ordered, query]);
-  const windowCopy = sessionListWindowCopy(sessions.length);
-
-  const confirmDelete = useCallback((item: SessionItem) => {
-    setDeleteCandidate(item);
-  }, []);
-
-  const submitNewSession = useCallback(async () => {
-    await haptics.light();
-    onNewSession?.(sessionCreateTitle(nameDraft));
-    setNameDraft('');
-  }, [nameDraft, onNewSession]);
-
-  const executeDelete = useCallback(() => {
-    if (deleteCandidate) {
-      onDeleteSession?.(deleteCandidate.id);
-    }
-    setDeleteCandidate(null);
-  }, [deleteCandidate, onDeleteSession]);
-
-  /** No gateway id means no key, and no control that could call this is rendered without one. */
-  const writeLabel = useCallback(
-    (sessionId: string, patch: SessionLabel) => {
-      if (gatewayId) updateLabel(sessionLabelKey(gatewayId, sessionId), patch);
-    },
-    [gatewayId, updateLabel],
-  );
-
-  const togglePin = useCallback(
-    async (item: SessionItem) => {
-      await haptics.selection();
-      writeLabel(item.id, { pinned: labelFor(item.id)?.pinned !== true });
-    },
-    [labelFor, writeLabel],
-  );
-
-  const startRename = useCallback(
-    async (item: SessionItem) => {
-      await haptics.selection();
-      // A second tap on the same row's Rename closes the field unwritten.
-      if (renamingId === item.id) {
-        setRenamingId(null);
-        setRenameDraft('');
-        return;
-      }
-      setRenamingId(item.id);
-      setRenameDraft(labelFor(item.id)?.label ?? '');
-    },
-    [labelFor, renamingId],
-  );
-
-  const submitRename = useCallback(
-    (item: SessionItem) => {
-      // A blank name clears the label, which is how the gateway's own title
-      // comes back — the store's rule, not a second one on this surface.
-      writeLabel(item.id, { label: renameDraft });
-      setRenamingId(null);
-      setRenameDraft('');
-    },
-    [renameDraft, writeLabel],
-  );
-
-  const submitOpenById = useCallback(async () => {
-    const reader = onOpenById;
-    if (!reader || opening) return;
-    const id = idDraft.trim();
-    if (!id) {
-      setOpenError('Enter a session id');
-      return;
-    }
-    setOpening(true);
-    setOpenError(null);
-    await haptics.light();
-    try {
-      const result = await reader(id);
-      if (result.ok) {
-        setIdDraft('');
-        setOpenError(null);
-        onSelect?.(id);
-      } else {
-        setOpenError(openSessionByIdFailureText(id, result.error));
-      }
-    } catch (cause: unknown) {
-      setOpenError(openSessionByIdFailureText(id, cause instanceof Error ? cause.message : String(cause)));
-    } finally {
-      setOpening(false);
-    }
-  }, [idDraft, onOpenById, onSelect, opening]);
-
-  const renderSessionItem = useCallback(
-    ({ item }: { item: SessionItem }) => {
-      const isCurrent = item.id === currentSessionId;
-      const botChatBadge = sessionBotChatBadge(item);
-      const label = labelFor(item.id);
-      const pinned = label?.pinned === true;
-      const renaming = renamingId === item.id;
-      const stats = [
-        item.numMessages !== undefined ? `${item.numMessages} msgs` : undefined,
-        item.totalTokens !== undefined && item.totalTokens > 0
-          ? `${formatTokenCount(item.totalTokens)} tok`
-          : undefined,
-        item.costUsd != null && item.costUsd > 0 ? formatCost(item.costUsd) : undefined,
-        item.updatedAt ? formatRelativeTime(item.updatedAt) : undefined,
-      ]
-        .filter(Boolean)
-        .join(' · ');
-
-      return (
-        <Animated.View entering={entering.fadeIn}>
-          <PressableScale
-            style={[styles.sessionCard, { backgroundColor: isCurrent ? tokens.rowSelected : 'transparent' }]}
-            accessibilityRole="button"
-            accessibilityLabel={`Switch to session ${sessionLabelTitle(item.title, label)}`}
-            accessibilityState={{ selected: isCurrent }}
-            onPress={async () => {
-              await haptics.selection();
-              onSelect?.(item.id);
-            }}>
-            {isCurrent ? <CurrentBar /> : null}
-            <View style={styles.sessionHeader}>
-              {renaming ? (
-                <TextField
-                  value={renameDraft}
-                  onChangeText={setRenameDraft}
-                  placeholder={sessionListTitle(item.title)}
-                  autoCapitalize="sentences"
-                  onSubmitEditing={() => submitRename(item)}
-                  returnKeyType="done"
-                  accessibilityLabel={`Name for session ${sessionListTitle(item.title)}`}
-                  style={styles.renameField}
-                />
-              ) : (
-                <Text variant="body" numberOfLines={1} style={styles.sessionTitle}>
-                  {sessionLabelTitle(item.title, label)}
-                </Text>
-              )}
-              {botChatBadge ? <Badge label={botChatBadge} tone="neutral" dot={false} /> : null}
-              {isCurrent ? (
-                <Icon name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={16} color="accent" />
-              ) : null}
-              {pinned ? <Badge label="Pinned" tone="neutral" dot={false} /> : null}
-              {gatewayId ? (
-                <PressableScale
-                  onPress={() => void togglePin(item)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${pinned ? 'Unpin' : 'Pin'} session ${sessionListTitle(item.title)}`}
-                  style={styles.rowAction}>
-                  <Icon
-                    name={{ ios: pinned ? 'pin.fill' : 'pin', android: 'push_pin', web: 'push_pin' }}
-                    size={14}
-                    color={pinned ? 'accent' : 'textTertiary'}
-                  />
-                </PressableScale>
-              ) : null}
-              {gatewayId ? (
-                <PressableScale
-                  onPress={() => void startRename(item)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Rename session ${sessionListTitle(item.title)}`}
-                  style={styles.rowAction}>
-                  <Icon
-                    name={{ ios: 'pencil', android: 'edit', web: 'edit' }}
-                    size={14}
-                    color="textTertiary"
-                  />
-                </PressableScale>
-              ) : null}
-              {onDeleteSession && !isCurrent ? (
-                <PressableScale
-                  onPress={() => confirmDelete(item)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete session ${sessionListTitle(item.title)}`}
-                  accessibilityHint="Opens a confirmation, then removes this session from the gateway."
-                  style={styles.deleteButton}>
-                  <Icon name={{ ios: 'trash', android: 'delete', web: 'delete' }} size={14} color="textTertiary" />
-                </PressableScale>
-              ) : null}
-            </View>
-            {renaming ? (
-              <>
-                <Text variant="micro" color="tertiary">
-                  {`Kept on this device — the gateway still calls this session “${sessionListTitle(
-                    item.title,
-                  )}”. Clear the name to use the gateway’s own.`}
-                </Text>
-                <View style={styles.renameRow}>
-                  <Button
-                    label="Save name"
-                    variant="secondary"
-                    size="sm"
-                    onPress={() => submitRename(item)}
-                  />
-                </View>
-              </>
-            ) : null}
-            {item.preview ? (
-              <Text variant="caption" color="secondary" numberOfLines={1}>
-                {item.preview}
-              </Text>
-            ) : null}
-            {stats ? (
-              <Text variant="micro" color="tertiary" numberOfLines={1} style={styles.stats}>
-                {stats}
-              </Text>
-            ) : null}
-          </PressableScale>
-        </Animated.View>
-      );
-    },
-    [
-      confirmDelete,
-      currentSessionId,
-      gatewayId,
-      labelFor,
-      onDeleteSession,
-      onSelect,
-      renamingId,
-      renameDraft,
-      startRename,
-      submitRename,
-      togglePin,
-      tokens.rowSelected,
-    ],
-  );
-
-  return (
-    <>
-      {onNewSession ? (
-        <>
-          <TextField
-            value={nameDraft}
-            onChangeText={setNameDraft}
-            placeholder="Session name"
-            autoCapitalize="sentences"
-            onSubmitEditing={() => void submitNewSession()}
-            returnKeyType="done"
-            accessibilityLabel="Session name"
-            style={styles.nameField}
-          />
-          <View style={styles.newRow}>
-            <Button
-              label="New session"
-              variant="secondary"
-              size="sm"
-              onPress={() => void submitNewSession()}
-            />
-          </View>
-        </>
-      ) : null}
-
-      {sessions.length > 1 ? (
-        <TextField
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search sessions"
-          returnKeyType="search"
-          accessibilityLabel="Search sessions"
-          style={styles.nameField}
-        />
-      ) : null}
-
-      {onOpenById ? (
-        <>
-          <View style={styles.openByIdRow}>
-            <TextField
-              value={idDraft}
-              onChangeText={(text) => {
-                setIdDraft(text);
-                if (openError) setOpenError(null);
-              }}
-              placeholder="Session id"
-              autoCapitalize="none"
-              onSubmitEditing={() => void submitOpenById()}
-              returnKeyType="go"
-              accessibilityLabel="Session id"
-              style={styles.openByIdField}
-            />
-            <Button
-              label={opening ? 'Opening…' : 'Open'}
-              variant="secondary"
-              size="sm"
-              disabled={opening || idDraft.trim().length === 0}
-              busy={opening}
-              onPress={() => void submitOpenById()}
-            />
-          </View>
-          {openError ? (
-            <Text variant="caption" color="statusDisconnected" style={styles.blurb}>
-              {openError}
-            </Text>
-          ) : null}
-        </>
-      ) : null}
-
-      {sessionsError && sessions.length > 0 ? (
-        <Text variant="caption" color="secondary" style={styles.blurb}>
-          {sessionsError}
-        </Text>
-      ) : null}
-
-      {sessions.length === 0 && !sessionsLoaded && !sessionsError ? (
-        <EmptyState
-          icon={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }}
-          title="Reading sessions…"
-          description="The gateway is answering."
-        />
-      ) : sessions.length === 0 ? (
-        <EmptyState
-          icon={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }}
-          title={sessionsError ?? 'No sessions yet'}
-          description={
-            sessionsError
-              ? undefined
-              : 'Start a new session or send a message — the gateway creates one for you.'
-          }
-          actionLabel={onNewSession ? 'New session' : undefined}
-          onAction={onNewSession ? () => void submitNewSession() : undefined}
-        />
-      ) : visibleSessions.length === 0 ? (
-        <EmptyState
-          icon={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
-          title="No matches"
-          description={`Nothing in the session list matches “${query.trim()}”.`}
-          actionLabel="Clear search"
-          onAction={() => setQuery('')}
-        />
-      ) : (
-        <FlatList
-          data={visibleSessions}
-          keyExtractor={(item) => item.id}
-          style={[styles.list, { maxHeight: listMaxHeight }]}
-          renderItem={renderSessionItem}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          removeClippedSubviews
-        />
-      )}
-
-      {onShowOlder && hasMoreSessions ? (
-        <Button
-          label={loadingOlderSessions ? 'Loading older…' : 'Show older sessions'}
-          variant="ghost"
-          size="sm"
-          disabled={loadingOlderSessions}
-          busy={loadingOlderSessions}
-          onPress={async () => {
-            await haptics.light();
-            onShowOlder();
-          }}
-          style={styles.refresh}
-        />
-      ) : windowCopy ? (
-        <Text variant="micro" color="tertiary" style={styles.blurb}>
-          {windowCopy}
-        </Text>
-      ) : null}
-
-      {onRefresh && (sessions.length > 0 || sessionsError) ? (
-        <Button
-          label="Refresh sessions"
-          variant="ghost"
-          size="sm"
-          onPress={async () => {
-            await haptics.light();
-            onRefresh();
-          }}
-          style={styles.refresh}
-        />
-      ) : null}
-
-      <ConfirmSheet
-        visible={deleteCandidate !== null}
-        title="Delete session?"
-        message={`"${sessionListTitle(deleteCandidate?.title)}" is removed from the gateway.`}
-        confirmLabel="Delete session"
-        danger
-        onCancel={() => setDeleteCandidate(null)}
-        onConfirm={executeDelete}
-      />
-    </>
-  );
-}
-
-/**
- * The current item's mark in a sheet's list: a thin bar of violet light at the
- * row's leading edge. With the row's soft lift and a check, it is how every
- * list in this sheet says "this one" — light, never a violet box.
- */
-function CurrentBar() {
-  const tokens = useTokens();
-  return <View pointerEvents="none" style={[styles.currentBar, { backgroundColor: tokens.accent }]} />;
-}
 
 /** Formerly model-picker-sheet: searchable, provider-grouped catalog. */
 function ModelsSection({
@@ -1046,19 +530,7 @@ export function ThreadConfigSheet({
   onBack,
   keepDrafts = false,
   bot,
-  sessions,
-  sessionsError,
-  sessionsLoaded,
   gatewayId,
-  currentSessionId,
-  onSelectSession,
-  onRefreshSessions,
-  hasMoreSessions,
-  loadingOlderSessions,
-  onShowOlderSessions,
-  onNewSession,
-  onDeleteSession,
-  onOpenSessionById,
   models,
   currentModel,
   modelMode,
@@ -1117,23 +589,6 @@ export function ThreadConfigSheet({
       closeLabel="Done"
       position="bottom">
       <Drafts.Provider key={gatewayId} value={drafts.map}>
-      <View style={shown === 'sessions' ? undefined : styles.hiddenSection}>
-        <SessionsSection
-          sessions={sessions}
-          sessionsError={sessionsError}
-          sessionsLoaded={sessionsLoaded}
-          gatewayId={gatewayId}
-          currentSessionId={currentSessionId}
-          onSelect={onSelectSession}
-          onRefresh={onRefreshSessions}
-          hasMoreSessions={hasMoreSessions}
-          loadingOlderSessions={loadingOlderSessions}
-          onShowOlder={onShowOlderSessions}
-          onNewSession={onNewSession}
-          onDeleteSession={onDeleteSession}
-          onOpenById={onOpenSessionById}
-        />
-      </View>
       <View style={shown === 'models' ? undefined : styles.hiddenSection}>
         <ModelsSection
           models={models}
@@ -1172,78 +627,8 @@ const styles = StyleSheet.create({
     display: 'none',
   },
   blurb: { paddingBottom: Spacing.two },
-  nameField: {
-    marginBottom: Spacing.two,
-    minHeight: 0,
-  },
-  renameField: {
-    flex: 1,
-    minWidth: 0,
-    marginBottom: 0,
-  },
-  renameRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginTop: Spacing.one,
-  },
-  newRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    paddingBottom: Spacing.two,
-  },
-  openByIdRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    marginBottom: Spacing.two,
-  },
-  openByIdField: {
-    flex: 1,
-    minWidth: 0,
-    marginBottom: 0,
-  },
   list: {
     flexGrow: 0,
-  },
-  sessionCard: {
-    borderRadius: Radius.md,
-    paddingVertical: Spacing.two + 2,
-    paddingHorizontal: Spacing.three - 2,
-    marginBottom: 2,
-    gap: 2,
-    overflow: 'hidden',
-  },
-  currentBar: {
-    position: 'absolute',
-    left: 0,
-    top: 10,
-    bottom: 10,
-    width: 3,
-    borderRadius: 2,
-  },
-  sessionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  sessionTitle: {
-    flex: 1,
-    minWidth: 0,
-  },
-  deleteButton: {
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowAction: {
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stats: {
-    marginTop: 2,
   },
   refresh: {
     minHeight: 44,

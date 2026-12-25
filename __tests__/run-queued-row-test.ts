@@ -224,8 +224,8 @@ describe('the flush re-sends a run-shaped row through the run dispatch, not the 
   test('the effect is keyed on the dispatch it needs, and the send carries a run field not a new seam', () => {
     const providerSrc = provider();
 
-    expect(providerSrc).toContain(
-      '}, [isCommandRunning, isSending, openBot, persistOfflineQueue, requestSurface, selectBackend, sendChatInput, sendRunQueued, status]);',
+    expect(providerSrc).toMatch(
+      /\n  \}, \[\n(?:    \w+,\n)*    isCommandRunning,\n(?:    \w+,\n)*    sendChatInput,\n    sendRunQueued,\n    status,\n  \]\);/,
     );
     // The flush names the fold it needs.
     expect(providerSrc).toContain('if (isRunQueuedRow(item)) {');

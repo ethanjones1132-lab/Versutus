@@ -6,7 +6,7 @@
 
 import type { BotCrestTone } from '@/lib/bot-avatar';
 
-import { contrastRatio, hexToLinear, luminance } from './lamp';
+import { contrastRatio, hexToLinear, luminance, STAGE_BASE_HEX } from './lamp';
 
 /** `#RRGGBB` at an alpha, as the platforms' colour strings want it. */
 export function hexAlpha(hex: string, alpha: number): string {
@@ -63,6 +63,16 @@ export function orbGlyphIsDark(tone: BotCrestTone): boolean {
 export function orbGlyphContrast(tone: BotCrestTone): number {
   const mid = orbMidLuminance(tone);
   return orbGlyphIsDark(tone) ? contrastRatio(luminance(hexToLinear('#0A0A0B')), mid) : contrastRatio(1, mid);
+}
+
+/** A Bot's colour as small words on the page: as it is, or lifted until it reads. */
+export function readableInk(hex: string): string {
+  const page = luminance(hexToLinear(STAGE_BASE_HEX));
+  for (let step = 0; step < 20; step += 1) {
+    const ink = step === 0 ? hex : mixHex(hex, '#FFFFFF', step / 20);
+    if (contrastRatio(luminance(hexToLinear(ink)), page) >= 4.5) return ink;
+  }
+  return '#FFFFFF';
 }
 
 /** Near-black that reads on every Bot's lit colour, where a whole button wears it. */

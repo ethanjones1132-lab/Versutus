@@ -1,3 +1,5 @@
+import { isConnectionError } from '@/lib/gateway/errors';
+
 /**
  * Label on an interrupted assistant bubble.
  *
@@ -27,4 +29,10 @@ export function interruptedTurnCopy(reason?: string | null): string {
     default:
       return 'The PC stopped this turn before it finished.';
   }
+}
+
+/** The line under a cut reply. The raw reason stays on the message, where the signal check reads it. */
+export function interruptedLine(reason?: string): string | undefined {
+  if (!reason) return undefined;
+  return isConnectionError(reason) ? 'The connection dropped before this finished.' : reason;
 }

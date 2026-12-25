@@ -11,7 +11,7 @@ function readSource(...parts: string[]): string {
     .replace(/\r\n/g, '\n');
 }
 
-const spendScreen = () => readSource('src', 'app', 'gateway', 'spend.tsx') + readSource('src','hooks','use-session-spend.ts');
+const spendScreen = () => readSource('src', 'app', 'usage', 'index.tsx') + readSource('src', 'hooks', 'use-gateway-spend.ts') + readSource('src', 'hooks', 'use-session-spend.ts');
 const layout = () => readSource('src', 'app', '_layout.tsx');
 const chatScreen = () => readSource('src', 'components', 'chat', 'chat-screen.tsx');
 
@@ -51,12 +51,15 @@ describe('the Spend route makes exactly the read the shipped folds need', () => 
     expect(src).toContain('totalUsage(');
   });
 
-  test("the total's bound line and the basis header are the shipped copy", () => {
+  test("the total's bound line and the basis are still decided before the row is drawn", () => {
+    // People no longer read the old basis sentence or the session total.
+    // The amount says "About" for an estimate and "Cost not reported" otherwise.
     const src = spendScreen();
-    expect(src).toContain('spendTotalBoundCopy(state.rowCount)');
+    expect(src).toContain('paidBound(state.rowCount)');
     expect(src).toContain('spendCostBasis(state.sessions)');
-    expect(src).toContain('spendBasisCopy(basis)');
-    expect(src).toContain('{sessionSpendCopy(spend)}');
+    expect(src).toContain('paidAmount(spend.costUsd, spend.basis)');
+    expect(src).not.toContain('sessionSpendCopy(');
+    expect(src).not.toContain('spendBasisCopy(');
   });
 });
 
@@ -87,8 +90,8 @@ describe('the screen never renders an unread catalogue as zero spend', () => {
 
   test('the total and its header render only off a loaded read', () => {
     const src = spendScreen();
-    const gate = src.indexOf('state.loaded ? (');
-    const total = src.indexOf('{sessionSpendCopy(spend)}');
+    const gate = src.indexOf('known ? (');
+    const total = src.indexOf('paidAmount(spend.costUsd, spend.basis)');
     const unread = src.indexOf('cause={readError ?? SPEND_UNREAD_COPY}');
     expect(gate).toBeGreaterThanOrEqual(0);
     expect(total).toBeGreaterThan(gate);

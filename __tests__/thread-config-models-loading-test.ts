@@ -84,8 +84,6 @@ describe('thread config models loading', () => {
     const emptyIdx = sheet.indexOf("title={modelsError ?? 'No models found'}");
     expect(guardIdx).toBeGreaterThan(-1);
     expect(emptyIdx).toBeGreaterThan(guardIdx);
-    // The sessions sibling gate stays intact — this file already solved it.
-    expect(sheet).toContain('{sessions.length === 0 && !sessionsLoaded && !sessionsError ? (');
   });
 
   test('a settled refusal still names the failure instead of reading as loading', () => {

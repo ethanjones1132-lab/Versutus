@@ -181,7 +181,7 @@ describe('the Call control is separate from push-to-talk', () => {
   test('a live call holds send and dictation without clearing the draft', () => {
     expect(composer).toContain('callActive');
     expect(composer).toContain('const isActionDisabled = callActive || !canSend');
-    expect(composer).toContain('const inputEditable = !callActive && canSend && !isStreaming;');
+    expect(composer).toContain('const inputEditable = !callActive && canSend && (!isStreaming || lining);');
   });
 
   test('the screen builds the target from its own state and hands it to start', () => {

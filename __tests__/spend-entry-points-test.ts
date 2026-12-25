@@ -18,7 +18,7 @@ function countOccurrences(src: string, needle: string): number {
 const entryRow = () => readSource('src', 'components', 'gateway', 'spend-entry-row.tsx');
 const settingsScreen = () => readSource('src', 'app', 'gateway', 'settings.tsx');
 const activityScreen = () => readSource('src', 'app', '(tabs)', 'activity.tsx');
-const spendScreen = () => readSource('src', 'app', 'gateway', 'spend.tsx') + readSource('src','hooks','use-session-spend.ts');
+const spendScreen = () => readSource('src', 'app', 'usage', 'index.tsx') + readSource('src', 'hooks', 'use-gateway-spend.ts') + readSource('src', 'hooks', 'use-session-spend.ts');
 
 // Spend remains reachable from gateway settings, where its connection-gated
 // destination has meaningful gateway context.

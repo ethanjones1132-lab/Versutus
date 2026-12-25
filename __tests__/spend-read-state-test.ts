@@ -20,7 +20,7 @@ function readSource(...parts: string[]): string {
     .replace(/\r\n/g, '\n');
 }
 
-const spend = () => readSource('src', 'app', 'gateway', 'spend.tsx') + readSource('src','hooks','use-session-spend.ts');
+const spend = () => readSource('src', 'app', 'usage', 'index.tsx') + readSource('src', 'hooks', 'use-gateway-spend.ts') + readSource('src', 'hooks', 'use-session-spend.ts');
 
 describe('the catalogue read keeps the caught cause', () => {
   test('the screen holds a readError beside the spend state', () => {
@@ -55,7 +55,7 @@ describe('loading, failed, and disconnected are three different surfaces', () =>
 
   test('a failed read is an ErrorCard that keeps the cause and offers a Retry', () => {
     const src = spend();
-    expect(src).toMatch(/\{state\.failed \? \(\s*<ErrorCard/);
+    expect(src).toMatch(/\{state\.failed && !everyBot \? \(\s*<ErrorCard/);
     expect(src).toContain('cause={readError ?? SPEND_UNREAD_COPY}');
     expect(src).toContain('affected=');
     expect(src).toContain('next=');
@@ -72,18 +72,18 @@ describe('loading, failed, and disconnected are three different surfaces', () =>
 
   test('the branch chain leads with the loaded total, then failed, then connection', () => {
     const src = spend();
-    expect(src).toMatch(/state\.loaded \? \(/);
+    expect(src).toMatch(/known \? \(/);
     expect(src).toMatch(/state\.failed \? null : status !== 'connected'/);
   });
 });
 
 describe('a stale re-read failure surfaces where the tertiary caption was', () => {
-  test('the hero keeps the last total under state.loaded alone', () => {
+  test('the hero keeps the last total when a re-read fails', () => {
     // applySessionSpendRead retains the last good list on a failed re-read;
     // the hero must still render it — the failure announces itself through
     // the ErrorCard below, not by hiding the number.
     const src = spend();
-    expect(src).toMatch(/state\.loaded \? \(/);
+    expect(src).toMatch(/known \? \(/);
     expect(src).not.toContain('state.loaded && !state.failed');
   });
 
@@ -114,18 +114,17 @@ describe('what must keep working', () => {
     expect(src).toContain('sessionSpendReadFromUnknown(');
   });
 
-  test('the total still renders only off a loaded read, then chart, per-Bot, table', () => {
+  test('the total still renders only off a loaded read, then the caps', () => {
+    // The grey chart and the session table left the page. The amount and the
+    // caps stay, and the amount is still behind the loaded gate.
     const src = spend();
-    const total = src.indexOf('{sessionSpendCopy(spend)}');
-    const chart = src.indexOf('<SpendChart');
+    const total = src.indexOf('paidAmount(spend.costUsd, spend.basis)');
     const perBot = src.indexOf('<SpendPerBotSection');
-    const table = src.indexOf('<SpendSessionTable');
-    expect(src.indexOf('state.loaded ? (')).toBeGreaterThanOrEqual(0);
-    expect(total).toBeGreaterThan(src.indexOf('state.loaded ? ('));
-    expect(chart).toBeGreaterThan(total);
-    expect(perBot).toBeGreaterThan(chart);
-    expect(table).toBeGreaterThan(perBot);
-    expect(src).toContain('state.loaded ? <SpendChart');
+    expect(src.indexOf('known ? (')).toBeGreaterThanOrEqual(0);
+    expect(total).toBeGreaterThan(src.indexOf('known ? ('));
+    expect(perBot).toBeGreaterThan(total);
+    expect(src).not.toContain('<SpendChart');
+    expect(src).not.toContain('<SpendSessionTable');
   });
 
   test('the per-Bot read keeps its own catch contract and the cap store stays', () => {
@@ -141,6 +140,7 @@ describe('what must keep working', () => {
     // discard must not be what writes a cap to storage.
     expect(src).toContain('void saveBudgets(budgets)');
     expect(src).not.toContain('saveBudgets(next)');
-    expect(src).toContain('onSetBudget={activeGateway ? handleSetBudget : undefined}');
+    expect(readSource('src', 'app', 'usage', 'bot', '[botId].tsx'))
+      .toContain('onSetBudget={activeGateway ? handleSetBudget : undefined}');
   });
 });

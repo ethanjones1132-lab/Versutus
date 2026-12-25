@@ -70,6 +70,13 @@ export type OfflineQueueItem = {
    * still mints a fresh id, which is exactly what it used to do.
    */
   turnId?: string;
+  /**
+   * Present on the message lined up while a reply ran. It waits until
+   * `release`: the reply it is `after` ending well, or your own Send. It goes
+   * only while its own PC, Bot and chat are in front. `tried` marks one whose
+   * send was attempted: from then it is on the thread like any queued line.
+   */
+  lined?: { release: boolean; after?: string; tried?: boolean };
 };
 
 /**
@@ -137,6 +144,13 @@ function normalizeOfflineQueueItem(item: OfflineQueueItem): OfflineQueueItem {
   if (backendId) next.backendId = backendId;
   const turnId = destinationId(item.turnId);
   if (turnId) next.turnId = turnId;
+  if (item.lined !== undefined) {
+    // One this app cannot read stays held: never sent on a guess.
+    const after = destinationId(item.lined?.after);
+    next.lined = { release: item.lined?.release === true };
+    if (after) next.lined.after = after;
+    if (item.lined?.tried === true) next.lined.tried = true;
+  }
   const run = isQueuedRunShape(item.run) ? item.run : undefined;
   if (run) {
     const bot = destinationId(run.bot);
@@ -272,6 +286,8 @@ export function resurfaceOfflineQueue(
     (item) =>
       item.gatewayId === scope.gatewayId &&
       (item.botId === undefined || item.botId === scope.botId) &&
+      // A message still waiting has its own place above the composer.
+      !(item.lined && !item.lined.tried) &&
       !(item.direct && scope.botId),
   );
 }

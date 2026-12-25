@@ -97,7 +97,7 @@ const backends = [
   { id: 'oc', label: 'OpenCode', kind: 'cli', adapterId: 'opencode', state: 'ready', cliVersion: '1.2.3', capabilities: ['chat', 'tools'] },
   { id: 'cc', label: 'Claude Code', kind: 'cli', adapterId: 'claude-code', state: 'not_installed' },
 ] as never;
-const base: Props = { mode: null, onClose: () => undefined, sessions: [], sessionsLoaded: true, gatewayId: 'a', models, modelsLoaded: true, currentModel: 'ds', backends, selectedBackendId: 'oc' };
+const base: Props = { mode: null, onClose: () => undefined, gatewayId: 'a', models, modelsLoaded: true, currentModel: 'ds', backends, selectedBackendId: 'oc' };
 
 let view: ReactTestRenderer;
 let props: Props;
@@ -143,13 +143,6 @@ test('the fallback and agent modes keep their own wording', async () => {
   expect(sheet().note).toBeUndefined();
 });
 
-test('the chats sheet is named for the Bot', async () => {
-  await mount({ mode: 'sessions', bot: { id: 'forge', name: 'Forge' } });
-  expect(sheet().title).toBe('Chats with Forge');
-  await update({ bot: undefined });
-  expect(sheet().title).toBe('Your chats');
-});
-
 test('Back is offered only when it was opened from This chat', async () => {
   const onBack = jest.fn();
   await mount({ mode: 'models' });
@@ -167,13 +160,6 @@ test('a search survives a hop back to This chat, and is gone after a real close'
   await update({ mode: null });
   await update({ mode: 'models' });
   expect(byLabel('Find a model').props.value).toBe('');
-});
-
-test('a chat name typed under one PC is gone under another', async () => {
-  await mount({ mode: 'sessions', onNewSession: () => undefined });
-  await type('Session name', 'for PC A');
-  await update({ gatewayId: 'b' });
-  expect(byLabel('Session name').props.value).toBe('');
 });
 
 test('Runs on: one state line each, version and capabilities only in the hint', async () => {

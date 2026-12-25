@@ -30,16 +30,14 @@ function hasUnclosedFence(text: string): boolean {
 /**
  * Split a reply body around its activity anchor.
  *
- * The split only ever happens on a line boundary, and only when neither half
- * leaves a code fence open: markdown is parsed per half, so a mid-line or
- * mid-fence cut would turn one paragraph (or one code block) into two broken
- * ones. When any of that would happen the whole body stays below the block —
- * the arrangement the transcript has always had — rather than trading an
- * ordering bug for a rendering one.
+ * The cut is at the recorded moment, even mid-line: a reply that wrote
+ * "Let me check.", ran a tool and went on without a line break still reads in
+ * the order it happened. The one place it does not cut is inside an open code
+ * fence, where each half would parse as broken code; the body then stays whole.
  *
- * `before` is empty whenever there is nothing honestly above the block: no
- * anchor (history rows, command turns), an anchor at the very start, or an
- * anchor past the end (a settled turn whose text was replaced wholesale).
+ * `before` is empty when there is nothing honestly above the block: no anchor
+ * (history rows, command turns), an anchor at the very start, or an anchor past
+ * the end (a settled turn whose text was replaced wholesale).
  */
 export function splitBodyAroundActivity(
   text: string,
@@ -49,19 +47,12 @@ export function splitBodyAroundActivity(
   if (!text) return whole;
   if (anchor === undefined || !Number.isFinite(anchor)) return whole;
 
-  const limit = Math.max(0, Math.min(Math.floor(anchor), text.length));
-  if (limit <= 0 || limit >= text.length) return whole;
+  const cut = Math.floor(anchor);
+  if (cut <= 0 || cut > text.length) return whole;
 
-  // The last line break that finished before the block appeared. Cutting here
-  // keeps every line whole.
-  const newline = text.lastIndexOf('\n', limit - 1);
-  if (newline < 0) return whole;
-
-  const cut = newline + 1;
   const before = text.slice(0, cut);
   const after = text.slice(cut);
-  if (!before.trim() || !after.trim()) return whole;
-  if (hasUnclosedFence(before) || hasUnclosedFence(after)) return whole;
+  if (!before.trim() || hasUnclosedFence(before) || hasUnclosedFence(after)) return whole;
 
   return { before, after };
 }

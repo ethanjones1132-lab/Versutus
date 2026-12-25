@@ -82,7 +82,7 @@ describe('the Lens contracts', () => {
     );
     const ringAt = slot.indexOf('<LaunchRing tone={tone} launches={launches} />');
     expect(ringAt).toBeGreaterThan(-1);
-    expect(ringAt).toBeLessThan(slot.indexOf('{isStreaming ? ('));
+    expect(ringAt).toBeLessThan(slot.indexOf('{stops ? ('));
   });
 
   test('the room tone flows from the thread\'s Bot crest to the composer', () => {

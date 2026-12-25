@@ -3,7 +3,7 @@ import { FlatList, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, S
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BotAvatar } from '@/components/chat/bot-avatar';
-import { MarkdownText } from '@/components/chat/markdown/markdown-text';
+import { RoomReply } from '@/components/chat/room-reply';
 import { StreamingIndicator } from '@/components/chat/streaming-indicator';
 import { ComposerKeyboardLift } from '@/components/layout/ComposerKeyboardLift';
 import { BaseSheet, Button, Chip, ConfirmSheet, Icon, PressableScale, Skeleton, Text, TextField, type TextFieldHandle } from '@/components/ui';
@@ -34,6 +34,9 @@ import { chatTranscriptContentPaddingBottom } from '@/lib/motion/chat-transcript
 import { CHIP_HIT_SLOP } from '@/lib/motion/chip-hit-slop';
 import { groupMemberChipPinMaxWidth } from '@/lib/motion/group-member-chip-layout';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
+import { glow } from '@/lib/motion/glow';
+import { hexAlpha } from '@/lib/stage/composer-light';
+import { BRAND_TONE } from '@/lib/stage/lamp';
 
 // Follow the tail while the operator stays near it; scrolling up pins the
 // room so a round's replies stop yanking the view back to the bottom
@@ -103,10 +106,11 @@ function userMetaLine(entry: Extract<RoomEntry, { role: 'user' }>): string {
   return parts.join(' · ');
 }
 
-function botByline(name: string, at?: number): string {
-  const time = typeof at === 'number' ? formatGroupMessageTime(at) : '';
-  return time ? `${name} · ${time}` : name;
-}
+/** Your words are glass, as in any chat; a room has no one Bot, so the house light. */
+const yoursGlass = [
+  glow(`linear-gradient(160deg, ${hexAlpha(BRAND_TONE.from, 0.36)}, ${hexAlpha(BRAND_TONE.from, 0.17)})`),
+  { boxShadow: `inset 0px 1px 0px ${hexAlpha(BRAND_TONE.from, 0.5)}` },
+];
 
 export function GroupRoomView({
   group,
@@ -643,7 +647,7 @@ export function GroupRoomView({
         renderItem={({ item }) =>
           item.role === 'user' ? (
             <View style={styles.userRow}>
-              <View style={[styles.userBubble, { backgroundColor: tokens.backgroundRaised }]}>
+              <View style={[styles.userBubble, yoursGlass]}>
                 <Text variant="body" color="primary">{item.text}</Text>
                 {typeof item.at === 'number' || typeof item.replyCount === 'number' ? (
                   <Text variant="micro" color="secondary" style={styles.metaLine}>
@@ -653,10 +657,14 @@ export function GroupRoomView({
               </View>
             </View>
           ) : (
-            <View style={styles.botEntry}>
-              <Text variant="micro" color="tertiary">{botByline(displayNameOf(item.botId), item.at)}</Text>
-              <MarkdownText text={item.text} />
-            </View>
+            <RoomReply
+              id={item.id}
+              botId={item.botId}
+              name={displayNameOf(item.botId)}
+              text={item.text}
+              at={item.at}
+              latest={item.id === entries[entries.length - 1]?.id}
+            />
           )
         }
       />
@@ -911,15 +919,6 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   metaLine: {},
-  // Bot replies sit full-width on the stage — the byline carries who spoke,
-  // so there is no card fill, border, radius tail or avatar rail (locked
-  // message layout: the answer is the hero, chrome disappears).
-  botEntry: {
-    flexGrow: 1,
-    flexShrink: 1,
-    minWidth: 0,
-    gap: Spacing.one,
-  },
   sendingRow: {
     flexDirection: 'row',
     alignItems: 'center',

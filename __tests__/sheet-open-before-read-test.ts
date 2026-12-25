@@ -86,14 +86,15 @@ describe('sheet openers show the sheet before reading', () => {
 });
 
 describe('the sheet distinguishes reading from empty', () => {
-  const sheet = readSource('src', 'components', 'chat', 'thread-config-sheet.tsx');
+  const sheet = readSource('src', 'components', 'chat', 'bot-chats-sheet.tsx');
 
-  test('an unloaded, unfailed, empty list reads as "Reading sessions", not "No sessions yet"', () => {
-    expect(sheet).toContain('{sessions.length === 0 && !sessionsLoaded && !sessionsError ? (');
-    expect(sheet).toContain('title="Reading sessions…"');
-  });
-
-  test('a genuinely empty loaded list still says "No sessions yet"', () => {
-    expect(sheet).toContain("title={sessionsError ?? 'No sessions yet'}");
+  test('an unloaded, unfailed list reads as reading, not as none', () => {
+    const errorAt = sheet.indexOf(') : sessionListError ? (');
+    const readingAt = sheet.indexOf(') : !sessionListLoaded ? (');
+    const emptyAt = sheet.indexOf('No chats yet');
+    expect(errorAt).toBeGreaterThan(-1);
+    expect(readingAt).toBeGreaterThan(errorAt);
+    expect(emptyAt).toBeGreaterThan(readingAt);
+    expect(sheet).toContain('accessibilityLabel="Reading your chats"');
   });
 });

@@ -197,8 +197,8 @@ describe('provider selectSession keeps the slash discipline', () => {
     expect(src).toContain('const deleteSessionById = useCallback(');
     expect(src).toContain('await client.deleteSession(sessionId)');
     expect(src).toContain('const reloadHistoryFor = useCallback(');
-    const sheet = readSource('src', 'components', 'chat', 'thread-config-sheet.tsx');
-    expect(sheet).toContain('onSelectSession');
-    expect(sheet).toContain('visibleSessions');
+    const sheet = readSource('src', 'components', 'chat', 'bot-chats-sheet.tsx');
+    expect(sheet).toContain('await selectSession(chat.id)');
+    expect(sheet).toContain('deleteSessionById(chat.id, {');
   });
 });

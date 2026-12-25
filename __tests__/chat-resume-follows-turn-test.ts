@@ -54,7 +54,7 @@ test('no-previous-user-noop: resume stays a no-op with no previous user text', (
   expect(block).toContain('if (previousUser) {');
 });
 
-test('handleSend-untouched: the sibling send path keeps its own pin and scroll', () => {
+test('the sibling send path keeps its own pin, and scrolls at the end only for whoever is still there', () => {
   const src = screenSrc();
   const start = src.indexOf('const handleSend');
   const end = src.indexOf('const handleResumeMessage');
@@ -63,5 +63,5 @@ test('handleSend-untouched: the sibling send path keeps its own pin and scroll',
   const block = src.slice(start, end);
   expect(block).toContain("setDraft('')");
   expect(block).toContain('pinnedRef.current = true');
-  expect(block).toMatch(/requestAnimationFrame\(\(\) => listRef\.current\?\.scrollToEnd/);
+  expect(block).toContain('if (pinnedRef.current && !draggingRef.current) scrollToLatestEnd(true);');
 });

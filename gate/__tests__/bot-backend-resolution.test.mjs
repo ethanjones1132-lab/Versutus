@@ -517,7 +517,7 @@ test('Bot runs select the Bot-capable environment and retain scope across the fu
     assert.deepEqual(calls.slice(1), [
       { action: 'status', scope: 'rook', id: 'shared-run' },
       { action: 'events', scope: 'rook', id: 'shared-run' },
-      { action: 'approval', scope: 'rook', id: 'shared-run', decision: { approved: false, feedback: 'not now' } },
+      { action: 'approval', scope: 'rook', id: 'shared-run', decision: { approved: false, choice: 'deny', feedback: 'not now' } },
       { action: 'stop', scope: 'rook', id: 'shared-run' },
     ]);
     const before = calls.length;

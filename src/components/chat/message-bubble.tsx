@@ -4,18 +4,22 @@ import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'rea
 import Animated from 'react-native-reanimated';
 
 import { MarkdownText } from '@/components/chat/markdown/markdown-text';
+import { ThreadWithSteps } from '@/components/chat/reply/work-thread';
 import { StreamingIndicator } from '@/components/chat/streaming-indicator';
-import { ToolCallCard } from '@/components/chat/tool-call-card';
 import { Badge, Icon, PressableScale, Text } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/tokens';
-import { splitBodyAroundActivity } from '@/lib/chat/activity-anchor';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
+import { buildReply } from '@/lib/chat/reply-blocks';
 import { bubbleMaxWidth } from '@/lib/motion/bubble-width';
 import { CHIP_HIT_SLOP } from '@/lib/motion/chip-hit-slop';
 import { entering } from '@/lib/motion/presets';
 import { useTokens } from '@/hooks/use-tokens';
-import { interruptedSendAgainLabel } from '@/lib/gateway/interrupted-copy';
+import { interruptedLine, interruptedSendAgainLabel } from '@/lib/gateway/interrupted-copy';
 import type { ChatMessage, CommandTranscriptEntry } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
+import { glow } from '@/lib/motion/glow';
+import { hexAlpha } from '@/lib/stage/composer-light';
+import { BRAND_TONE } from '@/lib/stage/lamp';
 
 type MessageBubbleProps = {
   message: ChatMessage;
@@ -25,7 +29,15 @@ type MessageBubbleProps = {
   onResume?: (message: ChatMessage) => void;
   /** Long-press opens the message action sheet (copy, retry, delete, time). */
   onLongPress?: (message: ChatMessage) => void;
+  /** The Bot this chat is with: your words wear its colour. Absent in a direct chat. */
+  botId?: string;
+  botName?: string;
+  pcName?: string;
 };
+
+/** Your widest message, and how many photos show before the rest are counted. */
+const YOURS_MAX_WIDTH = 292;
+const PHOTOS_SHOWN = 3;
 
 const COMMAND_STATUS_LABEL = {
   running: 'Running',
@@ -59,27 +71,23 @@ function commandBadge(
   return { label: COMMAND_STATUS_LABEL[status], tone: COMMAND_STATUS_TONE[status] };
 }
 
-export const MessageBubble = memo(function MessageBubble({ message, onRetry, onCancel, onResume, onLongPress }: MessageBubbleProps) {
+export const MessageBubble = memo(function MessageBubble({ message, onRetry, onCancel, onResume, onLongPress, botId, botName, pcName }: MessageBubbleProps) {
   const tokens = useTokens();
   const { width: windowWidth } = useWindowDimensions();
   const isUser = message.role === 'user';
   const isCommand = !!message.command;
-  const columnMaxWidth = bubbleMaxWidth(windowWidth, false);
+  const columnMaxWidth = Math.min(YOURS_MAX_WIDTH, bubbleMaxWidth(windowWidth, false));
   const [rawOpen, setRawOpen] = useState(false);
-  const hasReasoning = typeof message.reasoning === 'string' && message.reasoning.length > 0;
-  const toolCallCount = message.toolCalls?.length ?? 0;
-  const activityParts: string[] = [];
-  if (toolCallCount > 0) {
-    activityParts.push(toolCallCount === 1 ? 'Used 1 tool' : `Used ${toolCallCount} tools`);
-  }
-  if (hasReasoning) activityParts.push(message.streaming ? 'Thinking' : 'Thought');
-  const activityLabel = activityParts.join(' · ');
-  const hasActivity = activityParts.length > 0;
-  const [activityUserOverride, setActivityUserOverride] = useState<boolean | null>(null);
-  // Keep live thinking and tool state visible even after answer text starts.
-  // The user's own toggle still takes precedence.
-  const activitySettled = !!message.streaming;
-  const isActivityOpen = activityUserOverride !== null ? activityUserOverride : activitySettled;
+  const crest = useBotCrest(botId ?? '', botName);
+  const tone = botId ? crest.tone : BRAND_TONE;
+  // A failure notice can follow real work; its thread stays with it.
+  const steps = !isUser && !isCommand && (message.toolCalls?.length || message.reasoning)
+    ? buildReply([message]).parts.flatMap((part) => (part.type === 'steps' ? part.steps : []))
+    : [];
+  const attachments = isUser ? message.attachments ?? [] : [];
+  const photos = attachments.filter((attachment) => attachment.kind !== 'file');
+  const files = attachments.filter((attachment) => attachment.kind === 'file');
+  const shownPhotos = photos.length > PHOTOS_SHOWN ? photos.slice(0, PHOTOS_SHOWN - 1) : photos;
   const commandStatus = message.command?.status;
   const commandBadgeState = commandBadge(commandStatus);
 
@@ -93,18 +101,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
     onLongPress(message);
   };
 
-  // One streaming signal: the breathing orb under the reply. The text itself
-  // carries no caret glyph.
-  //
-  // The body is split around the moment the activity block first held anything:
-  // words written BEFORE the tool call stay above the block instead of being
-  // pushed below it by the card. `before` is empty (and `body` is the whole
-  // reply, exactly as before) whenever there is no recorded moment — history
-  // rows, command turns, or a turn whose block led with nothing ahead of it.
-  const { before: bodyBefore, after: body } = splitBodyAroundActivity(
-    message.text,
-    message.activityAnchor,
-  );
+  const body = message.text;
   const isInterrupted = !!message.interrupted;
 
   return (
@@ -119,20 +116,55 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
           styles.bubbleColumn,
           isUser ? styles.bubbleColumnUser : styles.bubbleColumnAssistant,
           isUser ? { maxWidth: columnMaxWidth } : null,
+          message.queued ? styles.waiting : null,
         ]}>
         <PressableScale
           onLongPress={() => void handleLongPress()}
           delayLongPress={350}>
+          {attachments.length > 0 ? (
+            <View style={styles.attachments}>
+              {files.map((attachment) => (
+                <View
+                  key={attachment.uri}
+                  style={[styles.fileAttachment, { backgroundColor: tokens.backgroundRaised }]}
+                  accessibilityLabel={`Attached document ${attachment.name ?? 'Document'}`}>
+                  <Icon name={{ ios: 'doc.text', android: 'description', web: 'description' }} size={16} color="accent" />
+                  <Text variant="caption" color="secondary" numberOfLines={1} style={styles.fileAttachmentName}>
+                    {attachment.name ?? 'Document'}
+                  </Text>
+                </View>
+              ))}
+              {shownPhotos.map((attachment) => (
+                <Image
+                  key={attachment.uri}
+                  source={{ uri: attachment.uri }}
+                  style={styles.attachmentImage}
+                  contentFit="cover"
+                  accessibilityLabel={attachment.name ?? 'Attached image'}
+                />
+              ))}
+              {photos.length > shownPhotos.length ? (
+                <View
+                  style={[styles.attachmentImage, styles.morePhotos]}
+                  accessible
+                  accessibilityLabel={`${photos.length - shownPhotos.length} more photos`}>
+                  <Text variant="headline">{`+${photos.length - shownPhotos.length}`}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
           <View
+            testID={isUser ? 'yours' : undefined}
             style={[
               styles.bubble,
               isUser ? styles.userBubble : styles.assistantBubble,
-              isUser ? { backgroundColor: tokens.backgroundRaised } : null,
+              isUser
+                ? [
+                    glow(`linear-gradient(160deg, ${hexAlpha(tone.from, 0.36)}, ${hexAlpha(tone.from, 0.17)})`),
+                    { maxWidth: columnMaxWidth, boxShadow: `inset 0px 1px 0px ${hexAlpha(tone.from, 0.5)}` },
+                  ]
+                : null,
             ]}>
-          {message.queued ? (
-            <Badge label="Queued" tone="warning" dot={false} />
-          ) : null}
-
           {isCommand ? (
             <View style={styles.commandHeader}>
               <View style={styles.commandTitle}>
@@ -152,74 +184,8 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
             </View>
           ) : null}
 
-          {/* Text the model wrote before the activity block: it stays above the
-              block, in the order it happened. */}
-          {!isUser && bodyBefore ? (
-            <MarkdownText text={bodyBefore} streaming={false} />
-          ) : null}
-
-          {!isUser && hasActivity ? (
-            <View style={styles.activitySection}>
-              <PressableScale
-                onPress={async () => {
-                  await haptics.light();
-                  setActivityUserOverride((prev) => (prev !== null ? !prev : !activitySettled));
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={activityLabel}
-                accessibilityState={{ expanded: isActivityOpen }}
-                hitSlop={CHIP_HIT_SLOP}
-                style={styles.activityToggle}>
-                <Icon
-                  name={
-                    toolCallCount > 0
-                      ? { ios: 'wrench.and.screwdriver', android: 'construction', web: 'construction' }
-                      : { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }
-                  }
-                  size={12}
-                  color="textTertiary"
-                />
-                <Text variant="caption" color="tertiary">
-                  {activityLabel}
-                </Text>
-                <Icon
-                  name={
-                    isActivityOpen
-                      ? { ios: 'chevron.up', android: 'expand_less', web: 'expand_less' }
-                      : { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }
-                  }
-                  size={12}
-                  color="textTertiary"
-                />
-              </PressableScale>
-              {isActivityOpen ? (
-                <View style={[styles.activityCard, { backgroundColor: tokens.backgroundInset }]}>
-                  {hasReasoning ? (
-                    <ScrollView style={styles.reasoningScroll} nestedScrollEnabled>
-                      <Text variant="caption" color="secondary">
-                        {message.reasoning}
-                      </Text>
-                    </ScrollView>
-                  ) : null}
-                  {toolCallCount > 0 ? (
-                    <ScrollView
-                      style={styles.toolListScroll}
-                      contentContainerStyle={styles.toolListContent}
-                      nestedScrollEnabled>
-                      {message.toolCalls?.map((toolCall, index) => (
-                        // The index keeps the key unique even when the same call
-                        // id is reported twice in one turn (the two wire shapes
-                        // for one invocation). Keys never collide across calls.
-                        <ToolCallCard
-                          key={`${toolCall.id ?? toolCall.name}-${index}`}
-                          toolCall={toolCall}
-                        />
-                      ))}
-                    </ScrollView>
-                  ) : null}
-                </View>
-              ) : null}
-            </View>
+          {steps.length > 0 ? (
+            <ThreadWithSteps steps={steps} lit={tone.from} botName={botName} pcName={pcName} tone={tone} />
           ) : null}
 
           {isInterrupted ? (
@@ -227,40 +193,14 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
           ) : null}
           {isInterrupted && message.interruptedReason ? (
             <Text variant="caption" color="tertiary" style={styles.interruptedReason}>
-              {message.interruptedReason}
+              {interruptedLine(message.interruptedReason)}
             </Text>
-          ) : null}
-
-          {isUser && (message.attachments?.length ?? 0) > 0 ? (
-            <View style={styles.attachments}>
-              {message.attachments!.map((attachment) => (
-                attachment.kind === 'file' ? (
-                  <View
-                    key={attachment.uri}
-                    style={[styles.fileAttachment, { backgroundColor: tokens.backgroundRaised }]}
-                    accessibilityLabel={`Attached document ${attachment.name ?? 'Document'}`}>
-                    <Icon name={{ ios: 'doc.text', android: 'description', web: 'description' }} size={16} color="accent" />
-                    <Text variant="caption" color="secondary" numberOfLines={1} style={styles.fileAttachmentName}>
-                      {attachment.name ?? 'Document'}
-                    </Text>
-                  </View>
-                ) : (
-                  <Image
-                    key={attachment.uri}
-                    source={{ uri: attachment.uri }}
-                    style={styles.attachmentImage}
-                    contentFit="cover"
-                    accessibilityLabel={attachment.name ?? 'Attached image'}
-                  />
-                )
-              ))}
-            </View>
           ) : null}
 
           {isCommand ? (
             <MarkdownText text={body} compact streaming={!!message.streaming} />
           ) : isUser ? (
-            <Text color="primary" variant="body">
+            <Text color="primary" variant="body" style={styles.yoursText}>
               {message.text}
             </Text>
           ) : (
@@ -362,22 +302,35 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
           {message.streaming || commandStatus === 'running' ? <StreamingIndicator /> : null}
           </View>
         </PressableScale>
+        {message.queued ? (
+          <Text variant="caption" color="secondary" style={styles.waitingCopy}>
+            Sends when you’re back
+          </Text>
+        ) : null}
       </View>
     </Animated.View>
   );
 });
 
 const styles = StyleSheet.create({
+  waiting: { opacity: 0.72 },
+  waitingCopy: { textAlign: 'right', fontSize: 13.5, marginTop: 4 },
   attachments: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.one,
-    marginBottom: Spacing.one,
+    justifyContent: 'flex-end',
+    gap: 6,
+    marginBottom: 6,
   },
   attachmentImage: {
-    width: 148,
-    height: 148,
-    borderRadius: Radius.lg,
+    width: 64,
+    height: 84,
+    borderRadius: 14,
+  },
+  morePhotos: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
   },
   fileAttachment: {
     minWidth: 148,
@@ -421,12 +374,21 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     maxWidth: '100%',
   },
-  // The user's turn: a soft raised pebble, no border, no violet tint — it is
-  // the operator's own words, not a selection.
+  // Your words: glass in the Bot's colour, one tight corner toward you.
   userBubble: {
-    borderRadius: 22,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two + 2,
+    alignSelf: 'flex-end',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderBottomRightRadius: 7,
+    borderBottomLeftRadius: 24,
+    paddingHorizontal: 17,
+    paddingTop: 12,
+    paddingBottom: 13,
+    marginBottom: 14,
+  },
+  yoursText: {
+    fontSize: 16.5,
+    lineHeight: 23.5,
   },
   assistantBubble: {
     padding: 0,
@@ -446,36 +408,6 @@ const styles = StyleSheet.create({
   },
   commandTitleText: {
     flexShrink: 1,
-  },
-  activitySection: {
-    gap: Spacing.two,
-  },
-  activityToggle: {
-    alignSelf: 'flex-start',
-    minHeight: 28,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.one + 2,
-  },
-  activityCard: {
-    borderRadius: Radius.lg,
-    padding: Spacing.three - 4,
-    gap: Spacing.two,
-    maxHeight: 320,
-  },
-  reasoningScroll: {
-    maxHeight: 200,
-  },
-  // A long tool list gets its own viewport inside the 320px card, so extra
-  // cards stay reachable by scrolling instead of painting over the reply.
-  toolListScroll: {
-    flexGrow: 0,
-    flexShrink: 1,
-    maxHeight: 240,
-  },
-  toolListContent: {
-    gap: Spacing.two,
   },
   rawSection: {
     gap: Spacing.two,

@@ -67,23 +67,11 @@ describe('Thread-config model-card disabled screen-reader state', () => {
     expect(src).not.toMatch(/opacity: item\.available/);
   });
 
-  test('the session card stays selected-only with no disabled half', () => {
+  test('exactly three accessibilityState props exist in the file', () => {
     const src = readThreadConfigSource();
-    // The session card is never disabled, so its state object must not grow
-    // a disabled key — anchor on its unique label. The label names the row by
-    // the operator's own rename when they gave one, so the anchor follows
-    // `sessionLabelTitle` (see session-pin-rename-sheet-test.ts).
-    expect(src).toMatch(
-      /accessibilityLabel=\{`Switch to session \$\{sessionLabelTitle\(item\.title, label\)\}`\}[\s\S]*?accessibilityState=\{\{\s*selected:\s*isCurrent\s*\}\}/,
-    );
-  });
-
-  test('exactly four accessibilityState props exist in the file', () => {
-    const src = readThreadConfigSource();
-    // Session card + model card (this item) + the section-header expanded
-    // state (iter-145). The fix extends the model card's object in place, so
-    // the count must not move. The session-delete button must not grow one.
+    // Model card (this item), section-header expanded state (iter-145) and the
+    // backend row. The fix extends the model card's object in place.
     const states = src.match(/accessibilityState=/g) ?? [];
-    expect(states.length).toBe(4);
+    expect(states.length).toBe(3);
   });
 });

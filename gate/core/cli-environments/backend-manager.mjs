@@ -74,7 +74,31 @@ export function createBackendManager({
   const questionBridges = new Map();
   const codexVoiceTurns = new Map();
 
-  return { get, list, describe, methodsOf, stopAll, isBackendCapable, subscribe };
+  return {
+    get, list, describe, methodsOf, stopAll, isBackendCapable, subscribe, liveStdioRpc, credentialsOf,
+  };
+
+  /**
+   * The JSON-RPC connection of a stdio backend that is already running.
+   * Looking does not start one. A usage read reuses it and does not close it.
+   */
+  function liveStdioRpc(environmentId) {
+    const handle = servers.get(environmentId)?.current?.();
+    return handle?.rpc ?? null;
+  }
+
+  /**
+   * Credentials bound to an environment, for a reader that must call the
+   * company that issued them. The values are not logged.
+   */
+  async function credentialsOf(environmentId) {
+    if (credentialsByEnvironment.has(environmentId)) {
+      return credentialsByEnvironment.get(environmentId) ?? {};
+    }
+    const record = await store.get(environmentId).catch(() => null);
+    if (!record) return {};
+    return resolveCredentials(record);
+  }
 
   /** Receive raw notifications for an environment; returns an unsubscribe. */
   function subscribe(environmentId, handler) {

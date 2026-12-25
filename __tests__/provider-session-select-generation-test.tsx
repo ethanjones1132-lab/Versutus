@@ -407,3 +407,18 @@ describe('PROV-13: a thread tap that lands after the gateway changed is refused'
     expect(gatewayApi().currentSessionId).toBe('alpha-other-thread');
   });
 });
+describe('a chat whose Bot names no backend', () => {
+  test('never stores an empty backend as the PC’s own', async () => {
+    mockState.gateways = [profile({ id: 'alpha', url: 'http://alpha.test:8642', backendId: 'hermes' })];
+    mockState.activeId = 'alpha';
+    await mount();
+
+    await act(async () => {
+      await gatewayApi().selectSession('forge-thread', { backendId: '', botId: 'forge' });
+    });
+    await settle(6, 20);
+
+    expect(gatewayApi().currentSessionId).toBe('forge-thread');
+    expect(mockState.gateways[0].backendId).toBe('hermes');
+  });
+});

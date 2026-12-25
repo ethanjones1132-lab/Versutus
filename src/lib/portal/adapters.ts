@@ -96,7 +96,7 @@ export interface PortalClient {
    * Stop a turn server-side. Optional: a gateway that hosts no cancel route
    * (a direct Hermes) omits it and the caller falls back to aborting locally.
    */
-  cancelTurn?(turnId: string): Promise<void>;
+  cancelTurn?(turnId: string): Promise<boolean | void>;
   /**
    * The Gate's turn journal, so a reopened app can find the turn that is still
    * running and follow it (design spec §4.2). Optional: a gateway with no
@@ -171,6 +171,11 @@ export interface PortalClient {
    */
   getActivityFeed?(since: string, backendId?: string): Promise<import('@/lib/gateway/activity-feed').ActivityFeed>;
   getRoutineFeed?(backendId?: string): Promise<import('@/lib/gateway/activity-feed').RoutineFeed>;
+  /** Plan limits. Omitted on a host that has no Usage route; the caller then says so. */
+  readUsage?(options?: { fresh?: boolean }): Promise<import('@/lib/usage/types').UsageReading>;
+  /** The four bells. Omitted on a host that has no alerts route. */
+  readUsageAlerts?(deviceId?: string | null): Promise<import('@/lib/usage/alerts').UsageAlerts>;
+  saveUsageAlerts?(alerts: import('@/lib/usage/alerts').UsageAlerts, deviceId?: string | null): Promise<import('@/lib/usage/alerts').UsageAlerts>;
   listJobs?(): Promise<{ id: string; name?: string; paused?: boolean }[]>;
   createJob?(
     input: { name: string; prompt: string; schedule: string },

@@ -41,6 +41,17 @@ describe('preserveInterruptedAfterReload', () => {
     expect(result.map((item) => item.id)).toEqual(['h1', 'live']);
   });
 
+  test('a bubble the re-read already put back is not added again', () => {
+    const cut = { ...message({ id: 'run-live', turnId: 'live', text: 'Half of it' }), interrupted: true } as ChatMessage;
+    const history = [message({ id: 'h1', text: 'Something unrelated', timestamp: 900 }), cut];
+
+    const once = preserveInterruptedAfterReload(history, [cut]);
+    const twice = preserveInterruptedAfterReload(once, once);
+
+    expect(once.map((item) => item.id)).toEqual(['h1', 'run-live']);
+    expect(twice.map((item) => item.id)).toEqual(['h1', 'run-live']);
+  });
+
   test('keeps an interrupted bubble that never produced any text', () => {
     const previous = [{ ...message({ id: 'live', text: '' }), interrupted: true } as ChatMessage];
 

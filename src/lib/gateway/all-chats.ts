@@ -123,3 +123,23 @@ export function findChats(chats: AllChat[], query: string, botId?: string): AllC
   );
   return [...found.filter((chat) => chat.pinned), ...found.filter((chat) => !chat.pinned)];
 }
+
+/** Pinned first, then by day: what the drawer and both pickers draw. */
+export function chatSections(found: AllChat[], now: number): { title: 'Pinned' | ChatGroupTitle; chats: AllChat[] }[] {
+  const pinned = found.filter((chat) => chat.pinned);
+  return [
+    ...(pinned.length > 0 ? [{ title: 'Pinned' as const, chats: pinned }] : []),
+    ...groupChats(
+      found.filter((chat) => !chat.pinned),
+      now,
+    ),
+  ];
+}
+
+/**
+ * The scope a chat is opened with. A gateway that names no backend, with no Bot
+ * on either side, has nowhere to move to; an empty scope would only unset things.
+ */
+export function openScope(scope: ChatScope, selectedBotId: string | undefined): ChatScope | undefined {
+  return !scope.backendId && !scope.botId && !selectedBotId ? undefined : scope;
+}

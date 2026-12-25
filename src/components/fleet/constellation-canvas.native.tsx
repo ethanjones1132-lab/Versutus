@@ -33,7 +33,7 @@ import {
 } from './constellation-canvas-fallback';
 
 /**
- * The same boundary `SpendChartPlot` and `AmbientCanvas` keep: a Skia mount can
+ * The same boundary `AmbientCanvas` keeps: a Skia mount can
  * throw where there is no GPU surface, and a fleet map is not worth taking the
  * screen down for. The plain SVG canvas draws the same layout.
  */

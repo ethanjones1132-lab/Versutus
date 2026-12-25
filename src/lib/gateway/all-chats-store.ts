@@ -3,6 +3,7 @@
  * picker. Reads run two at a time, only when asked for: no polling.
  */
 import type { ChatScope } from '@/lib/gateway/all-chats';
+import { nextSessionListLimit, SESSION_LIST_PAGE_SIZE, sessionListMayHaveOlder } from '@/lib/gateway/session-list';
 import type { HermesSession } from '@/lib/gateway/types';
 
 export const ALL_CHATS_FRESH_MS = 30_000;
@@ -19,13 +20,17 @@ export type AllChatsSnapshot = {
   reading: boolean;
   /** Names of the lists whose last read failed. */
   missing: string[];
+  /** Keys of the lists that may hold older chats than were read. */
+  older: string[];
+  /** Keys of the lists a wider read is running for. */
+  widening: string[];
 };
 
 export type AllChatsLoad = {
   gatewayId: string;
   scopes: ScopeRead[];
-  /** Absent while the gateway is unreachable: only remembered chats paint. */
-  read?: (scope: ChatScope) => Promise<HermesSession[]>;
+  /** Absent while the gateway is unreachable: only remembered chats paint. `limit` is set once widened. */
+  read?: (scope: ChatScope, limit?: number) => Promise<HermesSession[]>;
   remembered?: (scope: ChatScope) => Promise<HermesSession[] | undefined>;
   force?: boolean;
   now?: () => number;
@@ -42,6 +47,9 @@ type Entry = ScopeRead & {
   failed: boolean;
   pending: boolean;
   readAt?: number;
+  /** How far "show older" has widened this list, and how wide the rows held are. */
+  limit?: number;
+  got?: number;
 };
 
 function within<T>(work: Promise<T>, ms: number): Promise<T> {
@@ -69,6 +77,10 @@ export function createAllChatsStore() {
       loaded: all.length > 0 && all.every((entry) => entry.answered),
       reading: all.some((entry) => entry.pending),
       missing: all.filter((entry) => entry.failed).map((entry) => entry.name),
+      older: all
+        .filter((entry) => sessionListMayHaveOlder(entry.sessions?.length ?? 0, entry.got ?? SESSION_LIST_PAGE_SIZE))
+        .map((entry) => scopeKey(entry.scope)),
+      widening: all.filter((entry) => entry.pending && entry.limit).map((entry) => scopeKey(entry.scope)),
     };
   };
   let snapshot = build();
@@ -81,6 +93,7 @@ export function createAllChatsStore() {
     while (running < READS_AT_ONCE && queue.length > 0) {
       const { entry, run, now } = queue.shift()!;
       const started = generation;
+      const asked = entry.limit;
       running += 1;
       const settle = (sessions?: HermesSession[]) => {
         if (started !== generation) return;
@@ -89,7 +102,10 @@ export function createAllChatsStore() {
         entry.answered = true;
         entry.failed = !sessions;
         entry.readAt = now();
-        if (sessions) entry.sessions = sessions;
+        if (sessions) {
+          entry.sessions = sessions;
+          entry.got = asked;
+        }
         emit();
         pump();
       };
@@ -135,10 +151,27 @@ export function createAllChatsStore() {
         const fresh = entry.readAt !== undefined && now() - entry.readAt < ALL_CHATS_FRESH_MS;
         if (!read || entry.pending || (fresh && !force)) continue;
         entry.pending = true;
-        queue.push({ entry, run: () => read(entry.scope), now });
+        queue.push({
+          entry,
+          run: () => (entry.limit ? read(entry.scope, entry.limit) : read(entry.scope)),
+          now,
+        });
       }
       // A list no longer asked for is not read either.
       queue = queue.filter(({ entry }) => entries.get(scopeKey(entry.scope)) === entry);
+      emit();
+      pump();
+    },
+
+    /** Read one list a page further. */
+    widen(forGateway: string, scope: ChatScope, read: NonNullable<AllChatsLoad['read']>, now = Date.now) {
+      if (forGateway !== gatewayId) return;
+      const entry = entries.get(scopeKey(scope));
+      if (!entry || entry.pending) return;
+      const limit = nextSessionListLimit(entry.got ?? SESSION_LIST_PAGE_SIZE);
+      entry.limit = limit;
+      entry.pending = true;
+      queue.push({ entry, run: () => read(entry.scope, limit), now });
       emit();
       pump();
     },

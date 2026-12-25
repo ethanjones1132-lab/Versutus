@@ -24,9 +24,9 @@ function hex(value: string): [number, number, number] {
   return [(number >> 16) & 255, (number >> 8) & 255, number & 255];
 }
 
-describe('agent markdown and tool-call chrome read as the brand stage', () => {
+describe('agent markdown and work-thread chrome read as the brand stage', () => {
   const markdown = readSource('src', 'components', 'chat', 'markdown', 'markdown-text.tsx');
-  const toolCall = readSource('src', 'components', 'chat', 'tool-call-card.tsx');
+  const thread = readSource('src', 'components', 'chat', 'reply', 'work-thread.tsx');
 
   test('violet is light on the reply, not paint: quotes and links carry it; markers and code stay quiet', () => {
     // Nocturne rule 2 (docs/design-language-nocturne-2026-09.md): violet is
@@ -40,9 +40,9 @@ describe('agent markdown and tool-call chrome read as the brand stage', () => {
 
   test('the transcript renderer carries no focus-tint or gold chrome', () => {
     expect(markdown).not.toMatch(/accentWarm|accentWarmMuted/);
-    expect(toolCall).not.toMatch(/accentWarm|accentWarmMuted/);
+    expect(thread).not.toMatch(/accentWarm|accentWarmMuted/);
     expect(markdown).not.toContain('Palette.gold');
-    expect(toolCall).not.toContain('Palette.gold');
+    expect(thread).not.toContain('Palette.gold');
   });
 
   test('markdown parsing, streaming guard, links and code blocks stay intact', () => {
@@ -54,17 +54,6 @@ describe('agent markdown and tool-call chrome read as the brand stage', () => {
     expect(markdown).toContain('<CodeBlock code={block.code} language={block.language} />');
     expect(markdown).toContain('maxFontSizeMultiplier ?? (compact ? 1.4 : undefined)');
     expect(markdown).toContain('textDecorationLine: \'underline\'');
-  });
-
-  test('the tool-call wrench is brand violet with status badges untouched', () => {
-    expect(toolCall).toContain('color="accent"');
-    expect(toolCall).toContain('variant="inset"');
-    expect(toolCall).toContain('tone={STATUS_TONE[status]}');
-    expect(toolCall).toContain("running: 'warning'");
-    expect(toolCall).toContain("complete: 'success'");
-    expect(toolCall).toContain("error: 'danger'");
-    expect(toolCall).toContain('setDetailUserOverride');
-    expect(toolCall).toContain('accessibilityState={{ expanded: isDetailExpanded }}');
   });
 
   test('the brand accent is violet, never gold', () => {

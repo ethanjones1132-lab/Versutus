@@ -109,8 +109,8 @@ describe('the model sheet', () => {
     const sheet = source('src', 'components', 'chat', 'thread-config-sheet.tsx');
     expect(sheet).not.toContain("'Available'");
     expect(sheet).not.toContain('label="Current"');
-    // Chats keep the bar; the current model stands first with a tick instead.
-    expect(sheet.match(/<CurrentBar \/>/g)).toHaveLength(1);
+    // The current model stands first with a tick.
+    expect(sheet).not.toContain('<CurrentBar />');
     expect(sheet).toContain('<Tick tone={tone} />');
   });
 });

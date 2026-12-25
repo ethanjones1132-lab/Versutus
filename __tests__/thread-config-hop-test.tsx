@@ -119,120 +119,12 @@ function collectText(root: ReactTestRenderer['root']): string {
     .join('\n');
 }
 
-const sessions = [{ id: 'ses_1', title: 'Research' }];
-
+// A typed name surviving the hop, and a rejected open by id, are the chats
+// sheet's: bot-chats-sheet-test.tsx.
 const baseProps = {
   onClose: () => undefined,
-  sessions,
-  sessionsLoaded: true,
   gatewayId: 'gw-1',
-  currentSessionId: 'ses_1',
 };
-
-describe('THS-1 thread-config section hop', () => {
-  test('a half-typed session name survives hopping to Models and back', async () => {
-    let renderer!: ReactTestRenderer;
-    await act(async () => {
-      renderer = create(
-        createElement(ThreadConfigSheet, {
-          ...baseProps,
-          mode: 'sessions',
-        }),
-      );
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    const rename = renderer.root.findAll(
-      (node) => node.props.accessibilityLabel === 'Rename session Research',
-    )[0];
-    expect(rename).toBeDefined();
-    await act(async () => {
-      await rename.props.onPress();
-    });
-
-    const field = renderer.root.findAll(
-      (node) => node.props.accessibilityLabel === 'Name for session Research',
-    )[0];
-    expect(field).toBeDefined();
-    await act(async () => {
-      field.props.onChangeText('typed-name');
-    });
-    expect(field.props.value).toBe('typed-name');
-
-    await act(async () => {
-      renderer.update(
-        createElement(ThreadConfigSheet, {
-          ...baseProps,
-          mode: 'models',
-        }),
-      );
-    });
-    await act(async () => {
-      renderer.update(
-        createElement(ThreadConfigSheet, {
-          ...baseProps,
-          mode: 'sessions',
-        }),
-      );
-    });
-
-    const kept = renderer.root.findAll(
-      (node) => node.props.accessibilityLabel === 'Name for session Research',
-    )[0];
-    expect(kept).toBeDefined();
-    expect(kept.props.value).toBe('typed-name');
-    renderer.unmount();
-  });
-});
-
-describe('V-3 open-by-id rejection', () => {
-  test('a rejecting onOpenById sets the error line and does not leak', async () => {
-    const seen: unknown[] = [];
-    const onUnhandled = (reason: unknown) => {
-      seen.push(reason);
-    };
-    process.on('unhandledRejection', onUnhandled);
-
-    let renderer!: ReactTestRenderer;
-    try {
-      await act(async () => {
-        renderer = create(
-          createElement(ThreadConfigSheet, {
-            ...baseProps,
-            mode: 'sessions',
-            onOpenSessionById: () => Promise.reject(new Error('offline')),
-          }),
-        );
-      });
-      await act(async () => {
-        await Promise.resolve();
-      });
-
-      const idField = renderer.root.findAll((node) => node.props.accessibilityLabel === 'Session id')[0];
-      await act(async () => {
-        idField.props.onChangeText('ses_missing');
-      });
-
-      const open = renderer.root.findAllByType(BUTTON).find((node) => node.props.label === 'Open');
-      await act(async () => {
-        open?.props.onPress();
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      await act(async () => {
-        await new Promise((resolve) => setImmediate(resolve));
-      });
-
-      expect(collectText(renderer.root)).toMatch(/offline/);
-      expect(seen).toEqual([]);
-    } finally {
-      process.off('unhandledRejection', onUnhandled);
-      renderer?.unmount();
-    }
-  });
-});
 
 describe('V-4 thread-config exit', () => {
   test('closing the sheet keeps BaseSheet mounted with visible={false}', async () => {
@@ -241,7 +133,7 @@ describe('V-4 thread-config exit', () => {
       renderer = create(
         createElement(ThreadConfigSheet, {
           ...baseProps,
-          mode: 'sessions',
+          mode: 'models',
         }),
       );
     });

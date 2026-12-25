@@ -33,7 +33,8 @@ describe('brand identity reads violet/cool on the near-black stage', () => {
     expect(source).toContain('showBackground = true');
     expect(source).toContain('type VersutusMarkProps');
     expect(source).toContain('d="M22 26 L38 54 L54 26"');
-    expect(source).toContain('fill="url(#versutusMarkBg)"');
+    // The tile's gradient id is per instance (versutus-mark-test.tsx).
+    expect(source).toContain('fill={`url(#${gradient})`}');
   });
 
   test('generated bot crests seed from brand violet instead of retired gold', () => {

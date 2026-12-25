@@ -24,6 +24,10 @@ export function useAllChats(open: boolean): AllChatsState & {
   rename(chat: AllChat, name: string): void;
   togglePin(chat: AllChat): void;
   remove(chat: AllChat): Promise<{ ok: boolean; reason?: string }>;
+  /** A Bot's list may hold older chats. */
+  hasOlder(botId: string): boolean;
+  loadingOlder(botId: string): boolean;
+  showOlder(botId: string): void;
 } {
   const { activeGateway, backends, status, readScopedSessions, rememberedSessions, deleteSessionById } =
     useGateway();
@@ -46,7 +50,7 @@ export function useAllChats(open: boolean): AllChatsState & {
         gatewayId,
         scopes,
         force,
-        read: status === 'connected' ? (scope) => readScopedSessions(gatewayId, scope) : undefined,
+        read: status === 'connected' ? (scope, limit) => readScopedSessions(gatewayId, scope, limit) : undefined,
         remembered: (scope) => rememberedSessions(gatewayId, scope),
       });
     },
@@ -70,7 +74,22 @@ export function useAllChats(open: boolean): AllChatsState & {
     [gatewayId, update],
   );
 
+  const listsOf = useCallback(
+    (botId: string) => scopes.filter(({ scope }) => scope.botId === botId).map(({ scope }) => scope),
+    [scopes],
+  );
+
   return {
+    hasOlder: (botId: string) =>
+      mine && status === 'connected' && listsOf(botId).some((scope) => snapshot.older.includes(scopeKey(scope))),
+    loadingOlder: (botId: string) =>
+      mine && listsOf(botId).some((scope) => snapshot.widening.includes(scopeKey(scope))),
+    showOlder: (botId: string) => {
+      if (!gatewayId) return;
+      for (const scope of listsOf(botId)) {
+        allChatsStore.widen(gatewayId, scope, (of, limit) => readScopedSessions(gatewayId, of, limit));
+      }
+    },
     chats,
     loaded: mine && snapshot.loaded,
     reading: mine && snapshot.reading,

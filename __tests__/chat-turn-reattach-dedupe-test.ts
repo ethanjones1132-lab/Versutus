@@ -81,3 +81,7 @@ describe('one turn id never has two placeholders', () => {
     expect(messages[1].id).toBe('run-turn-2');
   });
 });
+
+test('a bubble raised by re-attaching does not know when its turn began', () => {
+  expect(markTurnStreaming([], 'turn-9')[0].startUnknown).toBe(true);
+});

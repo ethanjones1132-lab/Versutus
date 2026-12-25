@@ -18,6 +18,7 @@ import {
   SHOWCASE_TRANSCRIPTS,
 } from '@/lib/demo/showcase-fleet';
 import type { BotGroupRoom } from '@/lib/gateway/groups';
+import { GatewayHttpError } from '@/lib/gateway/errors';
 import type { ChatMessage, GatewayCapabilities, GatewayHelloOk } from '@/lib/gateway/types';
 import { registerCrestFleet } from '@/lib/bot-avatar';
 import { GATEWAY_COMMANDS, buildCapabilitySnapshot } from '@/lib/gateway/dashboard';
@@ -378,6 +379,15 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
           backends: [{ id: SHOWCASE_GATEWAY.id, label: SHOWCASE_GATEWAY.name, status: 'unavailable' }],
           routines: [],
         }),
+        readUsage: async () => {
+          throw new GatewayHttpError('Not Found', 404);
+        },
+        readUsageAlerts: async () => {
+          throw new GatewayHttpError('Not Found', 404);
+        },
+        saveUsageAlerts: async () => {
+          throw new GatewayHttpError('Not Found', 404);
+        },
       },
       botGroups: {
         list: async () => rooms.current.map((room) => ({ ...room, memberIds: [...room.memberIds] })),
@@ -424,6 +434,11 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       disconnectGateway: idle,
       sendChatInput,
       stopStreaming: async () => finishStream(threadKey),
+      // The showcase has nothing to line words up behind.
+      gateHoldsTurns: () => false,
+      lineUpMessage: () => false,
+      sendWaitingNow: async () => undefined,
+      removeWaitingMessage: () => undefined,
       reloadHistory: settle,
       setupFromPcAddress: async () => ({ kind: 'connected' }),
       retryAutoConnect: settle,

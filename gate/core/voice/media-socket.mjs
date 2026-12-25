@@ -1117,7 +1117,11 @@ export function attachVoiceMediaSocket({
       const failed = (error) => {
         const failure = describeTurnFailure(error, { backend: turnBackend });
         return {
-          type: 'replyFailed', message: failure.message, code: failure.code,
+          type: 'replyFailed',
+          message: failure.message,
+          code: failure.code,
+          ...(failure.planId ? { planId: failure.planId } : {}),
+          ...(failure.resetsAt ? { resetsAt: failure.resetsAt } : {}),
         };
       };
       // What the turn has said so far. A parked turn has no socket to deliver

@@ -138,7 +138,11 @@ export function markTurnStreaming(
   replayFromStart = false,
 ): ChatMessage[] {
   const idx = findTurnIndex(messages, turnId);
-  if (idx < 0) return addStreamingPlaceholder([...messages], turnId, turnId);
+  if (idx < 0) {
+    const raised = addStreamingPlaceholder([...messages], turnId, turnId);
+    raised[raised.length - 1] = { ...raised[raised.length - 1], startUnknown: true };
+    return raised;
+  }
   const copy = [...messages];
   const bubble = copy[idx];
   // Stop settled this bubble on its own terms; a re-attach must not reopen it,
@@ -564,6 +568,8 @@ export function preserveInterruptedAfterReload(
 ): ChatMessage[] {
   const restored = previous.filter((message, index) => {
     if (!message.interrupted || message.role !== 'assistant') return false;
+    // The re-read may have carried this very bubble over already.
+    if (history.some((candidate) => candidate.id === message.id)) return false;
     return !answeredInHistory(history, previous, index, message);
   });
   if (restored.length === 0) return [...history];

@@ -79,7 +79,7 @@ describe('Empty states lead with bright-white hierarchy and violet CTAs', () => 
     // reply streams.
     expect(src).toContain('tone = BRAND_TONE,');
     expect(src).toContain('focused={focused}');
-    expect(src).toMatch(/\{isStreaming \? \([\s\S]*?tokens\.textPrimary[\s\S]*?<SendOrb tone=\{tone\}/);
+    expect(src).toMatch(/\{stops \? \([\s\S]*?tokens\.textPrimary[\s\S]*?<SendOrb tone=\{tone\}/);
   });
 
   it('the brand accent is soft electric violet, never gold', () => {

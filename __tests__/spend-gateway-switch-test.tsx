@@ -35,7 +35,10 @@ jest.mock('@/lib/storage/key-value', () => ({
 }));
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ canGoBack: () => true, back: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ canGoBack: () => true, back: jest.fn(), replace: jest.fn(), push: jest.fn(), navigate: jest.fn() }),
+  useNavigation: () => ({ dispatch: jest.fn() }),
+  useIsFocused: () => true,
+  useLocalSearchParams: () => ({ botId: 'a' }),
 }));
 
 // The screen's own primitives carry no behaviour under test here; the mocked
@@ -54,9 +57,14 @@ jest.mock('@/components/ui', () => ({
   Text: 'Text',
 }));
 
-jest.mock('@/components/gateway/spend-chart', () => ({ SpendChart: 'SpendChart' }));
-jest.mock('@/components/gateway/spend-session-table', () => ({ SpendSessionTable: 'SpendSessionTable' }));
 jest.mock('@/components/gateway/spend-per-bot-section', () => ({ SpendPerBotSection: 'SpendPerBotSection' }));
+jest.mock('@/components/usage/usage-plans', () => ({ UsagePlans: 'UsagePlans' }));
+jest.mock('@/components/usage/alerts-sheet', () => ({ AlertsSheet: 'AlertsSheet' }));
+jest.mock('@/components/usage/bots-used', () => ({ BotsUsed: 'BotsUsed' }));
+jest.mock('@/components/usage/usage-bars', () => ({ UsageBars: 'UsageBars' }));
+jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
+jest.mock('@/hooks/use-crest-fleet', () => ({ useBotCrest: () => ({ tone: { from: '#6FD2D8', to: '#12646E' } }) }));
+jest.mock('@/hooks/use-open-bot-chat', () => ({ useOpenBotChat: () => jest.fn() }));
 
 // tokens.ts only needs Easing for Motion curves; reanimated's native worklet
 // unpackers cannot load under jest-expo.
@@ -76,14 +84,15 @@ jest.mock('@/lib/gateway/budgets', () => ({
   saveBudgets: jest.fn(async () => undefined),
 }));
 
-import { createElement, type ElementType } from 'react';
+import { createElement, type ElementType, type ReactNode } from 'react';
 import { ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import GatewaySpendScreen from '@/app/gateway/spend';
+import GatewaySpendScreen from '@/app/usage';
+import UsageBotScreen from '@/app/usage/bot/[botId]';
 import { BUDGETS_UNREAD, loadBudgets, saveBudgets } from '@/lib/gateway/budgets';
 import type { SessionUsageInput } from '@/lib/gateway/session-analytics';
-import type { BotSpendReport, SpendSessionRow } from '@/lib/gateway/spend-report';
+import type { BotSpendReport } from '@/lib/gateway/spend-report';
 import { keyValueStorage } from '@/lib/storage/key-value';
 
 // React Native's first render in a process lazily loads its own internals
@@ -96,10 +105,10 @@ act(() => {
   create(createElement(ScrollView)).unmount();
 });
 
-const CHART = 'SpendChart' as ElementType;
-const CARD = 'Card' as ElementType;
-const TABLE = 'SpendSessionTable' as ElementType;
+/** The caps, on one Bot's page. */
 const SECTION = 'SpendPerBotSection' as ElementType;
+/** The Bot list, on Usage. */
+const BOTS = 'BotsUsed' as ElementType;
 const ERROR = 'ErrorCard' as ElementType;
 
 /** The real loader, for the store-level half of the budget contract. */
@@ -107,10 +116,10 @@ const realBudgets = jest.requireActual('@/lib/gateway/budgets') as typeof import
 const storedItem = keyValueStorage.getItem as jest.Mock;
 
 /** One sessions.list envelope with a single catalogued session. */
-function catalogued(id: string): { object: string; data: SessionUsageInput[] } {
+function catalogued(id: string, costUsd = 0.5): { object: string; data: SessionUsageInput[] } {
   return {
     object: 'list',
-    data: [{ id, input_tokens: 10, actual_cost_usd: 0.5 }],
+    data: [{ id, input_tokens: 10, actual_cost_usd: costUsd }],
   };
 }
 
@@ -199,9 +208,9 @@ async function flush(): Promise<void> {
   });
 }
 
-async function mount(): Promise<void> {
+async function mount(screen: () => ReactNode = GatewaySpendScreen): Promise<void> {
   await act(async () => {
-    renderer = create(createElement(GatewaySpendScreen));
+    renderer = create(createElement(screen));
   });
   await flush();
 }
@@ -224,22 +233,8 @@ afterEach(async () => {
   }
 });
 
-function heroCount(): number {
-  return (
-    renderer?.root.findAll((node) => node.type === CARD && node.props.variant === 'hero').length ?? 0
-  );
-}
-
-function chartShown(): boolean {
-  return (renderer?.root.findAllByType(CHART).length ?? 0) > 0;
-}
-
-function sessionRows(): SpendSessionRow[] {
-  return (renderer?.root.findAllByType(TABLE)[0]?.props.rows as SpendSessionRow[] | undefined) ?? [];
-}
-
 function sectionReport(): BotSpendReport | null {
-  const section = renderer?.root.findAllByType(SECTION)[0];
+  const section = renderer?.root.findAllByType(BOTS)[0];
   return (section?.props.report as BotSpendReport | undefined) ?? null;
 }
 
@@ -270,12 +265,12 @@ function setBudget(botId: string, cap: number | undefined): void {
 
 function budgetsNotice() {
   return (renderer?.root.findAllByType(ERROR) ?? []).find((node) =>
-    /budget caps/i.test(String(node.props.cause)),
+    /caps kept on this phone/i.test(String(node.props.cause)),
   );
 }
 
 describe('a gateway switch never paints the previous gateway numbers', () => {
-  test('the total, the chart and the session rows clear before the new answer lands', async () => {
+  test('the amount clears before the new answer lands', async () => {
     const { request, pending } = readQueue();
     mockGateway.request = request;
     roster.push({ id: 'a1', displayName: 'A1' });
@@ -284,12 +279,8 @@ describe('a gateway switch never paints the previous gateway numbers', () => {
     pending[0].resolve(catalogued('s-a1'));
     await flush();
 
-    // Gateway A, read landed: the hero total, the chart, A's session row and
-    // A's Bot row are all on screen.
-    expect(heroCount()).toBe(1);
-    expect(chartShown()).toBe(true);
-    expect(sessionRows().map((row) => row.key)).toEqual(['s-a1']);
-    expect(painted()).toContain('Cost: $0.50');
+    // Gateway A, read landed: the amount and A's Bot row are on screen.
+    expect(painted()).toContain('$0.50');
     expect(sectionReport()?.rows.map((row) => row.botId)).toEqual(['a1']);
 
     // The switch: gateway B's catalogue read is on the wire and unanswered, and
@@ -300,11 +291,8 @@ describe('a gateway switch never paints the previous gateway numbers', () => {
 
     // Nothing of A's may stand under B's name while B is being read.
     expect(request).toHaveBeenCalledTimes(2);
-    expect(heroCount()).toBe(0);
-    expect(chartShown()).toBe(false);
-    expect(sessionRows()).toEqual([]);
     expect(sectionReport()).toBeNull();
-    expect(painted()).not.toContain('Cost: $0.50');
+    expect(painted()).not.toContain('$0.50');
     expect(painted()).not.toContain('A1');
   });
 
@@ -316,9 +304,10 @@ describe('a gateway switch never paints the previous gateway numbers', () => {
     await mount();
     pending[0].resolve(catalogued('s-a1'));
     await flush();
-    expect(painted()).toContain('Cost: $0.50');
+    expect(painted()).toContain('$0.50');
 
     mockGateway.gatewayId = 'gw-2';
+    mockGateway.listBots = jest.fn(async () => { throw new Error('no roster'); });
     await rerender();
     expect(pending).toHaveLength(2);
     await act(async () => {
@@ -329,10 +318,7 @@ describe('a gateway switch never paints the previous gateway numbers', () => {
     // B's refusal is named with its own cause, and the empty first read means
     // there is nothing retained to show beside it — A's total is never reused.
     expect(errorCauses()).toContain('gateway B is unreachable');
-    expect(heroCount()).toBe(0);
-    expect(chartShown()).toBe(false);
-    expect(sessionRows()).toEqual([]);
-    expect(painted()).not.toContain('Cost: $0.50');
+    expect(painted()).not.toContain('$0.50');
   });
 
   test('the per-Bot rows clear on the switch and a failed roster read does not restore them', async () => {
@@ -377,14 +363,14 @@ describe('a gateway switch never paints the previous gateway numbers', () => {
 
     mockGateway.gatewayId = 'gw-2';
     await rerender();
-    pending[2].resolve(catalogued('s-b'));
+    pending[2].resolve(catalogued('s-b', 1.25));
     await flush();
-    expect(sessionRows().map((item) => item.key)).toEqual(['s-b']);
+    expect(painted()).toContain('$1.25');
 
-    pending[1].resolve(catalogued('s-a-late'));
+    pending[1].resolve(catalogued('s-a-late', 0.5));
     await flush();
-    expect(sessionRows().map((item) => item.key)).toEqual(['s-b']);
-    expect(heroCount()).toBe(1);
+    expect(painted()).toContain('$1.25');
+    expect(painted()).not.toContain('$0.50');
   });
 });
 
@@ -396,7 +382,7 @@ describe('an unreadable cap store is never written over', () => {
   test('a failed read leaves every cap unwritable, names it, and saves nothing', async () => {
     (loadBudgets as jest.Mock).mockResolvedValue(BUDGETS_UNREAD);
 
-    await mount();
+    await mount(UsageBotScreen);
 
     // One cap set over caps this device never saw would delete every other
     // Bot's, so the editor is silent and the failure is on screen instead.
@@ -413,7 +399,7 @@ describe('an unreadable cap store is never written over', () => {
   test('once a read succeeds the first cap set keeps every other Bot cap', async () => {
     (loadBudgets as jest.Mock).mockResolvedValue(BUDGETS_UNREAD);
 
-    await mount();
+    await mount(UsageBotScreen);
     const notice = budgetsNotice();
     expect(notice).toBeDefined();
 

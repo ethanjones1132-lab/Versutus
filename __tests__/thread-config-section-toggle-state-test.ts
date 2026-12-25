@@ -108,7 +108,7 @@ describe('Thread-config section-header screen-reader state', () => {
     );
   });
 
-  test('accessibilityState on the section header stays expanded-bound while the picker cards carry selected', () => {
+  test('accessibilityState on the section header stays expanded-bound while the picker rows carry selected', () => {
     const src = readThreadConfigSource();
     // The section-header PressableScale carries accessibilityState.expanded.
     // The session card and model card now carry accessibilityState.selected
@@ -127,21 +127,9 @@ describe('Thread-config section-header screen-reader state', () => {
       /accessibilityState=\{\{\s*expanded:\s*open\s*\}\}/,
     );
 
-    // Ensure no other PressableScale block in the file carries an
-    // accessibilityState prop beyond the two picker cards. The session-card
-    // (onPress of `async () => { ... onSelect?.(item.id); }`) and the
-    // model-card (onPress of `async () => { ... onSelect?.(item.id,
-    // item.providerId ?? item.provider); }`) now carry
-    // accessibilityState={{ selected: isCurrent }} (the picker-selected
-    // item), while the session-delete-button (onPress of
-    // `() => confirmDelete(item)`) is a flat destructive control with no
-    // boolean state — it must NOT grow an accessibilityState prop.
+    // The model card and the backend row carry selected; nothing else grows a
+    // state prop.
     const stateCount = (src.match(/accessibilityState=/g) ?? []).length;
-    expect(stateCount).toBe(4);
-    const deleteBlock = src.match(
-      /accessibilityLabel=\{`Delete session \$\{sessionListTitle\(item\.title\)\}`\}[\s\S]*?<\/PressableScale>/,
-    )?.[0];
-    expect(deleteBlock).toBeDefined();
-    expect(deleteBlock).not.toMatch(/accessibilityState=/);
+    expect(stateCount).toBe(3);
   });
 });

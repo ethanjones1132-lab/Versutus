@@ -1,13 +1,14 @@
 import * as WebBrowser from 'expo-web-browser';
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { ScrollView, StyleSheet, Text as RNText, useWindowDimensions, View } from 'react-native';
 
 import { Divider } from '@/components/ui';
 import { FontFamily, Palette, Spacing } from '@/constants/tokens';
+import { hexAlpha } from '@/lib/stage/composer-light';
 
 import { CodeBlock } from './code-block';
 import { MarkdownImage } from './markdown-image';
-import { markdownBlocksForDisplay, type MdBlock, type MdInline } from './parser';
+import { fadeTail, markdownBlocksForDisplay, parseMarkdown, splitLiveReply, type MdBlock, type MdInline } from './parser';
 
 export type MarkdownTextProps = {
   text: string;
@@ -25,7 +26,31 @@ export type MarkdownTextProps = {
    * default so large-text users get the size they asked for.
    */
   maxFontSizeMultiplier?: number;
+  /**
+   * A Bot's reply, written straight on the backdrop: serif headings, larger
+   * body, number tables as open rows and code to the screen's edges.
+   */
+  reply?: boolean;
+  /** The Bot's light, for a reply's total line and code edge. */
+  lit?: string;
+  /** A reply still being written: draw its last words faint. */
+  fade?: boolean;
 };
+
+/** The transcript's side padding, which a reply's code reaches across. */
+export const REPLY_GUTTER = 20;
+
+/** A figure as a table writes it: money, a count, a percentage, a short unit. */
+const NUMBER_CELL = /^[~≈+\-−]*\s*(?:[$€£¥]\s*)?\d[\d,. ]*(?:%|°|[$€£¥]|\s?[A-Za-z]{1,4})?$/;
+
+function cellText(cell: MdInline[]): string {
+  return cell.map((span) => span.text).join('').trim();
+}
+
+/** Two columns, the second all figures: read as open rows, not a grid. */
+function isNumberTable(block: Extract<MdBlock, { type: 'table' }>): boolean {
+  return block.header.length === 2 && block.rows.length > 0 && block.rows.every((row) => NUMBER_CELL.test(cellText(row[1])));
+}
 
 function openLink(url: string) {
   // Model output is untrusted. A markdown link can spell `javascript:`,
@@ -45,14 +70,19 @@ function spanStyle(span: MdInline) {
   ];
 }
 
-function InlineSpans({ spans, baseColor, maxFontSizeMultiplier }: { spans: MdInline[]; baseColor: string; maxFontSizeMultiplier?: number }) {
+function InlineSpans({ spans, baseColor, maxFontSizeMultiplier, reply }: { spans: MdInline[]; baseColor: string; maxFontSizeMultiplier?: number; reply?: boolean }) {
   return (
     <>
       {spans.map((span, index) => (
         <RNText
           key={index}
           maxFontSizeMultiplier={maxFontSizeMultiplier}
-          style={[spanStyle(span), span.link || span.code ? null : { color: baseColor }]}
+          style={[
+            spanStyle(span),
+            span.link || span.code ? null : { color: baseColor },
+            reply && span.bold ? styles.replyStrong : null,
+            span.alpha ? { color: hexAlpha(span.link ? Palette.accent : span.bold ? '#FFFFFF' : baseColor, span.alpha) } : null,
+          ]}
           onPress={span.link ? () => openLink(span.link!) : undefined}
           accessibilityRole={span.link ? 'link' : undefined}>
           {span.text}
@@ -71,6 +101,9 @@ const HEADING_SIZES: Record<
   3: { fontSize: 17, lineHeight: 23, letterSpacing: -0.2 },
   4: { fontSize: 16, lineHeight: 22, letterSpacing: -0.1 },
 };
+
+/** A reply's body ink, a shade under the headings' white. */
+const SAY_INK = '#E9EBF1';
 
 /**
  * A table scrolls sideways rather than squeezing its columns. Each column is as
@@ -108,20 +141,66 @@ function TableView({ block, baseColor, maxFontSizeMultiplier }: { block: Extract
   );
 }
 
-function BlockView({ block, baseColor, compact, maxFontSizeMultiplier }: { block: MdBlock; baseColor: string; compact: boolean; maxFontSizeMultiplier?: number }) {
+/** A number table in a reply: one open row a line, the total drawn large. */
+function OpenRows({ block, baseColor, lit, maxFontSizeMultiplier }: { block: Extract<MdBlock, { type: 'table' }>; baseColor: string; lit: string; maxFontSizeMultiplier?: number }) {
+  const named = block.header.some((cell) => cellText(cell));
+  return (
+    <View style={styles.openTable}>
+      {named ? (
+        <View style={styles.openHead} accessible accessibilityLabel={block.header.map(cellText).join(', ')}>
+          {block.header.map((cell, column) => (
+            <RNText key={column} maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.openHeadText, column === 0 ? styles.openLabel : null]}>
+              {cellText(cell)}
+            </RNText>
+          ))}
+        </View>
+      ) : null}
+      {block.rows.map((cells, index) => {
+        const total = index > 0 && index === block.rows.length - 1 && /^total\b/i.test(cellText(cells[0]));
+        return (
+          <View
+            key={index}
+            testID="open-row"
+            accessible
+            accessibilityLabel={cells.map(cellText).join(', ')}
+            style={[styles.openRow, index === 0 ? styles.openRowFirst : null, total ? { borderTopWidth: 1.5, borderTopColor: hexAlpha(lit, 0.6) } : null]}>
+            <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.openCell, styles.openLabel, total ? styles.replyBold : null, { color: baseColor }]}>
+              <InlineSpans spans={cells[0]} baseColor={baseColor} maxFontSizeMultiplier={maxFontSizeMultiplier} />
+            </RNText>
+            <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.openCell, styles.openValue, total ? styles.openTotal : null, { color: baseColor }]}>
+              {cellText(cells[1])}
+            </RNText>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Block({ block, baseColor, compact, maxFontSizeMultiplier, reply, lit }: { block: MdBlock; baseColor: string; compact: boolean; maxFontSizeMultiplier?: number; reply: boolean; lit: string }) {
+  const plain = compact ? styles.bodyCompact : styles.body;
+  const body = reply && !compact ? styles.bodyReply : plain;
   switch (block.type) {
     case 'heading':
+      if (reply) {
+        return (
+          <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} accessibilityRole="header" style={[styles.replyHeading, block.level === 4 ? styles.replyHeadingSmall : null]}>
+            <InlineSpans spans={block.spans} baseColor={Palette.textPrimary} maxFontSizeMultiplier={maxFontSizeMultiplier} />
+          </RNText>
+        );
+      }
       return (
         <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.heading, HEADING_SIZES[block.level], { color: Palette.textPrimary }]}>
           <InlineSpans spans={block.spans} baseColor={Palette.textPrimary} maxFontSizeMultiplier={maxFontSizeMultiplier} />
         </RNText>
       );
     case 'code':
+      if (reply) return <CodeBlock code={block.code} language={block.language} bleed={REPLY_GUTTER} lit={lit} />;
       return <CodeBlock code={block.code} language={block.language} />;
     case 'quote':
       return (
         <View style={[styles.quote, { borderLeftColor: Palette.accentMuted }]}>
-          <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} style={[compact ? styles.bodyCompact : styles.body, { color: Palette.textSecondary, fontStyle: 'italic' }]}>
+          <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} style={[body, { color: Palette.textSecondary, fontStyle: 'italic' }]}>
             <InlineSpans spans={block.spans} baseColor={Palette.textSecondary} maxFontSizeMultiplier={maxFontSizeMultiplier} />
           </RNText>
         </View>
@@ -142,8 +221,8 @@ function BlockView({ block, baseColor, compact, maxFontSizeMultiplier }: { block
                   <View style={[styles.listDot, { backgroundColor: Palette.textTertiary }]} />
                 </View>
               )}
-              <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} style={[compact ? styles.bodyCompact : styles.body, styles.listText, { color: baseColor }]}>
-                <InlineSpans spans={item} baseColor={baseColor} maxFontSizeMultiplier={maxFontSizeMultiplier} />
+              <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} style={[body, styles.listText, { color: baseColor }]}>
+                <InlineSpans spans={item} baseColor={baseColor} maxFontSizeMultiplier={maxFontSizeMultiplier} reply={reply} />
               </RNText>
             </View>
           ))}
@@ -152,28 +231,71 @@ function BlockView({ block, baseColor, compact, maxFontSizeMultiplier }: { block
     case 'hr':
       return <Divider style={styles.hr} />;
     case 'table':
+      if (reply && isNumberTable(block)) {
+        return <OpenRows block={block} baseColor={baseColor} lit={lit} maxFontSizeMultiplier={maxFontSizeMultiplier} />;
+      }
       return <TableView block={block} baseColor={baseColor} maxFontSizeMultiplier={maxFontSizeMultiplier} />;
     case 'image':
       return <MarkdownImage src={block.src} alt={block.alt} />;
     case 'paragraph':
     default:
       return (
-        <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} style={[compact ? styles.bodyCompact : styles.body, { color: baseColor }]}>
-          <InlineSpans spans={block.spans} baseColor={baseColor} maxFontSizeMultiplier={maxFontSizeMultiplier} />
+        <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} style={[body, { color: baseColor }]}>
+          <InlineSpans spans={block.spans} baseColor={baseColor} maxFontSizeMultiplier={maxFontSizeMultiplier} reply={reply} />
         </RNText>
       );
   }
 }
 
+type BlockProps = Parameters<typeof Block>[0] & { signature: string };
+
+// A block that is already whole keeps what it drew while later words arrive.
+const BlockView = memo(
+  Block as (props: BlockProps) => ReturnType<typeof Block>,
+  (was, now) =>
+    was.signature === now.signature &&
+    was.baseColor === now.baseColor &&
+    was.compact === now.compact &&
+    was.reply === now.reply &&
+    was.lit === now.lit &&
+    was.maxFontSizeMultiplier === now.maxFontSizeMultiplier,
+);
+
+/** The last block with its newest words faint. */
+function faintEnd(block: MdBlock): MdBlock {
+  if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'quote') {
+    return { ...block, spans: fadeTail(block.spans) };
+  }
+  if (block.type === 'list' && block.items.length) {
+    return { ...block, items: [...block.items.slice(0, -1), fadeTail(block.items[block.items.length - 1])] };
+  }
+  return block;
+}
+
+/** The blocks already whole, parsed again only when they grow. */
+function useParsed(text: string) {
+  return useMemo(() => (text ? parseMarkdown(text) : []), [text]);
+}
+
 /** Themed markdown renderer for agent chat messages. */
-export function MarkdownText({
+export const MarkdownText = memo(function MarkdownText({
   text,
-  color = Palette.textPrimary,
+  color,
+  reply = false,
+  lit = Palette.accent,
   streaming = false,
   compact = false,
   maxFontSizeMultiplier,
+  fade = false,
 }: MarkdownTextProps) {
-  const blocks = useMemo(() => markdownBlocksForDisplay(text, streaming), [text, streaming]);
+  const live = reply && streaming ? splitLiveReply(text) : undefined;
+  const wholeText = live?.whole ?? '';
+  const paced = reply && streaming;
+  const parsed = live ? parseMarkdown(live.tail) : [];
+  const tail = fade ? parsed.map((block, at) => (at === parsed.length - 1 ? faintEnd(block) : block)) : parsed;
+  const whole = useParsed(wholeText);
+  const settled = useMemo(() => (paced ? [] : markdownBlocksForDisplay(text, streaming)), [paced, text, streaming]);
+  const blocks = live ? [...whole, ...tail] : settled;
   // Compact rows replaced a `<Text variant="caption">`, which carried a 1.4 cap
   // (ui/Text.tsx:40). Without this the command bubble is uncapped and overflows
   // at large system font sizes. `undefined` at body scale is deliberate: RNText
@@ -181,13 +303,13 @@ export function MarkdownText({
   const fontCap = maxFontSizeMultiplier ?? (compact ? 1.4 : undefined);
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, reply ? styles.replyRoot : null]}>
       {blocks.map((block, index) => (
-        <BlockView key={index} block={block} baseColor={color} compact={compact} maxFontSizeMultiplier={fontCap} />
+        <BlockView key={index} signature={JSON.stringify(block)} block={block} baseColor={color ?? (reply ? SAY_INK : Palette.textPrimary)} compact={compact} maxFontSizeMultiplier={fontCap} reply={reply} lit={lit} />
       ))}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   root: {
@@ -197,6 +319,75 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.sansRegular,
     fontSize: 16,
     lineHeight: 24,
+  },
+  bodyReply: {
+    fontFamily: FontFamily.sansRegular,
+    fontSize: 16.5,
+    lineHeight: 25.5,
+  },
+  replyRoot: {
+    gap: 13,
+  },
+  replyHeading: {
+    fontFamily: FontFamily.serif,
+    fontSize: 27,
+    lineHeight: 30,
+    letterSpacing: -0.27,
+    color: Palette.textPrimary,
+    marginBottom: -4,
+  },
+  replyHeadingSmall: {
+    fontSize: 22,
+    lineHeight: 26,
+  },
+  replyStrong: {
+    fontFamily: FontFamily.sansSemiBold,
+    color: '#FFFFFF',
+  },
+  replyBold: {
+    fontFamily: FontFamily.sansSemiBold,
+  },
+  openTable: {
+    marginVertical: 2,
+  },
+  openHead: {
+    flexDirection: 'row',
+    gap: Spacing.three,
+  },
+  openHeadText: {
+    fontFamily: FontFamily.sansRegular,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Palette.textTertiary,
+  },
+  openRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: Spacing.three,
+    paddingVertical: 11,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  openRowFirst: {
+    borderTopWidth: 0,
+  },
+  openCell: {
+    fontFamily: FontFamily.sansRegular,
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  openLabel: {
+    flex: 1,
+  },
+  openValue: {
+    maxWidth: '60%',
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  openTotal: {
+    fontFamily: FontFamily.serif,
+    fontSize: 27,
+    lineHeight: 30,
   },
   bodyCompact: {
     fontFamily: FontFamily.sansRegular,

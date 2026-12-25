@@ -2,6 +2,7 @@ import { formatCost, formatTokenCount } from '@/lib/format';
 
 export type SessionUsageInput = {
   id?: string;
+  title?: string;
   input_tokens?: number;
   output_tokens?: number;
   actual_cost_usd?: number | null;
@@ -383,7 +384,9 @@ function asUsageInput(raw: unknown): SessionUsageInput | null {
   const actual = costField(raw, 'actual_cost_usd');
   const estimated = costField(raw, 'estimated_cost_usd');
   const lastActive = numberField(raw, 'last_active');
+  const title = stringField(raw, 'title');
   if (id !== undefined) input.id = id;
+  if (title !== undefined) input.title = title;
   if (inputTokens !== undefined) input.input_tokens = inputTokens;
   if (outputTokens !== undefined) input.output_tokens = outputTokens;
   if (actual !== undefined) input.actual_cost_usd = actual;

@@ -15,7 +15,7 @@ function readMessageBubbleSource(): string {
 }
 
 test('bubble text action slop lifts the ~28dp caption pills to a >=44dp effective touch target', () => {
-  // The three shared styles (rawButton/activityToggle/actionButton) floor at
+  // The two shared styles (rawButton/actionButton) floor at
   // minHeight 28; the tallest inner element is caption lineHeight 18
   // (tokens.ts:101). Top/bottom slop 8 each brings the effective target to 44
   // without growing the visible pill.
@@ -30,13 +30,11 @@ test('bubble text action slop lifts the ~28dp caption pills to a >=44dp effectiv
 test('every bubble text action applies the helper hitSlop to PressableScale', () => {
   const src = readMessageBubbleSource();
   expect(src).toContain("from '@/lib/motion/chip-hit-slop'");
-  // Five pressables share the three styles: the tools/thinking activity line
-  // (activityToggle), Send again / Retry / Cancel (actionButton) and Raw
-  // (rawButton). Each must carry the slop; a sixth action adding it later
-  // still passes.
+  // Four pressables share the two styles: Send again / Retry / Cancel
+  // (actionButton) and Raw (rawButton). Each must carry the slop; a fifth
+  // action adding it later still passes.
   const slopCount = (src.match(/hitSlop=\{CHIP_HIT_SLOP\}/g) ?? []).length;
-  expect(slopCount).toBeGreaterThanOrEqual(5);
-  expect(src).toMatch(/hitSlop=\{CHIP_HIT_SLOP\}\r?\n\s*style=\{styles\.activityToggle\}>/);
+  expect(slopCount).toBeGreaterThanOrEqual(4);
   expect(src).toMatch(/hitSlop=\{CHIP_HIT_SLOP\}\r?\n\s*style=\{styles\.rawButton\}>/);
   expect(src).toMatch(/hitSlop=\{CHIP_HIT_SLOP\}\r?\n\s*style=\{styles\.actionButton\}>/);
 });

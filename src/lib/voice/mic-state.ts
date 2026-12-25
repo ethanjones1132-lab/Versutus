@@ -100,3 +100,11 @@ export function micControlState(input: MicControlInput): MicControlState {
   if (input.status !== 'connected') return { kind: 'disabled', reason: MIC_DISCONNECTED_COPY };
   return { kind: 'live' };
 }
+
+/**
+ * Whether the reason line would only repeat a lost signal that is already said
+ * elsewhere on screen. A refused microphone is never that.
+ */
+export function reasonAlreadySaid(reason: string, lossSaid: boolean | undefined): boolean {
+  return Boolean(lossSaid) && reason === MIC_DISCONNECTED_COPY;
+}

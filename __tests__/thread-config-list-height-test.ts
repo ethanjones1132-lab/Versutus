@@ -85,15 +85,16 @@ test('thread config list stays scrollable (keyboard open yields at least min hei
   expect(h).toBeLessThan(THREAD_CONFIG_LIST_MAX_HEIGHT);
 });
 
-test('thread config sheet wires dynamic maxHeight via helper on all three lists', () => {
+test('thread config sheet wires dynamic maxHeight via helper on both lists', () => {
   const src = readSource('src', 'components', 'chat', 'thread-config-sheet.tsx');
   expect(src).toContain('threadConfigListMaxHeight');
   expect(src).toContain('useWindowDimensions');
   expect(src).toContain('useSafeAreaInsets');
   expect(src).toContain('keyboardHeight');
-  // Every section (sessions FlatList, models SectionList, backends FlatList)
-  // applies the same dynamic cap.
-  expect(src.match(/maxHeight: listMaxHeight/g)?.length).toBe(3);
+  // Both sections (models SectionList, backends FlatList) apply the same cap,
+  // and so does the chats sheet's list.
+  expect(src.match(/maxHeight: listMaxHeight/g)?.length).toBe(2);
+  expect(readSource('src', 'components', 'chat', 'bot-chats-sheet.tsx')).toContain('maxHeight: listMaxHeight');
   expect(src).toContain('keyboardShouldPersistTaps="handled"');
 });
 

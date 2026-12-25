@@ -177,14 +177,51 @@ describe('ManifestClient.cancelTurn', () => {
       gateIdentity({ health: '/health', chat: '/v1/chat/completions', chatCancel: '/v1/chat/cancel' }),
       {},
     );
-    // A refused cancel is swallowed: the user's stream is already gone and a
-    // thrown error here would replace that fact with a second, worse one.
-    await expect(client.cancelTurn('turn-123')).resolves.toBeUndefined();
+    // A refused cancel never throws: the user's stream is already gone and an
+    // error here would replace that fact with a second, worse one. It does say
+    // the PC was not told, for the caller that has something waiting on it.
+    await expect(client.cancelTurn('turn-123')).resolves.toBe(false);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(String(url)).toBe('http://gate.test:8760/v1/chat/cancel');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body as string)).toEqual({ turnId: 'turn-123' });
+  });
+
+  test('tells a Stop the Gate answered from one it did not', async () => {
+    const client = () =>
+      new ManifestClient(
+        GATE_PROFILE,
+        gateIdentity({ health: '/health', chat: '/v1/chat/completions', chatCancel: '/v1/chat/cancel' }),
+        {},
+      );
+    const answers = (body: string) =>
+      jest.fn(async () => ({ ok: true, status: 200, text: async () => body }));
+
+    for (const body of ['{"cancelled":true}', '{"cancelled":false}']) {
+      (globalThis as { fetch: unknown }).fetch = answers(body);
+      await expect(client().cancelTurn('turn-123')).resolves.toBe(true);
+    }
+
+    (globalThis as { fetch: unknown }).fetch = jest.fn(async () => {
+      throw new TypeError('Network request failed');
+    });
+    await expect(client().cancelTurn('turn-123')).resolves.toBe(false);
+
+    jest.useFakeTimers();
+    try {
+      (globalThis as { fetch: unknown }).fetch = jest.fn(
+        (_input: unknown, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      );
+      const told = client().cancelTurn('turn-123');
+      await jest.advanceTimersByTimeAsync(CANCEL_TURN_TIMEOUT_MS * 3);
+      await expect(told).resolves.toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('is a silent no-op on a gate whose manifest advertises no cancel route', async () => {
@@ -198,7 +235,7 @@ describe('ManifestClient.cancelTurn', () => {
     );
     // An older Gate has no such route; guessing one would 404 a path the
     // manifest never promised.
-    await expect(client.cancelTurn('turn-123')).resolves.toBeUndefined();
+    await expect(client.cancelTurn('turn-123')).resolves.toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

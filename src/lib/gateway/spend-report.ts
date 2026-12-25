@@ -5,6 +5,7 @@ import {
   sessionUsage,
   toEpochMs,
   totalUsage,
+  weekBuckets,
   type SessionSpendRead,
   type SessionUsageInput,
 } from '@/lib/gateway/session-analytics';
@@ -47,7 +48,11 @@ export type BotSpendRow = {
   basis: SpendCostBasis | null;
   /** `null` on a failed read; a real count otherwise, zero included. */
   tokens: number | null;
+  /** The part of `tokens` from the last 7 days. `null` on a failed read. */
+  weekTokens?: number | null;
   costUsd: number | null;
+  /** How many chats the read held, so a full read can say it is one. */
+  rowCount?: number;
   failed: boolean;
 };
 
@@ -300,11 +305,11 @@ export async function readBotSpend(
  * and the sort is stable, so equal costs keep the roster's own order rather
  * than reshuffling on every read.
  */
-export function botSpendRows(reads: BotSpendRead[]): BotSpendRow[] {
+export function botSpendRows(reads: BotSpendRead[], now: number = Date.now()): BotSpendRow[] {
   const rows = reads.map((entry): BotSpendRow => {
     const label = entry.label?.trim() || entry.botId;
     if (!entry.read.ok) {
-      return { botId: entry.botId, label, basis: null, tokens: null, costUsd: null, failed: true };
+      return { botId: entry.botId, label, basis: null, tokens: null, weekTokens: null, costUsd: null, rowCount: 0, failed: true };
     }
     const spend = totalUsage(entry.read.sessions);
     return {
@@ -312,11 +317,36 @@ export function botSpendRows(reads: BotSpendRead[]): BotSpendRow[] {
       label,
       basis: spendCostBasis(entry.read.sessions),
       tokens: spend.tokens,
+      weekTokens: weekBuckets(entry.read.sessions, now).reduce((sum, day) => sum + day.tokens, 0),
       costUsd: spend.costUsd,
+      rowCount: entry.read.rowCount,
       failed: false,
     };
   });
   return rows.sort(byCostDesc);
+}
+
+export type BotSpendTotal = {
+  tokens: number;
+  costUsd: number | null;
+  basis: SpendCostBasis;
+  /** The longest single read, so a total built on a full one can say so. */
+  rowCount: number;
+  /** Bots whose read failed, so their work is not in this total. */
+  unread: number;
+};
+
+/** Every Bot together. The gateway's own list answers only for the Bot whose chat is open. */
+export function botSpendTotal(rows: BotSpendRow[]): BotSpendTotal {
+  const read = rows.filter((row) => !row.failed);
+  const costed = read.filter((row) => row.costUsd != null);
+  return {
+    tokens: read.reduce((sum, row) => sum + (row.tokens ?? 0), 0),
+    costUsd: costed.length > 0 ? costed.reduce((sum, row) => sum + (row.costUsd ?? 0), 0) : null,
+    basis: costed.length === 0 ? 'none' : costed.some((row) => row.basis === 'estimated') ? 'estimated' : 'actual',
+    rowCount: Math.max(0, ...read.map((row) => row.rowCount ?? 0)),
+    unread: rows.length - read.length,
+  };
 }
 
 /**

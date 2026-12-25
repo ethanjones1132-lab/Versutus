@@ -17,7 +17,7 @@ function readSource(...parts: string[]): string {
     .replace(/\r\n/g, '\n');
 }
 
-const spendScreen = () => readSource('src', 'app', 'gateway', 'spend.tsx') + readSource('src','hooks','use-session-spend.ts');
+const spendScreen = () => readSource('src', 'app', 'usage', 'index.tsx') + readSource('src', 'hooks', 'use-gateway-spend.ts') + readSource('src', 'hooks', 'use-session-spend.ts');
 const sparkline = () => readSource('src', 'components', 'chat', 'session-analytics.tsx');
 
 // The Spend screen's total is folded from the whole catalogue read — every row
@@ -60,7 +60,7 @@ describe("the total names the read it folded, not a 7-day window", () => {
 describe('the screen captions its total from the read, not a window', () => {
   test('the total renders the bound line off the row count, not the rows that parsed', () => {
     const src = spendScreen();
-    expect(src).toContain('{spendTotalBoundCopy(state.rowCount)}');
+    expect(src).toContain('paidBound(state.rowCount)');
   });
 
   test('the window line no longer captions the total', () => {
@@ -84,7 +84,7 @@ describe('what must keep working', () => {
   test('the total is still one catalogue read, and the table still names it', () => {
     const src = spendScreen();
     expect(src.match(/gatewayRequest\('sessions\.list'/g)).toHaveLength(1);
-    expect(src).toContain('{sessionSpendCopy(spend)}');
-    expect(src).toContain('rowCount={state.rowCount}');
+    expect(src).toContain('paidAmount(spend.costUsd, spend.basis)');
+    expect(src).toContain('paidBound(state.rowCount)');
   });
 });

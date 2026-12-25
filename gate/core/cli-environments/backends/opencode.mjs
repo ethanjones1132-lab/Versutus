@@ -15,6 +15,7 @@ import {
 } from '../opencode-agents.mjs';
 import { assertOpenCodeReply } from '../opencode-permissions.mjs';
 import { attachmentUri, readAttachments } from '../attachments.mjs';
+import { variantEffortFields } from '../../usage/effort.mjs';
 import { voiceExchangeText } from '../../voice/handoff.mjs';
 
 /**
@@ -1515,7 +1516,7 @@ export function createOpenCodeBackend({
    * "fallback" would only double-submit a turn the server may already be
    * running.
    */
-  async function sendMessageV2(sessionId, { text, model, signal, agent, source, attachments = [] } = {}) {
+  async function sendMessageV2(sessionId, { text, model, effort, signal, agent, source, attachments = [] } = {}) {
     const session = encodeURIComponent(sessionId);
     const turn = openTurnBus(sessionId, model, signal, 2, agent);
     // The ready wait answers to the caller's signal as well as its own ceiling:
@@ -1561,6 +1562,7 @@ export function createOpenCodeBackend({
         `/api/session/${session}/prompt${locationQuery()}`,
         JSON.stringify({
           text,
+          ...(typeof effort === 'string' && effort ? { variant: effort } : {}),
           ...(attachments.length > 0
             ? { files: attachments.map((entry) => ({ uri: attachmentUri(entry), name: entry.name })) }
             : {}),
@@ -1748,13 +1750,13 @@ export function createOpenCodeBackend({
       }
     },
 
-    async sendNativeMessage(sessionId, { text, model, signal, agent, source, images, files } = {}) {
+    async sendNativeMessage(sessionId, { text, model, effort, signal, agent, source, images, files } = {}) {
       const attachments = readAttachments({ images, files });
       const { major } = await serverProfile();
       if (major >= 2) {
         // The same free-only rule as v1: a Bot's turn may name only a free model.
         if (freeOnly && agent && model?.providerId) await assertFreeModel(model);
-        return sendMessageV2(sessionId, { text, model, signal, agent, source, attachments });
+        return sendMessageV2(sessionId, { text, model, effort, signal, agent, source, attachments });
       }
       const body = {
         parts: [
@@ -1767,6 +1769,7 @@ export function createOpenCodeBackend({
         if (freeOnly && agent) await assertFreeModel(model);
         body.model = { providerID: model.providerId, modelID: model.modelId };
       }
+      if (typeof effort === 'string' && effort) body.variant = effort;
       const payload = JSON.stringify(body);
       const session = encodeURIComponent(sessionId);
       // Subscribe first, post second, and record when the send went out: the
@@ -1869,6 +1872,7 @@ export function createOpenCodeBackend({
             available: model.enabled !== false && model.status !== 'disabled',
             free: isFreeModelV2(model),
             ...(Array.isArray(model.capabilities?.input) ? { input_modalities: model.capabilities.input } : {}),
+            ...variantEffortFields(model),
           }));
       }
       const config = await call('/config/providers');
@@ -1884,6 +1888,7 @@ export function createOpenCodeBackend({
             label: `${provider.name ?? provider.id} · ${modelId}`,
             available: true,
             free: free.get(`${provider.id}/${modelId}`) === true,
+            ...variantEffortFields(model),
           });
         }
       }

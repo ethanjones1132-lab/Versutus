@@ -160,6 +160,24 @@ function classifiedEvent(event) {
     };
   }
 
+  if (trigger === 'usage') {
+    const planId = nonEmptyString(event?.planId);
+    const kind = nonEmptyString(event?.kind);
+    const deviceId = nonEmptyString(event?.deviceId);
+    if (!planId || !kind || !deviceId) return null;
+    const limitId = nonEmptyString(event?.limitId);
+    return {
+      trigger,
+      id: `${planId}:${limitId ?? ''}:${kind}:${event?.resetsAt ?? ''}`,
+      data: {
+        kind: 'usage',
+        planId,
+        ...(limitId ? { limitId } : {}),
+        notice: kind,
+      },
+    };
+  }
+
   if (trigger === 'routine') {
     const jobId = nonEmptyString(event?.jobId);
     const botId = nonEmptyString(event?.botId);
@@ -254,6 +272,16 @@ function messageFor(classified, event, row) {
       channelId: 'approvals',
       sound: 'default',
       priority: 'high',
+    };
+  }
+  if (classified.data.kind === 'usage') {
+    return {
+      to: row.expoPushToken,
+      title: nonEmptyString(event.title) ?? 'Usage',
+      body,
+      data,
+      channelId: 'model-replies',
+      sound: 'default',
     };
   }
   if (classified.data.kind === 'question') {
@@ -439,8 +467,8 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
     const key = `${classified.trigger}:${classified.id}:${event?.state ?? ''}`;
     if (!remember(key)) return { ok: true, sent: 0 };
 
-    const button = classified.trigger === 'button';
-    const rows = button ? [await tokens.get(event.deviceId)] : await tokens.listEnabled();
+    const oneDevice = classified.trigger === 'button' || classified.trigger === 'usage';
+    const rows = oneDevice ? [await tokens.get(event.deviceId)] : await tokens.listEnabled();
     const messages = [];
     let addressed = false;
     for (const row of Array.isArray(rows) ? rows : []) {
@@ -449,7 +477,7 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
       addressed = true;
       if (isQuiet(row, localMinutes(row.timezone, nowSource())) && !quietExemptsEvent(row, classified)) continue;
       messages.push(messageFor(classified, event, row));
-      if (button) continue;
+      if (oneDevice && classified.trigger === 'button') continue;
       const companion = widgetCompanion(row, event, snapshot);
       if (companion) messages.push(companion);
     }

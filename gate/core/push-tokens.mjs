@@ -128,6 +128,14 @@ export class PushTokenStore {
     return isRecord(row) ? { ...row } : null;
   }
 
+  /** Device ids that have a push token. The token itself stays in the store. */
+  async listRegistered() {
+    const rows = await this.#readAll();
+    return Object.entries(rows)
+      .filter(([, row]) => isRecord(row) && typeof row.expoPushToken === 'string' && row.expoPushToken.length > 0)
+      .map(([deviceId]) => deviceId);
+  }
+
   async listEnabled() {
     const rows = await this.#readAll();
     return Object.values(rows)

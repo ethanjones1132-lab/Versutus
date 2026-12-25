@@ -27,7 +27,6 @@ jest.mock('expo-image', () => ({ Image: 'Image' }));
 // Heavy children this test does not exercise: the badge is what it reads.
 jest.mock('@/components/chat/markdown/markdown-text', () => ({ MarkdownText: 'MarkdownText' }));
 jest.mock('@/components/chat/streaming-indicator', () => ({ StreamingIndicator: 'StreamingIndicator' }));
-jest.mock('@/components/chat/tool-call-card', () => ({ ToolCallCard: 'ToolCallCard' }));
 
 // The kit barrel reaches native primitives; the badge's label and tone are the
 // contract here, so each primitive renders as a named host element.

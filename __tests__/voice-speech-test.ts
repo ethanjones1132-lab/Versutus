@@ -38,10 +38,12 @@ import {
   beginHandsfreeCall,
   endHandsfreeCall,
   handsfreeOwnsSpeech,
+  isSpeaking,
   speakReply,
   speechAvailable,
   speechAvailableFrom,
   stopSpeech,
+  subscribeSpeech,
 } from '@/lib/voice/speech';
 
 /** The options the seam hands the platform for one utterance. */
@@ -433,5 +435,27 @@ describe('the seam that speaks', () => {
     // No bound is invented here: the caller hands in the platform's own answer
     // to `Speech.maxSpeechInputLength`.
     expect(seam).toContain('speechChunks(text, engine.maxSpeechInputLength)');
+  });
+});
+
+describe('a surface can follow whether a reply is being read', () => {
+  test('it hears the start, the natural end and a stop', async () => {
+    await stopSpeech();
+    const options: SpeakOptions[] = [];
+    mockLoad.mockResolvedValue({
+      maxSpeechInputLength: 4000,
+      speak: (_text: string, given: SpeakOptions) => options.push(given),
+      stop: async () => undefined,
+    });
+    const seen: boolean[] = [];
+    const unsubscribe = subscribeSpeech(() => seen.push(isSpeaking()));
+    await speakReply('One.');
+    expect(seen).toEqual([true]);
+    options[0].onDone?.();
+    expect(seen).toEqual([true, false]);
+    await speakReply('Two.');
+    await stopSpeech();
+    expect(seen).toEqual([true, false, true, false]);
+    unsubscribe();
   });
 });

@@ -19,6 +19,7 @@ function readSource(file: string): string {
 
 const interiorFiles = [
   'thread-config-sheet.tsx',
+  'bot-chats-sheet.tsx',
   'group-room-action-sheet.tsx',
   'create-group-sheet.tsx',
   'confirmation-sheet.tsx',
@@ -33,14 +34,11 @@ describe('chat sheet interiors use the locked modal language', () => {
   });
 
   it('thread-config marks the current item with light, not a violet box', () => {
-    // Chats: a lit lift and a light bar on the current row. Models and
-    // backends: the same lift in the sheet's colour, with a tick.
+    // Models and backends: a lit lift in the sheet's colour, with a tick.
     const src = readSource('thread-config-sheet.tsx');
-    expect(src.match(/backgroundColor: isCurrent \? tokens\.rowSelected : 'transparent'/g) ?? []).toHaveLength(2);
-    expect(src.match(/\{isCurrent \? <CurrentBar \/> : null\}/g) ?? []).toHaveLength(1);
+    expect(src.match(/backgroundColor: isCurrent \? tokens\.rowSelected : 'transparent'/g) ?? []).toHaveLength(1);
     expect(src).not.toMatch(/borderColor: isCurrent \? tokens\.accent/);
     expect(src).toContain('current ? { backgroundColor: tokens.rowSelected } : null');
-    expect(src).toContain('color={pinned ? \'accent\' : \'textTertiary\'}');
     expect(src).not.toContain('tokens.borderSubtle');
     expect(src).toContain('accessibilityState={{ selected: current }}');
   });
@@ -61,12 +59,10 @@ describe('chat sheet interiors use the locked modal language', () => {
 });
 
 describe('chat sheet interior behavior remains wired', () => {
-  it('thread selection, labels, and backend switching stay present', () => {
+  it('model picking and backend switching stay present', () => {
     const src = readSource('thread-config-sheet.tsx');
-    expect(src).toContain('onSelect?.(item.id);');
     expect(src).toContain('onSelect?.(item.id, item.providerId ?? item.provider);');
     expect(src).toContain('onPress={() => onSelect?.(item.id)}');
-    expect(src).toContain('accessibilityState={{ selected: isCurrent }}');
   });
 
   it('group actions retain create, rename, membership, and disband paths', () => {
@@ -89,12 +85,13 @@ describe('chat sheet interior behavior remains wired', () => {
     expect(confirmation).toContain('preview.applyCommand');
   });
 
-  it('overflow and message actions remain BaseSheet surfaces', () => {
+  // A held message is no longer a sheet: it lifts where it is, over a dim.
+  it('overflow remains a BaseSheet surface and message actions a modal one', () => {
     const overflow = readSource('chat-overflow-sheet.tsx');
     const message = readSource('message-actions-sheet.tsx');
     expect(overflow).toContain('<BaseSheet');
     expect(overflow).toContain('onStartRun');
-    expect(message).toContain('<BaseSheet');
+    expect(message).toContain('<Modal');
     expect(message).toContain('onDelete(shown.id)');
   });
 });

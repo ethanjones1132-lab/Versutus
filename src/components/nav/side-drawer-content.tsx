@@ -5,7 +5,8 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { VersutusMark } from '@/components/brand/versutus-mark';
-import { chatKey, type ChatRowState } from '@/components/chat/chat-row';
+import { chatRowStates } from '@/components/chat/chat-actions';
+import { chatKey } from '@/components/chat/chat-row';
 import { statusLabel } from '@/components/connection-badge';
 import { DrawerBots, type DrawerBot, type TeamNote, type TeamNoteRetry } from '@/components/nav/drawer-bots';
 import { DrawerChats } from '@/components/nav/drawer-chats';
@@ -15,10 +16,10 @@ import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useAllChats } from '@/hooks/use-all-chats';
 import { useGatewayTurns } from '@/hooks/use-gateway-turns';
+import { useOpenChat } from '@/hooks/use-open-chat';
 import { useTokens } from '@/hooks/use-tokens';
 import { botStates } from '@/lib/activity/bot-state';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
-import type { AllChat } from '@/lib/gateway/all-chats';
 import { drawerBots } from '@/lib/gateway/bot-home';
 import { togglePin, useBotHome, useBotHomeAsked, useEverPinned } from '@/lib/gateway/bot-home-store';
 import type { PublicBot } from '@/lib/gateway/bots';
@@ -173,7 +174,6 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
     pendingApprovals,
     pendingQuestions = NO_QUESTIONS,
     activityRunsForActiveGateway,
-    selectSession,
     currentSessionId,
     selectedBotId,
   } = useGateway();
@@ -223,20 +223,11 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   );
   const list = useAllChats(drawerOpen);
   const botNames = useMemo(() => new Map(bots.map((bot) => [bot.id, bot.displayName])), [bots]);
-  // Only what can be tied to one chat marks it; the rest is on the Bot's gem.
-  const chatStates = useMemo(() => {
-    const marked = new Map<string, ChatRowState>();
-    const offline = status !== 'connected';
-    for (const chat of list.chats) {
-      const about = (item: { sessionId?: string; botId?: string | null }) =>
-        item.sessionId === chat.id && (!item.botId || item.botId === chat.scope.botId);
-      if (pendingQuestions.some(about)) marked.set(chatKey(chat), 'waiting');
-      else if (!offline && journal.turns?.some((turn) => turn.status === 'running' && about(turn))) {
-        marked.set(chatKey(chat), 'working');
-      }
-    }
-    return marked;
-  }, [list.chats, pendingQuestions, journal.turns, status]);
+  // The rest is on the Bot's gem.
+  const chatStates = useMemo(
+    () => chatRowStates(list.chats, pendingQuestions, journal.turns, status !== 'connected'),
+    [list.chats, pendingQuestions, journal.turns, status],
+  );
   const openChatRow = list.chats.find(
     (chat) => chat.id === currentSessionId && (chat.scope.botId ?? '') === (selectedBotId ?? ''),
   );
@@ -302,29 +293,11 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
     router.push('/chats?search=1' as Href);
   }, [router]);
 
-  const openChat = useCallback(
-    async (chat: AllChat) => {
-      const pressedOn = gatewayIdRef.current;
-      let opened: boolean | void;
-      try {
-        // A gateway that names no backend, with no Bot on either side, has no
-        // scope to move to; an empty one would be stored as the PC's backend.
-        const nowhere = !chat.scope.backendId && !chat.scope.botId && !selectedBotId;
-        opened = await selectSession(chat.id, nowhere ? undefined : chat.scope);
-      } catch {
-        opened = false;
-      }
-      // A switch meanwhile leaves nothing to report and nowhere to go.
-      if (gatewayIdRef.current !== pressedOn) return true;
-      if (opened !== true) return false;
-      const { botId } = chat.scope;
-      requestSurface(botId ? { kind: 'bot', botId } : { kind: 'configurable' });
-      propsRef.current.navigation.closeDrawer();
-      router.push('/chat');
-      return true;
-    },
-    [selectSession, selectedBotId, requestSurface, router],
-  );
+  const leaveForChat = useCallback(() => {
+    propsRef.current.navigation.closeDrawer();
+    router.push('/chat');
+  }, [router]);
+  const openChat = useOpenChat(leaveForChat);
 
   const openTeammate = useCallback(
     async (bot: DrawerBot) => {

@@ -4,10 +4,12 @@ import Animated from 'react-native-reanimated';
 
 import { DayDivider } from '@/components/chat/day-divider';
 import { MessageBubble } from '@/components/chat/message-bubble';
+import { ReplyView } from '@/components/chat/reply/reply-view';
+import { isReplyMessage } from '@/lib/chat/reply-blocks';
 import { PreviewScenarioChip } from '@/components/dev/preview-scenario-chip';
 import { SlashCommandPalette } from '@/components/chat/slash-command-palette';
 import { TlsFingerprintChangeSheet } from '@/components/gateway/tls-fingerprint-change-sheet';
-import { ThreadConfigSheet } from '@/components/chat/thread-config-sheet';
+import { BotChatsSheet } from '@/components/chat/bot-chats-sheet';
 import { GlassCollapsible } from '@/components/glass-collapsible';
 import { HomeStatusCard } from '@/components/home-status-card';
 import { PairingPanel } from '@/components/pairing-panel';
@@ -59,7 +61,11 @@ export default function DevPreviewScreen() {
     for (const message of MOCK_CHAT_MESSAGES) {
       const label = message.timestamp ? formatDayDivider(message.timestamp) : null;
       if (label && label !== lastLabel) rows.push(<DayDivider key={`day-${label}`} label={label} />);
-      rows.push(<MessageBubble key={message.id} message={message} />);
+      rows.push(
+        isReplyMessage(message)
+          ? <ReplyView key={message.id} messages={[message]} latest />
+          : <MessageBubble key={message.id} message={message} />,
+      );
       lastLabel = label;
     }
     return rows;
@@ -160,13 +166,10 @@ export default function DevPreviewScreen() {
         onSelect={() => undefined}
       />
 
-      <ThreadConfigSheet
-        mode={sessionsVisible ? 'sessions' : null}
+      <BotChatsSheet
+        visible={sessionsVisible}
         onClose={() => setSessionsVisible(false)}
         sessions={PREVIEW_SESSIONS}
-        currentSessionId={PREVIEW_SESSIONS[0]?.id}
-        onSelectSession={() => setSessionsVisible(false)}
-        onNewSession={() => setSessionsVisible(false)}
       />
 
       <TlsFingerprintChangeSheet
