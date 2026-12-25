@@ -32,7 +32,7 @@ describe('the Spend screen opens from gateway settings', () => {
   test('Activity keeps Today and Routines and leaves the spend entry in settings', () => {
     const src = activityScreen();
     expect(src).toContain('<ActivityPage');
-    expect(src).toContain('<RoutinesSection');
+    expect(src).not.toContain('<RoutinesSection');
     expect(src).not.toContain('<SpendEntryRow');
     expect(settingsScreen()).toContain('<SpendEntryRow />');
   });
@@ -74,7 +74,7 @@ describe('what must keep working', () => {
   test('Activity keeps its Today and Routines destinations without legacy sections', () => {
     const src = activityScreen();
     expect(src).toContain('<ActivityPage');
-    expect(src).toContain('<RoutinesSection');
+    expect(src).not.toContain('<RoutinesSection');
     expect(src).not.toContain('<CronSection');
     expect(src).not.toContain('<AgentTargets');
   });

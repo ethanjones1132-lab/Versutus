@@ -39,7 +39,6 @@ const REFRESH_STATE = "const [refreshError, setRefreshError] = useState<string |
 describe('tab pull-to-refresh failure is surfaced', () => {
   test.each([
     ['activity', readActivity],
-    ['runs', readRuns],
     ['Gateway status', readGatewayStatus],
   ])('%s declares a refreshError state', (_name, read) => {
     expect(read()).toContain(REFRESH_STATE);
@@ -47,7 +46,6 @@ describe('tab pull-to-refresh failure is surfaced', () => {
 
   test.each([
     ['activity', readActivity],
-    ['runs', readRuns],
     ['Gateway status', readGatewayStatus],
   ])('%s onRefresh captures the rejection instead of swallowing it', (_name, read) => {
     const body = onRefreshBody(read());
@@ -58,7 +56,6 @@ describe('tab pull-to-refresh failure is surfaced', () => {
 
   test.each([
     ['activity', readActivity],
-    ['runs', readRuns],
     ['Gateway status', readGatewayStatus],
   ])('%s renders an ErrorCard gated on refreshError', (_name, read) => {
     const src = read();
@@ -69,7 +66,7 @@ describe('tab pull-to-refresh failure is surfaced', () => {
 
   test('the Activity notice renders below the title row and above the runs entry card', () => {
     const src = readActivity();
-    const titleAt = src.indexOf("title={allRoutines ? 'Routines' : 'Activity'}");
+    const titleAt = src.indexOf('title="Activity"');
     const errorAt = src.indexOf('refreshError ? (');
     const entryAt = src.indexOf('<ActivityPage');
     expect(titleAt).toBeGreaterThanOrEqual(0);
@@ -77,21 +74,10 @@ describe('tab pull-to-refresh failure is surfaced', () => {
     expect(entryAt).toBeGreaterThan(errorAt);
   });
 
-  test('the Runs notice renders below the title row and above the start card', () => {
+  test('the Runs page no longer has a refresh notice', () => {
     const src = readRuns();
-    const headerAt = src.indexOf('<AppHeader');
-    const listAt = src.lastIndexOf('<FlatList');
-    const listHeaderAt = src.indexOf('const listHeader');
-    const errorAt = src.indexOf('refreshError ? (');
-    const startAt = src.indexOf('styles.startCard');
-    // The page header owns the title above the list (the title moves out of
-    // the list's header so it no longer scrolls), and the notice stays inside
-    // that list header, above the start card.
-    expect(headerAt).toBeGreaterThanOrEqual(0);
-    expect(listAt).toBeGreaterThan(headerAt);
-    expect(listHeaderAt).toBeGreaterThanOrEqual(0);
-    expect(errorAt).toBeGreaterThan(listHeaderAt);
-    expect(startAt).toBeGreaterThan(errorAt);
+    expect(src).toContain('<Redirect href="/routines" />');
+    expect(src).not.toContain('refreshError');
   });
 
   test('the Gateway status notice stays below the page title and before the dashboard', () => {
@@ -105,21 +91,21 @@ describe('tab pull-to-refresh failure is surfaced', () => {
     expect(page.indexOf('refreshError ? (')).toBeGreaterThan(page.indexOf('<PageTop'));
   });
 
-  test('all three keep the 400 ms minimum spinner hold', () => {
-    for (const read of [readActivity, readRuns, readGatewayStatus]) {
+  test('Activity and Gateway status keep the 400 ms minimum spinner hold', () => {
+    for (const read of [readActivity, readGatewayStatus]) {
       expect(onRefreshBody(read())).toContain('400 - elapsed');
     }
   });
 
-  test('Activity refreshes Today and Routines after the approvals inbox read', () => {
+  test('Activity refreshes the day after the approvals inbox read', () => {
     const body = onRefreshBody(readActivity());
     expect(body).toContain('await refreshPendingApprovals();');
     expect(body).toContain('void day.refresh();');
-    expect(body).toContain('setRoutinesReloadSignal((n) => n + 1);');
+    expect(body).not.toContain('setRoutinesReloadSignal');
   });
 
-  test('Runs still bumps the runs reload signal', () => {
-    expect(onRefreshBody(readRuns())).toContain('setRunsReloadSignal((n) => n + 1);');
+  test('Runs no longer bumps a reload signal', () => {
+    expect(readRuns()).not.toContain('setRunsReloadSignal');
   });
 
   test('Gateway status still folds reloadHistory into the same refresh', () => {

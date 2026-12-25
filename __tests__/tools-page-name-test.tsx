@@ -29,7 +29,6 @@ jest.mock('@/components/tools/button-sheet', () => ({ ButtonSheet: 'ButtonSheet'
 jest.mock('@/components/tools/run-output-sheet', () => ({ RunOutputSheet: 'RunOutputSheet' }));
 jest.mock('@/components/tools/bot-tools', () => ({ BotTools: 'BotTools' }));
 jest.mock('@/components/tools/council-panel', () => ({ CouncilPanel: 'CouncilPanel', COUNCIL_NOTE: '' }));
-jest.mock('@/components/tools/workflow-list', () => ({ WorkflowList: 'WorkflowList' }));
 jest.mock('@/components/tools/files-section', () => ({ FilesSection: 'FilesSection' }));
 jest.mock('@/components/tools/spend-card', () => ({ SpendCard: 'SpendCard' }));
 jest.mock('@/components/tools/use-front-bot', () => ({ useFrontBot: () => ({ tone: {} }) }));

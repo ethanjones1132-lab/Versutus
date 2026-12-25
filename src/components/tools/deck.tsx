@@ -22,7 +22,7 @@ export function Deck({
 }: {
   edit: (initial?: Seed | ToolButton) => void;
   output: (run: string) => void;
-  workflow: (id: string) => void;
+  workflow: (id: string, gateRunId?: string) => void;
 }) {
   const tools = useTools();
   const { buttons, connected, armedId, warning } = tools;
@@ -66,7 +66,7 @@ export function Deck({
     if (!result) return;
     if (b.kind === 'command') return output(result.runId);
     if (b.kind === 'workflow') {
-      workflow(result.runId);
+      workflow(result.runId, result.gateRunId);
       if (result.state === 'done') void tools.markSeen(b.id);
       return;
     }

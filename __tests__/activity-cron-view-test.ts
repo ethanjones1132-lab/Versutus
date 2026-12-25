@@ -29,15 +29,15 @@ describe('Activity defaults to Today and preserves Routines', () => {
     expect(src).not.toContain("label={starting ? 'Starting…' : 'Run task'}");
   });
 
-  test('scheduled work remains on Routines without the generic Activity create form', () => {
-    expect(activity()).toContain('{allRoutines ? (');
-    expect(activity()).toContain('<RoutinesSection reloadSignal={routinesReloadSignal} />');
+  test('scheduled work opens Routines without the generic Activity create form', () => {
+    expect(activity()).toContain("router.push(mode === 'setup' ? '/routines/edit' : '/routines')");
+    expect(activity()).not.toContain('<RoutinesSection');
     expect(activity()).not.toContain('<CronSection');
     expect(activity()).not.toContain('New scheduled job');
   });
 
-  test('the tab links to the Runs destination', () => {
-    expect(activity()).toContain("router.push('/runs')");
+  test('a run row opens that result', () => {
+    expect(activity()).toContain("pathname: '/routines/run/[runId]'");
   });
 
   test('approval decisions, gateway switching and spend keep their existing destinations', () => {
@@ -50,11 +50,10 @@ describe('Activity defaults to Today and preserves Routines', () => {
     expect(gatewayStatus()).toContain('refreshGateways');
   });
 
-  test('the Runs destination carries the run surface', () => {
+  test('the old Runs route redirects to Routines', () => {
     const src = runs();
-    expect(src).toContain("label={starting ? 'Starting…' : 'Run task'}");
-    expect(src).toContain('<ScorecardsSection');
-    expect(src).toContain('<RunCard run={item.run} highlighted={item.id === focusedRunId} onStop={stopActivityRun} />');
+    expect(src).toContain('<Redirect href="/routines" />');
+    expect(src).not.toContain('Start a run');
   });
 
   test('the Runs destination is a registered Stack route', () => {

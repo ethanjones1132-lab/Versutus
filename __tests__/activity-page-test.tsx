@@ -374,7 +374,7 @@ describe('the day', () => {
     expect(texts()).toContain('1 Bot was quiet');
   });
 
-  test('a run mark shows its caption, and Open goes to Runs', async () => {
+  test('a run mark shows its caption, and Open goes to that result', async () => {
     mockGateway.activityRunsForActiveGateway = [run()];
     await draw();
     await act(async () => {
@@ -385,8 +385,8 @@ describe('the day', () => {
     expect(root().findAll((node) => plain(String(node.props?.accessibilityLabel)) === 'Writer, 2:10 PM to 2:14 PM: Draft the reply')).not.toHaveLength(0);
 
     await press('Open');
-    expect(mockGateway.requestRunFocus).toHaveBeenCalledWith({ runId: 'r1' });
-    expect(mockPush).toHaveBeenCalledWith('/runs');
+    expect(mockGateway.requestRunFocus).not.toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/routines/run/[runId]', params: { runId: 'r1' } });
   });
 
   test('a Gate with no journal says so', async () => {
@@ -423,7 +423,7 @@ describe('working now', () => {
     await press('Stop Writer');
     expect(mockGateway.stopActivityRun).toHaveBeenCalledWith('r1');
     await press('Draft the reply. Working');
-    expect(mockPush).toHaveBeenCalledWith('/runs');
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/routines/run/[runId]', params: { runId: 'r1' } });
   });
 
   test('an unknown outcome has no clock and no Stop, and is not counted as working', async () => {
@@ -509,6 +509,8 @@ describe('up next', () => {
   test('none set up, not reported, and not readable', async () => {
     await draw();
     expect(texts()).toContain('Set up a routine');
+    await press('Set up a routine');
+    expect(mockPush).toHaveBeenCalledWith('/routines/edit');
 
     act(() => renderer!.unmount());
     mockGateway.activityFeed.readRoutines.mockRejectedValue(new Error('boom'));
@@ -523,38 +525,22 @@ describe('up next', () => {
     expect(texts()).not.toContain('Up next');
   });
 
-  test('All routines swaps the body, and Back, Android back and the tab return', async () => {
+  test('All routines opens the list and the header stays Activity', async () => {
     mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([routine('soon')]));
     await draw();
     expect(backHandlers).toHaveLength(0);
 
     await press(/^All routines/);
-    expect(header()).toBe('Routines');
-    expect(root().findAllByType('RoutinesSection' as never)).toHaveLength(1);
-    expect(titles('routine-row')).toEqual([]);
-
-    const reads = mockGateway.activityFeed.readRoutines.mock.calls.length;
-    let handled: unknown;
-    await act(async () => {
-      handled = backHandlers[0]();
-    });
-    await flush();
-    expect(handled).toBe(true);
+    expect(mockPush).toHaveBeenCalledWith('/routines');
     expect(header()).toBe('Activity');
-    expect(mockGateway.activityFeed.readRoutines.mock.calls.length).toBeGreaterThan(reads);
-
-    await press(/^All routines/);
-    await press('Back to Activity');
-    expect(header()).toBe('Activity');
-
-    await press(/^All routines/);
-    await act(async () => mockTabs.onReselect?.());
-    expect(header()).toBe('Activity');
+    expect(root().findAllByType('RoutinesSection' as never)).toHaveLength(0);
+    expect(titles('routine-row')).toEqual(['Routine soon']);
+    expect(backHandlers).toHaveLength(0);
   });
 });
 
-describe('the way back from All routines', () => {
-  test('returns to where the page was left, and the header does not jump', async () => {
+describe('reselecting Activity scrolls to the top', () => {
+  test('does not jump the page to zero just to open the list', async () => {
     mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([routine('soon')]));
     await draw();
     const scroll = () => root().findByType(ScrollView);
@@ -562,13 +548,11 @@ describe('the way back from All routines', () => {
     scroll().instance.scrollTo = scrollTo;
     await act(async () => scroll().props.onScroll({ nativeEvent: { contentOffset: { y: 420 } } }));
     await press(/^All routines/);
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
-    const back = labelled('Back to Activity');
-    expect(StyleSheet.flatten(back.props.style)).toMatchObject({ width: 32, height: 32 });
-    expect(back.props.hitSlop).toBe(6);
-    await press('Back to Activity');
-    await act(async () => scroll().props.onContentSizeChange(360, 1500));
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 420, animated: false });
+    expect(mockPush).toHaveBeenCalledWith('/routines');
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(header()).toBe('Activity');
+    await act(async () => mockTabs.onReselect?.());
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
   });
 });
 
@@ -854,26 +838,24 @@ describe('a page that gets shorter', () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
   });
 
-  test('goes to the top for another Gate and forgets the place saved for All routines', async () => {
+  test('goes to the top for another Gate', async () => {
     await press(/^All routines/);
+    expect(mockPush).toHaveBeenCalledWith('/routines');
+    scrollTo.mockClear();
     mockGateway.activeGateway = { id: 'gw-b', name: 'Beta' };
     await redraw();
-    scrollTo.mockClear();
-    await press('Back to Activity');
-    await sized(2000);
-    expect(scrollTo).not.toHaveBeenCalledWith({ y: 900, animated: false });
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
     await scrolledTo(900);
     mockGateway.activeGateway = { id: 'gw-a', name: 'Alpha' };
     await redraw();
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
   });
 
-  test('a restore goes as far as the growing page allows, then lands', async () => {
+  test('opening Routines does not save a place to restore', async () => {
     await press(/^All routines/);
-    await press('Back to Activity');
-    await sized(700);
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 100, animated: false });
+    expect(mockPush).toHaveBeenCalledWith('/routines');
+    expect(scrollTo).not.toHaveBeenCalled();
     await sized(1800);
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 900, animated: false });
+    expect(scrollTo).not.toHaveBeenCalledWith({ y: 900, animated: false });
   });
 });

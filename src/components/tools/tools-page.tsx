@@ -8,13 +8,12 @@ import { TerminalFull } from './terminal-full';
 import { ChatEmptyState } from '@/components/chat/chat-empty-state';
 import { useTools } from '@/context/tools-provider';
 import { folderFromPrompt } from '@/lib/terminal/typed-command';
-import { NAME_MAX, type ToolButton } from '@/lib/tools/buttons';
+import { type ToolButton } from '@/lib/tools/buttons';
 import { Deck } from './deck';
 import { ButtonSheet, type Seed } from './button-sheet';
 import { RunOutputSheet } from './run-output-sheet';
 import { BotTools } from './bot-tools';
 import { COUNCIL_NOTE, CouncilPanel } from './council-panel';
-import { WorkflowList } from './workflow-list';
 import { FilesSection } from './files-section';
 import { SpendCard } from './spend-card';
 import { useFrontBot } from './use-front-bot';
@@ -36,8 +35,7 @@ export function ToolsPage() {
 type Panel =
   | { kind: 'edit'; initial?: Seed | ToolButton }
   | { kind: 'output'; runId: string }
-  | { kind: 'council' }
-  | { kind: 'workflows'; runId?: string };
+  | { kind: 'council' };
 
 function Workbench() {
   const router = useRouter();
@@ -146,12 +144,15 @@ function Workbench() {
         <Deck
           edit={(initial) => show({ kind: 'edit', initial })}
           output={(runId) => show({ kind: 'output', runId })}
-          workflow={(runId) => show({ kind: 'workflows', runId })}
+          workflow={(_runId, gateRunId) => {
+            if (gateRunId) router.push({ pathname: '/routines/run/[runId]', params: { runId: gateRunId } });
+            else router.push('/routines');
+          }}
         />
         {(canAsk || workflows.workflows.length > 0 || workflows.runs.length > 0) && (
           <BotTools
             council={canAsk ? () => show({ kind: 'council' }) : undefined}
-            workflows={() => show({ kind: 'workflows' })}
+            workflows={() => router.push('/routines')}
           />
         )}
         <FilesSection />
@@ -192,16 +193,6 @@ function Workbench() {
         <BaseSheet visible flush title="Council" note={COUNCIL_NOTE} tone={tone} onClose={close}>
           <CouncilPanel framed onClose={close} />
         </BaseSheet>
-      )}
-      {panel?.kind === 'workflows' && (
-        <WorkflowList
-          runId={panel.runId}
-          onClose={close}
-          onMake={(workflowId) => {
-            const name = workflows.workflows.find((w) => w.id === workflowId)?.name.slice(0, NAME_MAX) ?? '';
-            show({ kind: 'edit', initial: { kind: 'workflow', workflowId, name } });
-          }}
-        />
       )}
     </Screen>
   );

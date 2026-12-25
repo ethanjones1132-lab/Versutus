@@ -12,7 +12,7 @@ const PAGES = [
   'app/gateway/diagnostics.tsx',
   'app/gateway/settings.tsx',
   'app/gateway/spend.tsx',
-  'app/runs.tsx',
+  'app/routines/index.tsx',
   'components/bots/bots-page.tsx',
   'components/chat/chat-screen.tsx',
   'components/chat/group-room-view.tsx',

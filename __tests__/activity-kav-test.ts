@@ -44,14 +44,13 @@ describe('Activity ComposerKeyboardLift on Android', () => {
 });
 
 describe('runs prompt IME lift wiring', () => {
-  test('runs screen wraps start card with ComposerKeyboardLift and keeps handled taps', () => {
+  test('the Runs page no longer lifts a start prompt', () => {
     const file = nodeFs.readFileSync(
       [__dirname, '..', 'src', 'app', 'runs.tsx'].join(SEP),
       'utf8',
     );
-    expect(file).toContain('ComposerKeyboardLift');
-    expect(file).toContain('activityKeyboardBehavior');
-    expect(file).toContain('keyboardShouldPersistTaps="handled"');
-    expect(file).toContain('KeyboardAvoidingView');
+    expect(file).toContain('<Redirect href="/routines" />');
+    expect(file).not.toContain('ComposerKeyboardLift');
+    expect(file).not.toContain('KeyboardAvoidingView');
   });
 });

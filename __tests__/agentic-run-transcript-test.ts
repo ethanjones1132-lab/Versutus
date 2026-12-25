@@ -122,35 +122,16 @@ describe('agentic-run transcript wiring', () => {
     expect(src).toMatch(/This gateway does not expose run events\./);
   });
 
-  test('runs screen wires loadRunEvents into the agentic-run transcript sheet', () => {
-    // The screen owns the open-state and the loader; the sheet just consumes
-    // both. Mirrors how CronRunSheet is keyed on the run id in CronSection.
+  test('the Runs page no longer opens the Hermes transcript sheet', () => {
     const src = readSource('src', 'app', 'runs.tsx');
-    expect(src).toMatch(/import \{ AgenticRunSheet \} from '@\/components\/activity\/agentic-run-sheet'/);
-    expect(src).toMatch(/loadRunEvents,?/);
-    expect(src).toMatch(/const \[openAgenticRunId, setOpenAgenticRunId\] = useState<string \| null>\(null\)/);
-    expect(src).toMatch(
-      /<AgenticRunSheet\s+key=\{openAgenticRunId \?\? 'no-run'\}\s+runId=\{openAgenticRunId\}\s+loadEvents=\{loadRunEvents\}\s+onClose=\{[^}]*setOpenAgenticRunId\(null\)[^}]*\}\s+\/>/,
-    );
+    expect(src).toContain('<Redirect href="/routines" />');
+    expect(src).not.toContain('AgenticRunSheet');
+    expect(src).not.toContain('onOpenTranscript');
   });
 
-  test('finished run cards carry the View transcript handler while live cards stay byte-identical', () => {
-    // The must-still: a live run still uses the inline preview toggle, and
-    // the Stop-run affordance is unchanged. Only the finished card gains the
-    // new View transcript handler.
+  test('finished run cards used to carry the View transcript handler while live cards stayed byte-identical', () => {
     const screen = readSource('src', 'app', 'runs.tsx');
-    // The finished branch grew a block since (V-1 put the retry's pending state
-    // and its result line under the card), so the handler is pinned by what the
-    // card still carries rather than by the branch's shape.
-    expect(screen).toMatch(
-      /case 'finished':[\s\S]*?<RunCard\s+run=\{item\.run\}\s+highlighted=\{item\.id === focusedRunId\}\s+onOpenTranscript=\{setOpenAgenticRunId\}/,
-    );
-    // Live cards keep the original shape — no onOpenTranscript passed.
-    // A live card may carry the focus highlight (a notice or an Activity tap
-    // named it) but never the finished-run handlers.
-    expect(screen).toMatch(
-      /case 'active':\s*return <RunCard run=\{item\.run\} highlighted=\{item\.id === focusedRunId\} onStop=\{stopActivityRun\} \/>/,
-    );
+    expect(screen).not.toContain('setOpenAgenticRunId');
 
     // And the card itself only renders the affordance when both gates pass:
     // not live (a live run is already streaming) and a callback is supplied.

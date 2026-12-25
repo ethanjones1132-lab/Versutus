@@ -68,9 +68,9 @@ describe('activity refused run settles the provisional card', () => {
     expect(src).toContain("if (run.status !== 'unresolved') {");
   });
 
-  test('the Runs prompt still clears after a successful start', () => {
+  test('the Runs page no longer clears a start prompt', () => {
     const src = readRunsScreen();
-    expect(src).toContain('await sendChatInput(`/run ${prompt}`);');
-    expect(src).toContain("setRunPrompt('');");
+    expect(src).toContain('<Redirect href="/routines" />');
+    expect(src).not.toContain('setRunPrompt');
   });
 });

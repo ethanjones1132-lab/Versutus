@@ -36,7 +36,8 @@ jest.mock('@/hooks/use-tokens', () => ({
     textTertiary: '#888',
   }),
 }));
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useIsFocused: () => true }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }), useIsFocused: () => true }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -103,7 +104,7 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
-test('Activity waits for approvals before reloading the day or All routines', async () => {
+test('Activity waits for approvals before reloading the day', async () => {
   await mount();
   expect(node('ActivityPage')).toBeDefined();
   expect(node('RoutinesSection')).toBeUndefined();
@@ -127,10 +128,10 @@ test('Activity waits for approvals before reloading the day or All routines', as
   await act(async () => {
     node('ActivityPage')?.props.onAllRoutines();
   });
-  expect(node('ActivityPage')).toBeUndefined();
-  expect(node('RoutinesSection')?.props.reloadSignal).toBe(1);
+  expect(node('ActivityPage')).toBeDefined();
+  expect(mockPush).toHaveBeenCalledWith('/routines');
 
   await refresh();
   expect(mockRefreshPendingApprovals).toHaveBeenCalledTimes(2);
-  expect(node('RoutinesSection')?.props.reloadSignal).toBe(2);
+  expect(mockDayRefresh).toHaveBeenCalledTimes(2);
 });

@@ -16,6 +16,9 @@ import { WEEKLY_REPORT_NOTICE_DATA_KIND } from './weekly-report-schedule';
 /** data.kind marker a run notice carries, so a tap knows the run. */
 export const RUN_NOTICE_DATA_KIND = 'run';
 
+/** data.kind marker a Gate automation notice carries, so a tap opens that result. */
+export const AUTOMATION_NOTICE_DATA_KIND = 'automation';
+
 /** data.kind marker an A5 routine notice carries, so a tap knows its job. */
 export const ROUTINE_PUSH_NOTICE_DATA_KIND = 'routine';
 
@@ -37,6 +40,7 @@ export type TapRoute =
   | { kind: 'button'; runId: string; gatewayKey?: string }
   | { kind: 'routine'; jobId: string; botId: string }
   | { kind: 'run'; runId: string }
+  | { kind: 'automation'; runId: string }
   | { kind: 'approval'; runId: string }
   | { kind: 'reply'; sessionId: string; botId?: string; gatewayKey?: string }
   | { kind: 'weekly-report' };
@@ -73,6 +77,14 @@ export function routeForTap(data: unknown): TapRoute | null {
     const runId = nonEmptyString(payload.runId);
     if (!runId) return null;
     return { kind: 'run', runId };
+  }
+
+  // A Gate automation names its result. Without that id the notice is
+  // unrecognized, the same rule as a run notice that names none.
+  if (payload.kind === AUTOMATION_NOTICE_DATA_KIND) {
+    const runId = nonEmptyString(payload.runId);
+    if (!runId) return null;
+    return { kind: 'automation', runId };
   }
 
   // An approval names the run awaiting the decision — the payload both the

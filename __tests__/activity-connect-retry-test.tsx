@@ -35,7 +35,8 @@ jest.mock('@/hooks/use-tokens', () => ({
     textTertiary: '#888',
   }),
 }));
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useIsFocused: () => true }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }), useIsFocused: () => true }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -136,6 +137,7 @@ test('Activity contains its page and All routines without the retired legacy sec
   }
 
   await act(async () => first('ActivityPage')?.props.onAllRoutines());
-  expect(first('ActivityPage')).toBeUndefined();
-  expect(first('RoutinesSection')).toBeDefined();
+  expect(first('ActivityPage')).toBeDefined();
+  expect(mockPush).toHaveBeenCalledWith('/routines');
+  expect(first('RoutinesSection')).toBeUndefined();
 });

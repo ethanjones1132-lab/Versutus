@@ -40,7 +40,7 @@ export function ActivityPage({
   focused: boolean;
   onOpenRun: (runId: string) => void;
   onOpenSession: (target: SessionTarget) => void;
-  onAllRoutines: () => void;
+  onAllRoutines: (mode?: 'setup' | 'list') => void;
   onAddGateway: () => void;
 }) {
   const {
@@ -148,7 +148,7 @@ export function ActivityPage({
   const openMark = (mark: DayMark) => {
     const session = sessionOf(mark);
     if (session) onOpenSession(session);
-    else if (mark.kind === 'routine') onAllRoutines();
+    else if (mark.kind === 'routine') onAllRoutines('list');
     else if (mark.runId) onOpenRun(mark.runId);
   };
 

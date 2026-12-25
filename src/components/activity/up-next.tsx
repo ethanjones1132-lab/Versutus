@@ -55,7 +55,7 @@ export function UpNext({
   connected: boolean;
   now: number;
   book: BackendBook;
-  onAll: () => void;
+  onAll: (mode?: 'setup' | 'list') => void;
 }) {
   const { botJobs } = useGateway();
   const tokens = useTokens();
@@ -130,7 +130,7 @@ export function UpNext({
       <PressableScale
         onPress={() => {
           void haptics.selection();
-          onAll();
+          onAll(allLabel === 'Set up a routine' ? 'setup' : 'list');
         }}
         accessibilityRole="button"
         accessibilityLabel={total ? `${allLabel}, ${total}` : allLabel}

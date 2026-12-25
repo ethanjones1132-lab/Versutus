@@ -449,190 +449,53 @@ describe('a tapped card filters the runs it counted, with a way back', () => {
   });
 });
 
-describe('the Runs destination owns one filter state over the active gateway’s runs', () => {
-  test('no filter is the default, so the destination opens exactly as the tab did before', () => {
-    expect(runs()).toContain('useState<ScorecardFilter>(null)');
-  });
-
-  test('the visible list is the active gateway’s runs through the shipped pure filter', () => {
+describe('This week carries one Bot and Runs no longer owns a filter', () => {
+  test('old Runs links open Routines and do not mount the scorecard list', () => {
     const src = runs();
-
-    expect(src).toContain('filterRunsByBot(activityRunsForActiveGateway, scorecardFilter)');
-    expect(src).toContain("from '@/lib/fleet/scorecard'");
+    expect(src).toContain('<Redirect href="/routines" />');
+    expect(src).not.toContain('<ScorecardsSection');
+    expect(src).not.toContain('ScorecardFilter');
   });
 
-  test('the section folds the active gateway’s runs, never the filtered view', () => {
-    const src = runs();
-
-    // The Scorecards section receives all runs for the active gateway (not just the
-    // Bot-filtered view) so scorecards can show per-Bot track records across the
-    // whole gateway.
-    expect(src).toContain('<ScorecardsSection runs={activityRunsForActiveGateway}');
-    expect(src).not.toContain('runs={visibleRuns}');
-  });
-});
-
-describe('a run notice’s tap drops a stale Bot filter', () => {
-  test('the Runs destination consumes the run focus the provider was handed', () => {
-    const src = runs();
-
-    expect(src).toContain('requestedRunFocus');
-    expect(src).toContain('clearRequestedRunFocus');
+  test('the sheet loads this Bot only, from runs already on the phone', () => {
+    const src = readSource('src', 'components', 'bots', 'this-week.tsx');
+    expect(src).toContain('activityRunsForActiveGateway');
+    expect(src).toContain('filterRunsByBot');
+    expect(src).toContain('buildScorecards');
+    expect(src).toContain('readBotSpend(');
+    expect(src).toContain('listBots: async () => [{ id: bot.id, displayName: bot.displayName }]');
+    expect(src).not.toContain('Show all runs');
   });
 
-  test('applying the request drops the filter, deferred, and retires the request with it', () => {
-    const src = runs();
-    const guard = src.indexOf('if (!requestedRunFocus) return undefined;');
-    const drop = src.indexOf('setScorecardFilter(null)');
-    const clear = src.indexOf('clearRequestedRunFocus()');
-
-    expect(guard).toBeGreaterThanOrEqual(0);
-    expect(drop).toBeGreaterThan(guard);
-    expect(clear).toBeGreaterThan(drop);
-    // Deferred a tick, like every other producer of state from an effect in
-    // this repo — and the request is cleared with the filter, so it can never
-    // fight the operator's own next navigation.
-    expect(src.slice(guard, clear)).toContain('setTimeout(');
+  test('jobs are listed when this Gate can list them', () => {
+    const src = readSource('src', 'components', 'bots', 'this-week.tsx');
+    expect(src).toContain('cron.available');
+    expect(src).toContain('jobsApi.list()');
   });
 
-  test('the named run is not selected — a row this read cannot prove is not shown', () => {
-    const src = runs();
-    const guard = src.indexOf('if (!requestedRunFocus) return undefined;');
-    const clear = src.indexOf('clearRequestedRunFocus()');
-    const body = src.slice(guard, clear);
-
-    // The id on the request makes two taps the same tap; the destination drops
-    // the filter and never narrows the list to a run the read may not hold.
-    // The highlight ask is a separate effect's input, not a selection here.
-    expect(body).toContain('setScorecardFilter(null)');
-    expect(body).not.toContain('setOpenAgenticRunId');
-    expect(src).not.toContain('setOpenAgenticRunId({ runId');
+  test('the weekly opt-in moved onto This week with the module words', () => {
+    const src = readSource('src', 'components', 'bots', 'this-week.tsx');
+    expect(src).toContain('WEEKLY_REPORT_OPT_IN_LABEL');
+    expect(src).toContain('WEEKLY_REPORT_OPT_IN_SUMMARY');
+    expect(src).toContain('readWeeklyReportOptIn');
+    expect(src).toContain('setWeeklyReportOptIn');
   });
 
-  test('the unfiltered default is untouched', () => {
-    expect(runs()).toContain('useState<ScorecardFilter>(null)');
-  });
-});
-
-describe('the section sits in the Runs footer, while Activity keeps its Today/Routines views', () => {
-  test('the Runs footer carries the cards', () => {
-    const src = runs();
-    const footer = src.indexOf('const listFooter = (');
-    const cards = src.indexOf('<ScorecardsSection');
-
-    expect(footer).toBeGreaterThanOrEqual(0);
-    expect(cards).toBeGreaterThan(footer);
+  test('an empty Bot says there are no runs on this phone yet', () => {
+    const src = readSource('src', 'components', 'bots', 'this-week.tsx');
+    expect(src).toContain('No runs on this phone yet.');
+    expect(src).toContain('This week');
   });
 
-  test('Activity carries Today and Routines without legacy sections or cards', () => {
+  test('Activity opens the new pages and does not swap in the old list', () => {
     const src = tab();
-
     expect(src).toContain('<ActivityPage');
-    expect(src).toContain('<RoutinesSection reloadSignal={routinesReloadSignal} />');
-    expect(src).not.toContain('<CronSection');
-    expect(src).not.toContain('<ActivityGlance');
-    expect(src).not.toContain('<AgentTargets');
-    expect(src).not.toContain('<SpendEntryRow />');
+    expect(src).toContain("router.push(mode === 'setup' ? '/routines/edit' : '/routines')");
+    expect(src).not.toContain('<RoutinesSection');
     expect(src).not.toContain('<ScorecardsSection');
   });
 });
 
-describe('the Runs destination reads the gateway’s jobs, so a card can carry its Bot’s routine health', () => {
-  test('the section is handed the jobs beside the runs it already folded', () => {
-    const src = runs();
-
-    expect(src).toContain('<ScorecardsSection runs={activityRunsForActiveGateway} jobs={routineJobs}');
-  });
-
-  test('the read is the gateway’s own job list, and a gateway that cannot answer claims nothing', () => {
-    const src = runs();
-
-    expect(src).toContain('cron.list()');
-    expect(src).toContain('cron.available');
-    // The same two edges CronSection hangs its own re-list off, so a routine
-    // that fails while Runs is backgrounded is caught on the way back in. The
-    // focus call is a wrapper since RUNS-1: it also carries the walk-away and
-    // calls the coalescing loader, so a caller arriving twice joins one read.
-    expect(src).toMatch(/useFocusEffect\(\s*useCallback\(\(\) => \{\s*\n\s*void loadRoutineJobs\(\);/);
-    expect(src).toContain('runsReloadSignal');
-  });
-});
-
-describe('the Runs destination reads P5’s per-Bot spend, so a card can carry what its Bot cost', () => {
-  test('the section is handed the spend beside the runs and the jobs', () => {
-    const src = runs();
-
-    expect(src).toContain(
-      '<ScorecardsSection runs={activityRunsForActiveGateway} jobs={routineJobs} spendRows={spendRows}',
-    );
-  });
-
-  test('the read is P5’s own, and a gateway that cannot be asked is never asked', () => {
-    const src = runs();
-
-    // The Spend screen's own read, so a card and that screen word one read the
-    // same way — and the scoped read is asked only where the client advertises
-    // it. A gateway without it has its roster read for the names instead, since
-    // `readBotSpend` degrades there without asking the roster at all.
-    expect(src).toContain('readBotSpend(');
-    expect(src).toMatch(/if \(canReadBotSessions\) \{\s*\n\s*const report = await readBotSpend\(/);
-    expect(src).not.toMatch(/readBotSpend\(\s*\{\s*listBots\s*\}/);
-    expect(src).toMatch(/const roster = await listBots\(\);/);
-    // The focus edge, since RUNS-1: one trigger per fold, and the blur is the
-    // wave's walk-away (the signal `readBotSpend` is handed).
-    expect(src).toMatch(
-      /useFocusEffect\(\s*useCallback\(\(\) => \{\s*\n\s*void loadBotSpend\(\);\s*\n\s*return stopSpendWave;/,
-    );
-    expect(src).toContain('runsReloadSignal');
-  });
-
-  test('a read that fails claims nothing and blanks nothing, so no card is told a zero', () => {
-    const src = runs();
-
-    expect(src).toContain('status === \'connected\'');
-    // The refusal path is the wave's own catch, and it neither blanks what the
-    // last complete wave read nor claims the window — a Gate that went quiet is
-    // not a Bot that spent nothing, and the next focus asks again at once
-    // instead of after the minute.
-    const caught = /catch \{([\s\S]*?)\n {8}\} finally \{/.exec(src)?.[1] ?? '';
-    expect(caught).not.toContain('setSpendRows');
-    expect(src).toContain('let read = false;');
-    expect(src).toContain('if (read && !controller.signal.aborted) ledger.completedAt = Date.now();');
-    expect(src).toContain('useState<BotSpendRow[]>([])');
-  });
-});
-
-describe('what must keep working', () => {
-  test('with no filter the run sections, their order and their labels are unchanged', () => {
-    const src = runs();
-
-    expect(src).toContain("items.push({ kind: 'label', id: 'in-flight', text: 'In flight' });");
-    expect(src).toContain("items.push({ kind: 'label', id: 'recent', text: 'Recent runs' });");
-    expect(src.indexOf("text: 'In flight'")).toBeLessThan(src.indexOf("text: 'Recent runs'"));
-  });
-
-  test('every RunCard affordance and the empty state are still the shipped ones', () => {
-    const src = runs();
-
-    expect(src).toContain('<RunCard run={item.run} highlighted={item.id === focusedRunId} onStop={stopActivityRun} />');
-    expect(src).toContain('onOpenTranscript={setOpenAgenticRunId}');
-    // The retry affordance, withdrawn while that card's retry is still in flight
-    // (V-1) rather than left live behind a guard.
-    expect(src).toContain('onRetry={retrying ? undefined : (prompt) => retryRun({ ...item.run, prompt })}');
-    expect(src).toContain('activityRunsForActiveGateway.length === 0');
-  });
-
-  test('Activity keeps Today/Routines and leaves spend at Gateway settings', () => {
-    const src = tab();
-
-    expect(src).toContain('<ActivityPage');
-    expect(src).toContain('<RoutinesSection reloadSignal={routinesReloadSignal} />');
-    expect(src).not.toContain('<CronSection');
-    expect(src).not.toContain('<SpendEntryRow />');
-    const settings = readSource('src', 'app', 'gateway', 'settings.tsx');
-    expect(settings).toContain('<SpendEntryRow />');
-  });
-});
 
 describe('the weekly operator report is opted into here, off by default', () => {
   test('the opt-in says what the module decided, not what this file invents', () => {

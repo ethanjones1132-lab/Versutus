@@ -8,6 +8,7 @@ import { haptics } from '@/lib/haptics';
 import { LIT_INK } from '@/lib/stage/composer-light';
 
 import { FactRow } from './fact-row';
+import { ThisWeek } from './this-week';
 
 export type BotDetailTopProps = {
   bot: PublicBot;
@@ -109,6 +110,7 @@ export function BotDetailTop({
           </Text>
         </View>
       ) : null}
+      <ThisWeek key={bot.id} bot={bot} />
     </View>
   );
 }

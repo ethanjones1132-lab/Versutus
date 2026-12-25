@@ -47,15 +47,12 @@ describe('cron section refresh', () => {
     expect(src).toMatch(/}, \[load, cronReloadSignal\]\);/);
   });
 
-  test('Activity refresh bumps Today and Routines reload signals', () => {
+  test('Activity refresh re-reads the day and no longer mounts the old routines list', () => {
     const src = readSource('src', 'app', '(tabs)', 'activity.tsx');
-    expect(src).toMatch(
-      /const \[routinesReloadSignal, setRoutinesReloadSignal\] = useState\(0\);/,
-    );
     expect(src).toContain('void day.refresh();');
-    expect(src).toMatch(/setRoutinesReloadSignal\(\(n\) => n \+ 1\)/);
+    expect(src).not.toContain('routinesReloadSignal');
     expect(src).toMatch(/<ActivityPage\s+day=\{day\}/);
-    expect(src).toMatch(/<RoutinesSection reloadSignal=\{routinesReloadSignal\}/);
+    expect(src).not.toContain('<RoutinesSection');
     expect(src).not.toContain('<CronSection');
   });
 });

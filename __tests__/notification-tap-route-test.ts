@@ -147,6 +147,12 @@ describe('routeForTap (pure notification tap routing)', () => {
     expect(routeForTap({ kind: 'gateway-down', gatewayKey: 'gw-1' })).toBeNull();
   });
 
+  test('a Gate automation names its result, and one without an id is unrecognized', () => {
+    expect(routeForTap({ kind: 'automation', runId: 'run-9' })).toEqual({ kind: 'automation', runId: 'run-9' });
+    expect(routeForTap({ kind: 'automation' })).toBeNull();
+    expect(routeForTap({ kind: 'automation', runId: '' })).toBeNull();
+  });
+
   test('an approval payload routes to the run awaiting the decision', () => {
     // The exact payload both producers post — the local notice (local.ts)
     // and the Gate relay (push-notifier.mjs): kind + runId, with the gateway
@@ -190,30 +196,27 @@ describe('NotificationRouter', () => {
     expect(src).toContain("'/activity'");
   });
 
-  test('a weekly report tap opens the scorecard surface, not Chat', () => {
+  test('a weekly report tap opens Bots, not Chat', () => {
     const src = between(layout(), 'function NotificationRouter', 'function GatewayDeepLinkRouter');
-    // A routine route and a reply route open Chat; a weekly report does not. A
-    // weekly report's destination takes no argument — the Scorecards section
-    // reads this device's runs when it opens — and Workflows slice 3b moved
-    // that section to the Runs destination, so the weekly route lands there
-    // beside the run notices.
-    expect(src).toContain(
-      "if (route?.kind === 'run' || route?.kind === 'approval' || route?.kind === 'weekly-report') return '/runs';",
-    );
+    // The scorecards moved into a Bot's sheet. The notice opens Bots, where
+    // that sheet lives, and does not open Chat.
+    expect(src).toContain("if (route?.kind === 'weekly-report') return '/bots';");
+    expect(src).not.toContain("return '/runs'");
   });
 
-  test('an approval tap opens the run awaiting the decision, with that run focused', () => {
+  test('an approval tap opens Activity, and a notice no longer focuses a Runs row', () => {
     const src = between(layout(), 'function NotificationRouter', 'function GatewayDeepLinkRouter');
-    // The approval payload names the run the same way a run notice does, so it
-    // joins run notices on the Runs destination and rides the run focus beside
-    // it — the tab drops a Bot filter that could hide the run and takes the
-    // eye to the card waiting for a decision, instead of the Activity fallback.
-    expect(src).toContain(
-      "if (route?.kind === 'run' || route?.kind === 'approval' || route?.kind === 'weekly-report') return '/runs';",
-    );
-    expect(src).toContain(
-      "route?.kind === 'run' || route?.kind === 'approval' ? { runId: route.runId } : null",
-    );
+    // The decision waits on Activity. The old Runs row focus is gone, so the
+    // id is not applied beside the destination.
+    expect(src).toContain("if (route?.kind === 'approval') return '/activity';");
+    expect(src).toContain('const runFocusFor = (_data: unknown): RunFocus | null => null;');
+  });
+
+  test('a Gate automation opens that result, and a Hermes run opens Routines', () => {
+    const src = between(layout(), 'function NotificationRouter', 'function GatewayDeepLinkRouter');
+    expect(src).toContain("if (route?.kind === 'automation') {");
+    expect(src).toContain("return { pathname: '/routines/run/[runId]', params: { runId: route.runId } };");
+    expect(src).toContain("if (route?.kind === 'run') return '/routines';");
   });
 
   test('the launch tap is still read once and retired before it can route twice', () => {
@@ -313,7 +316,7 @@ describe('a finished model reply opens the conversation it is about', () => {
     const src = routerSource();
 
     expect(src).toContain("route?.kind === 'routine'");
-    expect(src).toContain("route?.kind === 'run' || route?.kind === 'approval' ? { runId: route.runId } : null");
+    expect(src).toContain('const runFocusFor = (_data: unknown): RunFocus | null => null;');
     expect(src).toContain('if (runFocus) runFocusRef.current?.(runFocus);');
   });
 });

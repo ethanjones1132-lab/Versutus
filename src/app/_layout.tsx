@@ -194,7 +194,13 @@ export function NotificationRouter() {
   // first-run redirect (the wait GatewayDeepLinkRouter already does). A tap
   // delivered to the live listener during that same window is held here too.
   const launchReadRef = useRef(false);
-  type TapTarget = '/chat' | '/runs' | '/activity' | {pathname:'/terminal';params:{run:string;pc?:string}};
+  type TapTarget =
+    | '/chat'
+    | '/activity'
+    | '/routines'
+    | '/bots'
+    | { pathname: '/terminal'; params: { run: string; pc?: string } }
+    | { pathname: '/routines/run/[runId]'; params: { runId: string } };
   const pendingTapRef = useRef<TapTarget | null>(null);
   // The run a held tap named, applied with the held destination. A run notice
   // is usually tapped from a cold start, and a focus dropped on the way through
@@ -300,36 +306,29 @@ export function NotificationRouter() {
   }, []);
 
   useEffect(() => {
-    // Route on the payload's kind: a routine notice and a finished model reply
-    // both open Chat — the roster for a routine, and the exact conversation for
-    // a reply (the session id rides beside the destination, since Chat is one
-    // tab and there is no route to carry it). A run, an approval, or a weekly
-    // report opens the Runs destination, where the run history and the
-    // scorecards live (Workflows slice 3b) — an approval opens the run
-    // awaiting the decision, named beside the destination by the run focus
-    // below. Anything unrecognized stays on Activity, where the scheduled work
-    // is monitored.
+    // Route on the payload's kind. A routine notice and a finished model reply
+    // both open Chat. A Gate automation opens that result. A Hermes or CLI run
+    // is not a Gate result, so it opens Routines. An approval opens Activity,
+    // where the decision waits. A weekly report opens Bots. Anything
+    // unrecognized stays on Activity.
     const destinationFor = (data: unknown): TapTarget => {
       const route = routeForTap(data);
       if (route?.kind === 'button') {
         return { pathname: '/terminal', params: { run: route.runId, pc: route.gatewayKey } };
       }
       if (route?.kind === 'routine' || route?.kind === 'reply') return '/chat';
-      if (route?.kind === 'run' || route?.kind === 'approval' || route?.kind === 'weekly-report') return '/runs';
+      if (route?.kind === 'automation') {
+        return { pathname: '/routines/run/[runId]', params: { runId: route.runId } };
+      }
+      if (route?.kind === 'run') return '/routines';
+      if (route?.kind === 'approval') return '/activity';
+      if (route?.kind === 'weekly-report') return '/bots';
       return '/activity';
     };
 
-    // The run a payload named, if it named one. The destination above drops the
-    // id — Runs is one screen, so there is no route to carry it — and the run
-    // rides beside it instead: the tab drops whatever Bot filter could be
-    // hiding it. A run notice and an approval notice both name the run they are
-    // about (an approval names the run awaiting the decision); a notice naming
-    // no run asks for no focus at all, and the id never selects a row: a run
-    // this device does not hold has no row to reach.
-    const runFocusFor = (data: unknown): RunFocus | null => {
-      const route = routeForTap(data);
-      return route?.kind === 'run' || route?.kind === 'approval' ? { runId: route.runId } : null;
-    };
+    // The result id travels in the path. Activity no longer focuses a row,
+    // so a notice asks for no focus.
+    const runFocusFor = (_data: unknown): RunFocus | null => null;
 
     // The session a reply payload named, if it named one. The destination above
     // drops the id for the same reason the run focus does — Chat is one tab —

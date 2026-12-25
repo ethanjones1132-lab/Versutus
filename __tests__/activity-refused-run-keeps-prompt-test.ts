@@ -32,12 +32,10 @@ describe('activity refused run keeps the typed prompt', () => {
     expect(src).toContain("return 'error';");
   });
 
-  test('the Runs prompt clears only when the command completed', () => {
+  test('the Runs page no longer keeps a start prompt', () => {
     const src = readRuns();
-    expect(src).toContain('await sendChatInput(`/run ${prompt}`);');
-    expect(src).toContain("setRunPrompt('');");
-    // The clear is gated on the reported outcome — a refusal keeps the draft.
-    expect(src).toMatch(/if \(outcome === 'complete'\)/);
+    expect(src).toContain('<Redirect href="/routines" />');
+    expect(src).not.toContain('setRunPrompt');
   });
 
   test('the chat Command-failed bubble and lastError path stay byte-identical', () => {
@@ -62,16 +60,9 @@ describe('activity refused run keeps the typed prompt', () => {
     expect(src).toContain('void updateTranscript(');
   });
 
-  test('the retry-run card path still fires the same slash command, and now reads its answer', () => {
-    // The send itself is unchanged. What this assertion used to pin — a retry
-    // that fires and forgets the outcome — WAS the V-1 defect: a retry that
-    // refused, queued or collided with a running command reported nothing here
-    // and a second tap fired a second `/run`. The guard in front of the send
-    // and the two lines written from its answer are now part of this contract.
+  test('the Runs page no longer retries a Hermes run from a card', () => {
     const src = readRuns();
-    expect(src).toMatch(/void sendChatInput\(`\/run \$\{prompt\}`\)/);
-    expect(src).toMatch(/if \(retryingRef\.current\) return;/);
-    expect(src).toMatch(/\.then\(\(outcome\) => \{\s*\n\s*if \(outcome === 'complete'\) return;/);
-    expect(src).toContain('RETRY_REFUSED_COPY');
+    expect(src).not.toContain('retryingRef');
+    expect(src).not.toContain('RETRY_REFUSED_COPY');
   });
 });

@@ -17,43 +17,13 @@ function readButton(): string {
   return readSource(['src', 'components', 'ui', 'Button.tsx']);
 }
 
-// The Start-a-run Button lives on the Runs destination (Workflows slice 3b)
-// and holds a real `starting` boolean that already swaps the label and
-// disables the button while the run is created — but without a `busy` half a
-// screen-reader user heard a flat disabled label while a sighted user saw the
-// in-flight state. The fix is a one-line `busy={starting}` wiring onto the
-// `busy` prop Button spreads defined-only into accessibilityState.
+// The Start-a-run button left with the Runs page. Button still announces busy.
 describe('activity start busy state', () => {
-  test('the Run-task button passes busy={starting}', () => {
+  test('the Runs page no longer starts a run', () => {
     const src = readScreen();
-    expect(src).toContain('busy={starting}');
-  });
-
-  test('the busy wiring lands exactly once', () => {
-    const src = readScreen();
-    expect(src.match(/busy=\{starting\}/g)?.length ?? 0).toBe(1);
-  });
-
-  test('the label ternary stays byte-identical', () => {
-    const src = readScreen();
-    expect(src).toContain("label={starting ? 'Starting…' : 'Run task'}");
-  });
-
-  test('the disabled gate stays byte-identical', () => {
-    const src = readScreen();
-    expect(src).toContain("disabled={!runPrompt.trim() || starting || status !== 'connected'}");
-  });
-
-  test('the starting state still wraps startRun', () => {
-    const src = readScreen();
-    expect(src).toContain('setStarting(true)');
-    expect(src).toContain('setStarting(false)');
-  });
-
-  test('the run-prompt TextField stays byte-identical', () => {
-    const src = readScreen();
-    expect(src).toContain("editable={!starting && status === 'connected'}");
-    expect(src).toContain('accessibilityLabel="Run prompt"');
+    expect(src).toContain('<Redirect href="/routines" />');
+    expect(src).not.toContain('busy={starting}');
+    expect(src).not.toContain('Run task');
   });
 
   test('Button spreads a defined-only busy half', () => {

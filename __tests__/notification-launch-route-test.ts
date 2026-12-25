@@ -200,24 +200,25 @@ describe('a run notice asks for the run the Activity list must show', () => {
   const routerSource = () =>
     between(layout(), 'function NotificationRouter', 'function GatewayDeepLinkRouter');
 
-  test('only run and approval routes become a run focus', () => {
+  test('a notice no longer focuses a Runs row', () => {
     const src = routerSource();
 
-    // The destination drops the id — Runs is one screen, so there is no route
-    // to carry it — and the run rides beside it instead. An approval notice
-    // names the run awaiting the decision the same way. A routine, a weekly
-    // report and an unrecognized payload all ask for no focus at all.
-    expect(src).toContain("route?.kind === 'run' || route?.kind === 'approval' ? { runId: route.runId } : null");
+    // A Gate automation carries its id in the path. Activity no longer focuses
+    // a row, so every notice asks for no focus.
+    expect(src).toContain('const runFocusFor = (_data: unknown): RunFocus | null => null;');
   });
 
-  test('a run, approval, or weekly-report tap lands on the Runs destination', () => {
+  test('a Gate automation, a Hermes run, an approval and a weekly report land on their own pages', () => {
     const src = routerSource();
 
-    // Workflows slice 3b: the run history and the scorecards moved to /runs,
-    // so the notices that open them follow. An approval names its run, so it
-    // opens that run instead of the old Activity fallback; only unrecognized
-    // payloads still fall through to Activity.
-    expect(src).toContain("if (route?.kind === 'run' || route?.kind === 'approval' || route?.kind === 'weekly-report') return '/runs';");
+    // The Runs page is gone. A Gate automation opens that result. A Hermes or
+    // CLI run is not one, so it opens Routines. An approval opens Activity.
+    // A weekly report opens Bots. Unrecognized payloads still fall through
+    // to Activity.
+    expect(src).toContain("return { pathname: '/routines/run/[runId]', params: { runId: route.runId } };");
+    expect(src).toContain("if (route?.kind === 'run') return '/routines';");
+    expect(src).toContain("if (route?.kind === 'approval') return '/activity';");
+    expect(src).toContain("if (route?.kind === 'weekly-report') return '/bots';");
     expect(src).toContain("return '/activity';");
   });
 

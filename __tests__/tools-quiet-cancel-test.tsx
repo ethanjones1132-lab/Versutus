@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Every "are you sure" opened from Tools keeps its way out quiet, not violet.
-test.each(['use-discard-guard', 'button-sheet', 'files-section', 'terminal-full', 'workflow-list'])(
+test.each(['use-discard-guard', 'button-sheet', 'files-section', 'terminal-full'])(
   '%s asks for the quiet cancel on each of its confirmations',
   (name) => {
     const source = readFileSync(join(__dirname, '..', 'src', 'components', 'tools', `${name}.tsx`), 'utf8');
