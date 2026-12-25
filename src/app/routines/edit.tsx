@@ -832,7 +832,8 @@ const DraftRow = memo(function DraftRow({
         </View>
         <View style={styles.copy}>
           <Text numberOfLines={1} style={[styles.bot, { color: crest.tone.from }]}>{step.botName}</Text>
-          <Text style={styles.prompt}>{step.prompt || 'What should this step do?'}</Text>
+          {/* A press opens all of it, to change. */}
+          <Text numberOfLines={6} style={styles.prompt}>{step.prompt || 'What should this step do?'}</Text>
         </View>
       </PressableScale>
       <View
