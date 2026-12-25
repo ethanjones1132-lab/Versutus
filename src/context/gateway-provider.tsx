@@ -1524,7 +1524,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const clearLastError = useCallback(() => setLastError(null), []);
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const deviceIdRef = useRef<string | null>(null);
-  deviceIdRef.current = deviceId;
   // Distinguish the first in-flight identity read from a refusal: a null
   // deviceId alone can no longer mean both "still loading" and "secure
   // storage said no" — the This-device card names the refusal and retries.
@@ -1533,6 +1532,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const applyDeviceIdentityRead = useCallback(
     (result: { ok: true; deviceId: string } | { ok: false; error: string }) => {
       if (result.ok) {
+        deviceIdRef.current = result.deviceId;
         setDeviceId(result.deviceId);
         setDeviceIdState('ready');
         setDeviceIdError(null);
