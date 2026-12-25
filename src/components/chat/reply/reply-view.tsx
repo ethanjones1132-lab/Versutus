@@ -39,6 +39,8 @@ export type ReplyViewProps = {
   /** Send again after a dropped connection. */
   onResume?: (message: ChatMessage) => void;
   onLongPress?: (message: ChatMessage) => void;
+  /** Set on a reply whose plan is out: its reason offers another plan. */
+  onPlanOut?: () => void;
   voice?: ReplyVoice;
   callActive?: boolean;
   sessionId?: string;
@@ -63,6 +65,7 @@ export const ReplyView = memo(function ReplyView({
   onAskAgain,
   onResume,
   onLongPress,
+  onPlanOut,
   voice,
   callActive,
   sessionId,
@@ -197,7 +200,18 @@ export const ReplyView = memo(function ReplyView({
       {interrupted && !signal ? (
         <View style={styles.cut}>
           <Badge label="Interrupted" tone="warning" dot={false} />
-          {last.interruptedReason ? (
+          {last.interruptedReason && onPlanOut ? (
+            <PressableScale
+              onPress={onPlanOut}
+              accessibilityRole="button"
+              accessibilityLabel={interruptedLine(last.interruptedReason)}
+              accessibilityHint="Shows your other plans"
+              style={styles.again}>
+              <Text variant="caption" color="tertiary">
+                {interruptedLine(last.interruptedReason)}
+              </Text>
+            </PressableScale>
+          ) : last.interruptedReason ? (
             <Text variant="caption" color="tertiary">
               {interruptedLine(last.interruptedReason)}
             </Text>

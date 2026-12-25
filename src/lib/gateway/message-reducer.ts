@@ -302,6 +302,7 @@ export function convertStreamError(
   runId: string,
   errorMessage: string,
   isAbort: boolean,
+  outOfPlan?: ChatMessage['outOfPlan'],
 ): ChatMessage[] {
   if (isAbort) {
     return messages.filter((m) => m.id !== `run-${runId}`);
@@ -321,7 +322,9 @@ export function convertStreamError(
   // context, the way an error notice always was.
   if (copy[idx].text.trim()) {
     copy[idx] = { ...copy[idx], streaming: false, toolCalls: tools };
-    return appendSystemNote(copy, `Error: ${errorMessage}`);
+    const noted = appendSystemNote(copy, `Error: ${errorMessage}`);
+    if (outOfPlan) noted[noted.length - 1] = { ...noted[noted.length - 1]!, outOfPlan };
+    return noted;
   }
   copy[idx] = {
     ...copy[idx],
@@ -331,6 +334,7 @@ export function convertStreamError(
     synthetic: 'error',
     streaming: false,
     toolCalls: tools,
+    ...(outOfPlan ? { outOfPlan } : {}),
   };
   return copy;
 }
@@ -760,6 +764,9 @@ export function settleInterruptedFromTurns(
           interrupted: true,
           streaming: false,
           interruptedReason: settlement.message,
+          ...(settlement.code === 'backend_quota'
+            ? { outOfPlan: { turnId, ...settlement.plan, ...(settlement.model ? { model: settlement.model } : {}) } }
+            : {}),
         };
       case 'cancelled': {
         const tools = message.toolCalls?.map((tool) =>

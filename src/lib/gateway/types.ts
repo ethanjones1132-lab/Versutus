@@ -59,6 +59,10 @@ export type GatewayProfile = {
    * Not a backend — see ADR 0014.
    */
   botModels?: Record<string, string>;
+  /** Effort kept the way the model is: per profile, backend and Bot. */
+  effort?: string;
+  backendEfforts?: Record<string, string>;
+  botEfforts?: Record<string, string>;
   /**
    * Model ids this device recorded a failed turn for, keyed by the model the
    * failed turn was sent with (run-failures.ts `ModelTurnLock`).
@@ -241,6 +245,8 @@ export type ChatMessage = {
    * assistant message. Cleared when model output replaces the text.
    */
   synthetic?: 'error';
+  /** Set on the line of a turn that failed because a plan was out. */
+  outOfPlan?: import('@/lib/usage/quota').OutOfPlan;
   /** Set when the connection drops mid-stream; the bubble may be reconciled later. */
   interrupted?: boolean;
   /**

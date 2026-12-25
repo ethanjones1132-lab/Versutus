@@ -478,6 +478,7 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       closeModelPicker: () => setModelPicker((picker) => ({ ...picker, visible: false })),
       selectModel: () => setModelPicker((picker) => ({ ...picker, visible: false })),
       clearModelLock: idle,
+      chatModel: { effort: undefined, rows: async () => [], keep: async () => false, keepEffort: idle },
       modelCatalog: SHOWCASE_MODELS,
       modelCatalogError: undefined,
       modelCatalogLoaded: true,

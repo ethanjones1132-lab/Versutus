@@ -29,6 +29,8 @@ type MessageBubbleProps = {
   onResume?: (message: ChatMessage) => void;
   /** Long-press opens the message action sheet (copy, retry, delete, time). */
   onLongPress?: (message: ChatMessage) => void;
+  /** Set on the line of a reply whose plan is out: a tap offers another plan. */
+  onPlanOut?: () => void;
   /** The Bot this chat is with: your words wear its colour. Absent in a direct chat. */
   botId?: string;
   botName?: string;
@@ -71,7 +73,7 @@ function commandBadge(
   return { label: COMMAND_STATUS_LABEL[status], tone: COMMAND_STATUS_TONE[status] };
 }
 
-export const MessageBubble = memo(function MessageBubble({ message, onRetry, onCancel, onResume, onLongPress, botId, botName, pcName }: MessageBubbleProps) {
+export const MessageBubble = memo(function MessageBubble({ message, onRetry, onCancel, onResume, onLongPress, onPlanOut, botId, botName, pcName }: MessageBubbleProps) {
   const tokens = useTokens();
   const { width: windowWidth } = useWindowDimensions();
   const isUser = message.role === 'user';
@@ -119,6 +121,8 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
           message.queued ? styles.waiting : null,
         ]}>
         <PressableScale
+          onPress={onPlanOut}
+          accessibilityHint={onPlanOut ? 'Shows your other plans' : undefined}
           onLongPress={() => void handleLongPress()}
           delayLongPress={350}>
           {attachments.length > 0 ? (

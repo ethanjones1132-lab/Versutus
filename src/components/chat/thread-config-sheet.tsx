@@ -5,6 +5,7 @@ import Animated from 'react-native-reanimated';
 
 import { BackendLogo } from '@/components/brand/backend-logo';
 import { BaseSheet, EmptyState, Icon, PressableScale, Text, TextField } from '@/components/ui';
+import { EffortStops } from '@/components/usage/effort-stops';
 import { Radius, Spacing } from '@/constants/tokens';
 import { environmentStateWord } from '@/lib/gateway/entity-actions';
 import { modelLockNote, type ModelTurnLock } from '@/lib/gateway/run-failures';
@@ -89,6 +90,9 @@ type ModelItem = {
   catalogState?: string;
   backendId?: string;
   modelLock?: ModelTurnLock;
+  /** The efforts this model takes; a Gate that lists none shows no row. */
+  efforts?: readonly string[];
+  defaultEffort?: string;
 };
 
 /** A provider group as the list draws it: `count` is the group's size, open or shut. */
@@ -126,6 +130,9 @@ export type ThreadConfigSheetProps = {
   modelMode?: ModelPickerMode;
   modelAgentId?: string;
   onSelectModel?: (modelId: string, providerId?: string) => void;
+  /** The effort kept for this chat, shown on the current model. */
+  effort?: string;
+  onEffortChange?: (effort: string) => void;
   /** Drop this device's recorded turn-failure lock for a model. */
   onClearModelLock?: (modelId: string) => void;
   onRefreshModels?: () => void;
@@ -156,8 +163,12 @@ function ModelsSection({
   onSelect,
   onClearLock,
   onRefresh,
+  effort,
+  onEffortChange,
 }: {
   models?: ModelItem[];
+  effort?: string;
+  onEffortChange?: (effort: string) => void;
   /** Set when the last catalog read failed. Empty is not "no catalog". */
   modelsError?: string;
   /** True once a catalog read has settled. Empty before it is not "no models". */
@@ -340,6 +351,22 @@ function ModelsSection({
     [isExpanded, toggleSection, tokens.textSecondary],
   );
 
+  const currentHeader = current ? (
+    <>
+      {renderModelItem({ item: current })}
+      {current.efforts?.length && onEffortChange ? (
+        <View style={styles.effort}>
+          <EffortStops
+            efforts={current.efforts}
+            value={effortShown(current, effort)}
+            onChange={onEffortChange}
+            color={tone}
+          />
+        </View>
+      ) : null}
+    </>
+  ) : null;
+
   return (
     <>
       {models.length > 1 ? (
@@ -401,7 +428,7 @@ function ModelsSection({
           }))}
           keyExtractor={(item) => `${item.providerId ?? item.provider ?? OTHER_GROUP_KEY}:${item.id}`}
           style={[styles.list, { maxHeight: listMaxHeight }]}
-          ListHeaderComponent={current ? renderModelItem({ item: current }) : null}
+          ListHeaderComponent={currentHeader}
           renderItem={renderModelItem}
           renderSectionHeader={renderSectionHeader}
           stickySectionHeadersEnabled={false}
@@ -427,6 +454,12 @@ function ModelsSection({
       ) : null}
     </>
   );
+}
+
+/** The kept effort where the model has it, else the model's own. */
+function effortShown(model: ModelItem, kept: string | undefined): string {
+  if (kept && model.efforts?.includes(kept)) return kept;
+  return model.defaultEffort ?? '';
 }
 
 /** The current item's light: the sheet's own colour pooled under it. */
@@ -535,6 +568,8 @@ export function ThreadConfigSheet({
   currentModel,
   modelMode,
   modelAgentId,
+  effort,
+  onEffortChange,
   onSelectModel,
   onClearModelLock,
   onRefreshModels,
@@ -600,6 +635,8 @@ export function ThreadConfigSheet({
           onSelect={onSelectModel}
           onClearLock={onClearModelLock}
           onRefresh={onRefreshModels}
+          effort={effort}
+          onEffortChange={(modelMode ?? 'default') === 'default' ? onEffortChange : undefined}
         />
       </View>
       <View style={shown === 'backends' ? undefined : styles.hiddenSection}>
@@ -622,6 +659,7 @@ export function ThreadConfigSheet({
 }
 
 const styles = StyleSheet.create({
+  effort: { paddingHorizontal: 16, paddingVertical: 12 },
   // Keep inactive sections mounted so a hop does not throw away typed drafts.
   hiddenSection: {
     display: 'none',

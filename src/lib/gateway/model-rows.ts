@@ -51,6 +51,12 @@ export function catalogueRows(
     backendId: model.backendId as string | undefined,
     // This device's recorded turn failure for the row, when one exists —
     // the picker renders the row locked with its reason.
+    // Only a Gate that says which efforts a model takes puts these on a row.
+    ...(Array.isArray(model.efforts) && model.efforts.length > 0
+      ? { efforts: model.efforts.filter((item): item is string => typeof item === 'string') }
+      : {}),
+    ...(typeof model.defaultEffort === 'string' ? { defaultEffort: model.defaultEffort } : {}),
+    ...(typeof model.description === 'string' && model.description ? { description: model.description } : {}),
     modelLock: catalogueLock(model, modelLockFor(locks, String(
       model.id || model.model || model.name || '',
     ))),

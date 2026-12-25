@@ -64,7 +64,7 @@ function fillFrom(kept: GatewayProfile, others: readonly GatewayProfile[]): Gate
   }
   // Per-Bot and per-backend pins: the kept profile's own picks win, the
   // duplicates only fill Bots and backends it never pinned.
-  for (const mapField of ['botModels', 'backendModels'] as const) {
+  for (const mapField of ['botModels', 'backendModels', 'botEfforts', 'backendEfforts'] as const) {
     const combined = Object.assign({}, ...others.map((other) => other[mapField] ?? {}).reverse(), kept[mapField] ?? {});
     if (Object.keys(combined).length > 0) merged[mapField] = combined;
   }

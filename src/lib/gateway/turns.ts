@@ -13,6 +13,7 @@
 
 import { createChatStreamAcc, interpretChatStreamChunk } from '@/lib/gateway/chat-stream-delta';
 import { errorCodeFromHttpBody, messageFromHttpErrorBody } from '@/lib/gateway/http-error-body';
+import { quotaPlanFrom, type QuotaPlan } from '@/lib/usage/quota';
 import { interruptedTurnCopy } from '@/lib/gateway/interrupted-copy';
 import type { HttpTransport } from '@/lib/gateway/http-transport';
 import { parseGateFrame, type VoiceApprovalFrame } from '@/lib/voice/voice-stream-protocol';
@@ -50,6 +51,8 @@ export type TurnMeta = {
   error?: string | null;
   /** The code that went with `error` (`backend_error`, `rate_limited`, …), when named. */
   errorCode?: string | null;
+  /** The plan a `backend_quota` failure names, and when it refills. */
+  errorPlan?: QuotaPlan;
   /** Why the Gate itself ended an `interrupted` turn. */
   reason?: string | null;
   /** The assembled reply so far — on a single-turn read (`GET /v1/turns/{id}`). */
@@ -92,6 +95,8 @@ export type TurnStreamResult = {
   error: string | null;
   /** That frame's code, when it named one (`gate_restart` is the one that matters). */
   errorCode?: string;
+  /** Set with a `backend_quota` frame; empty when the Gate named no plan. */
+  errorPlan?: QuotaPlan;
   /** The highest seq seen: where a re-attach reads from next. */
   lastSeq: number;
 };
@@ -102,7 +107,7 @@ export type TurnStreamResult = {
  */
 export type TurnSettlement =
   | { kind: 'done'; text: string }
-  | { kind: 'failed'; message: string; code?: string }
+  | { kind: 'failed'; message: string; code?: string; plan?: QuotaPlan; model?: string }
   | { kind: 'cancelled' }
   | { kind: 'interrupted'; reason: TurnEndReason | 'unknown'; copy: string }
   | { kind: 'running' }
@@ -167,6 +172,7 @@ export function turnFromMeta(value: unknown): TurnMeta | null {
     const { message, code } = failure as { message?: unknown; code?: unknown };
     if (typeof message === 'string' && message.trim()) meta.error = message;
     if (typeof code === 'string' && code.trim()) meta.errorCode = code;
+    if (meta.errorCode === 'backend_quota') meta.errorPlan = quotaPlanFrom(failure);
   }
   const reason = typeof raw.reason === 'string' ? raw.reason : undefined;
   if (reason) meta.reason = reason;
@@ -210,6 +216,9 @@ export function turnSettlement(turn: TurnMeta): TurnSettlement {
       // only when the record named neither a message nor a code.
       const message = turn.error?.trim() || 'The turn failed on your PC.';
       const code = turn.errorCode?.trim();
+      if (code === 'backend_quota') {
+        return { kind: 'failed', message, code, plan: turn.errorPlan ?? {}, ...(turn.model ? { model: turn.model } : {}) };
+      }
       return code ? { kind: 'failed', message, code } : { kind: 'failed', message };
     }
     case 'cancelled':
@@ -263,9 +272,10 @@ export function isGateRestartFailure(error: unknown): boolean {
  * alongside it so the caller can tell a restart from a model failure without
  * the operator ever seeing it.
  */
-export function streamFailure(message: string, code?: string): Error {
+export function streamFailure(message: string, code?: string, plan?: QuotaPlan): Error {
   const error = new Error(message);
   if (code) (error as Error & { code?: string }).code = code;
+  if (plan) (error as Error & { plan?: QuotaPlan }).plan = plan;
   return error;
 }
 
@@ -305,6 +315,7 @@ export async function readChatFrames(args: {
   // error frame means for the bubble it interrupted.
   let streamError: string | null = null;
   let streamErrorCode: string | undefined;
+  let streamErrorPlan: QuotaPlan | undefined;
   let lastSeq = after;
   // The seq from the `id:` line of the event block being read. The Gate writes
   // `id:` before its `data:`, so it is set for exactly the frame that follows.
@@ -324,6 +335,7 @@ export async function readChatFrames(args: {
         if (interpreted.streamError) {
           streamError = interpreted.streamError;
           streamErrorCode = streamFrameErrorCode(frame);
+          if (streamErrorCode === 'backend_quota') streamErrorPlan = quotaPlanFrom((frame as { error?: unknown }).error);
           return;
         }
         // The Gate starts a replay after `after`, but a gateway or proxy that
@@ -370,6 +382,7 @@ export async function readChatFrames(args: {
     text: fullText,
     error: streamError,
     errorCode: streamErrorCode,
+    errorPlan: streamErrorPlan,
     lastSeq,
   };
 }

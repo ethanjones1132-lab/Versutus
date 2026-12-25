@@ -3,6 +3,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Alert, AppState, Platform } from 'react-native';
 
 import { subscribeToApprovalPushes } from '@/context/approval-push';
+import { catalogueRows } from '@/lib/gateway/model-rows';
+import { effortAfterModelChange, effortForSend, keptEffort, modelRowFor, withCarriedModel, withEffort } from '@/lib/usage/effort';
+import { quotaOfError } from '@/lib/usage/quota';
 import { registerCrestFleet } from '@/lib/bot-avatar';
 import { GatewayDiscoveryScanner, isNativeDiscoveryAvailable } from '@/lib/discovery/scanner';
 import { beaconKindForUrl, buildExplicitHostCandidates, buildGatewayCandidates, friendlyPcName, matchSavedGateway, mergeTokenlessTwinGateways, normalizePcAddress, reachableAlternateIpv4 } from '@/lib/gateway/candidates';
@@ -834,6 +837,16 @@ type GatewayContextValue = {
   /** Drop this device's recorded turn-failure lock for a model. */
   clearModelLock: (modelId: string) => void;
   modelCatalog: any[];
+  /** The model and effort of the chat on screen, beyond the picker's own tap. */
+  chatModel: {
+    /** The effort kept for this chat, if one was chosen. */
+    effort: string | undefined;
+    /** This chat's model rows, read once per chat when the picker has none. */
+    rows: () => Promise<import('@/lib/usage/carry').CarryRow[]>;
+    /** Keep a plan's model and effort without releasing the chat. False when it could not be saved. */
+    keep: (choice: { modelId: string; providerId?: string; effort?: string }) => Promise<boolean>;
+    keepEffort: (effort: string | undefined) => void;
+  };
   /** Set when the last model-catalog read failed. A cached catalog stays usable. */
   modelCatalogError?: string;
   /** True once a catalog read has settled. Empty before it is not "no models". */
@@ -2329,6 +2342,48 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * saved — the picker showed a pin the next launch had forgotten, with
    * nothing on screen saying so. The failure is named instead of swallowed.
    */
+  /** The last model rows read, tagged with the chat they were read for. */
+  const effortCatalogRef = useRef<{ scope: string | undefined; models: Record<string, unknown>[] } | null>(null);
+  useEffect(() => {
+    if (modelCatalog.length > 0) {
+      effortCatalogRef.current = { scope: modelCatalogScopeRef.current, models: modelCatalog };
+    }
+  }, [modelCatalog]);
+  const readModelRows = useCallback(async () => {
+    const gateway = activeGatewayRef.current;
+    const client = clientRef.current;
+    const scope = scopeCacheId(gateway, selectedBotIdRef.current, selectedBackendIdRef.current);
+    let known = effortCatalogRef.current?.scope === scope ? effortCatalogRef.current : null;
+    if (!known) {
+      if (!client) return [];
+      known = { scope, models: (await client.getModels()) as unknown as Record<string, unknown>[] };
+      effortCatalogRef.current = known;
+    }
+    return catalogueRows(known.models as Parameters<typeof catalogueRows>[0], undefined, gateway?.modelLocks);
+  }, []);
+  /**
+   * The effort a turn goes out with: the kept one, and only when the row of the
+   * model being sent lists it. Anything that cannot be checked sends none.
+   */
+  const effortForTurn = useCallback(
+    async (gateway: GatewayProfile, backendId: string | undefined, botId: string | undefined) => {
+      const kept = keptEffort(gateway, backendId, botId);
+      if (!kept) return {};
+      try {
+        let model = resolveSendModel(gateway, backendId, botId).model;
+        if (!model && botId) {
+          const roster = await clientRef.current?.listBots?.();
+          model = roster?.find((bot) => bot.id === botId)?.model?.default ?? undefined;
+        }
+        const effort = effortForSend(await readModelRows(), model, backendId, kept);
+        return effort ? { effort } : {};
+      } catch {
+        return {};
+      }
+    },
+    [readModelRows],
+  );
+
   const persistGateway = useCallback((next: GatewayProfile) => {
     void upsertGateway(next)
       .then(setGateways)
@@ -5347,6 +5402,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       try {
         let fullText = '';
         const messages = [{ role: 'user', content: trimmed }];
+        // Only a kept effort is checked: a turn without one goes straight out.
+        const effortOption = keptEffort(gateway, selectedBackendId, selectedBotId)
+          ? await effortForTurn(gateway, selectedBackendId, selectedBotId)
+          : {};
         await client.streamChat(
           messages,
           (delta) => {
@@ -5356,6 +5415,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           {
             sessionId: sessionIdRef.current,
             ...resolveSendModel(gateway, selectedBackendId, selectedBotId),
+            ...effortOption,
             providerId: selectedBotId ? undefined : gateway.providerId,
             signal: abortController.signal,
           },
@@ -5975,6 +6035,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         turnSessionId = sessionId;
         reply.sessionId = turnSessionId;
 
+        // Only a kept effort is checked: a turn without one goes straight out.
+        const effortOption = keptEffort(gateway, selectedBackendId, selectedBotId)
+          ? await effortForTurn(gateway, selectedBackendId, selectedBotId)
+          : {};
         await held!.streamChat(
           conversationMessages,
           (delta) => {
@@ -5983,6 +6047,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           {
             sessionId,
             ...resolveSendModel(gateway, selectedBackendId, selectedBotId),
+            ...effortOption,
             providerId: selectedBotId ? undefined : gateway.providerId,
             signal: abortController.signal,
             ...(isHandsfreeCallSource(source) ? { source: 'voice' as const } : {}),
@@ -6257,7 +6322,17 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           // `convertStreamError` keep the reply and note the failure.
           batcher.flush();
           const shown = formatRunFailure(message) ?? message;
-          writeReply((prev) => convertStreamError(prev, runId, shown, false));
+          const quota = quotaOfError(error);
+          const sentWith = resolveSendModel(gateway, selectedBackendId, selectedBotId).model;
+          writeReply((prev) =>
+            convertStreamError(
+              prev,
+              runId,
+              shown,
+              false,
+              quota ? { turnId: runId, ...quota, ...(sentWith ? { model: sentWith } : {}) } : undefined,
+            ),
+          );
           setLastError(message);
           // The Gate answered and refused, so this is a real refusal rather than
           // a line that never left: re-sending it would fail the same way. That
@@ -8685,6 +8760,14 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const selectModel = useCallback(
     (modelId: string, providerId?: string) => {
       closeModelPicker();
+      // The kept effort follows the model: kept, that model's own, or none.
+      const followModel = (profile: GatewayProfile) => {
+        const next = effortAfterModelChange(
+          keptEffort(profile, selectedBackendId, selectedBotId),
+          modelRowFor(catalogueRows(modelCatalog, undefined, undefined), modelId, selectedBackendId),
+        );
+        return withEffort(profile, next, selectedBackendId, selectedBotId);
+      };
       if (activeGateway?.kind === 'openclaw') {
         // OpenClaw: the model is gateway config, so the pick is applied with
         // `/model set` — a command, sent only while the phone is connected.
@@ -8704,12 +8787,14 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
       // Hermes: per-request model override (API server honors model per request).
       if (!activeGateway) return;
-      const updated = selectedBotId
-        ? withSelectedModel(activeGateway, modelId, selectedBackendId, selectedBotId)
-        : {
-            ...withSelectedModel(activeGateway, modelId, selectedBackendId),
-            providerId: providerId ?? activeGateway.providerId,
-          };
+      const updated = followModel(
+        selectedBotId
+          ? withSelectedModel(activeGateway, modelId, selectedBackendId, selectedBotId)
+          : {
+              ...withSelectedModel(activeGateway, modelId, selectedBackendId),
+              providerId: providerId ?? activeGateway.providerId,
+            },
+      );
 
       // A Hermes session's model is fixed at creation, so a pick made
       // mid-thread would never reach the wire — every later turn keeps
@@ -8754,7 +8839,43 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
       persistGateway(next);
     },
-    [activeGateway, closeModelPicker, persistGateway, sendChatInput, selectedBackendId, selectedBotId],
+    [activeGateway, closeModelPicker, modelCatalog, persistGateway, sendChatInput, selectedBackendId, selectedBotId],
+  );
+
+  const keepModel = useCallback(async (choice: { modelId: string; providerId?: string; effort?: string }) => {
+    const gateway = activeGatewayRef.current;
+    // OpenClaw keeps its model in its own config, which this cannot set.
+    if (!gateway || gateway.kind === 'openclaw') return false;
+    const botId = selectedBotIdRef.current;
+    const backendId = selectedBackendIdRef.current;
+    try {
+      setGateways(await upsertGateway(withCarriedModel(gateway, choice, backendId, botId)));
+    } catch {
+      return false;
+    }
+    const current = activeGatewayRef.current;
+    if (current?.id !== gateway.id) return false;
+    // Unlike the picker's tap, the session is kept: this is the same chat and the same message.
+    const next = withCarriedModel(current, choice, backendId, botId);
+    activeGatewayRef.current = next;
+    setActiveGateway(next);
+    return true;
+  }, []);
+  const keepEffortForChat = useCallback(
+    (effort: string | undefined) => {
+      const gateway = activeGatewayRef.current;
+      if (!gateway) return;
+      const next = withEffort(gateway, effort, selectedBackendIdRef.current, selectedBotIdRef.current);
+      activeGatewayRef.current = next;
+      setActiveGateway(next);
+      persistGateway(next);
+    },
+    [persistGateway],
+  );
+  const chatEffort = keptEffort(activeGateway, selectedBackendId, selectedBotId);
+  const chatModel = useMemo(
+    () => ({ effort: chatEffort, rows: readModelRows, keep: keepModel, keepEffort: keepEffortForChat }),
+    [chatEffort, keepEffortForChat, keepModel, readModelRows],
   );
 
   /**
@@ -10384,6 +10505,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       openModelPicker,
       closeModelPicker,
       selectModel,
+      chatModel,
       clearModelLock: clearDeviceModelLock,
       modelCatalog,
       modelCatalogError,
@@ -10427,7 +10549,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       approveTlsFingerprintChange,
       rejectTlsFingerprintChange,
       runTask, activityRuns, activityRunsForActiveGateway, stopActivityRun, loadRunEvents, modelPicker, openModelPicker, closeModelPicker,
-      selectModel, modelCatalog, modelCatalogError, modelCatalogLoaded, sessionSelector, clearDeviceModelLock,
+      selectModel, chatModel, modelCatalog, modelCatalogError, modelCatalogLoaded, sessionSelector, clearDeviceModelLock,
       openSessionSelector, closeSessionSelector, selectSession, sessionListState, currentSessionId,
       sessionListHasOlder, loadingOlderSessions, loadOlderSessions,
       historyLoading, createNewSession, deleteSessionById, readScopedSessions, rememberedSessions, deleteLocalMessage,

@@ -1,3 +1,4 @@
+import { withHttpQuota } from '@/lib/usage/quota';
 import {
   parseActivityFeed,
   parseRoutineFeed,
@@ -735,6 +736,8 @@ export class ManifestClient implements PortalClient {
     onDelta: (text: string) => void,
     options?: {
       model?: string;
+      /** How long the model thinks. Only set when the model's row lists it. */
+      effort?: string;
       /** Owning provider, when known — disambiguates a model id declared by more than one. */
       providerId?: string;
       source?: 'voice';
@@ -776,6 +779,7 @@ export class ManifestClient implements PortalClient {
     const body: Record<string, unknown> = { messages, stream: true };
     if (options?.source === 'voice') body.source = 'voice';
     if (model) body.model = model;
+    if (options?.effort) body.effort = options.effort;
     const sentSessionId = options?.sessionId ?? this.currentSessionId;
     if (backendId || this.botId) {
       // A Bot names its own environment (see withScope) — naming the thread's
@@ -845,10 +849,11 @@ export class ManifestClient implements PortalClient {
         // The status and code ride along too: isAuthRejection() reads the status,
         // so a 401 whose body text carries no auth words is still recognized.
         const errorText = await response.text().catch(() => '');
-        throw new GatewayHttpError(
-          messageFromHttpErrorBody(errorText, response.status),
-          response.status,
-          errorCodeFromHttpBody(errorText),
+        const code = errorCodeFromHttpBody(errorText);
+        throw withHttpQuota(
+          new GatewayHttpError(messageFromHttpErrorBody(errorText, response.status), response.status, code),
+          code,
+          errorText,
         );
       }
 
@@ -882,7 +887,7 @@ export class ManifestClient implements PortalClient {
         },
       });
 
-      assertChatStreamComplete(frames.completed, frames.error, signal, frames.errorCode);
+      assertChatStreamComplete(frames.completed, frames.error, signal, frames.errorCode, frames.errorPlan);
       return frames.text;
     } finally {
       // The turn is over however it ended, so the registry must not keep a

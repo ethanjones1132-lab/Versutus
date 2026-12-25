@@ -8,6 +8,8 @@ import { AppState, BackHandler, FlatList, Platform, RefreshControl, StyleSheet, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
 
+import { PlanOutHost } from '@/components/chat/plan-out-host';
+import { latestOutage } from '@/lib/usage/carry';
 import { ApprovalSheet } from '@/components/chat/approval-sheet';
 import { BotChrome } from '@/components/chat/bot-chrome';
 import { BotPanelSheet } from '@/components/chat/bot-panel-sheet';
@@ -547,6 +549,7 @@ export function ChatScreen() {
     requestedComposeRequest,
     clearRequestedComposeRequest,
     activityRunsForActiveGateway,
+    chatModel,
   } = useGateway();
 
   // The transcript and its send state come from the chat-surface context so
@@ -2317,6 +2320,13 @@ export function ChatScreen() {
     waitedRef.current = waitingId;
   }, [anchorSent, waitingId]);
 
+  // A reply that failed because a plan is out keeps its line, and offers another plan.
+  const outage = useMemo(() => latestOutage(messages), [messages]);
+  const outageId = outage?.message.id;
+  const [planAsk, setPlanAsk] = useState(0);
+  const openPlanOut = useCallback(() => setPlanAsk((count) => count + 1), []);
+  const currentMessages = useCallback(() => messagesRef.current, []);
+
   // "Send again" / "Retry" IS a send, and a send that arrives while a turn is
   // live is dropped by the provider's own `isSending` guard — the chip rendered,
   // the tap did nothing at all, and the operator was left with a button that
@@ -3041,6 +3051,7 @@ export function ChatScreen() {
               asked={canResumeTurn ? item.asked : undefined}
               onAskAgain={handleAskAgain}
               onResume={canResumeTurn ? handleResumeMessage : undefined}
+              onPlanOut={item.messages.some((message) => message.id === outageId) ? openPlanOut : undefined}
               onLongPress={handleHold}
               voice={botVoice}
               callActive={handsfreeActive}
@@ -3070,13 +3081,14 @@ export function ChatScreen() {
               onRetry={retryCommand}
               onCancel={cancelCommand}
               onResume={canResumeTurn ? handleResumeMessage : undefined}
+              onPlanOut={item.message.id === outageId ? openPlanOut : undefined}
               onLongPress={handleHold}
             />
           )}
         </View>
       );
     },
-    [botSurfaceId, botVoice, cancelCommand, canResumeTurn, chatBotName, currentSessionId, gatewayLabel, handleAskAgain, handleHold, handleResumeMessage, handsfreeActive, measureRow, retryCommand, selectedBackendId, signalGone, phoneOffline, gateHoldsTurns, composerTone],
+    [botSurfaceId, botVoice, cancelCommand, canResumeTurn, chatBotName, currentSessionId, gatewayLabel, handleAskAgain, handleHold, handleResumeMessage, handsfreeActive, measureRow, openPlanOut, outageId, retryCommand, selectedBackendId, signalGone, phoneOffline, gateHoldsTurns, composerTone],
   );
 
   /** Your earlier words, where the held message is a reply. */
@@ -3742,6 +3754,27 @@ export function ChatScreen() {
         onOpenById={handleOpenSessionById}
       />
 
+      {outage ? (
+        <PlanOutHost
+          outage={outage.outage}
+          botId={botSurfaceId}
+          botName={chatBotName}
+          backendId={selectedBackendId}
+          model={threadModel}
+          focused={isFocused}
+          blocked={Boolean(
+            overflowVisible || sessionChangesVisible || botPanelVisible || paletteVisible ||
+            actionMessage || threadConfigMode || callSheetVisible || handsfreeActive ||
+            showPairingSheet || switchVisible || pendingRunApproval ||
+            (openQuestion && awayQuestion !== openQuestion.questionId),
+          )}
+          ask={planAsk}
+          canResume={canResumeTurn}
+          messages={currentMessages}
+          onResume={handleResumeMessage}
+        />
+      ) : null}
+
       <ThreadConfigSheet
         mode={threadConfigMode === 'sessions' ? null : threadConfigMode}
         bot={chatBot}
@@ -3766,6 +3799,8 @@ export function ChatScreen() {
         modelMode={modelPicker.mode}
         modelAgentId={modelPicker.agentId}
         onSelectModel={selectModel}
+        effort={chatModel?.effort}
+        onEffortChange={chatModel?.keepEffort}
         onClearModelLock={clearModelLock}
         onRefreshModels={() => {
           closeModelPicker();

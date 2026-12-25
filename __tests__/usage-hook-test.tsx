@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { GatewayHttpError } from '@/lib/gateway/errors';
 import { useUsage, type UsageView } from '@/hooks/use-usage';
+import { resetUsageStore } from '@/lib/usage/reading-store';
 import type { UsageReading } from '@/lib/usage/types';
 
 const CLOCK = new Date(2026, 11, 24, 13, 46, 0, 0).getTime();
@@ -51,6 +52,9 @@ function mount(props: {
 }
 
 describe('useUsage', () => {
+  // The reading is one per PC for the whole app now, so each test starts clean.
+  beforeEach(() => act(() => resetUsageStore()));
+
   test('opening reads when there is nothing or the answer is over a minute old, and a pull asks for fresh', async () => {
     const now = () => new Date(CLOCK);
     const read = jest.fn(async (_options?: { fresh?: boolean }) => reading(new Date(CLOCK).toISOString()));
@@ -69,6 +73,8 @@ describe('useUsage', () => {
     await act(async () => { await held.view?.refresh(); });
     expect(read).toHaveBeenLastCalledWith({ fresh: true });
 
+    // A second page shares the reading, so start clean to see an old one ask again.
+    act(() => resetUsageStore());
     const stale = jest.fn(async () => reading(new Date(CLOCK - 2 * 60 * 1000).toISOString()));
     const old = mount({ gatewayId: 'pc-a', active: true, read: stale, now, locale: 'en-US' });
     await act(async () => { await Promise.resolve(); });

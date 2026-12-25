@@ -54,6 +54,8 @@ export interface PortalClient {
     onDelta: (text: string) => void,
     options?: {
       model?: string;
+      /** How long the model thinks; a gateway without the field ignores it. */
+      effort?: string;
       /** Owning provider, when known — disambiguates a model id declared by more than one. */
       providerId?: string;
       /** Only an auto-sent hands-free transcript; typed messages omit this. */

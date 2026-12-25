@@ -119,7 +119,7 @@ function refillClause(limit: UsageLimit, now: Date, locale: string | undefined, 
   return `refills ${monthDay(when, locale)}`;
 }
 
-function windowWords(limit: UsageLimit): string {
+export function windowWords(limit: UsageLimit): string {
   const name = limit.name.trim().toLowerCase();
   if (name === 'week' || limit.minutes === 10080) return 'this week';
   if (name === 'month' || (typeof limit.minutes === 'number' && limit.minutes >= 28 * 1440)) return 'this month';

@@ -853,7 +853,7 @@ export class HermesGatewayClient {
         },
       });
 
-      assertChatStreamComplete(frames.completed, frames.error, signal, frames.errorCode);
+      assertChatStreamComplete(frames.completed, frames.error, signal, frames.errorCode, frames.errorPlan);
       return frames.text;
     } finally {
       // The turn is over however it ended, so the registry must not keep a

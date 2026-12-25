@@ -4,6 +4,7 @@ import { act, create } from 'react-test-renderer';
 import { EffortStops } from '@/components/usage/effort-stops';
 import { PlanGlass } from '@/components/usage/plan-glass';
 import { UsagePlans } from '@/components/usage/usage-plans';
+import { resetUsageStore } from '@/lib/usage/reading-store';
 import { effortLabel, effortStops, planLook, planRgb, signInCommand } from '@/lib/usage/plan-look';
 import { paceSentence, planSentence } from '@/lib/usage/forecast';
 import type { UsagePlan } from '@/lib/usage/types';
@@ -128,8 +129,13 @@ describe('effort stops', () => {
     const tree = JSON.stringify(renderer.toJSON());
     expect(tree).toContain('High');
     expect(tree).toContain('adjustable');
-    expect(tree).toContain('Extra high');
-    expect(tree).not.toContain('xhigh');
+    // Only the chosen level is named now: the picture has no names under the stops.
+    expect(tree).not.toContain('Extra high');
+    act(() => {
+      renderer.update(createElement(EffortStops, { efforts: ['low', 'xhigh'], value: 'xhigh', onChange: () => undefined }));
+    });
+    expect(JSON.stringify(renderer.toJSON())).toContain('Extra high');
+    expect(JSON.stringify(renderer.toJSON())).not.toContain('xhigh');
   });
 });
 
@@ -233,6 +239,7 @@ describe('what stands where', () => {
 });
 
 describe('the pages', () => {
+  beforeEach(() => act(() => resetUsageStore()));
   test('Spend redirects, and the glass fill rises by transform for 600 ms', () => {
     const spend = readSource('src', 'app', 'gateway', 'spend.tsx');
     expect(spend).toContain('<Redirect href="/usage" />');

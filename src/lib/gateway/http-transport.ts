@@ -86,10 +86,12 @@ export function assertChatStreamComplete(
   streamError: string | null,
   signal?: AbortSignal,
   streamErrorCode?: string,
+  streamErrorPlan?: import('@/lib/usage/quota').QuotaPlan,
 ): void {
   if (streamError) {
     const error = new Error(streamError);
     if (streamErrorCode) (error as Error & { code?: string }).code = streamErrorCode;
+    if (streamErrorPlan) (error as Error & { plan?: unknown }).plan = streamErrorPlan;
     throw error;
   }
   if (signal?.aborted) throw new Error('Chat stream stopped');
