@@ -110,7 +110,7 @@ describe('readBotSpend runs the roster bounded-concurrent', () => {
     expect(report).toEqual({
       degraded: false,
       rows: [
-        { botId: 'solo', label: 'Solo', basis: 'actual', tokens: 10, costUsd: 0.5, failed: false },
+        { botId: 'solo', label: 'Solo', basis: 'actual', tokens: 10, weekTokens: 0, costUsd: 0.5, rowCount: 1, failed: false },
       ],
     });
   });
@@ -239,7 +239,9 @@ describe('readBotSpend still answers as it always has', () => {
       label: 'Big',
       basis: 'actual',
       tokens: 10,
+      weekTokens: 0,
       costUsd: 0.5,
+      rowCount: 1,
       failed: false,
     });
     expect(report.rows[1].failed).toBe(true);

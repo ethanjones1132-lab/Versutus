@@ -192,10 +192,11 @@ function atLuminance(hue: number, chroma: number, target: number): Rgb | null {
  * moonlight and a vivid one stays vivid, and is carried at exactly the
  * stage's light budget, so every lamp in every room is equally bright.
  * Chroma steps down only as far as the sRGB gamut forces it at that level.
+ * `ownHue` keeps the hue as given: a plan's colour is its name, not a status.
  */
-export function lampLight(hex: string, chromaScale: number, chromaFloor: number = 0): Rgb {
+export function lampLight(hex: string, chromaScale: number, chromaFloor: number = 0, ownHue = false): Rgb {
   const { c, h } = linearToOklch(hexToLinear(hex));
-  const hue = guardLampHue(h);
+  const hue = ownHue ? h : guardLampHue(h);
   // A crest that is deliberately grey (platinum) stays moonlight; every other
   // crest is lit at least vividly enough to read as its colour in the dark.
   const floor = c < NEUTRAL_CREST_CHROMA ? 0 : chromaFloor;
@@ -240,6 +241,8 @@ export type StageRoom =
   | { kind: 'lobby' }
   /** A direct chat: the operator and a model, no Bot in between. */
   | { kind: 'direct' }
+  /** A page about one thing with a colour of its own, such as a plan. */
+  | { kind: 'tone'; id: string; from: string; to: string }
   /** One Bot's thread, lit in that Bot's crest tone. */
   | { kind: 'bot'; botId: string; name?: string }
   /** The opening: one Bot in the middle, or the house light with none. */
@@ -255,6 +258,8 @@ export function stageRoomKey(room: StageRoom | undefined): string {
       return `bot:${room.botId}`;
     case 'opening':
       return `opening:${room.botId ?? ''}`;
+    case 'tone':
+      return `tone:${room.id}`;
     case 'room':
       return `room:${room.memberIds.slice(0, 3).join(',')}`;
     default:
@@ -297,10 +302,15 @@ export const LAMP_SEATS = {
 /** The house light: the brand's own crest tone. */
 export const BRAND_TONE: BotCrestTone = BOT_CREST_TONES[0];
 
-function lampFrom(tone: BotCrestTone, seat: { x: number; y: number; radius: number }, gain: number): StageLamp {
+function lampFrom(
+  tone: BotCrestTone,
+  seat: { x: number; y: number; radius: number },
+  gain: number,
+  ownHue = false,
+): StageLamp {
   return {
-    core: lampLight(tone.from, LAMP_CORE_CHROMA, LAMP_CORE_FLOOR),
-    edge: lampLight(tone.to, LAMP_EDGE_CHROMA, LAMP_EDGE_FLOOR),
+    core: lampLight(tone.from, LAMP_CORE_CHROMA, LAMP_CORE_FLOOR, ownHue),
+    edge: lampLight(tone.to, LAMP_EDGE_CHROMA, LAMP_EDGE_FLOOR, ownHue),
     x: seat.x,
     y: seat.y,
     radius: seat.radius,
@@ -309,11 +319,15 @@ function lampFrom(tone: BotCrestTone, seat: { x: number; y: number; radius: numb
 }
 
 /** Guests off, but seated and coloured like the key so a fade in or out never shifts hue. */
-function soloLights(tone: BotCrestTone, seat: { x: number; y: number; radius: number } = LAMP_SEATS.key): StageLights {
+function soloLights(
+  tone: BotCrestTone,
+  seat: { x: number; y: number; radius: number } = LAMP_SEATS.key,
+  ownHue = false,
+): StageLights {
   return {
-    key: lampFrom(tone, seat, 1),
-    guestA: lampFrom(tone, LAMP_SEATS.guestA, 0),
-    guestB: lampFrom(tone, LAMP_SEATS.guestB, 0),
+    key: lampFrom(tone, seat, 1, ownHue),
+    guestA: lampFrom(tone, LAMP_SEATS.guestA, 0, ownHue),
+    guestB: lampFrom(tone, LAMP_SEATS.guestB, 0, ownHue),
   };
 }
 
@@ -323,6 +337,7 @@ export function stageLightsFor(room: StageRoom | undefined): StageLights {
     return soloLights(room.botId ? botCrestFromId(room.botId, room.name).tone : BRAND_TONE, LAMP_SEATS.opening);
   }
   if (room.kind === 'bot') return soloLights(botCrestFromId(room.botId, room.name).tone);
+  if (room.kind === 'tone') return soloLights({ from: room.from, to: room.to }, LAMP_SEATS.key, true);
   const tones = room.memberIds.slice(0, 3).map((id) => botCrestFromId(id).tone);
   if (tones.length === 0) return soloLights(BRAND_TONE);
   const [first, second, third] = tones;

@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 import { spawnCommand } from '../adapters/shared.mjs';
+import { claudeAliasEfforts } from '../../usage/effort.mjs';
 import { scanAgentDirs } from '../claude-agents.mjs';
 import { createWindowsJob } from '../windows-job.mjs';
 import { readGitChanges } from '../git-changes.mjs';
@@ -198,6 +199,9 @@ export function createClaudeCodeBackend({
   permissionBridge,
   // Injectable so a suite can walk a reservation past its lifetime.
   now = Date.now,
+  // Claude's initialize answer. Absent means the alias list carries no efforts,
+  // and listModels does not start a process to go and ask.
+  readEffortLevels,
 } = {}) {
   const dir = transcriptDirFor(claudeHome, cwd);
 
@@ -276,7 +280,7 @@ export function createClaudeCodeBackend({
    * view that mutated shared state would silently change the next turn taken
    * by anyone else.
    */
-  async function sendTurn(sessionId, { text, model, signal, agent, source, voicePermission, includesHandoff, images, files } = {}, onEvent) {
+  async function sendTurn(sessionId, { text, model, effort, signal, agent, source, voicePermission, includesHandoff, images, files } = {}, onEvent) {
     // Claude Code has no attachment flag: it is handed paths, and told it may read them.
     const attachments = readAttachments({ images, files });
     const saved = attachments.length > 0 ? await saveAttachments(attachments, { root: attachmentRoot }) : null;
@@ -299,6 +303,7 @@ export function createClaudeCodeBackend({
     if (agent) args.push('--agent', agent);
     const chosen = model?.modelId ?? defaultModel;
     if (chosen) args.push('--model', chosen);
+    if (typeof effort === 'string' && effort) args.push('--effort', effort);
     if (permissionBridge) {
       args.push('--mcp-config', JSON.stringify({
         mcpServers: {
@@ -747,12 +752,17 @@ export function createClaudeCodeBackend({
      * documents; a full model name may also be passed through.
      */
     async listModels() {
+      let catalog = null;
+      if (typeof readEffortLevels === 'function') {
+        try { catalog = await readEffortLevels(); } catch { catalog = null; }
+      }
       return ['opus', 'sonnet', 'haiku'].map((alias) => ({
         id: alias,
         providerId: 'anthropic',
         modelId: alias,
         label: `Claude ${alias[0].toUpperCase()}${alias.slice(1)}`,
         available: true,
+        ...claudeAliasEfforts(catalog, alias),
       }));
     },
 

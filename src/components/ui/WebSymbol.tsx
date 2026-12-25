@@ -47,4 +47,29 @@ const GLYPHS: Record<string, (color: string) => React.ReactNode> = {
   plus: (color) => <Path d="M12 5v14M5 12h14" stroke={color} strokeWidth="1.8" strokeLinecap="round" />,
   checkmark: (color) => <Path d="M4 12l5 5L20 6" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
   arrowLeft: (color) => <Path d="M19 12H5m6-7-7 7 7 7" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
+  bell: (color) => (
+    <>
+      <Path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" stroke={color} strokeWidth="1.6" strokeLinejoin="round" />
+      <Path d="M10 20.5h4" stroke={color} strokeWidth="1.6" strokeLinecap="round" />
+    </>
+  ),
+  notifications: (color) => GLYPHS.bell(color),
+  warn: (color) => (
+    <>
+      <Path d="M12 4 3.5 19h17z" stroke={color} strokeWidth="1.6" strokeLinejoin="round" />
+      <Path d="M12 10v4M12 16.7v.1" stroke={color} strokeWidth="1.6" strokeLinecap="round" />
+    </>
+  ),
+  warning: (color) => GLYPHS.warn(color),
+  copy: (color) => (
+    <>
+      <Path d="M8 8h11v11H8z" stroke={color} strokeWidth="1.6" />
+      <Path d="M15 5H7a2 2 0 0 0-2 2v8" stroke={color} strokeWidth="1.6" strokeLinecap="round" />
+    </>
+  ),
+  content_copy: (color) => GLYPHS.copy(color),
+  term: (color) => (
+    <Path d="M5 8l4 4-4 4M12 17h7" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+  ),
+  terminal: (color) => GLYPHS.term(color),
 };

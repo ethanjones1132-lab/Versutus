@@ -28,8 +28,7 @@ function readSource(...parts: string[]): string {
     .replace(/\r\n/g, '\n');
 }
 
-const table = () => readSource('src', 'components', 'gateway', 'spend-session-table.tsx');
-const spendScreen = () => readSource('src', 'app', 'gateway', 'spend.tsx') + readSource('src','hooks','use-session-spend.ts');
+const spendScreen = () => readSource('src', 'app', 'usage', 'index.tsx') + readSource('src', 'hooks', 'use-gateway-spend.ts') + readSource('src', 'hooks', 'use-session-spend.ts');
 
 // P5's last section: the per-session table, over the same 200-row catalogue
 // read the gateway total already folded. This suite pins the sort (biggest
@@ -84,8 +83,10 @@ describe('an empty read is no table', () => {
     expect(spendSessionRows([])).toEqual([]);
   });
 
-  test('the table renders nothing at all rather than an empty list', () => {
-    expect(table()).toContain('if (rows.length === 0) return null;');
+  test('an empty fold is no chat list, and the old table is not mounted', () => {
+    const bot = readSource('src', 'app', 'usage', 'bot', '[botId].tsx');
+    expect(bot).toContain('chats.map(');
+    expect(bot).not.toContain('<SpendSessionTable');
   });
 });
 
@@ -159,36 +160,24 @@ describe('the cap is named, never silently truncated', () => {
     expect(spendSessionCapCopy(3)).not.toMatch(/cap|older/);
   });
 
-  test('the bound is the shared constant, and the table renders it', () => {
+  test('the bound is the shared constant, and the page names it in plain words', () => {
     expect(SESSION_SPEND_LIST_LIMIT).toBe(200);
-    expect(table()).toContain('{spendSessionCapCopy(rowCount)}');
-  });
-});
-
-describe('the table paints the shipped folds and aggregates nothing itself', () => {
-  test('every string on it comes from the module that decided it', () => {
-    const src = table();
-    expect(src).toContain("from '@/lib/gateway/spend-report'");
-    expect(src).toContain('{spendSessionRowCopy(row)}');
-    expect(src).toContain('{spendSessionCapCopy(rowCount)}');
-  });
-
-  test('no number is computed on the table', () => {
-    const src = table();
-    expect(src).not.toContain('totalUsage');
-    expect(src).not.toContain('sessionUsage');
-    expect(src).not.toContain('formatCost');
-    expect(src).not.toContain('formatTokenCount');
+    expect(spendScreen()).toContain('paidBound(state.rowCount)');
+    expect(spendScreen()).not.toContain('<SpendSessionTable');
   });
 });
 
 describe('the screen lists the sessions out of the read it already made', () => {
   test('the rows are the catalogue the total folded — no second fetch', () => {
+    // The index no longer lists every chat. One Bot's page still folds the
+    // same read into rows, without the old table.
     const src = spendScreen();
     expect(src.match(/gatewayRequest\('sessions\.list'/g)).toHaveLength(1);
-    expect(src).toContain('spendSessionRows(state.sessions)');
-    expect(src).toContain('<SpendSessionTable');
+    expect(src).not.toContain('<SpendSessionTable');
     expect(src).not.toContain('gatewayFetch(');
+    const bot = readSource('src', 'app', 'usage', 'bot', '[botId].tsx');
+    expect(bot).toContain('spendSessionRows(');
+    expect(bot).not.toContain('<SpendSessionTable');
   });
 });
 
@@ -284,8 +273,9 @@ describe('a capped read names its bound even when it dropped a row', () => {
     expect(stale.failed).toBe(true);
   });
 
-  test('the table and the screen decide their bound from the read, not the rows', () => {
-    expect(table()).toContain('{spendSessionCapCopy(rowCount)}');
-    expect(spendScreen()).toContain('spendTotalBoundCopy(state.rowCount)');
+  test('the page decides its bound from the read, not the rows that parsed', () => {
+    expect(spendScreen()).toContain('paidBound(state.rowCount)');
+    expect(spendScreen()).not.toContain('<SpendSessionTable');
+    expect(spendScreen()).not.toContain('spendTotalBoundCopy(');
   });
 });

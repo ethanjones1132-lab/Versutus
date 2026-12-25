@@ -1,0 +1,219 @@
+import { planDisplayName } from '@/lib/usage/plans';
+import type { UsageLimit, UsagePlan } from '@/lib/usage/types';
+
+const FRESH_MS = 60_000;
+
+function stamp(value: string | undefined): number {
+  const at = Date.parse(value ?? '');
+  return Number.isFinite(at) ? at : Number.NaN;
+}
+
+/** Where a steady pace would be now, from 0 to 100. Unknown ends stay blank. */
+export function evenUse(limit: Pick<UsageLimit, 'startsAt' | 'resetsAt'>, now: Date): number | null {
+  const start = stamp(limit.startsAt);
+  const reset = stamp(limit.resetsAt);
+  if (!Number.isFinite(start) || !Number.isFinite(reset) || reset <= start) return null;
+  const t = now.getTime();
+  if (t <= start) return 0;
+  if (t >= reset) return 100;
+  return ((t - start) / (reset - start)) * 100;
+}
+
+/** The even-use mark, for a limit that has been used at all. */
+export function evenMark(limit: UsageLimit, now: Date): number | null {
+  const even = limit.out || limit.percent > 0 ? evenUse(limit, now) : null;
+  return even != null && even > 0 && even < 100 ? even : null;
+}
+
+/**
+ * When a straight line hits full. Blank before a tenth of the window, when the
+ * pace lasts to the refill, when the limit is already out, and when the refill
+ * is already in the past.
+ */
+export function runsOutAt(limit: UsageLimit, now: Date): Date | null {
+  if (limit.out || limit.percent <= 0 || limit.percent >= 100) return null;
+  const start = stamp(limit.startsAt);
+  const reset = stamp(limit.resetsAt);
+  const t = now.getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(reset) || reset <= start) return null;
+  if (t >= reset || t < start) return null;
+  if (t < start + (reset - start) / 10) return null;
+  const elapsed = t - start;
+  const eta = t + ((100 - limit.percent) / limit.percent) * elapsed;
+  if (eta >= reset) return null;
+  return new Date(eta);
+}
+
+/** An out limit first, then the highest percent, then the longer window. */
+export function fullest(plan: { limits?: readonly UsageLimit[] }): UsageLimit | undefined {
+  const limits = plan.limits ?? [];
+  let best: UsageLimit | undefined;
+  for (const limit of limits) {
+    if (!best || rank(limit) > rank(best)) best = limit;
+  }
+  return best;
+}
+
+function rank(limit: UsageLimit): number {
+  // A month is tens of thousands of minutes, so the percent step has to be
+  // wider than any window or a lower percent on a longer limit would win.
+  const out = limit.out || limit.percent >= 100 ? 1_000_000_000 : 0;
+  return out + limit.percent * 1_000_000 + (limit.minutes ?? 0);
+}
+
+/**
+ * A whole percent. Rounding must not say 100 while any of the limit is left:
+ * 100 is only for a limit that is out, or one whose number really is 100.
+ */
+export function wholePercent(limit: Pick<UsageLimit, 'percent' | 'out'>): number {
+  if (limit.out || limit.percent >= 100) return 100;
+  const rounded = Math.round(limit.percent);
+  if (rounded >= 100) return 99;
+  if (rounded <= 0) return 0;
+  return rounded;
+}
+
+function dayNumber(date: Date): number {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+}
+
+function daysAfter(when: Date, now: Date): number {
+  return dayNumber(when) - dayNumber(now);
+}
+
+function clock(date: Date, locale: string | undefined): string {
+  return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' })
+    .format(date)
+    .replace(/[\u202f\u00a0]/g, ' ');
+}
+
+function weekday(date: Date, locale: string | undefined, length: 'short' | 'long'): string {
+  return new Intl.DateTimeFormat(locale, { weekday: length }).format(date);
+}
+
+function monthDay(date: Date, locale: string | undefined): string {
+  const month = new Intl.DateTimeFormat(locale, { month: 'short' }).format(date);
+  return `${month} ${date.getDate()}`;
+}
+
+function likelyPhrase(limit: UsageLimit, now: Date, locale: string | undefined): string {
+  const eta = runsOutAt(limit, now);
+  if (!eta) return '';
+  const days = daysAfter(eta, now);
+  if (days <= 0) return eta.getHours() < 12 ? 'likely out by morning' : 'likely out by tonight';
+  if (days === 1) return 'likely out by tomorrow';
+  return `likely out ${monthDay(eta, locale)}`;
+}
+
+function refillClause(limit: UsageLimit, now: Date, locale: string | undefined, length: 'short' | 'long'): string {
+  const reset = stamp(limit.resetsAt);
+  if (!Number.isFinite(reset)) return '';
+  const when = new Date(reset);
+  if (when.getTime() <= now.getTime()) return '';
+  const days = daysAfter(when, now);
+  const time = clock(when, locale);
+  if (days === 0) return `refills at ${time}`;
+  if (days < 7) return length === 'long'
+    ? `refills ${weekday(when, locale, 'long')} ${time}`
+    : `refills ${weekday(when, locale, 'short')} ${time}`;
+  return `refills ${monthDay(when, locale)}`;
+}
+
+function windowWords(limit: UsageLimit): string {
+  const name = limit.name.trim().toLowerCase();
+  if (name === 'week' || limit.minutes === 10080) return 'this week';
+  if (name === 'month' || (typeof limit.minutes === 'number' && limit.minutes >= 28 * 1440)) return 'this month';
+  if (name === 'day' || limit.minutes === 1440) return 'today';
+  if (name === '5 hours' || limit.minutes === 300) return 'these 5 hours';
+  return name ? `the ${name}` : 'this limit';
+}
+
+/** The line under one limit. Empty when the refill is already past. */
+export function refillWords(limit: UsageLimit, now: Date, locale?: string): string {
+  if (!limit.out && limit.percent <= 0) return 'Starts with your next message';
+  const likely = likelyPhrase(limit, now, locale);
+  const refill = refillClause(limit, now, locale, 'short');
+  if (likely && refill) {
+    return `${likely.charAt(0).toUpperCase()}${likely.slice(1)}, ${refill}`;
+  }
+  if (likely) return `${likely.charAt(0).toUpperCase()}${likely.slice(1)}`;
+  if (!refill) return '';
+  return `${refill.charAt(0).toUpperCase()}${refill.slice(1)}`;
+}
+
+const COUNT_WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+function countWord(days: number): string {
+  return COUNT_WORDS[days] ?? String(days);
+}
+
+function aboutClock(date: Date, locale: string | undefined): string {
+  if (date.getMinutes() === 0) {
+    return new Intl.DateTimeFormat(locale, { hour: 'numeric' })
+      .format(date)
+      .replace(/[\u202f\u00a0]/g, ' ');
+  }
+  return clock(date, locale);
+}
+
+/** A clock time only while it is near enough to mean something. */
+function whenOut(eta: Date, now: Date, locale: string | undefined): string {
+  const days = daysAfter(eta, now);
+  if (days <= 0) return `about ${aboutClock(eta, locale)}`;
+  if (days === 1) return `about ${aboutClock(eta, locale)} tomorrow`;
+  if (days < 7) return `on ${weekday(eta, locale, 'long')}`;
+  return `about ${monthDay(eta, locale)}`;
+}
+
+/**
+ * The sentence under the large percent. The number itself sits beside it,
+ * so this line names the window, the days left, and when this pace runs out.
+ */
+export function paceSentence(limit: UsageLimit, now: Date, locale?: string): string {
+  const reset = stamp(limit.resetsAt);
+  let left = '';
+  if (Number.isFinite(reset)) {
+    const days = daysAfter(new Date(reset), now);
+    if (days <= 0) left = ', with the refill today';
+    else if (days === 1) left = ', with one day to go';
+    else left = `, with ${countWord(days)} days to go`;
+  }
+  const eta = runsOutAt(limit, now);
+  const rate = eta ? ` At this rate it runs out ${whenOut(eta, now, locale)}.` : '';
+  return `of ${windowWords(limit)} used${left}.${rate}`;
+}
+
+/** What one glass says, in one sentence a screen reader can read straight through. */
+export function planSentence(plan: UsagePlan, now: Date, locale?: string): string {
+  const name = planDisplayName(plan.id);
+  if (plan.state === 'signed-out') return `${name} is signed out on your PC`;
+  if (plan.state === 'unavailable') return `${name} could not be read`;
+  const limit = fullest(plan);
+  if (!limit) return `${name} could not be read`;
+  const parts = [`${name}, ${wholePercent(limit)} percent of ${windowWords(limit)} used`];
+  const likely = likelyPhrase(limit, now, locale);
+  const refill = refillClause(limit, now, locale, 'long');
+  if (likely) parts.push(likely);
+  if (refill) parts.push(refill);
+  return parts.join(', ');
+}
+
+/**
+ * "Read just now" for a successful answer under a minute old.
+ * A failed refresh, or an older answer, names the clock time of the numbers
+ * still on screen. A future stamp is not described as a negative age.
+ */
+export function usageTimeLabel(readAt: string | undefined, now: Date, locale?: string, stale = false): string {
+  const at = stamp(readAt);
+  if (!Number.isFinite(at)) return '';
+  if (!stale && (at > now.getTime() || now.getTime() - at < FRESH_MS)) return 'Read just now';
+  return `Read at ${clock(new Date(at), locale)}`;
+}
+
+/** Open reads again only when the answer on screen is over a minute old. */
+export function shouldReadUsage(reading: { readAt?: string } | null, now: Date): boolean {
+  const at = stamp(reading?.readAt);
+  if (!Number.isFinite(at)) return true;
+  if (at > now.getTime()) return false;
+  return now.getTime() - at >= FRESH_MS;
+}

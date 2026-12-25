@@ -174,6 +174,22 @@ function looksSignedOut(text, status = 0) {
   return !status && SIGNED_OUT_STATUS_TEXT.some((pattern) => pattern.test(text));
 }
 
+const PLAN_BY_KIND = { codex: 'chatgpt', 'claude-code': 'claude' };
+const PLAN_IDS = new Set(['chatgpt', 'claude', 'opencode-go']);
+
+/** planId and resetsAt only when the failure already knows them. Nothing else is guessed. */
+function quotaFacts(error, backend) {
+  const named = typeof error?.planId === 'string' && PLAN_IDS.has(error.planId) ? error.planId : '';
+  const planId = named || PLAN_BY_KIND[backendKind(backend)] || '';
+  const resetsAt = typeof error?.resetsAt === 'string' && Number.isFinite(Date.parse(error.resetsAt))
+    ? new Date(error.resetsAt).toISOString()
+    : '';
+  return {
+    ...(planId ? { planId } : {}),
+    ...(resetsAt ? { resetsAt } : {}),
+  };
+}
+
 function looksOverQuota(text) {
   if (QUOTA_TEXT.some((pattern) => pattern.test(text))) return true;
   // "rate limit" alone is transient; with a reset it is the plan's ceiling.
@@ -216,7 +232,7 @@ export function describeTurnFailure(error, { backend } = {}) {
     return { code, message: signedOutMessage(backend), ...(text ? { details: text } : {}) };
   }
   if (code === 'backend_quota') {
-    return { code, message: quotaMessage(backend, text), ...(text ? { details: text } : {}) };
+    return { code, message: quotaMessage(backend, text), ...(text ? { details: text } : {}), ...quotaFacts(error, backend) };
   }
 
   // VS-127: the two failures the operator can fix from the sentence. The words
@@ -226,7 +242,7 @@ export function describeTurnFailure(error, { backend } = {}) {
     return { code: 'backend_signed_out', message: signedOutMessage(backend), ...(text ? { details: text } : {}) };
   }
   if (looksOverQuota(text)) {
-    return { code: 'backend_quota', message: quotaMessage(backend, text), ...(text ? { details: text } : {}) };
+    return { code: 'backend_quota', message: quotaMessage(backend, text), ...(text ? { details: text } : {}), ...quotaFacts(error, backend) };
   }
   if (status === 401 || status === 403) {
     return { code: 'backend_auth', message: `${who} refused the sign-in the Gate has for it.` };

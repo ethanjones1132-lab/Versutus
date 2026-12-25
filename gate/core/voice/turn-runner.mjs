@@ -306,7 +306,7 @@ function isStreamUnsupported(error) {
  * @throws {BackendStallError} only when a caller opts in with `stallTimeoutMs`
  *   and the backend then goes silent for that long. It never fires on its own.
  */
-export async function runBackendTurn(backend, sessionId, { text, model, images, files } = {}, {
+export async function runBackendTurn(backend, sessionId, { text, model, images, files, effort } = {}, {
   onDelta = NOOP,
   onToolCall = NOOP,
   onApproval = NOOP,
@@ -442,7 +442,9 @@ export async function runBackendTurn(backend, sessionId, { text, model, images, 
         try {
           upstream = await raceStop(
             backend.sendMessageStreaming(sessionId, {
-              text, model, images, files, ...(source === undefined ? {} : { source }),
+              text, model, images, files,
+              ...(effort ? { effort } : {}),
+              ...(source === undefined ? {} : { source }),
             }, controller.signal),
           );
         } catch (error) {
@@ -682,6 +684,7 @@ export async function runBackendTurn(backend, sessionId, { text, model, images, 
       const result = await raceStop(backend.sendMessage(
         sessionId, {
           text, model, images, files,
+          ...(effort ? { effort } : {}),
           ...(source === undefined ? {} : { source }),
           ...(source === 'voice' && voiceDeviceId ? { voiceDeviceId } : {}),
            ...(voiceGate ? { voiceGate } : {}),

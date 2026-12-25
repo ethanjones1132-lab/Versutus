@@ -5,6 +5,8 @@ import {
   type RoutineFeed,
   type RoutineScope,
 } from '@/lib/gateway/activity-feed';
+import { parseUsageAlerts, type UsageAlerts } from '@/lib/usage/alerts';
+import { parseUsageReading, type UsageReading } from '@/lib/usage/types';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { VOICE_POLICY_REQUIRED } from '@/lib/gateway/chat-input-source';
 import type { ChatContentPart } from '@/lib/gateway/chat-parts';
@@ -222,6 +224,12 @@ export const CREATE_BOT_TIMEOUT_MS = 180_000;
 
 /** How long the connect-time auth proof waits before it stops asking. */
 const AUTH_PROBE_TIMEOUT_MS = 10_000;
+
+/** The phone's own id, so a bootstrap caller lands on the same row as its push token. */
+function deviceQuery(deviceId?: string | null): string {
+  if (!deviceId) return '';
+  return `?deviceId=${encodeURIComponent(deviceId)}`;
+}
 
 /**
  * A PortalClient for any gateway that serves the Open Gateway Manifest and
@@ -674,6 +682,33 @@ export class ManifestClient implements PortalClient {
     const query = backendId?.trim() ? `?backendId=${encodeURIComponent(backendId)}` : '';
     const raw = await this.rootTransport.request<unknown>('GET', `/v1/routines${query}`);
     return parseRoutineFeed(raw);
+  }
+
+  /**
+   * Plan limits for this PC. `fresh` asks the Gate to skip its minute cache.
+   * The parse keeps percents, times and plan names, and drops anything else.
+   */
+  async readUsage(options?: { fresh?: boolean }): Promise<UsageReading> {
+    const query = options?.fresh ? '?fresh=1' : '';
+    const raw = await this.rootTransport.request<unknown>('GET', `/v1/usage${query}`);
+    return parseUsageReading(raw);
+  }
+
+  /** The four bells. Anything else in the answer is dropped. */
+  async readUsageAlerts(deviceId?: string | null): Promise<UsageAlerts> {
+    const raw = await this.rootTransport.request<unknown>('GET', `/v1/usage/alerts${deviceQuery(deviceId)}`);
+    return parseUsageAlerts(raw);
+  }
+
+  /** Saves the four bells and keeps only those booleans from the answer. */
+  async saveUsageAlerts(alerts: UsageAlerts, deviceId?: string | null): Promise<UsageAlerts> {
+    const raw = await this.rootTransport.request<unknown>('PUT', `/v1/usage/alerts${deviceQuery(deviceId)}`, {
+      nearlyOut: alerts.nearlyOut === true,
+      runsOutEarly: alerts.runsOutEarly === true,
+      refilled: alerts.refilled === true,
+      newWeek: alerts.newWeek === true,
+    });
+    return parseUsageAlerts(raw);
   }
 
   /**
