@@ -348,6 +348,7 @@ export function clockFace(date: Date, hour12: boolean): ClockFace {
 export function relativeUntil(at: number, now: number): string {
   const minutes = Math.round((at - now) / 60_000);
   if (!Number.isFinite(minutes) || minutes < 1) return 'due';
+  if (minutes >= 48 * 60) return `in ${Math.round(minutes / (24 * 60))} days`;
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   if (hours === 0) return `in ${rest} min`;
@@ -390,9 +391,26 @@ export function scheduleLine(input: {
 
 export type ResultTone = 'secondary' | 'danger' | 'amber';
 
+/** One line of an answer as words. The marks that shape it on its own page are noise in a list. */
+export function plainLine(line: string): string {
+  return line
+    .trim()
+    .replace(/^(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__|~~)(.+?)\1/g, '$2')
+    .replace(/(^|[\s(])([*_])(\S(?:.*?\S)?)\2(?=$|[\s).,;:!?])/g, '$1$3')
+    .replace(/`+([^`]+)`+/g, '$1')
+    .trim();
+}
+
 function firstLine(value: string | undefined): string | undefined {
-  const line = value?.split('\n').map((part) => part.trim()).find(Boolean);
-  return line || undefined;
+  for (const part of value?.split('\n') ?? []) {
+    // A rule or a fence is not a line anyone reads.
+    if (/^\s*(?:[-*_=]{3,}|`{3,}.*)\s*$/.test(part)) continue;
+    const line = plainLine(part);
+    if (line) return line;
+  }
+  return undefined;
 }
 
 /** What a finished result says on the home list. */
@@ -403,8 +421,9 @@ export function resultSubtitle(input: {
 }): { text: string; tone: ResultTone } {
   const error = input.error?.trim();
   const line = firstLine(input.answer);
-  const blob = `${error ?? ''} ${line ?? ''}`.toLowerCase();
-  if (blob.includes('needs your answer')) return { text: 'Needs your answer', tone: 'amber' };
+  // Only one that did not finish is waiting. A good answer may say these words too.
+  const waiting = input.status !== 'done' && `${error ?? ''} ${line ?? ''}`.toLowerCase().includes('needs your answer');
+  if (waiting) return { text: 'Needs your answer', tone: 'amber' };
   if (input.status === 'stopped') return { text: error ? `Stopped, ${error}` : 'Stopped', tone: 'danger' };
   if (input.status === 'failed') return { text: error || line || 'Failed', tone: 'danger' };
   if (input.status === 'interrupted') return { text: error ? `Interrupted, ${error}` : 'Interrupted', tone: 'danger' };

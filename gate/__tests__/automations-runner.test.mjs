@@ -14,7 +14,8 @@ const COULD_NOT_STOP = 'Couldn\u2019t stop it. Try again.';
 
 async function tempStore(t) {
   const directory = await mkdtemp(join(tmpdir(), 'gate-automation-runner-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  // A run let go at the end of a test may still be writing its last line.
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   return createAutomationStore({ directory, now: () => Date.parse('2026-06-15T12:00:30.000Z') });
 }
 
@@ -647,6 +648,22 @@ test('a timed-out step that is retried and fails again is not cancelled at once 
     turns.calls.filter((call) => call.op === 'cancel' && call.turnId === again.steps[1].turnId).length,
     0,
   );
+});
+
+test('a retry and a new run asked for together leave one going', async (t) => {
+  const store = await tempStore(t);
+  const created = await routine(store, ['File what arrived']);
+  const turns = fakeTurns();
+  const runner = createAutomationRunner({ store, turns });
+  const first = await runner.run(created.id);
+  turns.rows.get(first.steps[0].turnId).state = 'failed';
+  await runner.check();
+  const [fresh, retried] = await Promise.allSettled([runner.run(created.id), runner.retryRun(first.id)]);
+  const open = (await store.listRuns({ routineId: created.id })).filter((run) => run.status === 'running');
+  assert.equal(open.length, 1);
+  const refused = [fresh, retried].filter((one) => one.status === 'rejected');
+  assert.equal(refused.length, 1);
+  assert.equal(refused[0].reason.runId, open[0].id);
 });
 
 test('retry and resume refuse while another result of that routine is open', async (t) => {

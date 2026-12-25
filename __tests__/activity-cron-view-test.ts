@@ -36,8 +36,8 @@ describe('Activity defaults to Today and preserves Routines', () => {
     expect(activity()).not.toContain('New scheduled job');
   });
 
-  test('a run row opens that result', () => {
-    expect(activity()).toContain("pathname: '/routines/run/[runId]'");
+  test('a run row opens what that agent did', () => {
+    expect(activity()).toContain('<AgenticRunSheet');
   });
 
   test('approval decisions, gateway switching and spend keep their existing destinations', () => {

@@ -240,7 +240,7 @@ test('a chat that does not open within 30 seconds fails and a late open is not u
   assert.equal(timers[0].ms, 30_000);
   timers[0].fn();
   await assert.rejects(pending, (error) => {
-    assert.equal(error.message, 'The Bot did not open a thread for this step.');
+    assert.equal(error.message, 'The Bot did not open a chat for this step.');
     return true;
   });
   late();

@@ -203,21 +203,19 @@ describe('a run notice asks for the run the Activity list must show', () => {
   test('a notice no longer focuses a Runs row', () => {
     const src = routerSource();
 
-    // A Gate automation carries its id in the path. Activity no longer focuses
-    // a row, so every notice asks for no focus.
-    expect(src).toContain('const runFocusFor = (_data: unknown): RunFocus | null => null;');
+    // A Gate automation carries its id in the path. A run has no page of its
+    // own, so its id rides beside the destination and Activity opens it.
+    expect(src).toContain('const runFocusFor = (data: unknown): RunFocus | null => {');
   });
 
   test('a Gate automation, a Hermes run, an approval and a weekly report land on their own pages', () => {
     const src = routerSource();
 
     // The Runs page is gone. A Gate automation opens that result. A Hermes or
-    // CLI run is not one, so it opens Routines. An approval opens Activity.
-    // A weekly report opens Bots. Unrecognized payloads still fall through
-    // to Activity.
+    // CLI run is not one, so Activity opens what the agent did. A weekly report
+    // opens Bots. An approval and anything unrecognized land on Activity.
     expect(src).toContain("return { pathname: '/routines/run/[runId]', params: { runId: route.runId } };");
-    expect(src).toContain("if (route?.kind === 'run') return '/routines';");
-    expect(src).toContain("if (route?.kind === 'approval') return '/activity';");
+    expect(src).toContain("return route?.kind === 'run' ? { runId: route.runId } : null;");
     expect(src).toContain("if (route?.kind === 'weekly-report') return '/bots';");
     expect(src).toContain("return '/activity';");
   });

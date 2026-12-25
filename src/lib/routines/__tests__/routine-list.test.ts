@@ -3,7 +3,8 @@ import type { GateRoutine } from '@/lib/routines/automation-types';
 import {
   ADD_STEP_KEPT_BOTH,
   ADD_STEP_PAUSE_FAILED,
-  addStepToBackendRoutine,
+  backendRoutinesFromFeed,
+  backendScope,
   canForBackend,
   boardForGateway,
   disconnectedBoard,
@@ -11,6 +12,7 @@ import {
   duplicateName,
   EMPTY_HELD,
   mergeRoutines,
+  moveToGate,
   nextReadMs,
   openGateWork,
   readRoutineBoard,
@@ -86,7 +88,7 @@ describe('what a routine is allowed to do', () => {
   });
 });
 
-describe('adding a step to a backend routine', () => {
+describe('a routine the Gate takes over from the Bot', () => {
   const item: RoutineItem = {
     key: 'backend:hermes:job-1',
     source: 'backend',
@@ -97,75 +99,83 @@ describe('adding a step to a backend routine', () => {
     when: { kind: 'cron', cron: '0 8 * * *' },
     backendId: 'hermes',
     botId: 'ada',
-    prompt: 'Write the note',
   };
+  const draft = {
+    name: 'Morning note',
+    steps: [{ id: 'a', prompt: 'Write the note', botId: 'ada' }, { id: 'b', prompt: 'Then file it', botId: 'ada' }],
+    when: item.when,
+    notify: true,
+  };
+  const created = { ...gateRoutine, id: 'routine-2' };
 
-  it('saves the Gate copy before it removes the one on the Bot', async () => {
+  async function move(over: { paused?: boolean; removeFails?: boolean; pauseFails?: boolean }) {
     const order: string[] = [];
-    const created = { ...gateRoutine, id: 'routine-2', name: 'Morning note' };
-    const result = await addStepToBackendRoutine({
-      item,
-      prompt: 'Then file it',
-      create: async (draft) => {
+    const result = await moveToGate({
+      item: { ...item, paused: over.paused === true },
+      draft,
+      create: async (given) => {
+        expect(given).toEqual(draft);
         order.push('create');
-        expect(draft.steps.map((step) => step.prompt)).toEqual(['Write the note', 'Then file it']);
-        expect(draft.steps[0]).toMatchObject({ botId: 'ada', backendId: 'hermes' });
         return created;
       },
       removeBackend: async () => {
         order.push('remove');
+        if (over.removeFails) throw new Error('no');
       },
-      pauseGate: async () => {
-        order.push('pause');
+      pauseGate: async (id) => {
+        order.push(`pause ${id}`);
+        if (over.pauseFails) throw new Error('no');
       },
     });
-    expect(order).toEqual(['create', 'remove']);
-    expect(result.routine.id).toBe('routine-2');
-    expect(result.warning).toBeUndefined();
+    return { order, warning: result.warning };
+  }
+
+  it('saves the Gate copy before it removes the one on the Bot', async () => {
+    expect(await move({})).toEqual({ order: ['create', 'remove'], warning: undefined });
   });
 
   it('pauses the new routine when the old one is still there', async () => {
-    const paused: string[] = [];
-    const created = { ...gateRoutine, id: 'routine-2' };
-    const kept = await addStepToBackendRoutine({
-      item,
-      prompt: 'Then file it',
-      create: async () => created,
-      removeBackend: async () => {
-        throw new Error('no');
-      },
-      pauseGate: async (id) => {
-        paused.push(id);
-      },
+    expect(await move({ removeFails: true })).toEqual({
+      order: ['create', 'remove', 'pause routine-2'],
+      warning: ADD_STEP_KEPT_BOTH,
     });
-    expect(paused).toEqual(['routine-2']);
-    expect(kept.warning).toBe(ADD_STEP_KEPT_BOTH);
-
-    const both = await addStepToBackendRoutine({
-      item,
-      prompt: 'Then file it',
-      create: async () => created,
-      removeBackend: async () => {
-        throw new Error('no');
-      },
-      pauseGate: async () => {
-        throw new Error('no');
-      },
-    });
-    expect(both.warning).toBe(ADD_STEP_PAUSE_FAILED);
+    expect((await move({ removeFails: true, pauseFails: true })).warning).toBe(ADD_STEP_PAUSE_FAILED);
   });
 
-  it('does not invent the first step', async () => {
-    const create = jest.fn();
-    await expect(addStepToBackendRoutine({
-      item: { ...item, prompt: '  ' },
-      prompt: 'Then file it',
-      create,
-      removeBackend: async () => undefined,
-      pauseGate: async () => undefined,
-    })).rejects.toThrow('This routine’s words could not be read.');
-    expect(create).not.toHaveBeenCalled();
+  it('keeps a paused routine paused', async () => {
+    expect(await move({ paused: true })).toEqual({ order: ['create', 'pause routine-2', 'remove'], warning: undefined });
+    expect(await move({ paused: true, pauseFails: true })).toEqual({
+      order: ['create', 'pause routine-2'],
+      warning: ADD_STEP_PAUSE_FAILED,
+    });
+  });
+
+  it('is not copied by Duplicate', () => {
     expect(() => duplicateDraft(item)).toThrow('copy it by adding a step');
+  });
+});
+
+describe('whose home a backend routine is kept in', () => {
+  const rows = (list: object[]) => mergeRoutines({
+    gate: [],
+    backend: backendRoutinesFromFeed({ generatedAt: '2026-06-15T12:00:00.000Z', backends: [], routines: list }),
+    declarations: [{ id: 'hermes', capabilities: ['cron'] }],
+    gateSteps: true,
+  });
+
+  it('is the home that answered, never the Bot it is shown under', () => {
+    const [root, scout, unsaid] = rows([
+      { ...backendRow, botId: 'scout', scopeBotId: null },
+      { ...backendRow, botId: 'scout', scopeBotId: 'scout', prompt: 'Scout’s own' },
+      { ...backendRow, id: 'job-2' },
+    ]);
+    expect(backendScope(root)).toEqual({ backendId: 'hermes', botId: null });
+    expect(backendScope(scout)).toEqual({ backendId: 'hermes', botId: 'scout' });
+    expect(backendScope(unsaid)).toEqual({ backendId: 'hermes', botId: null });
+    // Two homes can each have a job-1.
+    expect(root.key).not.toBe(scout.key);
+    expect(scout.prompt).toBe('Scout’s own');
+    expect(root.prompt).toBe('Write the note');
   });
 });
 

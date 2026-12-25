@@ -32,7 +32,7 @@ function ResultRowInner({ runId, name, line, tone, when, botId, first, onOpen }:
         <Text numberOfLines={2} style={[styles.title, { color: tokens.textPrimary }]}>{name}</Text>
         <Text numberOfLines={2} style={[styles.line, { color: ink }]}>{line}</Text>
       </View>
-      <Text color="secondary" style={styles.when}>{when}</Text>
+      <Text numberOfLines={1} color="secondary" style={styles.when}>{when}</Text>
     </PressableScale>
   );
 }
@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   when: {
-    flexGrow: 0,
+    flexShrink: 0,
     fontSize: 14,
     lineHeight: 18,
   },

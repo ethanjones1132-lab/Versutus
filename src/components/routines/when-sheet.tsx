@@ -143,11 +143,11 @@ export function WhenSheet({
           accessibilityRole="button"
           accessibilityLabel="Done"
           onPress={commit}
-          style={[styles.done, { backgroundColor: tokens.textPrimary }]}>
+          style={[styles.done, { backgroundColor: tokens.accent }]}>
           <Text color="inverse" style={styles.doneText}>Done</Text>
         </PressableScale>
       )}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
+      <ScrollView keyboardShouldPersistTaps="handled" style={styles.window} contentContainerStyle={styles.body}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -166,7 +166,7 @@ export function WhenSheet({
                 accessibilityLabel={label}
                 accessibilityState={{ selected: on }}
                 onPress={() => pickKind(kind)}
-                style={[styles.chip, { backgroundColor: on ? tokens.textPrimary : 'rgba(255,255,255,0.075)' }]}>
+                style={[styles.chip, { backgroundColor: on ? tokens.accent : 'rgba(255,255,255,0.075)' }]}>
                 <Text color={on ? 'inverse' : 'primary'} style={[styles.chipText, on ? styles.chipOn : null]}>{label}</Text>
               </PressableScale>
             );
@@ -264,14 +264,19 @@ function EveryChip({ label, on, onPress }: { label: string; on: boolean; onPress
       accessibilityLabel={label}
       accessibilityState={{ selected: on }}
       onPress={onPress}
-      style={[styles.chip, { backgroundColor: on ? tokens.textPrimary : 'rgba(255,255,255,0.075)' }]}>
+      style={[styles.chip, { backgroundColor: on ? tokens.accent : 'rgba(255,255,255,0.075)' }]}>
       <Text color={on ? 'inverse' : 'primary'} style={[styles.chipText, on ? styles.chipOn : null]}>{label}</Text>
     </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
+  // To the sheet's own edges, so the choices slide past them and not under a cut.
+  window: {
+    marginHorizontal: -22,
+  },
   body: {
+    paddingHorizontal: 22,
     paddingBottom: 8,
   },
   kindsWindow: {

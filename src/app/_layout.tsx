@@ -320,15 +320,17 @@ export function NotificationRouter() {
       if (route?.kind === 'automation') {
         return { pathname: '/routines/run/[runId]', params: { runId: route.runId } };
       }
-      if (route?.kind === 'run') return '/routines';
-      if (route?.kind === 'approval') return '/activity';
       if (route?.kind === 'weekly-report') return '/bots';
       return '/activity';
     };
 
-    // The result id travels in the path. Activity no longer focuses a row,
-    // so a notice asks for no focus.
-    const runFocusFor = (_data: unknown): RunFocus | null => null;
+    // The run a notice named. Activity is one page with no route for a run, so
+    // the run rides beside the destination and Activity opens it. An approval
+    // waits at the top of that page, so it asks for nothing more.
+    const runFocusFor = (data: unknown): RunFocus | null => {
+      const route = routeForTap(data);
+      return route?.kind === 'run' ? { runId: route.runId } : null;
+    };
 
     // The session a reply payload named, if it named one. The destination above
     // drops the id for the same reason the run focus does — Chat is one tab —

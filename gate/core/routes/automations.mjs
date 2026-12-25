@@ -109,7 +109,8 @@ function projectRun(run) {
   const copy = { ...run, steps };
   delete copy.notified;
   if (typeof answered?.text === 'string' && answered.text) {
-    copy.answer = answered.text.length <= 200 ? answered.text : answered.text.slice(-200);
+    // A list shows the first line, so the start is what it needs.
+    copy.answer = answered.text.trimStart().slice(0, 200);
   }
   return copy;
 }

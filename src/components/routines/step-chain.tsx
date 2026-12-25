@@ -83,7 +83,7 @@ function StepRow({ step, last }: StepRowProps) {
           <View style={styles.answer}>
             {step.text ? (
               <View style={styles.answerText}>
-                <MarkdownText text={step.text} streaming={running} />
+                <MarkdownText text={step.text} />
               </View>
             ) : null}
             {running ? <Caret color={crest.tone.from} /> : null}
@@ -162,14 +162,12 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   answer: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'flex-start',
     gap: 6,
     marginTop: 9,
   },
   answerText: {
-    flexGrow: 1,
-    flexShrink: 1,
+    alignSelf: 'stretch',
   },
   caret: {
     width: 8,

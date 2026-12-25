@@ -192,7 +192,7 @@ test('the manifest names automations and a routine can be saved, copied and paus
   assert.notEqual(jobs.status, 404);
 });
 
-test('a result keeps its answer, the list keeps only the end, and one notice goes out', async () => {
+test('a result keeps its answer, the list keeps only the start, and one notice goes out', async () => {
   const pushes = [];
   const pushFetch = async (url, init) => {
     const payload = JSON.parse(init.body);
@@ -270,8 +270,8 @@ test('a result keeps its answer, the list keeps only the end, and one notice goe
     assert.equal(list.body.runs[0].steps[0].prompt, undefined);
     assert.equal(list.body.runs[0].steps[0].text, undefined);
     assert.equal(list.body.runs[0].answer.length, 200);
-    assert.equal(list.body.runs[0].answer.endsWith('END'), true);
-    assert.equal(list.body.runs[0].answer.includes('START'), false);
+    assert.equal(list.body.runs[0].answer.startsWith('START'), true);
+    assert.equal(list.body.runs[0].answer.includes('END'), false);
 
     const tried = await call(gate, '/v1/automation-runs', {
       method: 'POST',

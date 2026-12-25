@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AgenticRunSheet } from '@/components/activity/agentic-run-sheet';
 import { ActivityPage } from '@/components/activity/activity-page';
 import { AppHeader, ErrorCard, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
@@ -23,7 +24,7 @@ import { tabContentPaddingBottom } from '@/lib/motion/tab-insets';
 export default function ActivityScreen() {
   const router = useRouter();
   const tokens = useTokens();
-  const { status, activeGateway, selectSession, requestSurface, refreshPendingApprovals } = useGateway();
+  const { status, activeGateway, selectSession, requestSurface, refreshPendingApprovals, loadRunEvents, requestedRunFocus, clearRequestedRunFocus } = useGateway();
   const focused = useIsFocused();
   const day = useActivityDay(focused);
   const stageHold = useStageHold(focused);
@@ -35,14 +36,23 @@ export default function ActivityScreen() {
   const ambient = useAmbientParallaxScroll();
   const { onScroll } = ambient;
   const insets = useSafeAreaInsets();
-  // A run on Activity opens that result. A Hermes run has no Gate result,
-  // and the result page says so.
-  const openRun = useCallback(
-    (runId: string) => {
-      router.push({ pathname: '/routines/run/[runId]', params: { runId } });
-    },
-    [router],
-  );
+  // A run here is one agent's work, not a routine's result, so it opens as
+  // what that agent did. A notice about one asks for it the same way.
+  const [openRunId, setOpenRunId] = useState<string | null>(null);
+  const gatewayId = activeGateway?.id;
+  const [runGate, setRunGate] = useState(gatewayId);
+  if (runGate !== gatewayId) {
+    setRunGate(gatewayId);
+    setOpenRunId(null);
+  }
+  useEffect(() => {
+    if (!requestedRunFocus) return undefined;
+    const timer = setTimeout(() => {
+      setOpenRunId(requestedRunFocus.runId);
+      clearRequestedRunFocus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [clearRequestedRunFocus, requestedRunFocus]);
   const openRoutines = (mode?: 'setup' | 'list') => {
     router.push(mode === 'setup' ? '/routines/edit' : '/routines');
   };
@@ -135,7 +145,7 @@ export default function ActivityScreen() {
           <ActivityPage
             day={day}
             focused={focused}
-            onOpenRun={openRun}
+            onOpenRun={setOpenRunId}
             onOpenSession={({ sessionId, backendId, botId }) => {
               // The same door the session sheet uses: validate, switch the
               // thread, then show it. The row's own backend and Bot travel
@@ -156,6 +166,12 @@ export default function ActivityScreen() {
         </BotFigureAnimationProvider>
       </ScrollView>
       <TabBar active="activity" onReselect={reselect} />
+      <AgenticRunSheet
+        key={openRunId ?? 'none'}
+        runId={openRunId}
+        loadEvents={loadRunEvents}
+        onClose={() => setOpenRunId(null)}
+      />
     </Screen>
   );
 }

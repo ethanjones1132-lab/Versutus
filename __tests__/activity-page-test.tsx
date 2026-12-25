@@ -48,6 +48,7 @@ jest.mock('@/components/nav/tab-bar', () => ({
     return null;
   },
 }));
+jest.mock('@/components/activity/agentic-run-sheet', () => ({ AgenticRunSheet: 'AgenticRunSheet' }));
 jest.mock('@/components/nav/drawer-menu-button', () => ({ DrawerMenuButton: 'DrawerMenuButton' }));
 jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
 jest.mock('@/components/chat/question-card', () => ({ QuestionCard: 'QuestionCard' }));
@@ -86,6 +87,8 @@ jest.mock('@/context/bot-roster-provider', () => ({
 jest.mock('@/lib/gateway/bot-home-store', () => ({ useBotHome: () => ({ defaultId: 'writer' }) }));
 
 const mockGateway: Record<string, any> = {};
+const mockRoutines: Record<string, any> = { routines: [], pause: jest.fn(async () => {}), resume: jest.fn(async () => {}) };
+jest.mock('@/context/routines-provider', () => ({ useRoutines: () => mockRoutines }));
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
 
 const coverage = [{ id: 'h', label: 'Hermes', status: 'complete' as const }];
@@ -160,6 +163,7 @@ const redraw = async () => {
   await flush();
 };
 const root = () => renderer!.root;
+const openRun = () => (root().findByType('AgenticRunSheet' as never).props as { runId: string | null }).runId;
 // Times carry a no-break space before AM and PM.
 const plain = (text: string) => text.replace(/\u00a0/g, ' ');
 const textOf = (node: ReactTestInstance) =>
@@ -374,7 +378,7 @@ describe('the day', () => {
     expect(texts()).toContain('1 Bot was quiet');
   });
 
-  test('a run mark shows its caption, and Open goes to that result', async () => {
+  test('a run mark shows its caption, and Open shows what it did', async () => {
     mockGateway.activityRunsForActiveGateway = [run()];
     await draw();
     await act(async () => {
@@ -386,7 +390,8 @@ describe('the day', () => {
 
     await press('Open');
     expect(mockGateway.requestRunFocus).not.toHaveBeenCalled();
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/routines/run/[runId]', params: { runId: 'r1' } });
+    expect(openRun()).toBe('r1');
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   test('a Gate with no journal says so', async () => {
@@ -423,7 +428,8 @@ describe('working now', () => {
     await press('Stop Writer');
     expect(mockGateway.stopActivityRun).toHaveBeenCalledWith('r1');
     await press('Draft the reply. Working');
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/routines/run/[runId]', params: { runId: 'r1' } });
+    expect(openRun()).toBe('r1');
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   test('an unknown outcome has no clock and no Stop, and is not counted as working', async () => {
@@ -478,6 +484,26 @@ describe('up next', () => {
     expect(texts()).toContain('Today, 6:00 PM');
     expect(texts()).toContain('every hour');
     expect(texts()).toContain('All routines');
+  });
+
+  test('a routine the PC keeps is listed, counted and paused where it lives', async () => {
+    const own = (id: string, name: string, when: unknown, nextRunAt?: string) => ({
+      key: `gate:${id}`, source: 'gate', id, name, paused: false, can: {}, when, steps: [{ id: 's', botId: 'writer', prompt: 'x' }], ...(nextRunAt ? { nextRunAt } : {}),
+    });
+    const mail = own('mail', 'Morning mail', { kind: 'cron', cron: '0 19 * * *' }, iso(at(19)));
+    mockRoutines.routines = [mail, own('tap', 'Look up a company', { kind: 'tap' })];
+    try {
+      mockGateway.activityFeed.readRoutines.mockResolvedValue(routines([routine('soon')]));
+      await draw();
+      expect(titles('routine-row')).toEqual(['Routine soon', 'Morning mail']);
+      expect(labelled('All routines, 3')).toBeDefined();
+      await act(async () => switchFor('Morning mail').props.onValueChange(false));
+      await flush();
+      expect(mockRoutines.pause).toHaveBeenCalledWith(mail);
+      expect(mockGateway.botJobs.pause).not.toHaveBeenCalled();
+    } finally {
+      mockRoutines.routines = [];
+    }
   });
 
   test('a flipped row stays put and pauses its exact job', async () => {

@@ -1,5 +1,5 @@
 import { GatewayHttpError } from '@/lib/gateway/errors';
-import type { RoutineEntry } from '@/lib/gateway/activity-feed';
+import type { RoutineEntry, RoutineScope } from '@/lib/gateway/activity-feed';
 import { parseRoutineFeed } from '@/lib/gateway/activity-feed';
 import {
   isOpenRun,
@@ -30,7 +30,10 @@ export type RoutineItem = {
   steps?: GateRoutine['steps'];
   notify?: boolean;
   backendId?: string;
+  /** Who it is shown under. Not proof of which home keeps it. */
   botId?: string;
+  /** The Bot home that keeps it. Null is the backend's own. */
+  scopeBotId?: string | null;
   schedule?: string;
   nextRunAt?: string | null;
   clientId?: string;
@@ -132,7 +135,8 @@ export function backendItem(
   const can = canForBackend(declaration?.capabilities ?? [], gateSteps, routine.can);
   const prompt = typeof routine.prompt === 'string' && routine.prompt.trim() ? routine.prompt.trim() : undefined;
   return {
-    key: `backend:${routine.backendId}:${routine.id}`,
+    // Each Bot home numbers its own jobs, so the home is part of the key.
+    key: `backend:${routine.backendId}:${routine.scopeBotId ? `${routine.scopeBotId}:` : ''}${routine.id}`,
     source: 'backend',
     id: routine.id,
     name: routine.name,
@@ -141,14 +145,37 @@ export function backendItem(
     when: whenFrom(routine.schedule),
     backendId: routine.backendId,
     ...(routine.botId ? { botId: routine.botId } : {}),
+    ...(routine.scopeBotId !== undefined ? { scopeBotId: routine.scopeBotId } : {}),
     ...(routine.schedule ? { schedule: routine.schedule } : {}),
     ...(routine.nextRunAt ? { nextRunAt: routine.nextRunAt } : {}),
     ...(prompt ? { prompt } : {}),
   };
 }
 
-function rowKey(backendId: string, id: string): string {
-  return `${backendId}\n${id}`;
+/** Stands for the Gate itself where Activity names the backend that keeps a routine. */
+export const GATE_KEEPER = 'versutus-gate';
+
+/** A Gate routine the way Activity lists one, next to those the Bots keep. */
+export function activityEntry(item: RoutineItem): RoutineEntry {
+  const botId = item.steps?.find((step) => step.botId)?.botId;
+  return {
+    id: item.id,
+    backendId: GATE_KEEPER,
+    name: item.name,
+    paused: item.paused,
+    ...(botId ? { botId } : {}),
+    ...(item.when.kind === 'cron' ? { schedule: item.when.cron } : {}),
+    ...(item.nextRunAt ? { nextRunAt: item.nextRunAt } : {}),
+  };
+}
+
+/** Where a call about this routine is aimed: the home that keeps it. */
+export function backendScope(item: RoutineItem): RoutineScope {
+  return { ...(item.backendId ? { backendId: item.backendId } : {}), botId: item.scopeBotId ?? null };
+}
+
+function rowKey(backendId: string, id: string, home: unknown): string {
+  return `${backendId}\n${typeof home === 'string' ? home : ''}\n${id}`;
 }
 
 /**
@@ -164,11 +191,11 @@ export function backendRoutinesFromFeed(raw: unknown): (RoutineEntry & { can?: u
       const extra: { can?: unknown; prompt?: unknown } = {};
       if ('can' in row) extra.can = row.can;
       if ('prompt' in row) extra.prompt = row.prompt;
-      extras.set(rowKey(row.backendId, row.id), extra);
+      extras.set(rowKey(row.backendId, row.id, row.scopeBotId), extra);
     }
   }
   return feed.routines.map((routine) => {
-    const extra = extras.get(rowKey(routine.backendId, routine.id));
+    const extra = extras.get(rowKey(routine.backendId, routine.id, routine.scopeBotId));
     return extra ? { ...routine, ...extra } : routine;
   });
 }
@@ -208,47 +235,43 @@ export function duplicateDraft(item: RoutineItem): RoutineDraft {
   };
 }
 
-export type AddedStep = {
+export type MovedRoutine = {
   routine: GateRoutine;
   warning?: string;
 };
 
+/** The Bot a backend's own home belongs to. */
+export const HOME_BOT = 'default';
+
+/** Whose routine this is, when the read did not name anyone. */
+export function homeBotId(item: Pick<RoutineItem, 'botId'>): string {
+  return item.botId || HOME_BOT;
+}
+
 /**
- * A second step does not exist on the Bot. The Gate copy is saved first.
- * The Bot's routine is removed only after that save. If the removal fails,
- * the new one is paused so the two do not both run.
+ * The Gate takes over a routine the Bot keeps. The Gate copy is saved first,
+ * and the Bot's own is removed only after that. If the removal fails, the new
+ * one is paused so the two do not both run. A paused routine stays paused.
  */
-export async function addStepToBackendRoutine(input: {
+export async function moveToGate(input: {
   item: RoutineItem;
-  prompt: string;
+  draft: RoutineDraft;
   create: (draft: RoutineDraft) => Promise<GateRoutine>;
   removeBackend: (item: RoutineItem) => Promise<void>;
   pauseGate: (id: string) => Promise<void>;
-}): Promise<AddedStep> {
-  if (input.item.source !== 'backend' || !input.item.can.addSteps) {
-    throw new Error('This routine can’t take another step.');
+}): Promise<MovedRoutine> {
+  const created = await input.create(input.draft);
+  let paused = false;
+  if (input.item.paused) {
+    paused = await input.pauseGate(created.id).then(() => true, () => false);
+    // The Bot's own is still there and still paused, so nothing runs twice.
+    if (!paused) return { routine: created, warning: ADD_STEP_PAUSE_FAILED };
   }
-  const existing = input.item.prompt?.trim() ?? '';
-  const next = input.prompt.trim();
-  if (!existing) throw new Error('This routine’s words could not be read.');
-  if (!next) throw new Error('Give this step something to do.');
-  const created = await input.create({
-    name: input.item.name,
-    steps: [
-      {
-        prompt: existing,
-        ...(input.item.botId ? { botId: input.item.botId } : {}),
-        ...(input.item.backendId ? { backendId: input.item.backendId } : {}),
-      },
-      { prompt: next },
-    ],
-    when: input.item.when,
-    notify: true,
-  });
   try {
     await input.removeBackend(input.item);
     return { routine: created };
   } catch {
+    if (paused) return { routine: created, warning: ADD_STEP_KEPT_BOTH };
     try {
       await input.pauseGate(created.id);
       return { routine: created, warning: ADD_STEP_KEPT_BOTH };

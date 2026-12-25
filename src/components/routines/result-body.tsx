@@ -53,7 +53,7 @@ function EarlierRow({
       onPress={() => onOpen(row.id)}
       style={[styles.earlier, first ? styles.first : { borderTopColor: tokens.border }]}>
       <Text numberOfLines={2} style={[styles.earlierTitle, { color: tokens.textPrimary }]}>{row.title}</Text>
-      <Text color="secondary" style={styles.when}>{row.when}</Text>
+      <Text numberOfLines={1} color="secondary" style={styles.when}>{row.when}</Text>
     </PressableScale>
   );
 }
@@ -162,6 +162,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   when: {
+    flexShrink: 0,
     fontSize: 14,
     lineHeight: 18,
   },

@@ -3,9 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { DayArcView } from '@/components/routines/day-arc';
+import { InputSheet } from '@/components/routines/input-sheet';
 import { ResultRow } from '@/components/routines/result-row';
 import { RoutineRow, TemplateRow } from '@/components/routines/routine-row';
 import { RunningCard } from '@/components/routines/running-card';
+import { DrawerMenuButton } from '@/components/nav/drawer-menu-button';
 import { AppHeader, Icon, PressableScale, Screen, Text } from '@/components/ui';
 import { FontFamily, Spacing } from '@/constants/tokens';
 import { useBotRosterIfAny } from '@/context/bot-roster-provider';
@@ -18,7 +20,7 @@ import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
 import { AutomationRequestError } from '@/lib/routines/automation-client';
-import { isOpenRun, type AutomationRun } from '@/lib/routines/automation-types';
+import type { AutomationRun } from '@/lib/routines/automation-types';
 import {
   dayArc,
   deviceHour12,
@@ -28,11 +30,12 @@ import {
   type DayArcItem,
   type DayArcResult,
 } from '@/lib/routines/day-arc';
-import type { RoutineItem } from '@/lib/routines/routine-list';
+import { newestFirst, startedMs } from '@/lib/routines/result-copy';
+import { homeBotId, type RoutineItem } from '@/lib/routines/routine-list';
+import { itemAsks } from '@/lib/routines/save-plan';
 import { nextCronRun } from '@/lib/routines/schedule';
 
 const PLUS = { ios: 'plus', android: 'add', web: 'add' } as const;
-const BACK = { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' } as const;
 const TEMPLATE_BOT: Record<string, string> = {
   'morning-briefing': 'scout',
   'inbox-triage': 'echo',
@@ -47,7 +50,7 @@ function said(error: unknown, fallback: string): string {
 }
 
 function stepBot(item: RoutineItem): string | undefined {
-  return item.steps?.find((step) => step.botId)?.botId ?? item.botId;
+  return item.steps?.find((step) => step.botId)?.botId ?? (item.source === 'backend' ? homeBotId(item) : undefined);
 }
 
 function botPile(item: RoutineItem): string {
@@ -91,8 +94,8 @@ function ordered(items: readonly RoutineItem[], now: Date): RoutineItem[] {
   return items.slice().sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name));
 }
 
-function rowLine(item: RoutineItem, hour12: boolean, started: boolean): string {
-  if (started) return 'Running';
+function rowLine(item: RoutineItem, hour12: boolean, going: 'running' | 'started' | null): string {
+  if (going) return going === 'running' ? 'Running' : 'Started';
   return scheduleLine({
     cron: item.when.kind === 'cron' ? item.when.cron : null,
     paused: item.paused,
@@ -131,6 +134,7 @@ export default function RoutinesHome() {
   const [started, setStarted] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [allResults, setAllResults] = useState(false);
+  const [asking, setAsking] = useState<string | null>(null);
   const hour12 = deviceHour12();
   const locked = state === 'offline';
   const loading = state === 'loading' && routines.length === 0;
@@ -163,6 +167,7 @@ export default function RoutinesHome() {
     setAllResults(false);
     setNotice(null);
     setStarted(null);
+    setAsking(null);
   }
 
   const names = useMemo(() => {
@@ -182,7 +187,8 @@ export default function RoutinesHome() {
     [hour12, now, results, routines, width],
   );
   const rows = useMemo(() => ordered(routines, now), [now, routines]);
-  const newest = useMemo(() => results.slice().sort((a, b) => b.at - a.at), [results]);
+  const newest = useMemo(() => newestFirst(results), [results]);
+  const going = useMemo(() => new Set(running.map((run) => run.routineId)), [running]);
   const shownResults = allResults ? newest : newest.slice(0, SHOWN_RESULTS);
 
   const openRoutine = useCallback((key: string) => {
@@ -195,15 +201,16 @@ export default function RoutinesHome() {
     if (template) router.push({ pathname: '/routines/edit', params: { template } });
     else router.push('/routines/edit');
   }, [router]);
-  const onRun = useCallback((key: string) => {
+  const start = useCallback((key: string, input?: string) => {
     const item = routinesRef.current.find((row) => row.key === key);
     if (!item) return;
     setBusy(key);
     setNotice(null);
-    void runRoutine(item)
+    void runRoutine(item, input)
       .then((run) => {
-        setStarted(key);
-        if (run && isOpenRun(run.status)) openRun(run.id);
+        // One the Bot keeps is only asked for here. The Bot takes it up when it next looks.
+        if (run) openRun(run.id);
+        else setStarted(key);
       })
       .catch((caught: unknown) => {
         if (caught instanceof AutomationRequestError && caught.runId) {
@@ -214,6 +221,11 @@ export default function RoutinesHome() {
       })
       .finally(() => setBusy(null));
   }, [openRun, runRoutine]);
+  const onRun = useCallback((key: string) => {
+    const item = routinesRef.current.find((row) => row.key === key);
+    if (item && itemAsks(item)) setAsking(key);
+    else start(key);
+  }, [start]);
   const onPause = useCallback((id: string) => {
     setNotice(null);
     void pauseRun(id).catch((caught: unknown) => setNotice(said(caught, 'Couldn’t pause it.')));
@@ -249,16 +261,7 @@ export default function RoutinesHome() {
           variant="page"
           title="Routines"
           inset={Spacing.four - 4}
-          leading={(
-            <PressableScale
-              onPress={() => (router.canGoBack() ? router.back() : router.replace('/activity'))}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              style={styles.back}>
-              <Icon name={BACK} size={20} color="textPrimary" />
-            </PressableScale>
-          )}
+          leading={<DrawerMenuButton />}
           status={status ? <Text color="secondary" style={styles.status}>{status}</Text> : undefined}
         />
         <View style={styles.body}>
@@ -310,7 +313,7 @@ export default function RoutinesHome() {
                       key={item.key}
                       itemKey={item.key}
                       name={item.name}
-                      line={rowLine(item, hour12, started === item.key)}
+                      line={rowLine(item, hour12, item.source === 'gate' && going.has(item.id) ? 'running' : started === item.key ? 'started' : null)}
                       paused={item.paused}
                       bots={botPile(item)}
                       first={index === 0}
@@ -348,7 +351,7 @@ export default function RoutinesHome() {
                   />
                   {shownResults.map((run, index) => {
                     const copy = resultSubtitle(run);
-                    const at = Date.parse(run.startedAt ?? '') || run.at;
+                    const at = startedMs(run);
                     const botId = run.steps.find((step) => step.botId)?.botId ?? run.id;
                     return (
                       <ResultRow
@@ -357,7 +360,7 @@ export default function RoutinesHome() {
                         name={run.name}
                         line={copy.text}
                         tone={copy.tone}
-                        when={resultWhen(at, now.getTime(), hour12)}
+                        when={at ? resultWhen(at, now.getTime(), hour12) : ''}
                         botId={botId}
                         first={index === 0}
                         onOpen={openRun}
@@ -391,6 +394,15 @@ export default function RoutinesHome() {
             </Text>
           </PressableScale>
         </View>
+        <InputSheet
+          name={asking ? (routines.find((row) => row.key === asking)?.name ?? null) : null}
+          onClose={() => setAsking(null)}
+          onRun={(input) => {
+            const key = asking;
+            setAsking(null);
+            if (key) start(key, input);
+          }}
+        />
       </BotFigureAnimationProvider>
     </Screen>
   );
@@ -439,12 +451,6 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 22,
     paddingBottom: 130,
-  },
-  back: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   status: {
     flexGrow: 1,

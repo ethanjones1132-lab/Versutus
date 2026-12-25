@@ -68,7 +68,7 @@ describe('Activity carries quieter violet weight than Chat', () => {
 
   test("Activity's supporting entry points keep their existing routes and callbacks", () => {
     const screen = activity();
-    expect(screen).toContain("pathname: '/routines/run/[runId]'");
+    expect(screen).toContain('<AgenticRunSheet');
     expect(screen).toContain("router.push(mode === 'setup' ? '/routines/edit' : '/routines')");
     expect(readSource('src', 'components', 'activity', 'activity-page.tsx')).toContain('<ApprovalInbox ');
     expect(screen).not.toContain('<RoutinesSection');

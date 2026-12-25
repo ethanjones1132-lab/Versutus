@@ -236,6 +236,8 @@ describe('clock and list words', () => {
     expect(relativeUntil(now + 60_000, now)).toBe('in 1 min');
     expect(relativeUntil(now + 3_600_000, now)).toBe('in 1 h');
     expect(relativeUntil(now - 1_000, now)).toBe('due');
+    expect(relativeUntil(now + 47 * 3_600_000, now)).toBe('in 47 h');
+    expect(relativeUntil(now + 60.5 * 3_600_000, now)).toBe('in 3 days');
   });
 
   test('a row says the schedule the way the picture does', () => {
@@ -263,6 +265,14 @@ describe('clock and list words', () => {
       text: 'Needs your answer',
       tone: 'amber',
     });
+    expect(resultSubtitle({ status: 'done', answer: 'The landlord needs your answer by Friday' })).toEqual({
+      text: 'The landlord needs your answer by Friday',
+      tone: 'secondary',
+    });
+    expect(resultSubtitle({ status: 'done', answer: '---\n## **Two** things [need you](https://a.b) today\nMore' }).text)
+      .toBe('Two things need you today');
+    expect(resultSubtitle({ status: 'done', answer: '- `build` is green, snake_case_name stays, 2 * 3 * 4' }).text)
+      .toBe('build is green, snake_case_name stays, 2 * 3 * 4');
     const at = new Date(2026, 5, 15, 8, 0, 0).getTime();
     expect(resultWhen(at, day.getTime(), true)).toBe('8:00 AM');
     expect(resultWhen(at, new Date(2026, 5, 18, 9, 0, 0).getTime(), true)).toBe(

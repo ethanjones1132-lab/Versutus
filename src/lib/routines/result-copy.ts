@@ -1,4 +1,4 @@
-import { resultSubtitle, resultWhen, type ResultTone } from '@/lib/routines/day-arc';
+import { plainLine, resultSubtitle, resultWhen, type ResultTone } from '@/lib/routines/day-arc';
 
 export type ResultHeading = {
   title: string;
@@ -9,7 +9,7 @@ function firstContent(answer: string): { line: string; rest: string } | null {
   const lines = answer.replace(/\r\n/g, '\n').split('\n');
   const index = lines.findIndex((line) => line.trim());
   if (index < 0) return null;
-  const line = lines[index].trim().replace(/^#{1,6}\s+/, '').trim();
+  const line = plainLine(lines[index]);
   const rest = lines.slice(index + 1).join('\n').trim();
   return { line, rest };
 }
@@ -46,6 +46,11 @@ export function startedMs(run: { startedAt?: string; at?: number }): number {
   if (Number.isFinite(parsed)) return parsed;
   if (typeof run.at === 'number' && run.at > 1_000_000_000_000) return run.at;
   return 0;
+}
+
+/** The latest result first. */
+export function newestFirst<T extends { startedAt?: string; at?: number }>(runs: readonly T[]): T[] {
+  return runs.slice().sort((a, b) => startedMs(b) - startedMs(a));
 }
 
 /** "48 s", "6 min", "2 h 5 min". Under a minute stays in seconds. */

@@ -2,23 +2,29 @@ import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'e
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
+import { CronRunSheet } from '@/components/activity/cron-run-sheet';
 import { BotStrand } from '@/components/routines/bot-strand';
+import { InputSheet } from '@/components/routines/input-sheet';
 import { StepChain, type ChainStep } from '@/components/routines/step-chain';
 import { AppHeader, ConfirmSheet, Icon, PressableScale, Screen, Text, type IconName } from '@/components/ui';
 import { FontFamily, Palette, Spacing } from '@/constants/tokens';
 import { useBotRosterIfAny } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useRoutines } from '@/context/routines-provider';
+import { useBackendRoutine } from '@/hooks/use-backend-routine';
+import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
+import { cronRunVerdict, type CronRun } from '@/lib/gateway/cron';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { useAmbientParallaxScroll } from '@/lib/motion/ambient-parallax';
 import { AutomationRequestError } from '@/lib/routines/automation-client';
-import { isOpenRun, type AutomationRun } from '@/lib/routines/automation-types';
+import type { AutomationRun } from '@/lib/routines/automation-types';
 import { deviceHour12, relativeUntil, resultWhen, scheduleLine } from '@/lib/routines/day-arc';
-import { resultListTitle, spanWords, startedMs } from '@/lib/routines/result-copy';
-import type { RoutineItem } from '@/lib/routines/routine-list';
+import { newestFirst, resultListTitle, spanWords, startedMs } from '@/lib/routines/result-copy';
+import { backendScope, homeBotId, type RoutineItem } from '@/lib/routines/routine-list';
+import { itemAsks, OLD_GATE } from '@/lib/routines/save-plan';
 import { nextCronRun } from '@/lib/routines/schedule';
 import type { StageRoom } from '@/lib/stage/lamp';
 
@@ -29,7 +35,7 @@ const EDIT = { ios: 'pencil', android: 'edit', web: 'edit' } as const;
 const COPY = { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' } as const;
 const BIN = { ios: 'trash', android: 'delete', web: 'delete' } as const;
 const SHOWN = 6;
-const OLD_GATE = 'Update the Gate to build routines with steps.';
+const OWN_SHOWN = 12;
 
 function said(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -46,7 +52,7 @@ function oneParam(value: string | string[] | undefined): string {
 }
 
 function detailLine(item: RoutineItem, hour12: boolean, now: Date): string {
-  const steps = item.steps?.length ?? (item.prompt ? 1 : 1);
+  const steps = item.steps?.length ?? 1;
   const words = scheduleLine({
     cron: item.when.kind === 'cron' ? item.when.cron : null,
     paused: item.paused,
@@ -59,10 +65,10 @@ function detailLine(item: RoutineItem, hour12: boolean, now: Date): string {
   return `${words}, next ${relativeUntil(next.getTime(), now.getTime())}`;
 }
 
-function chainOf(item: RoutineItem, names: ReadonlyMap<string, string>): ChainStep[] {
+function chainOf(item: RoutineItem, names: ReadonlyMap<string, string>, words: string): ChainStep[] {
   const source = item.steps?.length
     ? item.steps
-    : [{ id: item.id, prompt: item.prompt ?? '', botId: item.botId }];
+    : [{ id: item.id, prompt: words, botId: homeBotId(item) }];
   return source.map((step, index) => {
     const botId = step.botId || item.botId || item.key;
     return {
@@ -72,6 +78,18 @@ function chainOf(item: RoutineItem, names: ReadonlyMap<string, string>): ChainSt
       prompt: step.prompt,
     };
   });
+}
+
+/** The Bot keeps a transcript, not an answer, so its row says how it went. */
+function ownRunLine(run: CronRun): { text: string; took: string; failed: boolean } {
+  const verdict = cronRunVerdict(run);
+  const label = verdict.tone === 'done' ? 'Finished' : `${verdict.label.charAt(0).toUpperCase()}${verdict.label.slice(1)}`;
+  const took = run.startedAt && run.finishedAt ? spanWords(run.finishedAt - run.startedAt) : '';
+  return {
+    text: verdict.detail ? `${label}, ${verdict.detail}` : label,
+    took: took ? `Took ${took}` : '',
+    failed: verdict.tone === 'failed',
+  };
 }
 
 function tookLine(run: AutomationRun): string {
@@ -116,6 +134,11 @@ export default function RoutinePage() {
   const hour12 = deviceHour12();
   const locked = state === 'offline' || state === 'loading';
   const item = routines.find((row) => row.key === id);
+  // A Bot's own routine keeps its words and its results on the Bot.
+  const { detail: own, read: readOwn, watch: watchOwn } = useBackendRoutine(item, focused);
+  const [asking, setAsking] = useState(false);
+  const [openCron, setOpenCron] = useState<string | null>(null);
+  const cronScope = useMemo(() => (item ? backendScope(item) : undefined), [item]);
 
   const warned = useRef('');
   useEffect(() => {
@@ -147,6 +170,8 @@ export default function RoutinePage() {
     setNotice(null);
     setAskDelete(false);
     setAllResults(false);
+    setAsking(false);
+    setOpenCron(null);
   }
 
   const names = useMemo(() => {
@@ -155,8 +180,12 @@ export default function RoutinePage() {
     return map;
   }, [roster?.bots]);
 
-  const steps = useMemo(() => (item ? chainOf(item, names) : []), [item, names]);
+  const steps = useMemo(
+    () => (item ? chainOf(item, names, own.prompt ?? item.prompt ?? (own.phase === 'failed' ? 'Its words could not be read.' : '')) : []),
+    [item, names, own.phase, own.prompt],
+  );
   const bots = useMemo(() => steps.map((step) => step.botId), [steps]);
+  const lead = useBotCrest(bots[0] ?? id, steps[0]?.botName ?? 'Bot');
   const room: StageRoom = bots.length === 1
     ? { kind: 'bot', botId: bots[0] }
     : bots.length > 1
@@ -164,7 +193,7 @@ export default function RoutinePage() {
       : { kind: 'lobby' };
   const mine = useMemo(() => {
     if (!item || item.source !== 'gate') return [];
-    return results.filter((run) => run.routineId === item.id).slice().sort((a, b) => startedMs(b) - startedMs(a));
+    return newestFirst(results.filter((run) => run.routineId === item.id));
   }, [item, results]);
   const shown = allResults ? mine : mine.slice(0, SHOWN);
   const contentWidth = Math.max(1, width - 44);
@@ -178,13 +207,19 @@ export default function RoutinePage() {
     router.push({ pathname: '/routines/run/[runId]', params: { runId } });
   }, [router]);
 
-  const onRun = useCallback(() => {
+  const start = useCallback((input?: string) => {
     if (!item || locked || busy) return;
     setBusy('run');
     setNotice(null);
-    void runRoutine(item)
+    void runRoutine(item, input)
       .then((run) => {
-        if (run && isOpenRun(run.status)) openRun(run.id);
+        if (run) {
+          openRun(run.id);
+          return;
+        }
+        // The Bot takes it up when it next looks, so its result comes a little later.
+        setNotice('Started. Its result will show here.');
+        watchOwn();
       })
       .catch((caught: unknown) => {
         if (caught instanceof AutomationRequestError && caught.runId) {
@@ -194,7 +229,12 @@ export default function RoutinePage() {
         setNotice(said(caught, 'Couldn’t run it.'));
       })
       .finally(() => setBusy(null));
-  }, [busy, item, locked, openRun, runRoutine]);
+  }, [busy, item, locked, openRun, runRoutine, watchOwn]);
+
+  const onRun = () => {
+    if (item && itemAsks(item)) setAsking(true);
+    else start();
+  };
 
   const onPause = useCallback(() => {
     if (!item || locked || busy) return;
@@ -238,8 +278,8 @@ export default function RoutinePage() {
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void refresh().finally(() => setRefreshing(false));
-  }, [refresh]);
+    void Promise.all([refresh(), readOwn()]).finally(() => setRefreshing(false));
+  }, [readOwn, refresh]);
 
   const status = notice ?? error;
   const canCopy = Boolean(item && item.source === 'gate' && item.steps?.length);
@@ -287,7 +327,7 @@ export default function RoutinePage() {
                   progressBackgroundColor={tokens.backgroundElevated}
                 />
               )}
-              contentContainerStyle={[styles.content, showEnd ? styles.contentEnd : null]}>
+              contentContainerStyle={styles.content}>
               <BotStrand bots={bots} width={contentWidth} />
               <View accessible accessibilityRole="header">
                 <Text style={[styles.name, { color: tokens.textPrimary }]}>{item.name}</Text>
@@ -298,7 +338,7 @@ export default function RoutinePage() {
                   <Key
                     label="Run now"
                     icon={PLAY}
-                    lit
+                    fill={lead.tone.from}
                     disabled={locked || busy !== null}
                     onPress={onRun}
                   />
@@ -361,41 +401,69 @@ export default function RoutinePage() {
                   })}
                 </View>
               ) : null}
+              {own.runs.length > 0 ? (
+                <View>
+                  <Text style={[styles.section, { color: tokens.textPrimary }]}>Results</Text>
+                  {own.runs.slice(0, OWN_SHOWN).map((run, index) => {
+                    const line = ownRunLine(run);
+                    const at = run.startedAt ?? 0;
+                    const when = at ? resultWhen(at, now.getTime(), hour12) : '';
+                    return (
+                      <PressableScale
+                        key={run.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={[line.text, line.took, when].filter(Boolean).join('. ')}
+                        onPress={() => setOpenCron(run.id)}
+                        style={[styles.result, index === 0 ? styles.resultFirst : { borderTopColor: tokens.border }]}>
+                        <View style={styles.resultCopy}>
+                          <Text
+                            numberOfLines={2}
+                            style={[styles.resultTitle, { color: line.failed ? Palette.statusDisconnected : tokens.textPrimary }]}>
+                            {line.text}
+                          </Text>
+                          {line.took ? <Text color="secondary" style={styles.resultSub}>{line.took}</Text> : null}
+                        </View>
+                        <Text color="secondary" style={styles.resultWhen}>{when}</Text>
+                      </PressableScale>
+                    );
+                  })}
+                </View>
+              ) : null}
+              {showEnd ? (
+                <View style={styles.end}>
+                  {item.source === 'gate' && item.steps?.length ? (
+                    <PressableScale
+                      accessibilityRole="button"
+                      accessibilityLabel={`Duplicate ${item.name}`}
+                      accessibilityState={{ disabled: locked || busy !== null }}
+                      disabled={locked || busy !== null}
+                      onPress={onDuplicate}
+                      style={styles.endHit}>
+                      <Icon name={COPY} size={18} color={locked ? 'textTertiary' : 'textSecondary'} />
+                      <Text color={locked ? 'tertiary' : 'secondary'} style={styles.endText}>Duplicate</Text>
+                    </PressableScale>
+                  ) : <View />}
+                  {item.can.remove ? (
+                    <PressableScale
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete ${item.name}`}
+                      accessibilityState={{ disabled: locked || busy !== null }}
+                      disabled={locked || busy !== null}
+                      onPress={() => setAskDelete(true)}
+                      style={styles.endHit}>
+                      <Icon name={BIN} size={18} color={locked ? 'textTertiary' : 'statusDisconnected'} />
+                      <Text color={locked ? 'tertiary' : 'statusDisconnected'} style={styles.endText}>Delete</Text>
+                    </PressableScale>
+                  ) : null}
+                </View>
+              ) : null}
             </ScrollView>
-            {showEnd ? (
-              <View style={styles.end}>
-                {item.source === 'gate' && item.steps?.length ? (
-                  <PressableScale
-                    accessibilityRole="button"
-                    accessibilityLabel={`Duplicate ${item.name}`}
-                    accessibilityState={{ disabled: locked || busy !== null }}
-                    disabled={locked || busy !== null}
-                    onPress={onDuplicate}
-                    style={styles.endHit}>
-                    <Icon name={COPY} size={18} color={locked ? 'textTertiary' : 'textSecondary'} />
-                    <Text color={locked ? 'tertiary' : 'secondary'} style={styles.endText}>Duplicate</Text>
-                  </PressableScale>
-                ) : <View />}
-                {item.can.remove ? (
-                  <PressableScale
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete ${item.name}`}
-                    accessibilityState={{ disabled: locked || busy !== null }}
-                    disabled={locked || busy !== null}
-                    onPress={() => setAskDelete(true)}
-                    style={styles.endHit}>
-                    <Icon name={BIN} size={18} color={locked ? 'textTertiary' : 'statusDisconnected'} />
-                    <Text color={locked ? 'tertiary' : 'statusDisconnected'} style={styles.endText}>Delete</Text>
-                  </PressableScale>
-                ) : null}
-              </View>
-            ) : null}
           </View>
         )}
         <ConfirmSheet
           visible={askDelete}
           title="Delete this routine?"
-          message="Its results go with it."
+          message={item?.source === 'backend' ? 'The Bot stops running it.' : 'Its results go with it.'}
           confirmLabel="Delete"
           cancelLabel="Cancel"
           danger
@@ -405,6 +473,15 @@ export default function RoutinePage() {
           }}
           onConfirm={onDelete}
         />
+        <InputSheet
+          name={asking && item ? item.name : null}
+          onClose={() => setAsking(false)}
+          onRun={(input) => {
+            setAsking(false);
+            start(input);
+          }}
+        />
+        <CronRunSheet key={openCron ?? 'none'} runId={openCron} scope={cronScope} onClose={() => setOpenCron(null)} />
       </BotFigureAnimationProvider>
     </Screen>
   );
@@ -413,13 +490,14 @@ export default function RoutinePage() {
 function Key({
   label,
   icon,
-  lit,
+  fill,
   disabled,
   onPress,
 }: {
   label: string;
   icon: IconName;
-  lit?: boolean;
+  /** The lead Bot's colour, for the one key that starts it. */
+  fill?: string;
   disabled: boolean;
   onPress: () => void;
 }) {
@@ -435,14 +513,14 @@ function Key({
       <View
         style={[
           styles.keyFace,
-          lit && !disabled
-            ? { backgroundColor: tokens.textPrimary }
+          fill && !disabled
+            ? { backgroundColor: fill }
             : { backgroundColor: 'rgba(255, 255, 255, 0.075)' },
         ]}>
         <Icon
           name={icon}
           size={18}
-          color={disabled ? 'textTertiary' : lit ? 'textInverse' : 'textPrimary'}
+          color={disabled ? 'textTertiary' : fill ? 'textInverse' : 'textPrimary'}
         />
       </View>
       <Text color={disabled ? 'tertiary' : 'secondary'} style={styles.keyLabel}>{label}</Text>
@@ -462,9 +540,6 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 22,
     paddingBottom: 40,
-  },
-  contentEnd: {
-    paddingBottom: 88,
   },
   back: {
     width: 44,
@@ -578,10 +653,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   end: {
-    position: 'absolute',
-    left: 22,
-    right: 22,
-    bottom: 14,
+    marginTop: 34,
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',

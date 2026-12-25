@@ -10,8 +10,8 @@ import {
 } from 'react';
 import { useGateway } from '@/context/gateway-provider';
 import { useAppForeground } from '@/hooks/use-app-foreground';
-import type { RoutineScope } from '@/lib/gateway/activity-feed';
 import { gatewayName } from '@/lib/gateway/gateway-name';
+import { cancelRoutineNotification, syncRoutineNotification } from '@/lib/notifications/routine-sync';
 import { loadWorkflows, workflowRevision, workflowStorage } from '@/lib/gateway/workflows';
 import {
   createAutomationClient,
@@ -21,7 +21,7 @@ import {
 } from '@/lib/routines/automation-client';
 import type { AutomationRun, AutomationStep, GateRoutine } from '@/lib/routines/automation-types';
 import {
-  addStepToBackendRoutine,
+  backendScope,
   disconnectedBoard,
   duplicateDraft,
   EMPTY_HELD,
@@ -31,10 +31,10 @@ import {
   readRoutineBoard,
   sameRead,
   settleBoard,
-  type AddedStep,
   type HeldBoard,
   type RoutineItem,
 } from '@/lib/routines/routine-list';
+import { OLD_GATE, saveRoutine, type Saved } from '@/lib/routines/save-plan';
 import { importChangedWorkflows, type ImportStamp } from '@/lib/routines/workflow-import';
 
 export type RoutinesValue = {
@@ -49,8 +49,8 @@ export type RoutinesValue = {
   refresh: () => Promise<void>;
   /** True only while a page that shows a routine in progress is open. */
   setRunningPage: (open: boolean) => void;
-  create: (draft: RoutineDraft) => Promise<GateRoutine>;
-  update: (id: string, patch: Partial<RoutineDraft>) => Promise<GateRoutine>;
+  /** A new routine, or a changed one, wherever it has to be kept. */
+  save: (draft: RoutineDraft, item?: RoutineItem, taggedBotId?: string | null) => Promise<Saved>;
   remove: (item: RoutineItem) => Promise<void>;
   duplicate: (item: RoutineItem) => Promise<GateRoutine>;
   /** Start a saved routine. A Gate routine returns its result; one on the Bot does not. */
@@ -64,7 +64,6 @@ export type RoutinesValue = {
   resumeRun: (id: string) => Promise<AutomationRun>;
   stopRun: (id: string) => Promise<AutomationRun>;
   retryRun: (id: string) => Promise<AutomationRun>;
-  addStep: (item: RoutineItem, prompt: string) => Promise<AddedStep>;
 };
 
 const RoutinesContext = createContext<RoutinesValue | null>(null);
@@ -73,15 +72,6 @@ export function useRoutines(): RoutinesValue {
   const value = useContext(RoutinesContext);
   if (!value) throw new Error('useRoutines must be used within RoutinesProvider');
   return value;
-}
-
-const UPDATE_THE_GATE = 'Update the Gate to build routines with steps.';
-
-function jobScope(item: RoutineItem): RoutineScope {
-  return {
-    ...(item.backendId ? { backendId: item.backendId } : {}),
-    ...(item.botId ? { botId: item.botId } : {}),
-  };
 }
 
 function cleared(gatewayId: string): HeldBoard {
@@ -216,7 +206,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
 
   const requireGate = useCallback((): AutomationClient => {
     if (!live.current.connected) throw new Error(live.current.offline);
-    if (!live.current.automations) throw new Error(UPDATE_THE_GATE);
+    if (!live.current.automations) throw new Error(OLD_GATE);
     return live.current.client;
   }, []);
 
@@ -230,19 +220,36 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     return result;
   }, [refresh]);
 
-  const create = useCallback(
-    (draft: RoutineDraft) => after(() => requireGate().create(draft)),
-    [after, requireGate],
-  );
-  const update = useCallback(
-    (id: string, patch: Partial<RoutineDraft>) => after(() => requireGate().update(id, patch)),
-    [after, requireGate],
+  const boardState = board.state;
+  const save = useCallback(
+    (draft: RoutineDraft, item?: RoutineItem, taggedBotId?: string | null) => after(() => {
+      requireReachable();
+      return saveRoutine({ state: boardState, draft, item, taggedBotId }, {
+        create: (next) => requireGate().create(next),
+        update: (id, next) => requireGate().update(id, next),
+        pauseGate: async (id) => {
+          await requireGate().pause(id);
+        },
+        createJob: (input, scope) => botJobs.create(input, scope),
+        updateJob: async (row, input) => {
+          await botJobs.update(row.id, input, backendScope(row));
+          if (!row.paused) void syncRoutineNotification({ id: row.id, name: input.name, schedule: input.schedule, paused: false });
+        },
+        removeJob: async (row) => {
+          await botJobs.remove(row.id, backendScope(row));
+          void cancelRoutineNotification(row.id);
+        },
+      });
+    }),
+    [after, boardState, botJobs, requireGate, requireReachable],
   );
   const remove = useCallback((item: RoutineItem) => after(async () => {
     requireReachable();
     if (!item.can.remove) throw new Error('This routine can’t be removed.');
-    if (item.source === 'backend') await botJobs.remove(item.id, jobScope(item));
-    else await requireGate().remove(item.id);
+    if (item.source === 'backend') {
+      await botJobs.remove(item.id, backendScope(item));
+      void cancelRoutineNotification(item.id);
+    } else await requireGate().remove(item.id);
   }), [after, botJobs, requireGate, requireReachable]);
   const duplicate = useCallback(
     (item: RoutineItem) => after(() => requireGate().create(duplicateDraft(item))),
@@ -252,7 +259,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     requireReachable();
     if (!item.can.run) throw new Error('This routine can’t be run from here.');
     if (item.source === 'backend') {
-      await botJobs.run(item.id, jobScope(item));
+      await botJobs.run(item.id, backendScope(item));
       return;
     }
     return requireGate().run(item.id, input);
@@ -260,14 +267,18 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
   const pause = useCallback((item: RoutineItem) => after(async () => {
     requireReachable();
     if (!item.can.pause) throw new Error('This routine can’t be paused.');
-    if (item.source === 'backend') await botJobs.pause(item.id, true, jobScope(item));
-    else await requireGate().pause(item.id);
+    if (item.source === 'backend') {
+      await botJobs.pause(item.id, true, backendScope(item));
+      void cancelRoutineNotification(item.id);
+    } else await requireGate().pause(item.id);
   }), [after, botJobs, requireGate, requireReachable]);
   const resume = useCallback((item: RoutineItem) => after(async () => {
     requireReachable();
     if (!item.can.pause) throw new Error('This routine can’t be resumed.');
-    if (item.source === 'backend') await botJobs.pause(item.id, false, jobScope(item));
-    else await requireGate().resume(item.id);
+    if (item.source === 'backend') {
+      await botJobs.pause(item.id, false, backendScope(item));
+      void syncRoutineNotification({ id: item.id, name: item.name, schedule: item.schedule, paused: false });
+    } else await requireGate().resume(item.id);
   }), [after, botJobs, requireGate, requireReachable]);
   const tryIt = useCallback(
     (draft: { name: string; steps: AutomationStep[]; input?: string }) => after(() => requireGate().tryIt(draft)),
@@ -278,19 +289,6 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
   const resumeRun = useCallback((id: string) => after(() => requireGate().resumeRun(id)), [after, requireGate]);
   const stopRun = useCallback((id: string) => after(() => requireGate().stopRun(id)), [after, requireGate]);
   const retryRun = useCallback((id: string) => after(() => requireGate().retryRun(id)), [after, requireGate]);
-  const addStep = useCallback((item: RoutineItem, prompt: string) => after(async () => {
-    const gate = requireGate();
-    requireReachable();
-    return addStepToBackendRoutine({
-      item,
-      prompt,
-      create: (draft) => gate.create(draft),
-      removeBackend: (row) => botJobs.remove(row.id, jobScope(row)),
-      pauseGate: async (routineId) => {
-        await gate.pause(routineId);
-      },
-    });
-  }), [after, botJobs, requireGate, requireReachable]);
 
   const value = useMemo<RoutinesValue>(() => {
     const shown = boardForGateway(board, gatewayId, offline, connected);
@@ -305,8 +303,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       movedIds,
       refresh,
       setRunningPage,
-      create,
-      update,
+      save,
       remove,
       duplicate,
       runRoutine,
@@ -318,16 +315,13 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       resumeRun,
       stopRun,
       retryRun,
-      addStep,
     };
   }, [
-    addStep,
     board,
     connected,
     gatewayId,
     moved,
     offline,
-    create,
     duplicate,
     pause,
     pauseRun,
@@ -338,10 +332,10 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     resumeRun,
     retryRun,
     runRoutine,
+    save,
     setRunningPage,
     stopRun,
     tryIt,
-    update,
   ]);
 
   return <RoutinesContext.Provider value={value}>{children}</RoutinesContext.Provider>;

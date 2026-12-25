@@ -49,6 +49,7 @@ const mockGateway = {
   selectSession: jest.fn(),
   refreshPendingApprovals: () => mockRefreshPendingApprovals(),
 };
+jest.mock('@/context/routines-provider', () => ({ useRoutines: () => ({ routines: [], pause: jest.fn(), resume: jest.fn() }) }));
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
 
 import { createElement, type ElementType } from 'react';

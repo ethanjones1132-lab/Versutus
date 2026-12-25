@@ -1,8 +1,11 @@
+import * as Clipboard from 'expo-clipboard';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
+import { InputSheet } from '@/components/routines/input-sheet';
 import { ResultBody, type EarlierResult } from '@/components/routines/result-body';
+import { DOCK_GROUND } from '@/components/routines/dock';
 import { StepChain, type ChainStep } from '@/components/routines/step-chain';
 import { AppHeader, Icon, PressableScale, Screen, Text, type IconName } from '@/components/ui';
 import { FontFamily, Spacing } from '@/constants/tokens';
@@ -28,12 +31,15 @@ import {
   startedMs,
   stepMark,
 } from '@/lib/routines/result-copy';
+import { itemAsks } from '@/lib/routines/save-plan';
 import type { StageRoom } from '@/lib/stage/lamp';
 
 const BACK = { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' } as const;
 const PLAY = { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' } as const;
 const PAUSE = { ios: 'pause.fill', android: 'pause', web: 'pause' } as const;
 const STOP = { ios: 'stop.fill', android: 'stop', web: 'stop' } as const;
+const COPY = { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' } as const;
+const COPIED = { ios: 'checkmark', android: 'check', web: 'check' } as const;
 const AGAIN = { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' } as const;
 
 function said(error: unknown, fallback: string): string {
@@ -121,6 +127,10 @@ export default function RoutineRunPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [pending, setPending] = useState<'pause' | 'stop' | 'again' | 'go' | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  // Reading stops when it finishes. Going on starts it again.
+  const [watch, setWatch] = useState(0);
   const listedRef = useRef(running);
   const hour12 = deviceHour12();
   const open = run ? isOpenRun(run.status) : false;
@@ -138,6 +148,7 @@ export default function RoutineRunPage() {
     setRun(null);
     setNotice(null);
     setPending(null);
+    setAsking(false);
   }
 
   useEffect(() => {
@@ -174,7 +185,7 @@ export default function RoutineRunPage() {
       if (timer) clearTimeout(timer);
       setRunningPage(false);
     };
-  }, [focused, readRun, runId, setRunningPage]);
+  }, [focused, readRun, runId, setRunningPage, watch]);
 
   useEffect(() => {
     if (!focused || !open) return undefined;
@@ -205,8 +216,11 @@ export default function RoutineRunPage() {
         prompt: step.prompt ?? '',
         status: step.status,
         ...(step.text ? { text: step.text } : {}),
-        ...(step.error ? { error: step.error } : {}),
-        mark: stepMark({ status: step.status, startedAt: step.startedAt, endedAt: step.endedAt }),
+        // Its own row already says which step it is.
+        ...(step.error ? { error: step.error.replace(/^Step \d+:\s*/, '') } : {}),
+        mark: step.status === 'waiting' && !isOpenRun(run.status)
+          ? 'Didn’t run'
+          : stepMark({ status: step.status, startedAt: step.startedAt, endedAt: step.endedAt }),
       };
     });
   }, [names, run]);
@@ -226,8 +240,10 @@ export default function RoutineRunPage() {
   );
   const earlier = useMemo<EarlierResult[]>(() => {
     if (!run?.routineId) return [];
+    // Opened from an old one, the newer results are not earlier.
+    const at = startedMs(run);
     return results
-      .filter((row) => row.routineId === run.routineId && row.id !== run.id)
+      .filter((row) => row.routineId === run.routineId && row.id !== run.id && startedMs(row) <= at)
       .slice()
       .sort((a, b) => startedMs(b) - startedMs(a))
       .slice(0, 12)
@@ -278,13 +294,13 @@ export default function RoutineRunPage() {
       .finally(() => setPending(null));
   }, [pending, run, stopRun]);
 
-  const onAgain = useCallback(() => {
+  const again = useCallback((input?: string) => {
     if (!parent || pending || !parent.can.run) return;
     setPending('again');
     setNotice(null);
-    void runRoutine(parent)
+    void runRoutine(parent, input)
       .then((next) => {
-        if (next && isOpenRun(next.status)) openOther(next.id);
+        if (next) openOther(next.id);
       })
       .catch((caught: unknown) => {
         if (caught instanceof AutomationRequestError && caught.runId) {
@@ -296,6 +312,23 @@ export default function RoutineRunPage() {
       .finally(() => setPending(null));
   }, [openOther, parent, pending, runRoutine]);
 
+  const onAgain = useCallback(() => {
+    if (parent && itemAsks(parent)) setAsking(true);
+    else again();
+  }, [again, parent]);
+
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const onCopy = useCallback(() => {
+    void Clipboard.setStringAsync(answer)
+      .then(() => setCopied(true))
+      .catch(() => setNotice('Couldn’t copy it.'));
+  }, [answer]);
+
   const onGo = useCallback(() => {
     if (!run || pending) return;
     setPending('go');
@@ -303,7 +336,7 @@ export default function RoutineRunPage() {
     void retryRun(run.id)
       .then((next) => {
         setRun(next);
-        setRunningPage(isOpenRun(next.status));
+        setWatch((count) => count + 1);
       })
       .catch((caught: unknown) => {
         if (caught instanceof AutomationRequestError && caught.runId) {
@@ -313,7 +346,7 @@ export default function RoutineRunPage() {
         setNotice(said(caught, 'Couldn’t go on.'));
       })
       .finally(() => setPending(null));
-  }, [openOther, pending, retryRun, run, setRunningPage]);
+  }, [openOther, pending, retryRun, run]);
 
   const onReply = useCallback(() => {
     if (!target?.botId) return;
@@ -370,6 +403,16 @@ export default function RoutineRunPage() {
               <Icon name={BACK} size={20} color="textPrimary" />
             </PressableScale>
           )}
+          trailing={run && !open && answer ? (
+            <PressableScale
+              onPress={onCopy}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={copied ? 'Copied' : 'Copy this result'}
+              style={styles.back}>
+              <Icon name={copied ? COPIED : COPY} size={20} color="textPrimary" />
+            </PressableScale>
+          ) : undefined}
           status={notice ? <Text color="secondary" style={styles.status}>{notice}</Text> : undefined}
         />
         {!run ? (
@@ -404,7 +447,7 @@ export default function RoutineRunPage() {
                     title={heading.title}
                     botId={metaBot}
                     botName={replyName || 'Bot'}
-                    metaName={run.name}
+                    metaName={heading.title === run.name ? (replyName || 'Bot') : run.name}
                     metaLine={metaLine}
                     body={heading.body}
                     reason={reasonFor(run)}
@@ -487,6 +530,14 @@ export default function RoutineRunPage() {
             ) : null}
           </View>
         )}
+        <InputSheet
+          name={asking && parent ? parent.name : null}
+          onClose={() => setAsking(false)}
+          onRun={(input) => {
+            setAsking(false);
+            again(input);
+          }}
+        />
       </BotFigureAnimationProvider>
     </Screen>
   );
@@ -512,7 +563,8 @@ function DockButton({
   danger?: boolean;
 }) {
   const tokens = useTokens();
-  const fill = lit && !disabled ? tokens.textPrimary : 'rgba(255, 255, 255, 0.085)';
+  // Solid: the answer scrolls under these.
+  const fill = lit && !disabled ? tokens.textPrimary : DOCK_GROUND;
   const iconColor = disabled ? 'textTertiary' : danger ? 'statusDisconnected' : lit ? 'textInverse' : 'textPrimary';
   const labelColor = disabled ? 'tertiary' : danger ? 'statusDisconnected' : lit ? 'inverse' : 'primary';
   return (
@@ -590,13 +642,6 @@ const styles = StyleSheet.create({
     lineHeight: 30,
     marginBottom: 14,
   },
-  dockCol: {
-    position: 'absolute',
-    left: 22,
-    right: 22,
-    bottom: 26,
-    gap: 10,
-  },
   dock: {
     position: 'absolute',
     left: 22,
@@ -611,11 +656,13 @@ const styles = StyleSheet.create({
   },
   replyWide: {
     minHeight: 44,
+    borderRadius: 22,
+    backgroundColor: DOCK_GROUND,
     alignItems: 'center',
     justifyContent: 'center',
   },
   replyText: {
-    flexGrow: 1,
+    alignSelf: 'stretch',
     fontFamily: FontFamily.sansSemiBold,
     fontSize: 16,
     lineHeight: 22,

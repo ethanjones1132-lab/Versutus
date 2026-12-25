@@ -5,7 +5,7 @@ export const AUTOMATION_CALLER_ID = 'gate:automations';
 
 const OPEN_CHAT_MS = 30_000;
 const CANCEL_WAIT_MS = 1_000;
-const OPEN_CHAT_FAILURE = 'The Bot did not open a thread for this step.';
+const OPEN_CHAT_FAILURE = 'The Bot did not open a chat for this step.';
 
 /**
  * The journaled turn path chat already uses, called in-process.

@@ -497,21 +497,20 @@ export function createAutomationRunner({
 
   async function resumeUnlocked(id) {
     const run = await loadRun(id);
-    if (run.status !== 'paused') return run;
+    if (run.status !== 'paused') return { run };
     const other = await otherOpen(run);
     if (other) throw alreadyRunning(other);
     if (run.at >= run.steps.length - 1 && run.steps[run.at]?.status === 'done') {
       run.status = 'done';
       run.endedAt = iso();
-      return finish(run);
+      return { run: await finish(run) };
     }
     run.at += 1;
     run.status = 'running';
     delete run.error;
     armStep(run);
     await store.saveRun(run);
-    await kick(run);
-    return store.getRun(id);
+    return { run, start: true };
   }
 
   async function stopUnlocked(id) {
@@ -539,7 +538,7 @@ export function createAutomationRunner({
 
   async function retryUnlocked(id) {
     const run = await loadRun(id);
-    if (!RETRYABLE.has(run.status)) return run;
+    if (!RETRYABLE.has(run.status)) return { run };
     const other = await otherOpen(run);
     if (other) throw alreadyRunning(other);
     run.status = 'running';
@@ -548,8 +547,17 @@ export function createAutomationRunner({
     delete run.notified;
     armStep(run);
     await store.saveRun(run);
-    await kick(run);
-    return store.getRun(id);
+    return { run, start: true };
+  }
+
+  /**
+   * Go on with a run that was not going. It is claimed on the same lane a new
+   * run starts on, so the two cannot both find the routine free. The Bot is
+   * asked afterwards, so a slow one does not hold every other routine.
+   */
+  async function goOn(id, claim) {
+    const { run, start } = await lane(GATE, () => lane(id, () => claim(id)));
+    return start ? kickSaved(run) : run;
   }
 
   async function tryItUnlocked({ name, steps, input } = {}) {
@@ -613,8 +621,8 @@ export function createAutomationRunner({
     },
     tryIt: async (input) => kickSaved(await lane(GATE, () => tryItUnlocked(input))),
     pauseRun: (id) => lane(id, () => pauseUnlocked(id)),
-    resumeRun: (id) => lane(id, () => resumeUnlocked(id)),
+    resumeRun: (id) => goOn(id, resumeUnlocked),
     stopRun: (id) => lane(id, () => stopUnlocked(id)),
-    retryRun: (id) => lane(id, () => retryUnlocked(id)),
+    retryRun: (id) => goOn(id, retryUnlocked),
   };
 }

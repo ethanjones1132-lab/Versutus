@@ -11,6 +11,8 @@ import {
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { BotAvatar } from '@/components/chat/bot-avatar';
+import { DOCK_GROUND } from '@/components/routines/dock';
+import { InputSheet } from '@/components/routines/input-sheet';
 import { StepEditorSheet } from '@/components/routines/step-editor-sheet';
 import { WhenSheet } from '@/components/routines/when-sheet';
 import {
@@ -28,6 +30,7 @@ import { FontFamily } from '@/constants/tokens';
 import { useBotRosterIfAny } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useRoutines } from '@/context/routines-provider';
+import { useBackendRoutine } from '@/hooks/use-backend-routine';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
@@ -49,12 +52,8 @@ import {
   type DraftStep,
   type HeldDraft,
 } from '@/lib/routines/edit-draft';
-import {
-  ADD_STEP_KEPT_BOTH,
-  ADD_STEP_PAUSE_FAILED,
-  gateItem,
-  type RoutineItem,
-} from '@/lib/routines/routine-list';
+import { homeBotId, type RoutineItem } from '@/lib/routines/routine-list';
+import { asksForInput, OLD_GATE, type Saved } from '@/lib/routines/save-plan';
 import { whenFromCron, whenToCron, whenWords, type WhenChoice } from '@/lib/routines/when';
 import { hexAlpha } from '@/lib/stage/composer-light';
 import type { StageRoom } from '@/lib/stage/lamp';
@@ -67,7 +66,6 @@ const CLOCK: IconName = { ios: 'clock', android: 'schedule', web: 'schedule' };
 const BELL: IconName = { ios: 'bell', android: 'notifications', web: 'notifications' };
 const CHEVRON: IconName = { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' };
 const GRAB: IconName = { ios: 'line.3.horizontal', android: 'drag_handle', web: 'drag_handle' };
-const OLD_GATE = 'Update the Gate to build routines with steps.';
 const STEP_CAP = 8;
 
 const TEMPLATE_BOT: Record<string, string> = {
@@ -151,10 +149,10 @@ function editorFromTemplate(pack: RoutineTemplate, bots: readonly PublicBot[]): 
   };
 }
 
-function editorFromItem(item: RoutineItem, names: ReadonlyMap<string, string>): EditorState {
+function editorFromItem(item: RoutineItem, names: ReadonlyMap<string, string>, words = ''): EditorState {
   const source = item.steps && item.steps.length > 0
     ? item.steps
-    : [{ id: item.id, prompt: item.prompt ?? '', botId: item.botId, backendId: item.backendId }];
+    : [{ id: item.id, prompt: words, botId: homeBotId(item), backendId: item.backendId }];
   return {
     name: item.name,
     dirty: false,
@@ -202,10 +200,6 @@ function toWhen(choice: WhenChoice): When {
   return { kind: 'cron', cron };
 }
 
-function needsInput(steps: readonly DraftStep[]): boolean {
-  return steps.some((step) => step.prompt.includes('{{input}}'));
-}
-
 /**
  * Build a routine, or change one. The draft stays through Back, rotation and
  * a failed save. Leaving with changes asks first.
@@ -220,17 +214,16 @@ export default function EditRoutinePage() {
   const template = oneParam(params.template);
   const key = routeKey(id, template);
   const roster = useBotRosterIfAny();
-  const { activeGateway, botJobs } = useGateway();
+  const { activeGateway } = useGateway();
   const {
     state,
     routines,
-    create,
-    update,
+    save,
     tryIt,
-    pause,
-    refresh,
   } = useRoutines();
   const hour12 = deviceHour12();
+  const item = id ? routines.find((row) => row.key === id) : undefined;
+  const { detail: own, read: readOwn } = useBackendRoutine(item, focused);
   const gateId = activeGateway?.id ?? null;
   const [routeKeyHeld, setRouteKeyHeld] = useState(key);
   const [seenGate, setSeenGate] = useState(gateId);
@@ -246,6 +239,7 @@ export default function EditRoutinePage() {
   const [heldStep, setHeldStep] = useState<DraftStep | null>(null);
   const [whenOpen, setWhenOpen] = useState(false);
   const [leavingNow, setLeavingNow] = useState(false);
+  const [asking, setAsking] = useState(false);
   const names = useMemo(() => {
     const map = new Map<string, string>();
     for (const bot of roster?.bots ?? []) map.set(bot.id, bot.displayName);
@@ -287,9 +281,16 @@ export default function EditRoutinePage() {
   } else if (!seeded) {
     if (id) {
       if (state !== 'loading') {
-        const found = routines.find((row) => row.key === id);
-        if (found) setEditor(editorFromItem(found, names));
-        setSeeded(true);
+        // A Bot's own routine has its words on the Bot. They are read before
+        // anything can be changed, so a save never writes over them with nothing.
+        if (!item) setSeeded(true);
+        else if (item.source === 'gate') {
+          setEditor(editorFromItem(item, names));
+          setSeeded(true);
+        } else if (own.prompt !== undefined) {
+          setEditor(editorFromItem(item, names, own.prompt));
+          setSeeded(true);
+        }
       }
     } else if (template) {
       if (!(roster?.loading && roster.bots.length === 0)) {
@@ -304,7 +305,6 @@ export default function EditRoutinePage() {
     setEditor({ ...editor, steps: namedSteps });
   }
 
-  const item = id ? routines.find((row) => row.key === id) : undefined;
   const missing = Boolean(id) && seeded && !item && state !== 'loading';
   const showNotify = !(item?.source === 'backend' && editor.steps.length <= 1);
 
@@ -409,53 +409,14 @@ export default function EditRoutinePage() {
     setStepSheet(null);
   }
 
-  async function writeSaved(): Promise<{ key: string; warning?: string }> {
+  async function writeSaved(): Promise<Saved> {
     const draft = {
       name: editor.name.trim(),
       steps: toSteps(editor.steps),
       when: toWhen(editor.when),
       notify: editor.notify,
     };
-    if (!item) {
-      if (state === 'old-gate') throw new Error(OLD_GATE);
-      const created = await create(draft);
-      return { key: `gate:${created.id}` };
-    }
-    if (item.source === 'gate') {
-      if (state === 'old-gate') throw new Error(OLD_GATE);
-      await update(item.id, draft);
-      return { key: item.key };
-    }
-    if (editor.steps.length <= 1) {
-      if (!item.can.edit) throw new Error('This routine can’t be edited from here.');
-      const step = editor.steps[0];
-      await botJobs.update(item.id, {
-        name: draft.name,
-        prompt: step?.prompt.trim() ?? '',
-        schedule: whenToCron(editor.when) ?? '',
-      }, {
-        ...(item.backendId ? { backendId: item.backendId } : {}),
-        botId: step?.botId || null,
-      });
-      await refresh();
-      return { key: item.key };
-    }
-    if (!item.can.addSteps) throw new Error('This routine can’t take another step.');
-    const created = await create(draft);
-    try {
-      await botJobs.remove(item.id, {
-        ...(item.backendId ? { backendId: item.backendId } : {}),
-        ...(item.botId ? { botId: item.botId } : {}),
-      });
-      return { key: `gate:${created.id}` };
-    } catch {
-      try {
-        await pause(gateItem(created));
-        return { key: `gate:${created.id}`, warning: ADD_STEP_KEPT_BOTH };
-      } catch {
-        return { key: `gate:${created.id}`, warning: ADD_STEP_PAUSE_FAILED };
-      }
-    }
+    return save(draft, item, own.taggedBotId);
   }
 
   async function onSave() {
@@ -471,7 +432,9 @@ export default function EditRoutinePage() {
       const saved = await writeSaved();
       setLeavingNow(true);
       clearDraft(key);
-      router.replace({
+      // One the Bot keeps gets its id from the Bot, so the list shows it.
+      if (!saved.key) router.replace('/routines');
+      else router.replace({
         pathname: '/routines/[id]',
         params: saved.warning ? { id: saved.key, warning: saved.warning } : { id: saved.key },
       });
@@ -482,7 +445,7 @@ export default function EditRoutinePage() {
     }
   }
 
-  async function onTry() {
+  async function onTry(input?: string) {
     if (busy || missing) return;
     if (state === 'old-gate') {
       setNotice(OLD_GATE);
@@ -493,14 +456,14 @@ export default function EditRoutinePage() {
       setNotice(reason);
       return;
     }
-    if (needsInput(editor.steps)) {
-      setNotice('Enter what this routine should use.');
+    if (!input && asksForInput(editor.steps)) {
+      setAsking(true);
       return;
     }
     setBusy('try');
     setNotice(null);
     try {
-      const run = await tryIt({ name: editor.name.trim(), steps: toSteps(editor.steps) });
+      const run = await tryIt({ name: editor.name.trim(), steps: toSteps(editor.steps), ...(input ? { input } : {}) });
       router.replace({ pathname: '/routines/run/[runId]', params: { runId: run.id } });
     } catch (caught) {
       if (caught instanceof AutomationRequestError && caught.runId) {
@@ -540,7 +503,14 @@ export default function EditRoutinePage() {
         />
         {id && !seeded ? (
           <View style={styles.missing}>
-            <Text color="secondary" style={styles.status}>Loading routines</Text>
+            <Text color="secondary" style={styles.status}>
+              {own.phase === 'failed' ? 'Its words could not be read, so it can’t be edited yet.' : 'Loading routines'}
+            </Text>
+            {own.phase === 'failed' ? (
+              <PressableScale accessibilityRole="button" accessibilityLabel="Try again" onPress={() => void readOwn()} style={styles.retry}>
+                <Text style={styles.retryText}>Try again</Text>
+              </PressableScale>
+            ) : null}
           </View>
         ) : missing ? (
           <View style={styles.missing}>
@@ -606,7 +576,7 @@ export default function EditRoutinePage() {
                 accessibilityState={{ disabled: locked || missing }}
                 disabled={locked || missing}
                 onPress={() => void onTry()}
-                style={[styles.try, { backgroundColor: 'rgba(255,255,255,0.085)' }]}>
+                style={[styles.try, { backgroundColor: DOCK_GROUND }]}>
                 <Icon name={PLAY} size={16} color={locked ? 'textTertiary' : 'textPrimary'} />
                 <Text color={locked ? 'tertiary' : 'primary'} style={styles.tryText}>Try it</Text>
               </PressableScale>
@@ -616,7 +586,7 @@ export default function EditRoutinePage() {
                 accessibilityState={{ disabled: locked || missing, busy: busy === 'save' }}
                 disabled={locked || missing}
                 onPress={() => void onSave()}
-                style={[styles.save, { backgroundColor: locked ? 'rgba(255,255,255,0.085)' : tokens.textPrimary }]}>
+                style={[styles.save, { backgroundColor: locked ? DOCK_GROUND : tokens.accent }]}>
                 <Text color={locked ? 'tertiary' : 'inverse'} style={styles.saveText}>
                   {busy === 'save' ? 'Saving' : 'Save routine'}
                 </Text>
@@ -657,6 +627,14 @@ export default function EditRoutinePage() {
             clearDraft(key);
             setAskLeave(false);
             back();
+          }}
+        />
+        <InputSheet
+          name={asking ? (editor.name.trim() || 'Try it') : null}
+          onClose={() => setAsking(false)}
+          onRun={(input) => {
+            setAsking(false);
+            void onTry(input);
           }}
         />
       </BotFigureAnimationProvider>
@@ -868,6 +846,8 @@ const DraftRow = memo(function DraftRow({
 }, sameDraftRow);
 
 const styles = StyleSheet.create({
+  retry: { minHeight: 44, justifyContent: 'center' },
+  retryText: { fontFamily: FontFamily.sansSemiBold, fontSize: 15, lineHeight: 20 },
   body: { flex: 1 },
   content: {
     paddingHorizontal: 22,
@@ -1040,8 +1020,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   saveText: {
-    flexGrow: 1,
-    flexShrink: 1,
+    alignSelf: 'stretch',
     fontFamily: FontFamily.sansSemiBold,
     fontSize: 16,
     lineHeight: 20,

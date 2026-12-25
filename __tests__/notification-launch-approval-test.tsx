@@ -83,6 +83,8 @@ jest.mock('@/context/gateway-provider', () => ({
   useGateway: () => mockGateway,
 }));
 jest.mock('@/context/demo-gateway-provider', () => ({ DemoGatewayProvider: () => null }));
+jest.mock('@/context/bot-roster-provider', () => ({ BotRosterProvider: ({ children }: React.PropsWithChildren) => children }));
+jest.mock('@/context/routines-provider', () => ({ RoutinesProvider: ({ children }: React.PropsWithChildren) => children }));
 jest.mock('@/context/tools-provider', () => ({ ToolsProvider: ({ children }: React.PropsWithChildren) => children }));
 jest.mock('@/context/handsfree-voice-provider', () => ({
   HandsfreeVoiceProvider: ({ children }: { children?: unknown }) => children,
@@ -260,8 +262,8 @@ describe('a launch tap that is not a decision keeps its ordinary route', () => {
     expect(mockGateway.resolveRunApproval).not.toHaveBeenCalled();
     expect(mockNotifyDecided).not.toHaveBeenCalled();
     expect(mockNotifyRefused).not.toHaveBeenCalled();
-    // The approval payload still routes to Runs, where the run is waiting.
-    expect(mockRouter.navigate).toHaveBeenCalledWith('/runs');
+    // The approval payload still routes to Activity, where the decision is waiting.
+    expect(mockRouter.navigate).toHaveBeenCalledWith('/activity');
   });
 });
 
@@ -280,7 +282,7 @@ describe('a launch action that cannot be applied is refused, never silently drop
       prompt: 'Allow this write?',
     });
     // The refusal is not a decision, so the run it named is still opened.
-    expect(mockRouter.navigate).toHaveBeenCalledWith('/runs');
+    expect(mockRouter.navigate).toHaveBeenCalledWith('/activity');
   });
 
   test('an action taken while the connection is gone is refused as unreachable', () => {

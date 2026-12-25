@@ -6,11 +6,12 @@ import { ApprovalInbox } from '@/components/activity/approval-inbox';
 import { BlockHeading } from '@/components/activity/block-heading';
 import { DayAway, DayTimeline } from '@/components/activity/day-timeline';
 import { FinishedList, type SessionTarget } from '@/components/activity/finished-list';
-import { UpNext } from '@/components/activity/up-next';
+import { UpNext, withGateRoutines } from '@/components/activity/up-next';
 import { WorkingNow } from '@/components/activity/working-now';
 import { ErrorCard, Text } from '@/components/ui';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
+import { useRoutines } from '@/context/routines-provider';
 import type { useActivityDay } from '@/hooks/use-activity-day';
 import { useNow } from '@/hooks/use-now';
 import { backendBook, backendName, gapLine, UNTITLED_SESSION, untitledName } from '@/lib/activity/backends';
@@ -62,7 +63,9 @@ export function ActivityPage({
   const { defaultId } = useBotHome(gatewayId);
   const connected = status === 'connected';
   const feed = day.activity.feed;
-  const routines = day.routines.feed;
+  const { routines: known } = useRoutines();
+  const routineState = useMemo(() => withGateRoutines(day.routines, known), [day.routines, known]);
+  const routines = routineState.feed;
   const turns = withFeedBots(day.turns ?? NO_TURNS, feed?.items ?? []);
   const now = useNow(30_000, focused, day.away ?? day.activity.feed ?? day.turns);
 
@@ -217,7 +220,7 @@ export function ActivityPage({
         onStop={stopActivityRun}
       />
 
-      <UpNext state={day.routines} connected={connected} now={now} book={book} onAll={onAllRoutines} />
+      <UpNext state={routineState} connected={connected} now={now} book={book} onAll={onAllRoutines} />
 
       <FinishedList
         runs={runs}

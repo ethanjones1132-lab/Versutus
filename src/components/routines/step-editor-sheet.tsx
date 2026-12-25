@@ -99,7 +99,7 @@ export function StepEditorSheet({
           accessibilityState={{ disabled: !canDone }}
           disabled={!canDone}
           onPress={commit}
-          style={[styles.done, { backgroundColor: canDone ? tokens.textPrimary : 'rgba(255,255,255,0.075)' }]}>
+          style={[styles.done, { backgroundColor: canDone ? tokens.accent : 'rgba(255,255,255,0.075)' }]}>
           <Text color={canDone ? 'inverse' : 'tertiary'} style={styles.doneText}>Done</Text>
         </PressableScale>
       )}>
