@@ -498,11 +498,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.55,
-    shadowRadius: 17,
-    elevation: 8,
+    boxShadow: '0px 14px 34px rgba(0, 0, 0, 0.55)',
   },
   pillText: {
     flexGrow: 1,

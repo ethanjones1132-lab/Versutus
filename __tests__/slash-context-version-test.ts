@@ -95,7 +95,8 @@ describe('the previous 404 wire is gone', () => {
     const src = nodeFs
       .readFileSync([__dirname, '..', 'src', 'context', 'gateway-provider.tsx'].join(SEP), 'utf8')
       .replace(/\r\n/g, '\n');
-    const call = src.match(/executeGatewaySlashCommand\([\s\S]*?\n\s*\}\);/)?.[0];
+    // To the call's own closing line: a routine run inside it closes deeper in.
+    const call = src.match(/\n( *)const response = await executeGatewaySlashCommand\([\s\S]*?\n\1\}\);/)?.[0];
     expect(call).toBeDefined();
     expect(call).toMatch(/hello:\s*activeHello/);
     expect(call).toMatch(/messages:\s*messagesRef\.current/);

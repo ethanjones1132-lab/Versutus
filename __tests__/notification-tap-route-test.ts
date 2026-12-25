@@ -204,19 +204,18 @@ describe('NotificationRouter', () => {
     expect(src).not.toContain("return '/runs'");
   });
 
-  test('an approval tap opens Activity, and a notice no longer focuses a Runs row', () => {
+  test('an approval tap opens Activity, and only a run asks Activity to open it', () => {
     const src = between(layout(), 'function NotificationRouter', 'function GatewayDeepLinkRouter');
-    // The decision waits on Activity. The old Runs row focus is gone, so the
-    // id is not applied beside the destination.
-    expect(src).toContain("if (route?.kind === 'approval') return '/activity';");
-    expect(src).toContain('const runFocusFor = (_data: unknown): RunFocus | null => null;');
+    // The decision waits on Activity, where anything without its own page goes.
+    expect(src).toMatch(/if \(route\?\.kind === 'weekly-report'\) return '\/bots';\s*return '\/activity';/);
+    expect(src).toContain("return route?.kind === 'run' ? { runId: route.runId } : null;");
   });
 
-  test('a Gate automation opens that result, and a Hermes run opens Routines', () => {
+  test('a Gate automation opens that result, and a Hermes run is left to Activity', () => {
     const src = between(layout(), 'function NotificationRouter', 'function GatewayDeepLinkRouter');
     expect(src).toContain("if (route?.kind === 'automation') {");
     expect(src).toContain("return { pathname: '/routines/run/[runId]', params: { runId: route.runId } };");
-    expect(src).toContain("if (route?.kind === 'run') return '/routines';");
+    expect(src).not.toContain("if (route?.kind === 'run') return");
   });
 
   test('the launch tap is still read once and retired before it can route twice', () => {
@@ -316,7 +315,7 @@ describe('a finished model reply opens the conversation it is about', () => {
     const src = routerSource();
 
     expect(src).toContain("route?.kind === 'routine'");
-    expect(src).toContain('const runFocusFor = (_data: unknown): RunFocus | null => null;');
+    expect(src).toContain("return route?.kind === 'run' ? { runId: route.runId } : null;");
     expect(src).toContain('if (runFocus) runFocusRef.current?.(runFocus);');
   });
 });

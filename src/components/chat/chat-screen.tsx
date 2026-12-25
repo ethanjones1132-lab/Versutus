@@ -1447,7 +1447,7 @@ export function ChatScreen() {
   const modelLabel = threadModel ? modelPickerName({ id: threadModel }) : 'Default model';
   // On the opening nothing is open yet: this is what the first message will go to.
   const openingModelId = effectiveModel(activeGateway, selectedBackendId, openingBotId) ?? openingBot?.model?.default;
-  const openingModel = openingModelId ?? 'Default model';
+  const openingModel = openingModelId ? modelPickerName({ id: openingModelId }) : 'Default model';
   // Only the backend actually routing this thread. The `?? backends[0]`
   // fallback that used to be here labelled the chip "Claude Code" whenever the
   // selection had not resolved — the same lie the Gate setup screen told, and

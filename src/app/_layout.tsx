@@ -308,7 +308,7 @@ export function NotificationRouter() {
   useEffect(() => {
     // Route on the payload's kind. A routine notice and a finished model reply
     // both open Chat. A Gate automation opens that result. A Hermes or CLI run
-    // is not a Gate result, so it opens Routines. An approval opens Activity,
+    // is not a Gate result, so it opens on Activity. An approval opens Activity,
     // where the decision waits. A weekly report opens Bots. Anything
     // unrecognized stays on Activity.
     const destinationFor = (data: unknown): TapTarget => {

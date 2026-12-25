@@ -13,6 +13,7 @@ jest.mock('@/constants/tokens', () => ({
 jest.mock('@/components/ui', () => new Proxy({}, { get: (_t, key) => (typeof key === 'string' && key !== '__esModule' ? key : undefined) }));
 jest.mock('@/components/chat/bot-avatar', () => ({ BotAvatar: 'BotAvatar' }));
 jest.mock('@/components/bots/bot-card', () => ({ CardLight: () => null }));
+jest.mock('@/components/bots/this-week', () => ({ ThisWeek: () => null }));
 jest.mock('@/components/chat/bot-approval-policy', () => ({ BotApprovalPolicyRow: () => null }));
 jest.mock('@/components/chat/bot-memory-pane', () => ({ BotMemoryPane: () => null }));
 jest.mock('@/lib/haptics', () => ({ haptics: { selection: () => Promise.resolve(), success: () => Promise.resolve() } }));
