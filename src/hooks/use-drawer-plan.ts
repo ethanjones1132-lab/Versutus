@@ -1,0 +1,56 @@
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
+
+import { useBotRoster } from '@/context/bot-roster-provider';
+import { useGateway } from '@/context/gateway-provider';
+import { resolveDefaultBot } from '@/lib/gateway/bot-home';
+import { useBotHome } from '@/lib/gateway/bot-home-store';
+import { readRecentBots } from '@/lib/gateway/shortcut-donation';
+import { glanceOf, type PlanGlance } from '@/lib/usage/glance';
+import { planOfModel } from '@/lib/usage/plans';
+import { lastWrittenBot, noteBotWritten, subscribeUsage, usageSlot } from '@/lib/usage/reading-store';
+
+/**
+ * The plan of the Bot last written to on this PC, else the default Bot's, with
+ * its numbers from the shared reading. It never asks the PC for one.
+ */
+export function useDrawerPlan(): PlanGlance | null {
+  const { activeGateway } = useGateway();
+  const roster = useBotRoster();
+  const gatewayId = activeGateway?.id;
+  const { defaultId } = useBotHome(gatewayId);
+  const slot = () => usageSlot(gatewayId);
+  const last = () => lastWrittenBot(gatewayId);
+  const { reading } = useSyncExternalStore(subscribeUsage, slot, slot);
+  const written = useSyncExternalStore(subscribeUsage, last, last);
+
+  // What the launcher remembers, for the time before the first send. A send wins.
+  useEffect(() => {
+    if (!gatewayId) return;
+    let live = true;
+    void readRecentBots(gatewayId).then((ids) => {
+      if (live && ids[0] && !lastWrittenBot(gatewayId)) noteBotWritten(gatewayId, ids[0]);
+    });
+    return () => {
+      live = false;
+    };
+  }, [gatewayId]);
+
+  const bots = roster.gatewayId === gatewayId ? roster.bots : [];
+  const bot = bots.find((item) => item.id === written) ?? resolveDefaultBot(defaultId, bots);
+  const picked = bot ? activeGateway?.botModels?.[bot.id] : undefined;
+  const planId = bot
+    ? planOfModel(
+        picked ?? { modelId: bot.model?.default ?? undefined, providerId: bot.model?.provider ?? undefined },
+        bot.runtime ?? bot.backendId ?? undefined,
+      )
+    : null;
+  const glance = glanceOf(reading?.plans.find((plan) => plan.id === planId));
+  const percent = glance?.percent;
+  const said = glance?.said;
+  const id = glance?.planId;
+  // The foot is memoised: it must get the same object until the words change.
+  return useMemo(
+    () => (id !== undefined && percent !== undefined && said !== undefined ? { planId: id, percent, said } : null),
+    [id, percent, said],
+  );
+}

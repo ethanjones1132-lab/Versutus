@@ -187,11 +187,11 @@ export function threadSpendCopy(
   state: SessionSpendState,
   sessionId: string | undefined,
 ): string | undefined {
-  if (!state.loaded && state.failed) return 'Spend could not be read.';
+  if (!state.loaded && state.failed) return 'Cost could not be read.';
   if (!state.loaded) return undefined;
   const usage = threadUsage(state.sessions, sessionId);
   if (!usage) {
-    return state.failed ? 'Could not re-read spend — showing the last total.' : undefined;
+    return state.failed ? 'Could not re-read the cost — showing the last total.' : undefined;
   }
   return `${formatTokenCount(usage.tokens)} · ${usage.costUsd == null ? '—' : formatCost(usage.costUsd)}`;
 }

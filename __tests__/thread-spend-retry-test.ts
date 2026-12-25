@@ -46,7 +46,7 @@ describe('thread spend retry', () => {
     const src = readSource('src', 'components', 'chat', 'thread-spend-glance.tsx');
     expect(src).toContain('{copy}');
     expect(threadSpendCopy({ sessions: [], loaded: false, failed: true, rowCount: 0 }, 's1')).toBe(
-      'Spend could not be read.',
+      'Cost could not be read.',
     );
   });
 
@@ -64,7 +64,7 @@ describe('thread spend retry', () => {
     const next = applySessionSpendRead(loaded, { ok: false });
     expect(next).toEqual({ sessions: loaded.sessions, loaded: true, failed: true, rowCount: 1 });
     expect(threadSpendCopy(next, 'gone')).toBe(
-      'Could not re-read spend — showing the last total.',
+      'Could not re-read the cost — showing the last total.',
     );
     expect(threadSpendCopy(next, 's1')).toBe('150 · $0.42');
   });
@@ -75,7 +75,7 @@ describe('thread spend retry', () => {
     const read = sessionSpendReadFromUnknown({ unexpected: 'envelope' });
     expect(read).toEqual({ ok: false });
     const state = applySessionSpendRead(EMPTY_SESSION_SPEND, read);
-    expect(threadSpendCopy(state, 's1')).toBe('Spend could not be read.');
+    expect(threadSpendCopy(state, 's1')).toBe('Cost could not be read.');
   });
 
   test('the success glance still renders the token · cost copy byte-identical', () => {

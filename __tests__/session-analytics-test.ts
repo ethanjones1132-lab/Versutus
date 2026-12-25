@@ -186,7 +186,7 @@ describe('applySessionSpendRead', () => {
     expect(next.sessions).toEqual([]);
     expect(next.loaded).toBe(false);
     expect(next.failed).toBe(true);
-    expect(threadSpendCopy(next, 's1')).toBe('Spend could not be read.');
+    expect(threadSpendCopy(next, 's1')).toBe('Cost could not be read.');
     expect(threadSpendCopy(next, 's1')).not.toMatch(/0|\$/);
   });
 
@@ -275,14 +275,14 @@ describe('threadSpendCopy', () => {
       rowCount: 1,
     });
     const stale = applySessionSpendRead(loaded, { ok: false });
-    expect(threadSpendCopy(stale, 'open')).toBe('Could not re-read spend — showing the last total.');
+    expect(threadSpendCopy(stale, 'open')).toBe('Could not re-read the cost — showing the last total.');
   });
 });
 
 describe('overflowSpendCopy', () => {
   test('a failed first read names the miss, never the session selector', () => {
     const next = applySessionSpendRead(EMPTY_SESSION_SPEND, { ok: false });
-    expect(overflowSpendCopy(next, 's1')).toBe('Spend could not be read.');
+    expect(overflowSpendCopy(next, 's1')).toBe('Cost could not be read.');
     expect(overflowSpendCopy(next, 's1')).not.toMatch(/selector|Sessions/i);
   });
 

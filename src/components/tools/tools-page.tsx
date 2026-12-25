@@ -1,5 +1,5 @@
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { ScrollView, Platform, View } from 'react-native';
 import { useStageHold } from '@/lib/stage/use-stage-hold';
 import { AppHeader, BaseSheet, Screen, Text, Button } from '@/components/ui';
@@ -16,7 +16,7 @@ import { BotTools } from './bot-tools';
 import { COUNCIL_NOTE, CouncilPanel } from './council-panel';
 import { WorkflowList } from './workflow-list';
 import { FilesSection } from './files-section';
-import { SpendCard } from './spend-card';
+import { UsageCard } from './usage-card';
 import { useFrontBot } from './use-front-bot';
 import { useGateway } from '@/context/gateway-provider';
 import { useTokens } from '@/hooks/use-tokens';
@@ -52,12 +52,6 @@ function Workbench() {
   const [from, setFrom] = useState<Origin>();
   const [panel, show] = useState<Panel>();
   const close = () => show(undefined);
-  const [spendVisible, setSpendVisible] = useState(false);
-  const viewport = useRef({ top: 0, height: 0, cardTop: Infinity, cardHeight: 0 });
-  function measure(next: Partial<typeof viewport.current>) {
-    const { top, height, cardTop, cardHeight } = Object.assign(viewport.current, next);
-    setSpendVisible(top + height > cardTop && top < cardTop + cardHeight);
-  }
   const support = resolveShellSupport(capabilitySnapshot);
   const connected = status === 'connected';
   const output = panel?.kind === 'output';
@@ -121,11 +115,9 @@ function Workbench() {
       <ScrollView
         {...SCROLL_FADE}
         {...hold}
-        onLayout={(event) => measure({ height: event.nativeEvent.layout.height })}
         onScroll={(event) => {
           hold.onScroll();
           ambient.onScroll(event);
-          measure({ top: event.nativeEvent.contentOffset.y });
         }}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
@@ -155,13 +147,7 @@ function Workbench() {
           />
         )}
         <FilesSection />
-        <View
-          onLayout={({ nativeEvent: { layout } }) =>
-            measure({ cardTop: layout.y, cardHeight: layout.height })
-          }
-        >
-          <SpendCard wanted={focused && spendVisible} tone={tone} />
-        </View>
+        <UsageCard active={focused} tone={tone} />
       </ScrollView>
       <TabBar active="tools" />
       {from && (

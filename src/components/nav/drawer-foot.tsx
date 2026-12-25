@@ -4,15 +4,20 @@ import { StyleSheet, View } from 'react-native';
 
 import { PulsingDot, statusColor, statusLabel } from '@/components/connection-badge';
 import { Icon, PressableScale, Text } from '@/components/ui';
+import { MiniGlass } from '@/components/usage/mini-glass';
 import { useTokens } from '@/hooks/use-tokens';
 import type { ConnectionStatus } from '@/lib/gateway/types';
 import { haptics } from '@/lib/haptics';
+import type { PlanGlance } from '@/lib/usage/glance';
 
 export type DrawerPlace = 'council' | 'runs' | 'usage' | 'settings';
 
-/** Usage's mark on its own, so it can be swapped for a small glass. */
-function UsageMark() {
-  return <Icon name={{ ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart' }} size={21} color="textSecondary" />;
+/** Usage’s mark: the plan’s small glass, or the chart where there is no plan to show. */
+function UsageMark({ glass }: { glass: PlanGlance | null | undefined }) {
+  if (!glass) {
+    return <Icon name={{ ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart' }} size={21} color="textSecondary" />;
+  }
+  return <MiniGlass planId={glass.planId} percent={glass.percent} width={15} height={24} />;
 }
 
 const PLACES: { place: DrawerPlace; title: string; mark: ReactNode }[] = [
@@ -26,7 +31,7 @@ const PLACES: { place: DrawerPlace; title: string; mark: ReactNode }[] = [
     title: 'Runs',
     mark: <Icon name={{ ios: 'arrow.triangle.2.circlepath', android: 'sync', web: 'sync' }} size={21} color="textSecondary" />,
   },
-  { place: 'usage', title: 'Usage', mark: <UsageMark /> },
+  { place: 'usage', title: 'Usage', mark: null },
   {
     place: 'settings',
     title: 'Settings',
@@ -42,7 +47,10 @@ export const DrawerFoot = memo(function DrawerFoot({
   places,
   onOpenGate,
   onStartChat,
+  glass,
 }: {
+  /** The plan of the Bot last written to; nothing draws the chart icon. */
+  glass?: PlanGlance | null;
   status: ConnectionStatus;
   gateName: string | undefined;
   gateSubtitle: string;
@@ -55,7 +63,9 @@ export const DrawerFoot = memo(function DrawerFoot({
   return (
     <View style={[styles.foot, { paddingBottom: bottomInset + 16 }]}>
       <View style={styles.places}>
-        {PLACES.map(({ place, title, mark }) => (
+        {PLACES.map(({ place, title, mark }) => {
+          const lit = place === 'usage' ? glass : null;
+          return (
           <PressableScale
             key={place}
             onPress={async () => {
@@ -63,14 +73,15 @@ export const DrawerFoot = memo(function DrawerFoot({
               places[place]();
             }}
             accessibilityRole="button"
-            accessibilityLabel={title}
+            accessibilityLabel={lit ? `${title}, ${lit.said}` : title}
             style={styles.place}>
-            {mark}
-            <Text variant="caption" color="secondary" style={styles.placeName}>
+            <View style={styles.mark}>{place === 'usage' ? <UsageMark glass={lit} /> : mark}</View>
+            <Text variant="caption" color={lit ? 'primary' : 'secondary'} style={styles.placeName}>
               {title}
             </Text>
           </PressableScale>
-        ))}
+          );
+        })}
       </View>
       <View style={styles.base}>
         <PressableScale
@@ -115,6 +126,8 @@ const styles = StyleSheet.create({
   places: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginHorizontal: 6 },
   // Grown, so Android does not drop the end of a label when the row wraps.
   place: { flexGrow: 1, minWidth: 44, minHeight: 44, alignItems: 'center', gap: 6 },
+  // One height for every mark, so the names stay on one line beside the glass.
+  mark: { height: 24, justifyContent: 'center' },
   placeName: { alignSelf: 'stretch', textAlign: 'center' },
   base: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   pc: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },

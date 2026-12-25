@@ -61,7 +61,7 @@ export type BotSpendRow = {
  * failed first read the same way, so the operator reads one wording for one
  * fact wherever spend is missing.
  */
-export const SPEND_UNREAD_COPY = 'Spend could not be read.';
+export const SPEND_UNREAD_COPY = 'Cost could not be read.';
 
 /**
  * Which of the two discipline rules P5 inherits this fold falls under.
@@ -145,7 +145,7 @@ export function botSpendCapCopy(limit: number): string {
  * Bot is a different fact from a roster with no Bots — that one renders no
  * section, this one says so under a total it could still read.
  */
-export const SPEND_PER_BOT_DEGRADED_COPY = 'This gateway cannot split spend by Bot.';
+export const SPEND_PER_BOT_DEGRADED_COPY = 'This gateway cannot split cost by Bot.';
 
 /**
  * The basis every row agrees on, or `null` when they do not.

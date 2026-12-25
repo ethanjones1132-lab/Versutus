@@ -5,6 +5,7 @@ import { Alert, AppState, Platform } from 'react-native';
 import { subscribeToApprovalPushes } from '@/context/approval-push';
 import { catalogueRows } from '@/lib/gateway/model-rows';
 import { effortAfterModelChange, effortForSend, keptEffort, modelRowFor, withCarriedModel, withEffort } from '@/lib/usage/effort';
+import { noteBotWritten } from '@/lib/usage/reading-store';
 import { quotaOfError } from '@/lib/usage/quota';
 import { registerCrestFleet } from '@/lib/bot-avatar';
 import { GatewayDiscoveryScanner, isNativeDiscoveryAvailable } from '@/lib/discovery/scanner';
@@ -7097,6 +7098,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         const scopedGatewayId = (activeGateway?.id ?? '').trim();
         const scopedBotId = (options?.botId ?? selectedBotIdRef.current ?? '').trim();
         if (scopedGatewayId && scopedBotId) {
+          // The drawer’s glass is this Bot’s plan from here on.
+          noteBotWritten(scopedGatewayId, scopedBotId);
           void recentBotShortcutRecorder
             .register(scopedGatewayId, scopedBotId)
             .catch(() => undefined);

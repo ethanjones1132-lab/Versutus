@@ -129,7 +129,7 @@ describe('botSpendRows', () => {
       failed: true,
     });
     expect(botSpendRowCopy(rows[0])).toBe(SPEND_UNREAD_COPY);
-    expect(botSpendRowCopy(rows[0])).toBe('Spend could not be read.');
+    expect(botSpendRowCopy(rows[0])).toBe('Cost could not be read.');
     expect(botSpendRowCopy(rows[0])).not.toMatch(/[\d$]/);
   });
 

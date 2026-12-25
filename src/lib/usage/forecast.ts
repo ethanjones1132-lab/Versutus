@@ -96,7 +96,7 @@ function monthDay(date: Date, locale: string | undefined): string {
   return `${month} ${date.getDate()}`;
 }
 
-function likelyPhrase(limit: UsageLimit, now: Date, locale: string | undefined): string {
+export function likelyPhrase(limit: UsageLimit, now: Date, locale: string | undefined): string {
   const eta = runsOutAt(limit, now);
   if (!eta) return '';
   const days = daysAfter(eta, now);

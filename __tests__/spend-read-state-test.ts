@@ -88,7 +88,7 @@ describe('a stale re-read failure surfaces where the tertiary caption was', () =
   });
 
   test('the dimmest-gray caption is gone', () => {
-    expect(spend()).not.toContain('Could not re-read spend — showing the last total.');
+    expect(spend()).not.toContain('Could not re-read the cost — showing the last total.');
   });
 });
 

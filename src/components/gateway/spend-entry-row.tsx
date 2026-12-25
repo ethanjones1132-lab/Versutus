@@ -29,13 +29,13 @@ export function SpendEntryRow() {
     <Link href="/gateway/spend" asChild>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Spend. Tokens and cost across this gateway's sessions, per Bot where the gateway can split them.">
+        accessibilityLabel="Usage. Your plans, and tokens and cost across this gateway's chats, per Bot where the gateway can split them.">
         <Card variant="stage" padding={Spacing.three - 2} style={styles.card}>
           <View style={styles.tile}>
             <Icon name={{ ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart' }} size={16} color="accent" />
           </View>
           <View style={styles.title}>
-            <Text variant="body">Spend</Text>
+            <Text variant="body">Usage</Text>
             <Text variant="caption" color="secondary">
               {`What ${name || 'this gateway'} has cost, per Bot`}
             </Text>

@@ -15,6 +15,7 @@ import { Icon, PressableScale, Text } from '@/components/ui';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useAllChats } from '@/hooks/use-all-chats';
+import { useDrawerPlan } from '@/hooks/use-drawer-plan';
 import { useGatewayTurns } from '@/hooks/use-gateway-turns';
 import { useOpenChat } from '@/hooks/use-open-chat';
 import { useTokens } from '@/hooks/use-tokens';
@@ -190,6 +191,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   const { pins } = useBotHome(gatewayId);
   // Both asked for, so the hint never shows for a moment to someone who has pinned.
   const pinsAsked = useBotHomeAsked();
+  const usageGlass = useDrawerPlan();
   const pinnedBefore = useEverPinned();
   // What a press just had to say. It names the gateway it is about, so A's
   // failed tap is never painted beside B's Bots.
@@ -394,6 +396,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
         places={places}
         onOpenGate={openGate}
         onStartChat={startNewChat}
+        glass={usageGlass}
       />
     </View>
   );

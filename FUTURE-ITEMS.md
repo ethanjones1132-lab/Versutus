@@ -43,6 +43,12 @@ Each item needs a short design before implementation. Keep unavailable actions o
 - **PC health:** show CPU, GPU and memory use and the processes responsible.
 - **Send to PC:** send a phone file or photo to a folder the user selected in My folders.
 
+## Usage: left open (2026-12-24)
+
+- **Plan sheet, other tools:** a direct chat offers only the plans its current tool's models reach, because switching tool starts a new chat.
+- **Last reading:** kept in memory only, so the drawer shows the chart icon until Usage or Tools has been opened once.
+- **Effort in calls:** the realtime and on-PC voice engines take no effort yet.
+
 ## Shipped since 2026-09-09 — removed from this document
 
 | item | shipped as |
@@ -59,7 +65,7 @@ Each item needs a short design before implementation. Keep unavailable actions o
 | P2 Memory pane per Bot | `components/chat/bot-memory-pane.tsx` (mounted in `bot-detail-sheet.tsx`), `lib/gateway/bot-memory.ts` |
 | P3 Session search, pin, rename | `lib/gateway/session-labels.ts`, search/pin/rename in `components/chat/thread-config-sheet.tsx` |
 | P4 Biometric app lock | `components/app-lock-gate.tsx`, `lib/settings/app-lock-device.ts` |
-| P5 Spend dashboard | `src/app/gateway/spend.tsx` |
+| P5 Spend dashboard, now Usage | `src/app/usage/index.tsx` (old `/gateway/spend` links redirect); plan sheet `components/chat/plan-out.tsx`, drawer glass `components/usage/mini-glass.tsx`, Tools card `components/tools/usage-card.tsx` |
 | P6 Transcript export & share | `gateway/transcript-share.ts` |
 | D1 Approval inbox, policies, audit | `components/activity/approval-inbox.tsx`, `lib/gateway/approval-policy.ts`, `approval-audit-view.ts` |
 | D2 Fleet constellation | `src/app/fleet.tsx`, `lib/fleet/constellation-model.ts`, entry at `gateway-home-dashboard.tsx` |
