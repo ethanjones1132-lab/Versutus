@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/ui';
-import { evenUse, refillWords, wholePercent } from '@/lib/usage/forecast';
+import { evenMark, refillWords, wholePercent } from '@/lib/usage/forecast';
 import { glow } from '@/lib/motion/glow';
 import { planRgb } from '@/lib/usage/plan-look';
 import type { PlanId, UsageLimit } from '@/lib/usage/types';
@@ -19,10 +19,9 @@ export function LimitRow({
   locale?: string;
 }) {
   const percent = wholePercent(limit);
-  const even = evenUse(limit, now);
+  const even = evenMark(limit, now);
   const words = refillWords(limit, now, locale);
   const likely = words.startsWith('Likely');
-  const showMark = even != null && even > 0 && even < 100;
   return (
     <View style={styles.row}>
       <View style={styles.line}>
@@ -37,7 +36,7 @@ export function LimitRow({
               ]}
             />
           </View>
-          {showMark ? (
+          {even != null ? (
             <View style={[styles.markHalo, { left: `${even}%` }]}>
               <View style={styles.mark} />
             </View>

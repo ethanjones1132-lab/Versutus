@@ -18,12 +18,11 @@ import { useUsage } from '@/hooks/use-usage';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { GatewayHttpError } from '@/lib/gateway/errors';
 import { gatewayName } from '@/lib/gateway/gateway-name';
-import { glow } from '@/lib/motion/glow';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import type { UsageAlerts } from '@/lib/usage/alerts';
 import { fullest, paceSentence, wholePercent } from '@/lib/usage/forecast';
 import { planDisplayName, planOfModel } from '@/lib/usage/plans';
-import { planDeepRgb, planRgb } from '@/lib/usage/plan-look';
+import { planRgb, planRoom } from '@/lib/usage/plan-look';
 import { isPlanId, type PlanId, type UsageDay } from '@/lib/usage/types';
 
 type BotSlot = { gatewayId?: string; bots: PublicBot[] | null; failed: boolean };
@@ -82,9 +81,6 @@ export default function UsagePlanScreen() {
   const now = new Date();
   const pcName = gatewayName(activeGateway);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/usage'));
-  const wash = id
-    ? glow(`radial-gradient(90% 55% at 70% 0%, ${planRgb(id, 0.45)}, ${planDeepRgb(id, 0.22)} 46%, rgba(10, 10, 11, 0) 74%)`)
-    : null;
 
   if (!id) {
     return (
@@ -99,8 +95,7 @@ export default function UsagePlanScreen() {
 
   if (plan?.state === 'signed-out') {
     return (
-      <Screen edges={['top', 'bottom']}>
-        {wash ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, wash]} /> : null}
+      <Screen edges={['top', 'bottom']} room={planRoom(id)}>
         <AppHeader variant="page" title={planDisplayName(id)} inset={INSET} leading={<Back onPress={back} />} />
         <View style={styles.column}>
           <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
@@ -130,8 +125,7 @@ export default function UsagePlanScreen() {
   ) === id);
 
   return (
-    <Screen edges={['top', 'bottom']}>
-      {wash ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, wash]} /> : null}
+    <Screen edges={['top', 'bottom']} room={planRoom(id)}>
       <AppHeader
         variant="page"
         title={planDisplayName(id)}
@@ -173,7 +167,7 @@ export default function UsagePlanScreen() {
         ) : (
           <Text color="secondary">Starts today</Text>
         )}
-        <Text style={styles.section}>Bots on this plan</Text>
+        {botsFailed || onPlan.length > 0 ? <Text style={styles.section}>Bots on this plan</Text> : null}
         {botsFailed ? <Text color="secondary">Could not be read</Text> : null}
         {onPlan.map((bot) => (
           <View key={bot.id} style={styles.bot}>

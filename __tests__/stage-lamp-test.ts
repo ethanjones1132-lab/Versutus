@@ -25,6 +25,7 @@ import {
   stageRoomKey,
   type Rgb,
 } from '@/lib/stage/lamp';
+import { planRoom } from '@/lib/usage/plan-look';
 
 declare const __dirname: string;
 
@@ -244,6 +245,18 @@ describe('rooms', () => {
     expect(two.guestA.gain).toBeGreaterThan(0);
     expect(two.guestB.gain).toBe(0);
     expect(stageLightsFor({ kind: 'room', memberIds: [] })).toEqual(stageLightsFor({ kind: 'lobby' }));
+  });
+
+  test('a plan’s page stands in that plan’s own colour, and one plan is not another', () => {
+    const rooms = (['chatgpt', 'claude', 'opencode-go'] as const).map((id) => planRoom(id));
+    expect(new Set(rooms.map(stageRoomKey)).size).toBe(3);
+    const lights = rooms.map((room) => stageLightsFor(room).key.core);
+    for (const light of lights) expect(stageCeilingContrast(light)).toBeGreaterThanOrEqual(4.5);
+    const house = stageLightsFor({ kind: 'lobby' }).key.core;
+    for (const light of lights) expect(light).not.toEqual(house);
+    const claude = lights[1];
+    expect(claude[0]).toBeGreaterThan(claude[1]);
+    expect(claude[1]).toBeGreaterThan(claude[2]);
   });
 
   test('a room change mixes every part of the light, end to end', () => {

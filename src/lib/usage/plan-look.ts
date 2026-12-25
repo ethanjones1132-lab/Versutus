@@ -1,3 +1,4 @@
+import type { StageRoom } from '@/lib/stage/lamp';
 import type { PlanId } from '@/lib/usage/types';
 
 /** One colour per plan, as rgb channels. The glasses and the effort row share it. */
@@ -24,10 +25,13 @@ export function planRgb(id: PlanId, alpha = 1): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-/** The deeper wash behind a plan's page. */
-export function planDeepRgb(id: PlanId, alpha = 1): string {
-  const [r, g, b] = channels(LOOK[id].deep);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+/** A plan's page stands in that plan's light, hung by the stage every page has. */
+export function planRoom(id: PlanId): StageRoom {
+  return { kind: 'tone', id, from: hex(LOOK[id].lit), to: hex(LOOK[id].deep) };
+}
+
+function hex(spec: string): string {
+  return `#${channels(spec).map((part) => part.toString(16).padStart(2, '0')).join('')}`;
 }
 
 const EFFORT_NAMES: Record<string, string> = {

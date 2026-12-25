@@ -151,11 +151,14 @@ export function createUsageAlerts({
   }
 
   function arm(state, pushIds) {
-    if (timer) {
-      clearTimer(timer);
+    if (!state || !watching(state, pushIds)) {
+      if (timer) clearTimer(timer);
       timer = null;
+      return;
     }
-    if (!state || !watching(state, pushIds)) return;
+    // A clock already running keeps its beat: a phone registers each time its
+    // app opens, and starting over then could put the next read off for ever.
+    if (timer) return;
     timer = setTimer(() => { void tick(); }, ALERT_INTERVAL_MS);
     timer?.unref?.();
   }
@@ -268,9 +271,7 @@ export function createUsageAlerts({
           if (
             settings.refilled === true
             && previous?.out === true
-            && typeof previous.percent === 'number'
-            && limit.percent < previous.percent
-            && moved
+            && room
           ) {
             await speak(state, {
               key: `${deviceId}:refilled:${plan.id}:${limit.id}:${anchor}`,
@@ -322,7 +323,9 @@ export function createUsageAlerts({
         }
         state.seen[seenKey] = {
           percent: limit.percent,
-          resetsAt: typeof limit.resetsAt === 'string' ? limit.resetsAt : null,
+          // An idle limit can name no refill. The last one it named still tells
+          // the next window from this one.
+          resetsAt: typeof limit.resetsAt === 'string' ? limit.resetsAt : previous?.resetsAt ?? null,
           out: limit.out === true || limit.percent >= 100,
           anchor,
         };

@@ -11,6 +11,7 @@ import { FontFamily } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useGatewaySpend } from '@/hooks/use-gateway-spend';
+import { useOpenBotChat } from '@/hooks/use-open-bot-chat';
 import { formatTokenCount } from '@/lib/format';
 import {
   SESSION_SPEND_LIST_LIMIT,
@@ -19,10 +20,9 @@ import {
   weekBuckets,
   type SessionUsageInput,
 } from '@/lib/gateway/session-analytics';
+import { sessionListTitle } from '@/lib/gateway/session-list';
 import { spendCostBasis, spendSessionRows } from '@/lib/gateway/spend-report';
-import { glow } from '@/lib/motion/glow';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
-import { hexAlpha } from '@/lib/stage/composer-light';
 import { paidAmount, paidBound } from '@/lib/usage/paid-copy';
 
 type Held = {
@@ -45,6 +45,7 @@ export default function UsageBotScreen() {
   const { status, activeGateway, readBotSessions } = useGateway();
   const { report, budgets, handleSetBudget } = useGatewaySpend();
   const gatewayId = activeGateway?.id;
+  const openBot = useOpenBotChat();
   const [now] = useState(() => Date.now());
   const [held, setHeld] = useState<Held>(EMPTY);
   if (held.gatewayId !== gatewayId || held.botId !== botId) {
@@ -100,14 +101,7 @@ export default function UsageBotScreen() {
   const bound = paidBound(shown.rowCount);
 
   return (
-    <Screen edges={['top', 'bottom']}>
-      <View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          glow(`radial-gradient(80% 42% at 18% 0%, ${hexAlpha(crest.tone.from, 0.42)}, rgba(10, 10, 11, 0) 72%)`),
-        ]}
-      />
+    <Screen edges={['top', 'bottom']} room={botId ? { kind: 'bot', botId, name } : undefined}>
       <AppHeader
         variant="page"
         titleHidden
@@ -137,10 +131,10 @@ export default function UsageBotScreen() {
               <LineRow
                 key={chat.key}
                 first={index === 0}
-                title={chat.label}
+                title={sessionListTitle(shown.sessions.find((session) => session.id === chat.key)?.title)}
                 detail={chatDay(chat.lastActiveMs, now)}
                 value={formatTokenCount(chat.tokens)}
-                chevron
+                onPress={botId && chat.label === chat.key ? () => openBot(botId, chat.key) : undefined}
               />
             ))}
             <Text style={styles.section}>Paid by use</Text>

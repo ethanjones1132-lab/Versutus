@@ -19,6 +19,12 @@ export function evenUse(limit: Pick<UsageLimit, 'startsAt' | 'resetsAt'>, now: D
   return ((t - start) / (reset - start)) * 100;
 }
 
+/** The even-use mark, for a limit that has been used at all. */
+export function evenMark(limit: UsageLimit, now: Date): number | null {
+  const even = limit.out || limit.percent > 0 ? evenUse(limit, now) : null;
+  return even != null && even > 0 && even < 100 ? even : null;
+}
+
 /**
  * When a straight line hits full. Blank before a tenth of the window, when the
  * pace lasts to the refill, when the limit is already out, and when the refill
@@ -150,6 +156,15 @@ function aboutClock(date: Date, locale: string | undefined): string {
   return clock(date, locale);
 }
 
+/** A clock time only while it is near enough to mean something. */
+function whenOut(eta: Date, now: Date, locale: string | undefined): string {
+  const days = daysAfter(eta, now);
+  if (days <= 0) return `about ${aboutClock(eta, locale)}`;
+  if (days === 1) return `about ${aboutClock(eta, locale)} tomorrow`;
+  if (days < 7) return `on ${weekday(eta, locale, 'long')}`;
+  return `about ${monthDay(eta, locale)}`;
+}
+
 /**
  * The sentence under the large percent. The number itself sits beside it,
  * so this line names the window, the days left, and when this pace runs out.
@@ -164,7 +179,7 @@ export function paceSentence(limit: UsageLimit, now: Date, locale?: string): str
     else left = `, with ${countWord(days)} days to go`;
   }
   const eta = runsOutAt(limit, now);
-  const rate = eta ? ` At this rate it runs out about ${aboutClock(eta, locale)}.` : '';
+  const rate = eta ? ` At this rate it runs out ${whenOut(eta, now, locale)}.` : '';
   return `of ${windowWords(limit)} used${left}.${rate}`;
 }
 

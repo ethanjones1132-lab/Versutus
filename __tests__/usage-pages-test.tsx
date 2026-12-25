@@ -97,6 +97,16 @@ describe('a glass says the plan in one sentence', () => {
     expect(sentence).toContain('of this week used');
     expect(sentence).toContain('two days to go');
   });
+
+  test('a pace that runs out on another day names that day', () => {
+    const at = (percent: number, startDay: number, resetDay: number) => paceSentence({
+      id: 'x', name: 'Month', percent, minutes: 43200, out: false,
+      startsAt: new Date(2026, 11, startDay, 12).toISOString(), resetsAt: new Date(2026, 11, resetDay, 12).toISOString(),
+    }, new Date(2026, 11, 20, 12), 'en-US');
+    expect(at(75, 17, 31)).toContain('runs out about 12 PM tomorrow.');
+    expect(at(50, 17, 31)).toContain('runs out on Wednesday.');
+    expect(at(50, 11, 31)).toContain('runs out about Dec 29.');
+  });
 });
 
 describe('effort stops', () => {
@@ -188,6 +198,37 @@ describe('shelf order', () => {
     expect(chatgpt).toBeGreaterThanOrEqual(0);
     expect(openCode).toBeGreaterThan(chatgpt);
     expect(claude).toBeGreaterThan(openCode);
+  });
+});
+
+describe('what stands where', () => {
+  const now = new Date(2026, 11, 24, 8, 0, 0, 0);
+  const draw = (plans: UsagePlan[]) => {
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(createElement(UsagePlans, {
+        status: 'ready', reading: { readAt: now.toISOString(), plans }, stale: false, label: 'Read just now',
+        now, locale: 'en-US', pcName: 'Ethanspc', onOpenPlan: () => undefined,
+      }));
+    });
+    return JSON.stringify(renderer.toJSON());
+  };
+
+  test('a signed-out plan says how to sign in inside its own block, and the key comes last', () => {
+    const tree = draw([WEEK, { id: 'claude', state: 'signed-out', limits: [] }]);
+    const signIn = tree.indexOf('Signed out. Sign in on Ethanspc and its limits show up here.');
+    expect(signIn).toBeGreaterThan(-1);
+    expect(tree.indexOf('Where even use would be by now')).toBeGreaterThan(signIn);
+  });
+
+  test('the light on the warning is a list of gradients, which is all either renderer takes', () => {
+    const source = readSource('src', 'components', 'usage', 'usage-plans.tsx');
+    expect(source).not.toMatch(/glow\([^\n]*, ?#[0-9a-fA-F]{3,8}'\)/);
+  });
+
+  test('a limit that has not started has no even-use mark', () => {
+    const unused: UsagePlan = { ...WEEK, limits: [{ ...WEEK.limits[0], percent: 0 }] };
+    expect(draw([unused])).not.toContain('Where even use would be by now');
   });
 });
 

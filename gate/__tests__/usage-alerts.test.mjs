@@ -349,6 +349,46 @@ test('a full plan refills only when the previous reading was out', async () => {
   }
 });
 
+test('a plan that was out and now names no refill time has refilled, and its next window is a new one', async () => {
+  const five = { id: 'five_hour', name: '5 hours', minutes: 300 };
+  const body = { readAt: '2026-12-24T12:00:00.000Z', plans: [plan([{ ...five, percent: 100, out: true, resetsAt: '2026-12-24T12:10:00.000Z' }], 'claude')] };
+  const { alerts, sent, cleanup } = await harness(body);
+  const kinds = () => sent.map((event) => event.kind);
+  try {
+    await alerts.put('phone-1', { nearlyOut: true, runsOutEarly: false, refilled: true, newWeek: false });
+    body.plans[0].limits[0] = { ...five, percent: 95, out: false, resetsAt: '2026-12-24T12:10:00.000Z' };
+    await alerts.tick();
+    body.plans[0].limits[0] = { ...five, percent: 100, out: true, resetsAt: '2026-12-24T12:10:00.000Z' };
+    await alerts.tick();
+    body.plans[0].limits[0] = { ...five, percent: 0, out: false };
+    await alerts.tick();
+    await alerts.tick();
+    assert.deepEqual(kinds(), ['nearlyOut', 'refilled']);
+    body.plans[0].limits[0] = { ...five, percent: 93, out: false, resetsAt: '2026-12-24T20:00:00.000Z' };
+    await alerts.tick();
+    assert.deepEqual(kinds(), ['nearlyOut', 'refilled', 'nearlyOut']);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('a phone that registers after the Gate started is watched, and opening the app again does not put the read off', async () => {
+  const devices = [];
+  const { alerts, timers, cleanup } = await harness({ plans: [] }, { listPushDevices: async () => devices });
+  try {
+    await alerts.start();
+    assert.equal(timers.length, 0);
+    devices.push('phone-1');
+    await alerts.start();
+    assert.equal(timers.length, 1);
+    const [first] = timers;
+    await alerts.start();
+    assert.deepEqual(timers, [first]);
+  } finally {
+    await cleanup();
+  }
+});
+
 test('a tell added while a tick is reading survives the save', async () => {
   const body = { readAt: '2026-12-24T18:00:00.000Z', plans: [plan([{ ...WEEK, percent: 100, out: true }])] };
   let release = () => {};

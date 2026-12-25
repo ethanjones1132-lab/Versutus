@@ -2843,6 +2843,12 @@ export async function createGate(config = {}) {
       },
     }),
     ...notificationMethods,
+    // A phone that has just registered has its usage notices on.
+    'notifications.register': async (params, ctx) => {
+      const registered = await notificationMethods['notifications.register'](params, ctx);
+      void usageAlerts.start().catch(() => {});
+      return registered;
+    },
     ...voiceRpc.methods,
     ...approvalRpc.methods,
     ...questionRpc.methods,

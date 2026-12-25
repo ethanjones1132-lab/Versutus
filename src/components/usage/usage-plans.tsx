@@ -5,7 +5,7 @@ import { PlanBlock } from '@/components/usage/plan-block';
 import { PlanGlass } from '@/components/usage/plan-glass';
 import { UsageMark } from '@/components/usage/usage-mark';
 import { FontFamily } from '@/constants/tokens';
-import { evenUse, fullest, refillWords, runsOutAt } from '@/lib/usage/forecast';
+import { evenMark, fullest, refillWords, runsOutAt } from '@/lib/usage/forecast';
 import { glow } from '@/lib/motion/glow';
 import { planDisplayName } from '@/lib/usage/plans';
 import type { PlanId, UsageLimit, UsagePlan, UsageReading } from '@/lib/usage/types';
@@ -37,10 +37,7 @@ export function UsagePlans({
 }) {
   const plans = ordered(reading?.plans ?? []);
   const warning = soonestWarning(plans, now, locale);
-  const marked = plans.some((plan) => plan.state === 'ok' && plan.limits.some((limit) => {
-    const even = evenUse(limit, now);
-    return even != null && even > 0 && even < 100;
-  }));
+  const marked = plans.some((plan) => plan.state === 'ok' && plan.limits.some((limit) => evenMark(limit, now) != null));
 
   if (status === 'reading' && plans.length === 0) {
     return <Text color="secondary">Reading your plans</Text>;
@@ -75,7 +72,7 @@ export function UsagePlans({
           onPress={() => onOpenPlan(warning.planId)}
           style={[
             styles.warning,
-            glow('radial-gradient(120% 170% at 12% 0%, rgba(214, 183, 106, 0.24), rgba(214, 183, 106, 0.06) 80%), #111013'),
+            glow('radial-gradient(120% 170% at 12% 0%, rgba(214, 183, 106, 0.24), rgba(214, 183, 106, 0.06) 80%)'),
           ]}>
           <UsageMark name="warn" size={23} color="#D6B76A" />
           <View style={styles.warningCopy}>
@@ -91,16 +88,13 @@ export function UsagePlans({
       </View>
       {plans.length === 0 ? <Text>Add a plan</Text> : null}
       {plans.map((plan, index) => (
-        <PlanBlock key={plan.id} plan={plan} now={now} locale={locale} first={index === 0} />
+        <PlanBlock key={plan.id} plan={plan} now={now} locale={locale} pcName={pcName} first={index === 0} />
       ))}
       {marked ? (
         <View style={styles.key}>
           <View style={styles.keyMark} />
           <Text variant="caption" color="secondary" style={styles.keyText}>Where even use would be by now</Text>
         </View>
-      ) : null}
-      {plans.some((plan) => plan.state === 'signed-out') ? (
-        <Text color="secondary">{`Sign in on ${pcName || 'your PC'} and its limits show up here.`}</Text>
       ) : null}
     </View>
   );

@@ -17,11 +17,13 @@ export function PlanBlock({
   plan,
   now,
   locale,
+  pcName,
   first = false,
 }: {
   plan: UsagePlan;
   now: Date;
   locale?: string;
+  pcName?: string;
   first?: boolean;
 }) {
   return (
@@ -34,7 +36,9 @@ export function PlanBlock({
         ) : null}
       </View>
       {plan.state === 'signed-out' ? (
-        <Text color="secondary">Signed out on your PC</Text>
+        <Text color="secondary" style={styles.signedOut}>
+          {`Signed out. Sign in on ${pcName || 'your PC'} and its limits show up here.`}
+        </Text>
       ) : plan.state === 'unavailable' || plan.limits.length === 0 ? (
         <Text color="secondary">{planDisplayName(plan.id)} could not be read</Text>
       ) : (
@@ -51,4 +55,5 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 11 },
   name: { flex: 1, flexGrow: 1, fontSize: 17, lineHeight: 22, fontWeight: '600' },
   first: { borderTopWidth: 0 },
+  signedOut: { fontSize: 15, lineHeight: 21 },
 });
