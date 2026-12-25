@@ -428,6 +428,6 @@ test('the list has room for a row’s overhang, and fades over its last 40 above
   await mount();
   const { style, contentContainerStyle, fadingEdgeLength } = scrollView().props;
   expect(StyleSheet.flatten(style)).toMatchObject({ marginLeft: -12 });
-  expect(StyleSheet.flatten(contentContainerStyle)).toMatchObject({ paddingLeft: 12 });
+  expect(StyleSheet.flatten(contentContainerStyle)).toMatchObject({ paddingStart: 12 });
   expect(fadingEdgeLength).toEqual({ start: 24, end: 40 });
 });

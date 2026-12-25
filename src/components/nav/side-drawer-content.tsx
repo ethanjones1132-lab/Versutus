@@ -501,9 +501,9 @@ const styles = StyleSheet.create({
   // The navigator's own scroll view pads start and end; these replace that.
   scroll: {
     paddingTop: 16,
-    paddingStart: 0,
+    // Start, not left: on Android a start of its own wins over left.
+    paddingStart: ROW_OVERHANG,
     paddingEnd: 0,
-    paddingLeft: ROW_OVERHANG,
     paddingBottom: 12,
   },
   far: {

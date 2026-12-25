@@ -1,5 +1,5 @@
-import { memo, useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { memo, useEffect, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { BotAvatar } from '@/components/chat/bot-avatar';
@@ -19,6 +19,10 @@ export type ChainStep = {
   error?: string;
   mark?: string;
 };
+
+/** Past this a prompt opens folded, so the results under it stay in reach. */
+const LONG_PROMPT = 280;
+const FOLDED_LINES = 6;
 
 type StepRowProps = {
   step: ChainStep;
@@ -52,6 +56,8 @@ function Caret({ color }: { color: string }) {
 function StepRow({ step, last }: StepRowProps) {
   const tokens = useTokens();
   const crest = useBotCrest(step.botId, step.botName);
+  const [open, setOpen] = useState(false);
+  const long = step.prompt.length > LONG_PROMPT || step.prompt.split('\n').length > FOLDED_LINES;
   const waiting = step.status === 'waiting';
   const running = step.status === 'running';
   const nameColor = waiting ? tokens.textTertiary : crest.tone.from;
@@ -75,7 +81,18 @@ function StepRow({ step, last }: StepRowProps) {
           <Text numberOfLines={1} style={[styles.name, { color: nameColor }]}>{step.botName}</Text>
           {step.mark ? <Text color="secondary" style={styles.mark}>{step.mark}</Text> : null}
         </View>
-        <Text style={[styles.prompt, { color: promptColor }]}>{step.prompt}</Text>
+        <Text numberOfLines={long && !open ? FOLDED_LINES : undefined} style={[styles.prompt, { color: promptColor }]}>
+          {step.prompt}
+        </Text>
+        {long ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            onPress={() => setOpen((was) => !was)}
+            style={styles.more}>
+            <Text color="secondary" style={styles.moreText}>{open ? 'Show less' : 'Show all of it'}</Text>
+          </Pressable>
+        ) : null}
         {step.error ? (
           <Text color="statusDisconnected" style={styles.error}>{step.error}</Text>
         ) : null}
@@ -154,6 +171,16 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 23,
     marginTop: 2,
+  },
+  more: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingRight: 16,
+  },
+  moreText: {
+    fontSize: 15,
+    lineHeight: 20,
   },
   error: {
     flexGrow: 1,

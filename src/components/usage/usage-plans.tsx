@@ -148,7 +148,7 @@ function warningCopy(plan: UsagePlan, limit: UsageLimit, now: Date, locale?: str
 }
 
 const styles = StyleSheet.create({
-  shelf: { flexGrow: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 20 },
+  shelf: { flexGrow: 1, flexDirection: 'row', marginHorizontal: -8, marginTop: 20 },
   key: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 3 },
   keyMark: { width: 2, height: 16, borderRadius: 1, backgroundColor: '#ffffff' },
   grow: { flexGrow: 1 },

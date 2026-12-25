@@ -96,7 +96,7 @@ export function PlanGlass({
       accessibilityRole="button"
       accessibilityLabel={sentence}
       onPress={onPress}
-      style={[styles.glass, { width: column }]}>
+      style={[styles.glass, size === 'hero' ? { width: column } : { flexGrow: 1, flexBasis: column }]}>
       <View style={{ width: box.width, height: box.height, overflow: 'visible' }}>
         {left > 0 && box.width > 40 ? (
           <View
