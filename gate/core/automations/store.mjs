@@ -314,6 +314,7 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
       const index = state.routines.findIndex((item) => item.id === id);
       if (index < 0) throw refuse('That routine is not on this PC.', 404);
       const routine = state.routines[index];
+      if ([...runs.values()].some((item) => item.routineId === id && isOpen(item))) throw refuse('Stop it first.', 409);
       const removedBefore = state.removedClientIds.slice();
       state.routines.splice(index, 1);
       if (routine.clientId && !state.removedClientIds.includes(routine.clientId)) {
@@ -351,7 +352,13 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
           planned.push({ clientId, status: 'kept', id: existing?.id ?? earlier.routine.id });
           continue;
         }
-        planned.push({ clientId, status: 'created', routine: buildRoutine(input, randomUUID(), clientId) });
+        // One that cannot be kept is answered by name. The others still move.
+        try {
+          planned.push({ clientId, status: 'created', routine: buildRoutine(input, randomUUID(), clientId) });
+        } catch (error) {
+          if (!error?.status) throw error;
+          planned.push({ clientId, status: 'refused', message: error.message });
+        }
       }
       const before = state.routines.length;
       for (const item of planned) {
@@ -368,6 +375,7 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
           const row = { clientId: item.clientId, status: item.status };
           const id = item.id ?? item.routine?.id;
           if (id) row.id = id;
+          if (item.message) row.message = item.message;
           return row;
         }),
       };
@@ -414,7 +422,8 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
     return exclusive(async () => {
       await loadRuns();
       const chosen = Object.prototype.hasOwnProperty.call(options, 'routineId');
-      const rows = [...runs.values()].filter((run) => !chosen || (run.routineId ?? null) === options.routineId);
+      const rows = [...runs.values()].filter((run) => (!chosen || (run.routineId ?? null) === options.routineId)
+        && (options.open !== true || isOpen(run)));
       rows.sort((a, b) => startedAt(b) - startedAt(a) || String(a.id).localeCompare(String(b.id)));
       const limit = options.limit;
       const sliced = Number.isInteger(limit) && limit >= 0 ? rows.slice(0, limit) : rows;

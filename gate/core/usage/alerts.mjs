@@ -7,6 +7,8 @@ import { localDay } from './history.mjs';
 import { sameRefill } from './window.mjs';
 
 const RETAIN_MS = 35 * 24 * 60 * 60 * 1000;
+// A refill that fell in quiet hours is still worth saying the next morning.
+const OWED_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The id the push store files this phone under.
@@ -241,6 +243,8 @@ export function createUsageAlerts({
         const anchor = anchorFor(previous, limit);
         const room = limit.out !== true && limit.percent < 100;
         const moved = newWindow(previous, limit);
+        const owed = previous?.owed && current.getTime() - previous.owed.at < OWED_MS ? previous.owed : null;
+        const stillOwed = [];
         for (const deviceId of deviceIds) {
           const settings = settingsFor(state, deviceId, pushSet);
           if (!settings) continue;
@@ -270,11 +274,12 @@ export function createUsageAlerts({
           }
           if (
             settings.refilled === true
-            && previous?.out === true
+            && (previous?.out === true || owed?.devices.includes(deviceId))
             && room
           ) {
-            await speak(state, {
-              key: `${deviceId}:refilled:${plan.id}:${limit.id}:${anchor}`,
+            const key = `${deviceId}:refilled:${plan.id}:${limit.id}:${anchor}`;
+            const told = await speak(state, {
+              key,
               deviceId,
               planId: plan.id,
               limitId: limit.id,
@@ -282,6 +287,7 @@ export function createUsageAlerts({
               resetsAt: limit.resetsAt,
               text: `${planName(plan.id)} refilled.`,
             });
+            if (!told && !state.fired[key]) stillOwed.push(deviceId);
           }
           const week = limit.minutes === 10080 || limit.name === 'Week';
           if (settings.newWeek === true && week && moved) {
@@ -328,6 +334,7 @@ export function createUsageAlerts({
           resetsAt: typeof limit.resetsAt === 'string' ? limit.resetsAt : previous?.resetsAt ?? null,
           out: limit.out === true || limit.percent >= 100,
           anchor,
+          ...(stillOwed.length > 0 ? { owed: { at: owed?.at ?? current.getTime(), devices: stillOwed } } : {}),
         };
       }
     }

@@ -385,3 +385,18 @@ test('a read-only device is refused every write and can still read', async () =>
   assert.equal(after.body.routines.length, 1);
   assert.equal(after.body.routines[0].name, 'Sort the invoices');
 });
+
+test('a damaged routine list does not keep the Gate from starting', async () => {
+  const { gate } = await makeGate({
+    seed: async (home) => {
+      await mkdir(join(home, 'automations', 'runs'), { recursive: true });
+      await writeFile(join(home, 'automations', 'routines.json'), '{"routines":[', 'utf8');
+      await writeFile(join(home, 'automations', 'runs', 'going.json'), JSON.stringify({
+        id: 'going', routineId: 'r1', name: 'Mail', status: 'running', startedAt: '2026-12-24T08:00:00.000Z', at: 0,
+        steps: [{ id: 's1', prompt: 'Read', status: 'running' }],
+      }), 'utf8');
+    },
+  });
+  assert.equal((await call(gate, '/health')).status, 200);
+  assert.equal((await call(gate, '/v1/automations')).status, 500);
+});

@@ -46,6 +46,8 @@ export type RoutinesValue = {
   unreadable: number;
   /** Phone workflows the PC has already confirmed. The copy on the phone stays. */
   movedIds: readonly string[];
+  /** What could not move to the PC, in one line. */
+  notMoved?: string;
   refresh: () => Promise<void>;
   /** True only while a page that shows a routine in progress is open. */
   setRunningPage: (open: boolean) => void;
@@ -82,7 +84,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
   const { activeGateway, status, activeManifest, gatewayFetch, botJobs } = useGateway();
   const foreground = useAppForeground();
   const [board, setBoard] = useState<HeldBoard>(EMPTY_HELD);
-  const [moved, setMoved] = useState<{ gatewayId: string | null; ids: readonly string[] }>({
+  const [moved, setMoved] = useState<{ gatewayId: string | null; ids: readonly string[]; notMoved?: string }>({
     gatewayId: null,
     ids: [],
   });
@@ -166,7 +168,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       });
       if (gatewayIdRef.current !== id || tokenRef.current !== token) return;
       importStamp.current = imported.stamp;
-      if (imported.movedIds) setMoved({ gatewayId: id, ids: imported.movedIds });
+      if (imported.movedIds) setMoved({ gatewayId: id, ids: imported.movedIds, notMoved: imported.refused });
     } catch {
       // The next read tries again. A workflow is marked only after the PC confirms it.
     }
@@ -293,6 +295,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
   const value = useMemo<RoutinesValue>(() => {
     const shown = boardForGateway(board, gatewayId, offline, connected);
     const movedIds = moved.gatewayId === gatewayId ? moved.ids : [];
+    const notMoved = moved.gatewayId === gatewayId ? moved.notMoved : undefined;
     return {
       state: shown.state,
       ...(shown.error ? { error: shown.error } : {}),
@@ -301,6 +304,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       results: shown.results,
       unreadable: shown.unreadable,
       movedIds,
+      ...(notMoved ? { notMoved } : {}),
       refresh,
       setRunningPage,
       save,

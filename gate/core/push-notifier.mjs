@@ -168,7 +168,7 @@ function classifiedEvent(event) {
     const limitId = nonEmptyString(event?.limitId);
     return {
       trigger,
-      id: `${planId}:${limitId ?? ''}:${kind}:${event?.resetsAt ?? ''}`,
+      id: `${deviceId}:${planId}:${limitId ?? ''}:${kind}:${event?.resetsAt ?? ''}`,
       data: {
         kind: 'usage',
         planId,
@@ -200,7 +200,8 @@ function classifiedEvent(event) {
     if (!runId) return null;
     return {
       trigger,
-      id: runId,
+      // Tried again, the same result ends a second time.
+      id: `${runId}@${event?.endedAt ?? ''}`,
       data: { kind: 'automation', runId },
     };
   }
@@ -490,8 +491,9 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
       // that exists to reach a phone which is not connected, silently and for the
       // life of the process. Quiet hours are not that: the device is there and
       // policy chose not to speak, so the claim stands and a replay is still a
-      // replay.
-      if (!addressed) seen.delete(key);
+      // replay. A plan notice is the exception: usage/alerts.mjs keeps its own
+      // record and asks again until the phone has been told.
+      if (!addressed || classified.trigger === 'usage') seen.delete(key);
       return { ok: true, sent: 0 };
     }
     let result;

@@ -100,7 +100,8 @@ export function createAutomationRunner({
   function release(run) {
     if (TERMINAL.has(run.status)) clearWatch(run.id);
     const slot = slots.get(run.id);
-    if (!slot || slot.done || !TERMINAL.has(run.status)) return;
+    // A paused result keeps its place in line for no one.
+    if (!slot || slot.done || !(TERMINAL.has(run.status) || run.status === 'paused')) return;
     slot.done = true;
     slots.delete(run.id);
     slot.resolve(run);
@@ -165,6 +166,7 @@ export function createAutomationRunner({
         name: run.name,
         text,
         state: run.status,
+        endedAt: run.endedAt,
       });
     } catch {
       // A missed notice must not change the result.
@@ -356,6 +358,7 @@ export function createAutomationRunner({
     if (run.at < run.steps.length - 1) {
       run.status = 'paused';
       await store.saveRun(run);
+      release(run);
       return store.getRun(run.id);
     }
     run.status = 'done';
@@ -444,7 +447,7 @@ export function createAutomationRunner({
   }
 
   async function checkAll() {
-    const runs = await store.listRuns();
+    const runs = await store.listRuns({ open: true });
     const jobs = [];
     for (const run of runs) {
       if (!ACTIVE.has(run.status) || checking.has(run.id)) continue;
@@ -462,7 +465,7 @@ export function createAutomationRunner({
   }
 
   async function recoverUnlocked() {
-    const runs = await store.listRuns();
+    const runs = await store.listRuns({ open: true });
     for (const run of runs) {
       if (run.status === 'paused' || !OPEN.has(run.status)) continue;
       await markInterrupted(run);

@@ -101,6 +101,51 @@ export function assertKnownEffort(models, model, effort) {
   return effort;
 }
 
+/**
+ * The effort a turn goes out with. A request that named none never asks the
+ * backend for its models. A list that could not be read is not a refusal: the
+ * message matters more than how long the model thinks about it.
+ */
+export async function effortForTurn(backend, model, raw) {
+  if (raw == null || raw === '') return undefined;
+  let models = [];
+  try {
+    if (typeof backend?.listModels === 'function') models = await backend.listModels();
+  } catch {
+    return undefined;
+  }
+  if (backend?.effortsKnown?.() === false) return undefined;
+  return assertKnownEffort(models, model, raw);
+}
+
+const EFFORT_KEEP_MS = 30 * 60 * 1000;
+const EFFORT_READ_MS = 8_000;
+
+/** Reading the levels starts a process, so a good answer is kept and a slow one is given up. */
+export function createEffortReader(read, { now = () => Date.now(), keepMs = EFFORT_KEEP_MS, timeoutMs = EFFORT_READ_MS } = {}) {
+  let kept = null;
+  let reading = null;
+  return async () => {
+    if (kept && now() - kept.at < keepMs) return kept.value;
+    reading ??= (async () => {
+      const controller = new AbortController();
+      let timer;
+      const late = new Promise((resolve) => {
+        timer = setTimeout(() => { controller.abort(); resolve([]); }, timeoutMs);
+      });
+      try {
+        const value = await Promise.race([Promise.resolve(read({ signal: controller.signal })).catch(() => []), late]);
+        if (Array.isArray(value) && value.length > 0) kept = { at: now(), value };
+        return kept?.value ?? [];
+      } finally {
+        clearTimeout(timer);
+        reading = null;
+      }
+    })();
+    return reading;
+  };
+}
+
 export function knownPlanId(value) {
   return typeof value === 'string' && PLAN_IDS.has(value) ? value : '';
 }

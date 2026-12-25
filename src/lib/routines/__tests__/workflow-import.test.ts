@@ -56,6 +56,29 @@ const saved: GateRoutine = {
 };
 
 describe('moving a phone workflow', () => {
+  it('shortens a long name, moves the rest, and says which one stayed', async () => {
+    const store = memoryStore();
+    const names: string[] = [];
+    const moved = await importChangedWorkflows({
+      gatewayId: 'pc-a',
+      revision: 1,
+      stamp: null,
+      load: async () => [workflow, { ...workflow, id: 'phone-2', name: 'x'.repeat(120) }, { ...workflow, id: 'phone-3', name: 'Long one' }],
+      store,
+      send: async (drafts) => {
+        names.push(...drafts.map((draft) => draft.name));
+        return [
+          { clientId: 'phone-1', status: 'created', id: 'routine-1' },
+          { clientId: 'phone-2', status: 'created', id: 'routine-2' },
+          { clientId: 'phone-3', status: 'refused', message: 'Keep a step to 20,000 characters.' },
+        ];
+      },
+    });
+    expect(names[1]).toHaveLength(80);
+    expect(moved.movedIds).toEqual(['phone-1', 'phone-2']);
+    expect(moved.refused).toBe('Long one could not move to your PC. Keep a step to 20,000 characters.');
+  });
+
   it('remembers a workflow only after the PC confirms it, and never deletes the phone copy', async () => {
     const store = memoryStore();
     const sent: unknown[] = [];

@@ -122,6 +122,7 @@ export default function RoutinesHome() {
     running,
     results,
     unreadable,
+    notMoved,
     refresh,
     runRoutine,
     pauseRun,
@@ -290,6 +291,7 @@ export default function RoutinesHome() {
                 idle={routines.every((item) => item.paused) ? 'Paused ones stay in the list.' : 'These run when you tap.'}
               />
               {state === 'old-gate' ? <Text color="secondary" style={styles.note}>{OLD_GATE}</Text> : null}
+              {notMoved ? <Text color="secondary" style={styles.note}>{notMoved}</Text> : null}
               {running.map((run) => {
                 const botId = run.steps.find((step) => step.status === 'running')?.botId
                   ?? run.steps.find((step) => step.botId)?.botId;

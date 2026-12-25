@@ -64,7 +64,7 @@ import { runBackendTurn, modelReport } from './voice/turn-runner.mjs';
 import { describeTurnFailure } from './voice/turn-failure.mjs';
 import { createRoutineRegistry } from './scheduler/registry.mjs';
 import { alertsDeviceId, createUsageAlerts } from './usage/alerts.mjs';
-import { assertKnownEffort } from './usage/effort.mjs';
+import { effortForTurn } from './usage/effort.mjs';
 import { createGateUsageService } from './usage/wire.mjs';
 import {
   findSessionEnvironment,
@@ -614,21 +614,6 @@ async function bindDurableTurn(res, {
     sessionHeaders,
     finishStream,
   };
-}
-
-/**
- * Effort only when the request named one. Listing models is the check, so a
- * turn that names no effort never asks the backend for its catalogue.
- */
-async function effortForRequest(backend, model, raw) {
-  if (raw == null || raw === '') return undefined;
-  let models = [];
-  try {
-    if (typeof backend?.listModels === 'function') models = await backend.listModels();
-  } catch {
-    models = [];
-  }
-  return assertKnownEffort(Array.isArray(models) ? models : [], model, raw);
 }
 
 /**
@@ -2749,7 +2734,7 @@ export async function createGate(config = {}) {
         throw namedRefusal('A call needs a spoken message, without attachments.', 'invalid_request', 400);
       }
       const model = body.model ? parseQualifiedModel(body.model) : undefined;
-      const effort = await effortForRequest(backend, model, body.effort);
+      const effort = await effortForTurn(backend, model, body.effort);
       const sessionId = body.sessionId ?? (await backend.createSession({ title: newVoiceCallTitle(), model })).id;
       if (res.destroyed) return;
       const voiceGate = {
@@ -5588,7 +5573,7 @@ export async function createGate(config = {}) {
           let chosenEffort;
           if (body.effort != null && body.effort !== '') {
             try {
-              chosenEffort = await effortForRequest(
+              chosenEffort = await effortForTurn(
                 backend,
                 body.model ? parseQualifiedModel(body.model) : undefined,
                 body.effort,
@@ -5631,12 +5616,10 @@ export async function createGate(config = {}) {
             }
             const model = body.model ? parseQualifiedModel(body.model) : undefined;
             // The model is parsed BEFORE the session exists so a session this
-            // turn has to open is born pinned to it. A Hermes session's model
-            // is fixed at creation, so a session opened bare answers on the
-            // host default for the rest of its life and the per-turn `model`
-            // below cannot override it — which is how a thread asked for one
-            // model and was answered by another, and why the operator had to
-            // pick a model, lose the session, and send again to be heard.
+            // turn has to open is born pinned to it, and a later turn that
+            // names no model still answers on the one the thread asked for.
+            // The per-turn `model` below wins over that pin on the Hermes chat
+            // route, so a thread can carry on with another model.
             const opened = body.sessionId ? null : await backend.createSession({ title: newThreadTitle(), model });
             const sessionId = body.sessionId ?? opened.id;
             // The turn just touched this session, so it is the newest row of the
@@ -6320,7 +6303,12 @@ export async function createGate(config = {}) {
   // restarted while they ran. Without this the phone's next `GET /v1/turns`
   // would report a turn that died with the process as still running.
   await turnJournal.recoverInterrupted();
-  await automationRunner.recover();
+  try {
+    await automationRunner.recover();
+  } catch (error) {
+    // A damaged routine list is no reason for chat and the relay to stay down.
+    console.warn(`Routines were not checked after the restart: ${error?.message ?? 'the list could not be read.'}`);
+  }
 
   // Start listening
   await gateObj.listen();

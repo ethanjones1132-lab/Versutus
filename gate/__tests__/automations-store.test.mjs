@@ -263,8 +263,10 @@ test('finished results stay at 50 per routine and a running one is never dropped
   assert.equal((await reloaded.getRun('still-going')).status, 'running');
   assert.equal(await reloaded.getRun('finished-000'), null);
 
+  await assert.rejects(() => store.remove(routine.id), (error) => error.status === 409);
+  await store.saveRun({ ...(await store.getRun('still-going')), status: 'stopped', endedAt: '2026-06-15T12:00:30.000Z' });
   await store.remove(routine.id);
-  assert.equal(await store.getRun('still-going'), null);
+  assert.equal((await store.listRuns({ routineId: routine.id })).length, 0);
   assert.equal((await store.listRuns({ routineId: other.id })).length, 1);
 });
 
@@ -313,4 +315,25 @@ test('one damaged result is left out and never overwritten', async (t) => {
   const reloaded = createAutomationStore({ directory, now: () => Date.parse('2026-06-15T12:00:30.000Z') });
   assert.equal(await reloaded.unreadableCount(), 2);
   assert.equal((await reloaded.getRun('another')).status, 'done');
+});
+
+test('one routine that cannot be copied does not hold back the others', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'gate-automations-import-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = createAutomationStore({ directory });
+  const make = (clientId, name) => ({ clientId, name, steps: [{ prompt: 'Go' }], when: { kind: 'tap' } });
+  const { results } = await store.importMany([make('a', 'First'), make('b', 'x'.repeat(81)), make('c', 'Third')]);
+  assert.deepEqual(results.map((row) => row.status), ['created', 'refused', 'created']);
+  assert.equal(results[1].message, 'Keep the name to 80 characters.');
+  assert.equal((await store.list()).length, 2);
+});
+
+test('a routine with a result still going is not removed', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'gate-automations-remove-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = createAutomationStore({ directory });
+  const routine = await store.create({ name: 'Busy', steps: [{ prompt: 'Go' }], when: { kind: 'tap' } });
+  await store.saveRun({ id: 'going', routineId: routine.id, name: 'Busy', status: 'running', startedAt: '2026-06-15T12:00:00.000Z', steps: [] });
+  await assert.rejects(() => store.remove(routine.id), (error) => error.status === 409 && error.message === 'Stop it first.');
+  assert.equal((await store.list()).length, 1);
 });

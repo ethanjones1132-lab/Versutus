@@ -27,6 +27,13 @@ function readSource(...parts: string[]): string {
     .replace(/\r\n/g, '\n');
 }
 
+test('a plan notice opens Usage, and it and a result name the PC they came from', () => {
+  expect(routeForTap({ kind: 'usage', planId: 'chatgpt', gatewayKey: 'pc' })).toEqual({ kind: 'usage', gatewayKey: 'pc' });
+  expect(routeForTap({ kind: 'usage' })).toEqual({ kind: 'usage' });
+  expect(routeForTap({ kind: 'automation', runId: 'r1', gatewayKey: 'pc' })).toEqual({ kind: 'automation', runId: 'r1', gatewayKey: 'pc' });
+  expect(readSource('src', 'app', '_layout.tsx')).toContain("if (route?.kind === 'usage') return { pathname: '/usage', pc: route.gatewayKey };");
+});
+
 test('button tap carries only the run and Gate identity',()=>{
   expect(routeForTap({kind:'button',runId:'r1',gatewayKey:'pc'})).toEqual({kind:'button',runId:'r1',gatewayKey:'pc'});
   expect(routeForTap({kind:'button',runId:''})).toBeNull();
@@ -214,7 +221,7 @@ describe('NotificationRouter', () => {
   test('a Gate automation opens that result, and a Hermes run is left to Activity', () => {
     const src = between(layout(), 'function NotificationRouter', 'function GatewayDeepLinkRouter');
     expect(src).toContain("if (route?.kind === 'automation') {");
-    expect(src).toContain("return { pathname: '/routines/run/[runId]', params: { runId: route.runId } };");
+    expect(src).toContain("return { pathname: '/routines/run/[runId]', params: { runId: route.runId }, pc: route.gatewayKey };");
     expect(src).not.toContain("if (route?.kind === 'run') return");
   });
 

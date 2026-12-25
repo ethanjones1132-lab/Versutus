@@ -231,3 +231,54 @@ test('a damaged result does not stop the schedule', async (t) => {
   await schedule.tick();
   assert.deepEqual(calls, [due.id]);
 });
+
+/** Three routines hold every place, and a fourth is waiting for one. */
+async function fourthWaiting(t) {
+  const calls = [];
+  const pending = [];
+  const made = await harness(t, async (routine) => {
+    calls.push(routine);
+    return new Promise((resolve) => { pending.push(resolve); });
+  });
+  const ids = [];
+  for (let index = 0; index < 4; index += 1) {
+    made.setClock(Date.parse('2026-06-15T12:00:00.000Z') + index * 90_000);
+    ids.push((await minutely(made.store, `R${index}`)).id);
+  }
+  made.setClock(Date.parse('2026-06-15T12:10:00.000Z'));
+  await made.schedule.tick();
+  assert.equal(calls.length, 3);
+  return { ...made, calls, pending, ids };
+}
+
+test('a waiting routine that was deleted or paused does not start', async (t) => {
+  for (const change of [(store, id) => store.remove(id), (store, id) => store.update(id, { paused: true })]) {
+    const { store, calls, pending, ids } = await fourthWaiting(t);
+    await change(store, ids[3]);
+    pending[0]();
+    await wait(80);
+    assert.equal(calls.length, 3);
+  }
+});
+
+test('a waiting routine that was edited starts as it is now', async (t) => {
+  const { store, calls, pending, ids } = await fourthWaiting(t);
+  await store.update(ids[3], { steps: [{ prompt: 'The new words' }] });
+  pending[0]();
+  await until(() => calls.length >= 4);
+  assert.equal(calls[3].steps[0].prompt, 'The new words');
+});
+
+test('paused results do not use up the places', async (t) => {
+  const calls = [];
+  const { store, schedule, setClock } = await harness(t, async (routine) => { calls.push(routine.id); });
+  for (let index = 0; index < 3; index += 1) {
+    await store.saveRun({
+      id: `paused-${index}`, routineId: null, name: 'Held', status: 'paused', startedAt: '2026-06-15T12:00:00.000Z', steps: [],
+    });
+  }
+  const routine = await minutely(store, 'Next');
+  setClock(Date.parse('2026-06-15T12:10:00.000Z'));
+  await schedule.tick();
+  assert.deepEqual(calls, [routine.id]);
+});

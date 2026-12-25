@@ -294,6 +294,7 @@ test('the last step finishing while paused is the result, not another wait', asy
     name: 'Sort the invoices',
     text: 'Filed.',
     state: 'done',
+    endedAt: done.endedAt,
   });
   await runner.check();
   assert.equal(notices.length, 1);

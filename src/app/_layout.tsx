@@ -200,7 +200,8 @@ export function NotificationRouter() {
     | '/routines'
     | '/bots'
     | { pathname: '/terminal'; params: { run: string; pc?: string } }
-    | { pathname: '/routines/run/[runId]'; params: { runId: string } };
+    | { pathname: '/routines/run/[runId]'; params: { runId: string }; pc?: string }
+    | { pathname: '/usage'; pc?: string };
   const pendingTapRef = useRef<TapTarget | null>(null);
   // The run a held tap named, applied with the held destination. A run notice
   // is usually tapped from a cold start, and a focus dropped on the way through
@@ -318,8 +319,9 @@ export function NotificationRouter() {
       }
       if (route?.kind === 'routine' || route?.kind === 'reply') return '/chat';
       if (route?.kind === 'automation') {
-        return { pathname: '/routines/run/[runId]', params: { runId: route.runId } };
+        return { pathname: '/routines/run/[runId]', params: { runId: route.runId }, pc: route.gatewayKey };
       }
+      if (route?.kind === 'usage') return { pathname: '/usage', pc: route.gatewayKey };
       if (route?.kind === 'weekly-report') return '/bots';
       return '/activity';
     };
@@ -349,6 +351,20 @@ export function NotificationRouter() {
       } catch {
         router.navigate('/activity');
       }
+    };
+
+    // A result and a plan belong to the PC that sent the notice, so that PC is
+    // opened first. One this phone no longer has stays on the current PC.
+    const go = async (destination: TapTarget) => {
+      if (typeof destination === 'string' || !('pc' in destination)) {
+        router.navigate(destination);
+        return;
+      }
+      const { pc, ...target } = destination;
+      const state = gatewayStateRef.current;
+      const other = pc && pc !== state.activeGateway?.id ? state.gateways.find((gateway) => gateway.id === pc) : undefined;
+      if (other) await state.connectGateway(other).catch(() => {});
+      router.navigate(target);
     };
 
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
@@ -426,7 +442,7 @@ export function NotificationRouter() {
         return;
       }
       if (replySession) void applyReplyTap(replySession);
-      else router.navigate(destination);
+      else void go(destination);
       // The tab may be filtered to a Bot the notice's run does not belong to,
       // so the filter is dropped. The tab applies the request and clears it.
       if (runFocus) runFocusRef.current?.(runFocus);
@@ -479,7 +495,7 @@ export function NotificationRouter() {
       const replySession = pendingReplySessionRef.current;
       pendingReplySessionRef.current = null;
       if (replySession) void applyReplyTap(replySession);
-      else router.navigate(destination);
+      else void go(destination);
       if (runFocus) runFocusRef.current?.(runFocus);
     }
 

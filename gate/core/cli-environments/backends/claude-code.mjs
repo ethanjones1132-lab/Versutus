@@ -204,6 +204,7 @@ export function createClaudeCodeBackend({
   readEffortLevels,
 } = {}) {
   const dir = transcriptDirFor(claudeHome, cwd);
+  let effortsKnown = true;
 
   /**
    * Ids handed out by createSession that no turn has bound yet.
@@ -751,10 +752,14 @@ export function createClaudeCodeBackend({
      * Claude Code exposes no model list. These are the aliases `--model`
      * documents; a full model name may also be passed through.
      */
+    /** False once a read of the effort levels came back with nothing. */
+    effortsKnown: () => effortsKnown,
+
     async listModels() {
       let catalog = null;
       if (typeof readEffortLevels === 'function') {
         try { catalog = await readEffortLevels(); } catch { catalog = null; }
+        effortsKnown = Array.isArray(catalog) && catalog.length > 0;
       }
       return ['opus', 'sonnet', 'haiku'].map((alias) => ({
         id: alias,

@@ -502,3 +502,26 @@ test('fired and seen drop a refill that passed more than 35 days ago', async () 
     await rm(gateHome, { recursive: true, force: true });
   }
 });
+
+test('a refill nobody could be told about is told later, and once', async () => {
+  const body = { plans: [plan([{ ...WEEK, percent: 100, out: true }])] };
+  let quiet = true;
+  const told = [];
+  const { alerts, setClock, cleanup } = await harness(body, {
+    notify: async (event) => { if (quiet) return { ok: true, sent: 0 }; told.push(event.kind); return { ok: true, sent: 1 }; },
+  });
+  try {
+    await alerts.put('phone-1', { nearlyOut: false, runsOutEarly: false, refilled: true, newWeek: false });
+    await alerts.tick();
+    body.plans[0].limits[0] = { ...WEEK, percent: 1, resetsAt: '2026-12-31T16:58:00.000Z' };
+    await alerts.tick();
+    assert.deepEqual(told, []);
+    quiet = false;
+    setClock('2026-12-24T20:00:00.000Z');
+    await alerts.tick();
+    await alerts.tick();
+    assert.deepEqual(told, ['refilled']);
+  } finally {
+    await cleanup();
+  }
+});

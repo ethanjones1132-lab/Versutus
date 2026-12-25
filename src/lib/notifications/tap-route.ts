@@ -22,6 +22,9 @@ export const AUTOMATION_NOTICE_DATA_KIND = 'automation';
 /** data.kind marker an A5 routine notice carries, so a tap knows its job. */
 export const ROUTINE_PUSH_NOTICE_DATA_KIND = 'routine';
 
+/** data.kind marker a plan notice carries; a tap opens Usage. */
+export const USAGE_NOTICE_DATA_KIND = 'usage';
+
 /** data.kind marker a model reply notice carries, so a tap knows its session. */
 export const REPLY_NOTICE_DATA_KIND = 'reply';
 
@@ -40,7 +43,8 @@ export type TapRoute =
   | { kind: 'button'; runId: string; gatewayKey?: string }
   | { kind: 'routine'; jobId: string; botId: string }
   | { kind: 'run'; runId: string }
-  | { kind: 'automation'; runId: string }
+  | { kind: 'automation'; runId: string; gatewayKey?: string }
+  | { kind: 'usage'; gatewayKey?: string }
   | { kind: 'approval'; runId: string }
   | { kind: 'reply'; sessionId: string; botId?: string; gatewayKey?: string }
   | { kind: 'weekly-report' };
@@ -84,7 +88,13 @@ export function routeForTap(data: unknown): TapRoute | null {
   if (payload.kind === AUTOMATION_NOTICE_DATA_KIND) {
     const runId = nonEmptyString(payload.runId);
     if (!runId) return null;
-    return { kind: 'automation', runId };
+    const gatewayKey = nonEmptyString(payload.gatewayKey);
+    return { kind: 'automation', runId, ...(gatewayKey ? { gatewayKey } : {}) };
+  }
+
+  if (payload.kind === USAGE_NOTICE_DATA_KIND) {
+    const gatewayKey = nonEmptyString(payload.gatewayKey);
+    return { kind: 'usage', ...(gatewayKey ? { gatewayKey } : {}) };
   }
 
   // An approval names the run awaiting the decision — the payload both the

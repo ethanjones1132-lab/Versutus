@@ -2,12 +2,12 @@ import { nextCronRun } from '../scheduler/cron.mjs';
 
 const TICK_MS = 15_000;
 const MAX_CONCURRENT = 3;
-// Same unfinished statuses the store refuses to prune. A paused result is still
-// in progress: the routine must not start a second one beside it.
-const OPEN_STATUS = new Set(['running', 'pausing', 'paused', 'stopping']);
+// What takes one of the places. A paused result takes none, however long it is
+// left, though its own routine still does not start a second one beside it.
+const BUSY_STATUS = new Set(['running', 'pausing', 'stopping']);
 
-function isOpenStatus(status) {
-  return typeof status !== 'string' || OPEN_STATUS.has(status);
+function isBusy(status) {
+  return typeof status !== 'string' || BUSY_STATUS.has(status);
 }
 
 /**
@@ -55,10 +55,10 @@ export function createAutomationSchedule({
   }
 
   async function occupied() {
-    const runs = await store.listRuns();
+    const runs = await store.listRuns({ open: true });
     let count = 0;
     for (const run of runs) {
-      if (!isOpenStatus(run.status)) continue;
+      if (!isBusy(run.status)) continue;
       if (run.routineId && inflight.has(run.routineId)) continue;
       count += 1;
     }
@@ -67,8 +67,14 @@ export function createAutomationSchedule({
 
   async function claimAndStart(item) {
     try {
-      await store.advance(item.routine.id);
-      const snapshot = structuredClone(item.routine);
+      // It may have waited a while: start it as it is now, or not at all if it
+      // was deleted, paused or moved to another time.
+      const current = await store.get(item.routine.id);
+      if (!isDue(current) || !(await store.advance(item.routine.id))) {
+        inflight.delete(item.routine.id);
+        return;
+      }
+      const snapshot = structuredClone(current);
       const late = isLate(snapshot);
       const pending = Promise.resolve()
         .then(() => startRun(snapshot, { late }))
@@ -87,13 +93,16 @@ export function createAutomationSchedule({
   async function fill() {
     if (stopped) return;
     const extra = await occupied();
-    const batch = [];
+    // Again after each batch: one that no longer starts leaves its place free.
     while (!stopped && waiting.length > 0 && inflight.size + extra < maxConcurrent) {
-      const item = waiting.shift();
-      inflight.set(item.routine.id, Promise.resolve());
-      batch.push(claimAndStart(item));
+      const batch = [];
+      while (waiting.length > 0 && inflight.size + extra < maxConcurrent) {
+        const item = waiting.shift();
+        inflight.set(item.routine.id, Promise.resolve());
+        batch.push(claimAndStart(item));
+      }
+      await Promise.all(batch);
     }
-    await Promise.all(batch);
   }
 
   function pump() {

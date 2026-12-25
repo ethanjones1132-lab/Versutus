@@ -42,10 +42,13 @@ export async function rememberMoved(store: TextStore, gatewayId: string, ids: re
   await store.setItem(movedStorageKey(gatewayId), JSON.stringify(next));
 }
 
+/** The longest name the PC keeps. The phone never had a limit. */
+const NAME_MAX = 80;
+
 export function workflowImportDraft(workflow: Workflow): RoutineDraft {
   return {
     clientId: workflow.id,
-    name: workflow.name,
+    name: workflow.name.trim().slice(0, NAME_MAX).trim(),
     steps: workflow.steps.map((step) => ({
       prompt: step.prompt,
       ...(step.botId ? { botId: step.botId } : {}),
@@ -77,6 +80,15 @@ export async function importNewWorkflows(input: {
   return confirmedClientIds(rows);
 }
 
+/** One line about what stayed on the phone, or none. */
+export function refusedCopy(workflows: readonly Workflow[], rows: readonly ImportRow[]): string | undefined {
+  const refused = rows.filter((row) => row.status === 'refused');
+  if (refused.length === 0) return undefined;
+  if (refused.length > 1) return `${refused.length} routines on this phone could not move to your PC.`;
+  const name = workflows.find((workflow) => workflow.id === refused[0].clientId)?.name.trim() || 'A routine';
+  return [`${name} could not move to your PC.`, refused[0].message].filter(Boolean).join(' ');
+}
+
 export type ImportStamp = { gatewayId: string; revision: number };
 
 /**
@@ -90,7 +102,7 @@ export async function importChangedWorkflows(input: {
   load: () => Promise<Workflow[]>;
   store: TextStore;
   send: (drafts: RoutineDraft[]) => Promise<ImportRow[]>;
-}): Promise<{ stamp: ImportStamp; loaded: boolean; movedIds: string[] | null }> {
+}): Promise<{ stamp: ImportStamp; loaded: boolean; movedIds: string[] | null; refused?: string }> {
   if (
     input.stamp
     && input.stamp.gatewayId === input.gatewayId
@@ -99,16 +111,22 @@ export async function importChangedWorkflows(input: {
     return { stamp: input.stamp, loaded: false, movedIds: null };
   }
   const workflows = await input.load();
+  let refused: string | undefined;
   await importAndRemember({
     workflows,
     store: input.store,
     gatewayId: input.gatewayId,
-    send: input.send,
+    send: async (drafts) => {
+      const rows = await input.send(drafts);
+      refused = refusedCopy(workflows, rows);
+      return rows;
+    },
   });
   return {
     stamp: { gatewayId: input.gatewayId, revision: input.revision },
     loaded: true,
     movedIds: await readMovedIds(input.store, input.gatewayId),
+    ...(refused ? { refused } : {}),
   };
 }
 
@@ -185,6 +203,8 @@ async function ensureRoutine(input: {
   if (confirmed.length > 0) await input.remember(confirmed);
   const removed = rows.some((row) => row.clientId === input.workflow.id && row.status === 'removed');
   if (removed) throw new Error('This routine was removed on your PC.');
+  const refused = refusedCopy([input.workflow], rows);
+  if (refused) throw new Error(refused);
   const created = await found();
   if (!created) throw new Error('This routine is not on this PC.');
   return created;

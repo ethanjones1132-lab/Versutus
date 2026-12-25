@@ -77,8 +77,10 @@ export type RunList = {
 
 export type ImportRow = {
   clientId: string;
-  status: 'created' | 'kept' | 'removed';
+  status: 'created' | 'kept' | 'removed' | 'refused';
   id?: string;
+  /** Why the PC could not keep it, in its words. */
+  message?: string;
 };
 
 export class AutomationParseError extends Error {
@@ -117,7 +119,7 @@ function isRunStatus(value: unknown): value is RunStatus {
 }
 
 function isImportStatus(value: unknown): value is ImportRow['status'] {
-  return value === 'created' || value === 'kept' || value === 'removed';
+  return value === 'created' || value === 'kept' || value === 'removed' || value === 'refused';
 }
 
 export function isOpenRun(status: RunStatus): boolean {
@@ -277,6 +279,8 @@ export function parseImportRows(value: unknown): ImportRow[] {
     const row: ImportRow = { clientId, status: raw.status };
     const id = optionalId(raw.id);
     if (id) row.id = id;
+    const message = text(raw.message);
+    if (message) row.message = message;
     rows.push(row);
   }
   return rows;
