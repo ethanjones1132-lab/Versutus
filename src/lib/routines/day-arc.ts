@@ -1,4 +1,5 @@
 import { nextCronRun } from '@/lib/routines/schedule';
+import { whenFromCron, whenWords } from '@/lib/routines/when';
 
 /**
  * The day as the prototype draws it: a circle of radius 258 at 390 wide,
@@ -12,8 +13,6 @@ const TOP = 64;
 const HALF_ANGLE = 41.2;
 const FIGURE = 42;
 const APART = 40;
-
-const WEEKDAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
 
 export type DayArcItem = {
   key: string;
@@ -356,37 +355,18 @@ export function relativeUntil(at: number, now: number): string {
   return `in ${hours} h ${rest} min`;
 }
 
-function timeWords(hour: number, minute: number, hour12: boolean): string {
-  const face = clockFace(new Date(2000, 0, 1, hour, minute), hour12);
-  return face.meridiem ? `${face.clock} ${face.meridiem}` : face.clock;
-}
-
 function cronWords(cron: string, hour12: boolean): string | null {
-  const fields = cron.split(/\s+/);
+  const choice = whenFromCron(cron);
+  if (choice.kind !== 'text') return whenWords(choice, hour12);
+  // A repeat the builder does not offer, such as every 5 hours, still has words.
+  const fields = cron.trim().split(/\s+/);
   if (fields.length !== 5) return null;
   const [minute, hour, day, month, week] = fields;
-  if (day !== '*' || month !== '*') return null;
-  if (minute === '0' && /^\*\/\d+$/.test(hour) && week === '*') {
+  if (minute === '0' && day === '*' && month === '*' && week === '*' && /^\*\/\d+$/.test(hour)) {
     const every = Number(hour.slice(2));
     if (Number.isInteger(every) && every >= 1 && every <= 23) {
       return every === 1 ? 'Every hour' : `Every ${every} hours`;
     }
-  }
-  if (hour === '*' && week === '*' && /^\*\/\d+$/.test(minute)) {
-    const every = Number(minute.slice(2));
-    if (every === 15 || every === 30) return `Every ${every} minutes`;
-  }
-  if (minute === '0' && hour === '*' && week === '*') return 'Every hour';
-  const hourNumber = Number(hour);
-  const minuteNumber = Number(minute);
-  if (!Number.isInteger(hourNumber) || hourNumber < 0 || hourNumber > 23) return null;
-  if (!Number.isInteger(minuteNumber) || minuteNumber < 0 || minuteNumber > 59) return null;
-  const time = timeWords(hourNumber, minuteNumber, hour12);
-  if (week === '*') return `Every day at ${time}`;
-  if (week === '1-5') return `Weekdays at ${time}`;
-  if (/^\d$/.test(week)) {
-    const weekday = Number(week);
-    if (weekday >= 0 && weekday <= 6) return `${WEEKDAYS[weekday]} at ${time}`;
   }
   return null;
 }

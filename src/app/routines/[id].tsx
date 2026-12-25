@@ -1,5 +1,5 @@
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { BotStrand } from '@/components/routines/bot-strand';
@@ -89,8 +89,9 @@ export default function RoutinePage() {
   const focused = useIsFocused();
   const ambient = useAmbientParallaxScroll();
   const { width } = useWindowDimensions();
-  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const params = useLocalSearchParams<{ id?: string | string[]; warning?: string | string[] }>();
   const id = oneParam(params.id);
+  const warning = oneParam(params.warning);
   const roster = useBotRosterIfAny();
   const { activeGateway } = useGateway();
   const {
@@ -106,7 +107,7 @@ export default function RoutinePage() {
     resume,
   } = useRoutines();
   const [now, setNow] = useState(() => new Date());
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(warning || null);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<'run' | 'pause' | 'copy' | null>(null);
   const [askDelete, setAskDelete] = useState(false);
@@ -115,6 +116,13 @@ export default function RoutinePage() {
   const hour12 = deviceHour12();
   const locked = state === 'offline' || state === 'loading';
   const item = routines.find((row) => row.key === id);
+
+  const warned = useRef('');
+  useEffect(() => {
+    if (!warning || warned.current === warning) return;
+    warned.current = warning;
+    setNotice(warning);
+  }, [warning]);
 
   useEffect(() => {
     if (!focused) return undefined;
