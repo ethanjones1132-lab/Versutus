@@ -725,6 +725,16 @@ describe('backends told apart', () => {
     expect(name.props.numberOfLines).toBe(2);
   });
 
+  test('a Hermes routine with no Bot named wears the first Bot’s face, as Routines shows it', async () => {
+    (mockGateway as { backends?: unknown }).backends = [{ id: 'hermes', adapterId: 'hermes', label: 'Hermes' }];
+    mockGateway.activityFeed.readRoutines.mockResolvedValue(
+      routines([routine('soon', { backendId: 'hermes', botId: undefined })]),
+    );
+    await draw();
+    expect(monograms()).toEqual([]);
+    delete (mockGateway as { backends?: unknown }).backends;
+  });
+
   test('an untitled chat is called after who ran it, once', async () => {
     mockGateway.activityFeed.readActivity.mockResolvedValue(activity([unnamed('b', 'claude-code')], { backends }));
     await draw();

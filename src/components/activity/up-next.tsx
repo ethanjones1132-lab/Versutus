@@ -72,7 +72,9 @@ export function UpNext({
   book: BackendBook;
   onAll: (mode?: 'setup' | 'list') => void;
 }) {
-  const { botJobs } = useGateway();
+  const { botJobs, backends = [] } = useGateway();
+  // Hermes runs a routine that names no Bot as its own first one, as Routines shows it.
+  const hermes = new Set(backends.filter((backend) => backend.adapterId === 'hermes').map((backend) => backend.id));
   const { routines: known, pause, resume } = useRoutines();
   const tokens = useTokens();
   const [flips, setFlips] = useState<Record<string, Flip>>({});
@@ -125,7 +127,7 @@ export function UpNext({
           <View key={id}>
             <View testID="routine-row" style={styles.row}>
               <View style={[styles.main, paused && styles.dim]}>
-                <Face botId={routine.botId ?? (routine.backendId === GATE_KEEPER ? undefined : homeBotId(routine))} mark={book.mark(routine.backendId)} size={42} />
+                <Face botId={routine.botId ?? (hermes.has(routine.backendId) ? homeBotId(routine) : undefined)} mark={book.mark(routine.backendId)} size={42} />
                 <View style={styles.text}>
                   <Text variant="callout" numberOfLines={2}>{routine.name}</Text>
                   <Text variant="caption" color="secondary" numberOfLines={1}>{caption(routine, paused, now)}</Text>
