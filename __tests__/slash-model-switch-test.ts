@@ -7,6 +7,9 @@ import { executeGatewaySlashCommand } from '@/lib/gateway/slash-commands';
  * path is live for both Hermes (override) and OpenClaw (config.patch), not
  * dead in favour of the sheet. The legacy `set <name> --confirm` form must
  * keep parsing so anything that scripts it does not break.
+ *
+ * The confirmation wording changed with the keep-chat rule (task 3): a pick
+ * no longer reopens the session on a Gate, so these pins read the new line.
  */
 describe('/model <name> direct switch', () => {
   test('bare form with a Hermes setModelOverride dispatches the switch without --confirm', async () => {
@@ -20,7 +23,22 @@ describe('/model <name> direct switch', () => {
       setModelOverride,
     });
     expect(setModelOverride).toHaveBeenCalledWith('grok-4');
-    expect(result.text).toMatch(/session will reopen/i);
+    expect(result.text).toMatch(/next message runs on this model/i);
+  });
+
+  test('the owner in the catalogue goes along, and a chat that cannot be kept is not promised', async () => {
+    const setModelOverride = jest.fn().mockResolvedValue({ keptChat: false });
+    const gatewayRequest = jest.fn(async () => ({ models: [{ id: 'grok-4', providerId: 'xai', available: true }] }));
+    const result = await executeGatewaySlashCommand('/model grok-4', {
+      hello: null,
+      currentModel: 'gateway-default',
+      gatewayRequest: gatewayRequest as never,
+      runAgentCommand: jest.fn(),
+      setModelOverride,
+    });
+    expect(setModelOverride).toHaveBeenCalledWith('grok-4', 'xai');
+    expect(result.text).toMatch(/next message starts a new chat on this model/i);
+    expect(result.text).not.toMatch(/in this chat/i);
   });
 
   test('bare form without setModelOverride falls through to config.patch (OpenClaw path)', async () => {
@@ -66,7 +84,7 @@ describe('/model <name> direct switch', () => {
       setModelOverride,
     });
     expect(setModelOverride).toHaveBeenCalledWith('kimi-k3');
-    expect(result.text).toMatch(/session will reopen/i);
+    expect(result.text).toMatch(/next message runs on this model/i);
   });
 
   test('/model with no args still reports the active model', async () => {
@@ -93,7 +111,7 @@ describe('/model <name> direct switch', () => {
     // setModelOverride rather than refusing, because picking a model is
     // not destructive and the operator already typed the name.
     expect(setModelOverride).toHaveBeenCalledWith('qwen-3');
-    expect(result.text).toMatch(/session will reopen|override/i);
+    expect(result.text).toMatch(/next message runs on this model|override/i);
   });
 
   test('a bare /model <unknown-id> warns it is not in the live catalog but still sets the override', async () => {
@@ -110,7 +128,7 @@ describe('/model <name> direct switch', () => {
     });
     expect(setModelOverride).toHaveBeenCalledWith('unknown-id');
     expect(result.text).toContain('Not found in the live catalog');
-    expect(result.text).toMatch(/session will reopen/i);
+    expect(result.text).toMatch(/next message runs on this model/i);
   });
 
   test('/model fallbacks reads the catalogue once for every id in one command', async () => {
@@ -150,7 +168,7 @@ describe('/model <name> direct switch', () => {
     });
     expect(setModelOverride).toHaveBeenCalledWith('grok-4');
     expect(result.text).not.toContain('Not found in the live catalog');
-    expect(result.text).toMatch(/session will reopen/i);
+    expect(result.text).toMatch(/next message runs on this model/i);
   });
 });
 

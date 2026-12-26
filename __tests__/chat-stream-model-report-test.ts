@@ -2,6 +2,8 @@ import { HermesGatewayClient } from '@/lib/gateway/client';
 import { installStreamingFetch, resetStreamingFetchForTests } from '@/lib/net/streaming-fetch';
 import type { GatewayProfile } from '@/lib/gateway/types';
 
+let lastBody: Record<string, unknown> | null = null;
+
 const PROFILE: GatewayProfile = {
   id: 'g1',
   name: 'Test gateway',
@@ -23,7 +25,24 @@ function sseResponse(chunks: string[]) {
   return { ok: true, status: 200, body } as unknown as Response;
 }
 
-afterEach(() => resetStreamingFetchForTests());
+afterEach(() => {
+  resetStreamingFetchForTests();
+  lastBody = null;
+});
+
+test('streamChat sends providerId as provider in the request body', async () => {
+  installStreamingFetch((async (_url: unknown, init?: RequestInit) => {
+    lastBody = JSON.parse(String(init?.body ?? '{}'));
+    return sseResponse([JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })]);
+  }) as unknown as typeof globalThis.fetch);
+
+  const client = new HermesGatewayClient(PROFILE, {});
+  await client.streamChat([{ role: 'user', content: 'hi' }], () => undefined, {
+    model: 'kimi-k3', providerId: 'moonshot',
+  });
+
+  expect(lastBody).toEqual(expect.objectContaining({ model: 'kimi-k3', provider: 'moonshot', stream: true }));
+});
 
 test('streamChat fires onModelReport once for a model substitution frame', async () => {
   const reports: Array<{ requested?: string; ran?: string; provider?: string }> = [];

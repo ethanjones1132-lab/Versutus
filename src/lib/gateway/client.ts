@@ -735,6 +735,8 @@ export class HermesGatewayClient {
     onDelta: (text: string) => void,
     options?: {
       model?: string;
+      /** Owning provider, when known. A model sent without one is answered by the host default (measured), so the caller settles it before sending. */
+      providerId?: string;
       source?: 'voice';
       sessionId?: string;
       signal?: AbortSignal;
@@ -758,6 +760,7 @@ export class HermesGatewayClient {
       messages,
       stream: true,
     };
+    if (options?.providerId) body.provider = options.providerId;
 
     const sessionId = options?.sessionId ?? this.currentSessionId;
     const extraHeaders: Record<string, string> = {};

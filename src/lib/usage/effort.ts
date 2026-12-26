@@ -1,4 +1,4 @@
-import { sameModelId, withSelectedModel } from '@/lib/gateway/model-selection';
+import { sameModelId, withPickedModel } from '@/lib/gateway/model-selection';
 import type { GatewayProfile } from '@/lib/gateway/types';
 
 /** The parts of a model row that say which efforts it takes. */
@@ -84,11 +84,5 @@ export function withCarriedModel(
   backendId: string | undefined,
   botId?: string,
 ): GatewayProfile {
-  const selected = botId
-    ? withSelectedModel(profile, choice.modelId, backendId, botId)
-    : {
-        ...withSelectedModel(profile, choice.modelId, backendId),
-        providerId: choice.providerId ?? profile.providerId,
-      };
-  return withEffort(selected, choice.effort, backendId, botId);
+  return withEffort(withPickedModel(profile, choice, backendId, botId), choice.effort, backendId, botId);
 }

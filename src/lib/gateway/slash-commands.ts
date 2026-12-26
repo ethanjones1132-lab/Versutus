@@ -120,7 +120,11 @@ type SlashCommandContext = {
    * Per-request model override on the active gateway profile (Hermes / Gate).
    * Used when the gateway has no remote config REST for `/model set`.
    */
-  setModelOverride?: (modelId: string) => void | Promise<void>;
+  /** Answers whether the open chat goes on with the new model; no answer means it does. */
+  setModelOverride?: (
+    modelId: string,
+    providerId?: string,
+  ) => void | { keptChat: boolean } | Promise<void | { keptChat: boolean }>;
   /**
    * Per-command availability from the capability snapshot. Anything marked
    * `available: false` short-circuits with the snapshot's reason instead of
@@ -1172,9 +1176,9 @@ async function runModelCommand(args: string[], context: SlashCommandContext): Pr
           compactJson(validation.catalog),
         );
       }
-      await context.setModelOverride(modelId);
+      const next = await overrideModel(modelId, validation, context.setModelOverride);
       return textResult(
-        `Model override set to ${modelId}.\nThe current session will reopen so the next turn actually runs on this model.`,
+        `Model override set to ${modelId}.\n${next}`,
         '/model set',
       );
     }
@@ -1282,6 +1286,20 @@ async function runModelCommand(args: string[], context: SlashCommandContext): Pr
   return textResult('Usage: /model, /model auth, /model routing, /model agent <id>, /model set <model-id> --confirm, /model set-agent <agent-id> <model-id> --confirm, or /model fallbacks <ids> --confirm', '/model');
 }
 
+/** Set the model under the provider the catalogue names for it, and say where the next message goes. */
+async function overrideModel(
+  modelId: string,
+  validation: ModelValidation,
+  setModelOverride: NonNullable<SlashCommandContext['setModelOverride']>,
+): Promise<string> {
+  const row = isRecord(validation.matched) ? validation.matched : undefined;
+  const providerId = readString(row, 'providerId');
+  const result = await (providerId ? setModelOverride(modelId, providerId) : setModelOverride(modelId));
+  return result && !result.keptChat
+    ? 'The next message starts a new chat on this model.'
+    : 'The next message runs on this model, in this chat.';
+}
+
 /**
  * Apply a model id the operator typed without the `set --confirm` ceremony.
  * Hermes / Gate (which exposes `setModelOverride`) goes through the same
@@ -1293,10 +1311,10 @@ async function runModelCommand(args: string[], context: SlashCommandContext): Pr
 async function applyModelIdDirect(modelId: string, context: SlashCommandContext): Promise<SlashCommandResult> {
   if (context.setModelOverride) {
     const validation = await validateModelId(modelId, context);
-    await context.setModelOverride(modelId);
+    const next = await overrideModel(modelId, validation, context.setModelOverride);
     const warning = validation.state === 'missing' ? `\n${modelCatalogValidationCopy(validation)}` : '';
     return textResult(
-      `Model override set to ${modelId}\nThe current session will reopen so the next turn actually runs on this model.${warning}`,
+      `Model override set to ${modelId}\n${next}${warning}`,
       '/model',
     );
   }

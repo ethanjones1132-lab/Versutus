@@ -2,6 +2,7 @@ import {
   classifyRunFailure,
   describeModelSubstitution,
   modelSubstitutionNote,
+  shouldShowModelSubstitution,
   describeRunFailure,
   formatRunFailure,
   routingFailureView,
@@ -154,7 +155,9 @@ test('a substituted model is described honestly, naming both models', () => {
   expect(view!.title).toBe('A different model answered');
   expect(view!.cause).toContain('longcat-2.0');
   expect(view!.cause).toContain('deepseek-v4-flash');
-  expect(view!.next).toMatch(/fallback_providers/);
+  // Wording changed with the keep-chat rule: the chat is kept now, so the
+  // next message asks the picked model again instead of reopening a chat.
+  expect(view!.next).toMatch(/asks longcat-2\.0 again/);
 });
 
 test('a turn that ran what was asked is not a substitution', () => {
@@ -178,6 +181,24 @@ test('an unreported model is unknown, never a claim either way', () => {
   expect(describeModelSubstitution({})).toBeNull();
 });
 
+test('a fallback names both models and says the next message asks again', () => {
+  const note = modelSubstitutionNote({
+    requested: 'moonshot/kimi-k3',
+    ran: 'minimax/minimax-m3',
+    provider: 'minimax',
+  });
+  expect(note).toBe(
+    'kimi-k3 wasn’t available, so minimax-m3 answered. Your next message asks kimi-k3 again.',
+  );
+});
+
+test('the same fallback twice running is said once', () => {
+  const first = { requested: 'kimi-k3', ran: 'rescue', provider: 'custom:twob' };
+  expect(shouldShowModelSubstitution(first, undefined)).toBe(true);
+  expect(shouldShowModelSubstitution(first, first)).toBe(false);
+  expect(shouldShowModelSubstitution(first, { ...first, ran: 'other-rescue' })).toBe(true);
+});
+
 test('the substitution note reads as one honest line for the transcript', () => {
   const note = modelSubstitutionNote({
     requested: 'longcat-2.0',
@@ -185,9 +206,8 @@ test('the substitution note reads as one honest line for the transcript', () => 
     provider: 'opencode-go',
   });
   expect(note).toBe(
-    'A different model answered — You chose longcat-2.0; opencode-go/deepseek-v4-flash replied. ' +
-      "Check the gateway's fallback_providers — a thread also keeps the model it was " +
-      'opened with, which is why changing model starts a fresh session.',
+    'longcat-2.0 wasn’t available, so deepseek-v4-flash answered. ' +
+      'Your next message asks longcat-2.0 again.',
   );
   // Nothing to report is silence, not a reassuring line in the thread.
   expect(modelSubstitutionNote({ requested: 'longcat-2.0', ran: 'longcat-2.0' })).toBeNull();

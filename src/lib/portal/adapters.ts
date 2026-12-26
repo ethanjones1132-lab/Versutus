@@ -133,9 +133,9 @@ export interface PortalClient {
    */
   listBotSessionCatalogue?(botId: string, limit?: number): Promise<HermesSession[]>;
   /**
-   * `model` pins the session at creation. It cannot be applied later — a
-   * Hermes session's model is immutable once opened — so a caller that has a
-   * model must pass it here or the thread runs on the host default for good.
+   * `model` is what the session opens on, and what it is listed under. Later
+   * messages carry their own (ADR 0023); a caller that has a model passes it
+   * here so the first one does not open on the host default.
    */
   createSession?(title?: string, model?: string): Promise<HermesSession>;
   /** Hermes profile selector on a Gate. Omitted on adapters that are not the Gate. */

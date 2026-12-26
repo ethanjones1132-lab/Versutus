@@ -23,6 +23,11 @@ describe('modelSwitchAnnouncement', () => {
     expect(
       shouldReleaseSessionForModel({ previous: 'kimi-k3', next: 'kimi-k3', hasSession: true }),
     ).toBe(false);
+    // Where the chat is kept (keep-chat), there is nothing to announce: the
+    // line is drawn by the model-change marker on the next message instead.
+    expect(
+      shouldReleaseSessionForModel({ previous: 'longcat-2.0', next: 'kimi-k3', hasSession: true, keepsChat: true }),
+    ).toBe(false);
   });
 
   // A thread with no stored override has no known previous model, yet the

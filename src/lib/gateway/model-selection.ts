@@ -233,6 +233,27 @@ export function withSelectedModel<T extends ModelBearing>(
   };
 }
 
+/**
+ * A model pick with the provider that owns it.
+ *
+ * The provider is saved once per gateway and goes out beside the direct chat's
+ * model, so it has to follow every change of that model: the last pick's owner
+ * under a new model asks the wrong provider for it. A pick that names no owner
+ * keeps the saved one only when it is the same model again. A Bot's pick is its
+ * own and touches neither.
+ */
+export function withPickedModel<T extends ModelBearing & Pick<GatewayProfile, 'providerId'>>(
+  gateway: T,
+  pick: { modelId: string; providerId?: string },
+  selectedBackendId: string | undefined,
+  selectedBotId?: string,
+): T {
+  const picked = withSelectedModel(gateway, pick.modelId, selectedBackendId, selectedBotId);
+  if (selectedBotId) return picked;
+  const same = sameModelId(effectiveModel(gateway, selectedBackendId), pick.modelId);
+  return { ...picked, providerId: pick.providerId?.trim() || (same ? gateway.providerId : undefined) };
+}
+
 /** Send-time model payload. Prefer this over reading `gateway.model` directly. */
 export function resolveSendModel(
   gateway: ModelBearing | null | undefined,
@@ -320,7 +341,7 @@ export function stalePinNote(stale: {
       ? `Pinned model ${stale.pinned} cannot run — ${why}, and its catalogue has no other model to switch to. Pick another model.`
       : `Pinned model ${stale.pinned} cannot run — ${why}, and the catalog has no signed-in model to switch to. Sign in (run hermes model on the host) or pick another model.`;
   }
-  return `Pinned model ${stale.pinned} cannot run — ${why}. Switched to ${stale.fallback}; a new session opens on the next send.`;
+  return `Pinned model ${stale.pinned} cannot run — ${why}. Switched to ${stale.fallback}.`;
 }
 
 /**
@@ -476,37 +497,59 @@ export function groupByProvider<T extends ModelSearchable>(models: T[]): ModelSe
 }
 
 /**
+ * Whether changing the model keeps the chat it is changed in.
+ *
+ * Measured 2026-12-26 (keep-chat-spike): on the streamed route the Gate uses,
+ * Hermes switches model inside one chat — alpha, then beta, then a third from
+ * another provider each answered with every earlier message in view. The old
+ * belief ("a session's model is fixed at creation") holds only for whole
+ * replies, which the Gate now locks to the pick (task 2). So:
+ *
+ * - a Gate keeps the chat: it routes the pick, with its provider, per message;
+ * - a direct Hermes keeps it only when the provider is known — the picker
+ *   supplies one, and `streamChat` sends it as `provider`. Without one Hermes
+ *   answers on the default model while labelling the reply with the pick
+ *   (measured), so the pick would be silently ignored and the chat must go.
+ */
+export function keepsChat(
+  gateway: Pick<GatewayProfile, 'kind' | 'providerId'> | null | undefined,
+): boolean {
+  if (!gateway || gateway.kind === 'openclaw') return false;
+  if (gateway.kind === 'custom') return true;
+  return Boolean(gateway.providerId?.trim());
+}
+
+/**
  * Whether picking a model must release the current thread's session.
  *
- * A Hermes session's model is fixed when the session is created —
- * `PATCH /api/sessions/{id}` refuses `model` outright — so a pick made
- * mid-thread can never take effect on that thread: every later turn answers on
- * whatever the session was opened with, while the picker goes on showing the
- * choice. Releasing the session is what makes the picker mean something; the
- * next send opens a fresh one pinned to it. This is the same trade the backend
- * switcher already makes, for the same reason.
+ * False when the chat is kept (see `keepsChat`): the next message goes to the
+ * same chat on the new model. Otherwise releasing is what makes the picker
+ * mean something — the next send opens a fresh chat pinned to the choice.
  *
  * False whenever there is nothing to gain: no session open, or the same model
  * re-picked (compared on qualification-insensitive identity, so `openai/gpt-5`
  * and `gpt-5` are not a change worth resetting a conversation for).
  *
- * A first pick on a thread that never had an override DOES release, reversing
- * the earlier rule. That rule assumed an unpinned thread is "already running
- * the gateway's default", so a first pick would match what was already
- * serving and resetting would cost context for nothing. The assumption does
- * not hold: `effectiveModel` returns undefined whenever no override is stored,
- * and the app then has no idea what the host actually opened the session with.
- * Reported from device use on 2026-09-07 — the operator picked a model, the
- * session went on answering as something else, and the turn came back empty.
- * A pick that silently cannot take effect is worse than losing the transcript
- * of a no-op pick, so an unknown previous is now treated as "not proven to be
- * `next`" and the session is released.
+ * A first pick on a thread that never had an override DOES release when the
+ * chat is not kept, reversing the earlier rule. That rule assumed an unpinned
+ * thread is "already running the gateway's default", so a first pick would
+ * match what was already serving and resetting would cost context for
+ * nothing. The assumption does not hold: `effectiveModel` returns undefined
+ * whenever no override is stored, and the app then has no idea what the host
+ * actually opened the session with. Reported from device use on 2026-09-07 —
+ * the operator picked a model, the session kept answering as something else,
+ * and the turn came back empty. A pick that silently cannot take effect is
+ * worse than losing the transcript of a no-op pick, so an unknown previous is
+ * treated as "not proven to be `next`" — unless the backend takes the model
+ * per message, where the pick reaches the wire either way.
  */
 export function shouldReleaseSessionForModel(input: {
   previous?: string;
   next: string;
   hasSession: boolean;
+  keepsChat?: boolean;
 }): boolean {
+  if (input.keepsChat) return false;
   if (!input.hasSession) return false;
   const next = input.next?.trim();
   if (!next) return false;
@@ -514,18 +557,18 @@ export function shouldReleaseSessionForModel(input: {
   // Nothing to compare against: the app cannot prove the open session is
   // already serving `next`, so it must not assume that it is.
   if (!previous) return true;
-  // Same comparison `canServeModel` uses. A raw string compare reports a
-  // mismatch between two names for the same model and throws away a thread
-  // that was already answering on the right one.
+  // A raw string compare reports a mismatch between two names for the same
+  // model and throws away a thread that was already answering on the right one.
   return !sameModelId(previous, next);
 }
 
 /**
  * System line for a transcript emptied because the session had to be released.
  *
- * A thread that never had an override has no known previous model, and the
- * release happens anyway — `shouldReleaseSessionForModel` treats "nothing
- * proves the open session serves `next`" as a change. There is no swap to
+ * A thread that never had an override has no known previous model, and a
+ * release (where the chat is not kept) happens anyway —
+ * `shouldReleaseSessionForModel` treats "nothing proves the open session
+ * serves `next`" as a change. There is no swap to
  * report in that case, and `Was X, now X` (the caller used to substitute
  * `next` for the missing previous) reads as a defect on the phone. Only a
  * real change — compared on qualification-insensitive identity, like every
@@ -543,26 +586,26 @@ export function modelSwitchAnnouncement(input: { previous?: string | null; next:
  *
  * Writes the Bot pin when a Bot is selected (ADR 0014) and says whether
  * the open session has to be released so the next turn actually runs on
- * `modelId`. A Hermes session's model is fixed at creation.
+ * `modelId`. On a gateway that keeps the chat (`keepsChat`), it never is:
+ * the next message carries the new model into the same chat.
  */
-export function applyModelOverride<T extends ModelBearing>(input: {
+export function applyModelOverride<T extends ModelBearing & Pick<GatewayProfile, 'kind' | 'providerId'>>(input: {
   gateway: T;
   modelId: string;
+  /** Who offers the model, when the catalogue says. */
+  providerId?: string;
   selectedBackendId: string | undefined;
   selectedBotId?: string;
   hasSession: boolean;
 }): { gateway: T; releaseSession: boolean } {
+  const gateway = withPickedModel(input.gateway, input, input.selectedBackendId, input.selectedBotId);
   return {
-    gateway: withSelectedModel(
-      input.gateway,
-      input.modelId,
-      input.selectedBackendId,
-      input.selectedBotId,
-    ),
+    gateway,
     releaseSession: shouldReleaseSessionForModel({
       previous: effectiveModel(input.gateway, input.selectedBackendId, input.selectedBotId),
       next: input.modelId,
       hasSession: input.hasSession,
+      keepsChat: keepsChat(gateway),
     }),
   };
 }

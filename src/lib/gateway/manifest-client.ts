@@ -1419,12 +1419,9 @@ export class ManifestClient implements PortalClient {
   /**
    * Opens a session, pinned to `model` when one is given.
    *
-   * The model MUST travel with the create call: a Hermes session's model is
-   * fixed at creation and `PATCH /api/sessions/{id}` refuses `model` outright,
-   * so a session opened without one answers on the host's own default for its
-   * whole life. That is what put an unrequested NVIDIA model on the first turn
-   * of every thread and forced the operator to pick a model, watch the session
-   * be released, and send again just to be heard.
+   * The model travels with the create call so the chat is listed under the one
+   * it was opened on, and a turn that names none answers on it. Every later
+   * message carries its own model into the same chat (ADR 0023).
    */
   async createSession(title?: string, model?: string): Promise<HermesSession> {
     const path = this.requireEndpoint('sessions');

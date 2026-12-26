@@ -157,6 +157,7 @@ import {
 } from '@/lib/gateway/groups';
 import { extractMentions, handoffFailedNote, rosterUnavailableNote } from '@/lib/gateway/mentions';
 import { formatRunFailure, modelLockFallback, modelLockFor, modelSubstitutionNote, recordModelTurnFailure, shouldShowModelSubstitution, upstreamModelRefusal, clearModelLock as clearModelLockFn } from '@/lib/gateway/run-failures';
+import { forgetModelChanges, insertModelChangeBefore, knownModelChanges, loadModelChanges, noteSend, seedModelChangeLast, withModelChanges } from '@/lib/chat/model-changes';
 import { resolveDefaultBackend } from '@/lib/gateway/backend-defaults';
 import { gatewayScopeKey, scopeForAttach } from '@/lib/gateway/client-scope';
 import {
@@ -164,7 +165,7 @@ import {
   environmentProbeFailureText,
   probeEnvironmentLifecycle,
 } from '@/lib/gateway/environment-probe';
-import { applyModelOverride, effectiveModel, firstAvailableModelId, modelSwitchAnnouncement, resolveSendModel, scopeModelsToBackend, shouldReleaseSessionForModel, staleModelPin, stalePinNote, withSelectedModel, connectDefaultModel } from '@/lib/gateway/model-selection';
+import { applyModelOverride, effectiveModel, firstAvailableModelId, keepsChat, modelSwitchAnnouncement, resolveSendModel, scopeModelsToBackend, shouldReleaseSessionForModel, staleModelPin, stalePinNote, withPickedModel, withSelectedModel, connectDefaultModel } from '@/lib/gateway/model-selection';
 import {
   buildEarlyProbeUrls,
   dropAlreadyWavedCandidates,
@@ -1760,6 +1761,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   const [sessionListState, setSessionListState] = useState<SessionListState<HermesSession>>(
     emptySessionList<HermesSession>(),
   );
+  // Mirrors the session list for the send path without adding a dependency to
+  // its callback: the Gate still lists a chat under its first model, which is
+  // what lets the first send after a reconnect report a model change.
+  const sessionModelsRef = useRef(new Map<string, string | null>());
+  useEffect(() => {
+    sessionModelsRef.current = new Map(sessionListState.sessions.map((s) => [s.id, s.model]));
+  }, [sessionListState.sessions]);
   const [sessionSelector, setSessionSelector] = useState<{ visible: boolean }>({ visible: false });
   // No offset/cursor on the session endpoints — "show older" re-reads with a
   // wider limit, the same pattern history uses for "load earlier".
@@ -2752,6 +2760,16 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         settled: liveHistoryPainted,
       });
 
+      // Lines where this chat changed model live on the phone, keyed by PC and
+      // chat, and are placed on every paint. The ones already read go in with
+      // the messages; the read that follows only adds what those missed.
+      const painted = { gatewayId: gateway.id, sessionId: sessionIdRef.current ?? '' };
+      merged = withModelChanges(merged, knownModelChanges(painted));
+      void loadModelChanges(painted).then((changes) => {
+        if (requestId === historyRequestRef.current && sessionIdRef.current === painted.sessionId) {
+          setMessages((prev) => withModelChanges(prev, changes));
+        }
+      });
       setMessages(boundWindow(merged));
     };
 
@@ -2772,7 +2790,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // reload — an operator connecting to such a gate still gets the
       // dashboard and every environment run.
       if (!sessionId) {
-        // A session whose model is not the operator's is not resumed.
+        // Resumed whatever model it began on: the next message carries the
+        // operator's current pick into it.
         const outcome = await resolveResumeSession(
           client,
           effectiveModel(gateway, selectedBackendIdRef.current, selectedBotIdRef.current),
@@ -2791,7 +2810,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // newer reload already replaced. Pinning it would point the next
       // send at a session the UI is not showing — an unscoped list
       // resolves to whichever environment the Gate picks, claude-local
-      // here, and that session's model pin is immutable.
+      // here.
       if (requestId === historyRequestRef.current) {
         sessionIdRef.current = sessionId;
         setCurrentSessionId(sessionId);
@@ -3075,7 +3094,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         if (page && page.hasMore !== undefined) {
           historyCursorRef.current = page.nextBefore ?? null;
           setHasMoreHistory(page.hasMore && !!page.nextBefore);
-          setMessages((prev) => prependEarlier(prev, historyToChatMessages(page.messages)));
+          const changes = knownModelChanges({ gatewayId: activeGatewayRef.current?.id ?? '', sessionId });
+          setMessages((prev) =>
+            withModelChanges(prependEarlier(prev, historyToChatMessages(page.messages)), changes),
+          );
           return;
         }
       }
@@ -3093,7 +3115,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       historyLimitRef.current = nextLimit;
       setHasMoreHistory(hasEarlierHistory(older.length, nextLimit));
       const olderChat = historyToChatMessages(older);
-      setMessages((prev) => prependEarlier(prev, olderChat));
+      const changes = knownModelChanges({ gatewayId: activeGatewayRef.current?.id ?? '', sessionId });
+      setMessages((prev) => withModelChanges(prependEarlier(prev, olderChat), changes));
     } finally {
       loadingEarlierRef.current = false;
       setLoadingEarlierHistory(false);
@@ -5373,9 +5396,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // environment the Gate picks by capability (claude-local here), so the
         // thread would show one backend's sessions while sends went to another.
         // The session that load pinned was released by `resetSessionSelector`
-        // above: it was resolved without this scope and carries the wrong
-        // environment's immutable model pin. Reload so the thread re-resolves
-        // under the adopted backend.
+        // above: it was resolved without this scope and may belong to another
+        // environment. Reload so the thread re-resolves under the adopted
+        // backend.
         if (gateway) void reloadHistoryFor(gateway);
       }, 0);
       return () => clearTimeout(timer);
@@ -5933,6 +5956,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // An image-only turn is valid: the guard must not require text.
       if ((!trimmed && files.length === 0) || !gateway || !client || isSending) return 'busy';
 
+      // Named here so the line where the model changed can find this message.
+      const messageId = existingMessageId ?? createMessageId('user');
       if (isHandsfreeCallSource(source)) {
         // A call turn is appended with the id the caller supplied: the ordinary
         // `messageId` branch only clears `queued` on a message that is already
@@ -5940,7 +5965,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // send text that never renders. `addUserMessage` already accepts an
         // explicit id, so the turn appears exactly once and reply correlation
         // has a real anchor.
-        setMessages((prev) => addUserMessage(prev, trimmed, existingMessageId));
+        setMessages((prev) => addUserMessage(prev, trimmed, messageId));
       } else if (existingMessageId) {
         setMessages((prev) =>
           // A queued line whose thread was opened for it is not on screen yet.
@@ -5951,7 +5976,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             : addUserMessage(prev, trimmed, existingMessageId),
         );
       } else {
-        setMessages((prev) => addUserMessage(prev, trimmed, undefined, files));
+        setMessages((prev) => addUserMessage(prev, trimmed, messageId, files));
       }
       setIsSending(true);
       isSendingRef.current = true;
@@ -6063,6 +6088,27 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         turnSessionId = sessionId;
         reply.sessionId = turnSessionId;
 
+        // The line where this chat changed model is decided at SEND time, on
+        // the model that actually goes out — so a waiting message typed before
+        // a pick carries the line above it once, sent once, in the same chat.
+        // Nothing here is waited for: the line may be lost, the message not.
+        const sentModel = effectiveModel(gateway, selectedBackendId, selectedBotId);
+        const sentAt = Date.now();
+        let noted = false;
+        const noteModelChange = async (forSession: string | undefined) => {
+          if (!forSession || noted) return;
+          noted = true;
+          const chatKey = { gatewayId: gateway.id, sessionId: forSession };
+          // A chat whose earlier messages came from the host has no local
+          // record of its first model; the Gate still lists the chat under it.
+          void seedModelChangeLast(chatKey, sessionModelsRef.current.get(forSession) ?? undefined);
+          const change = await noteSend(chatKey, sentModel, sentAt);
+          // Another chat is open by now: this one draws its line when it is painted.
+          if (!change || sessionIdRef.current !== forSession || !sameReplyScope(reply.scope, replyScope())) return;
+          setMessages((prev) => insertModelChangeBefore(prev, change, messageId));
+        };
+        void noteModelChange(sessionId);
+
         // Only a kept effort is checked: a turn without one goes straight out.
         const effortOption = keptEffort(gateway, selectedBackendId, selectedBotId)
           ? await effortForTurn(gateway, selectedBackendId, selectedBotId)
@@ -6115,6 +6161,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               turnIdRef.current = turnId;
             },
             onSession: (sessionId) => {
+              // A first send that had no session when the words went out still
+              // needs its line keyed by the chat the Gate just opened.
+              void noteModelChange(sessionId);
               // The turn's own session, even when this thread has already
               // pinned another: the change record keys on what ran.
               turnSessionId = sessionId;
@@ -7311,18 +7360,19 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           setModelOverride:
             activeGateway?.kind === 'openclaw'
               ? undefined
-              : async (modelId) => {
+              : async (modelId, providerId) => {
                   const gateway = activeGatewayRef.current;
                   if (!gateway) return;
                   const applied = applyModelOverride({
                     gateway,
                     modelId,
+                    providerId,
                     selectedBackendId: selectedBackendIdRef.current,
                     selectedBotId: selectedBotIdRef.current,
                     hasSession: Boolean(sessionIdRef.current),
                   });
-                  // Release the live session so the next send opens one pinned
-                  // to this model. Do not wipe the thread here — the slash
+                  // Release the live session only where the chat cannot take
+                  // the pick. Do not wipe the thread here — the slash
                   // confirmation still has to land on commandMessageId.
                   // Pinning the client is not enough: connect copies stored
                   // onto live before disconnect can rewrite it. Same persist
@@ -7344,6 +7394,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
                     activeGatewayRef.current = next;
                   }
                   await upsertGateway(next).then(setGateways);
+                  return { keptChat: !applied.releaseSession };
                 },
         });
         if (clientGenerationRef.current !== commandGeneration) return 'cancelled';
@@ -8843,20 +8894,14 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // Hermes: per-request model override (API server honors model per request).
       if (!activeGateway) return;
       const updated = followModel(
-        selectedBotId
-          ? withSelectedModel(activeGateway, modelId, selectedBackendId, selectedBotId)
-          : {
-              ...withSelectedModel(activeGateway, modelId, selectedBackendId),
-              providerId: providerId ?? activeGateway.providerId,
-            },
+        withPickedModel(activeGateway, { modelId, providerId }, selectedBackendId, selectedBotId),
       );
 
-      // A Hermes session's model is fixed at creation, so a pick made
-      // mid-thread would never reach the wire — every later turn keeps
-      // answering on whatever the session was opened with. Release the session
-      // so the next send opens a fresh one pinned to the choice; same trade
-      // selectBackend already makes, and the only way the picker means
-      // anything after turn one.
+      // Measured (keep-chat-spike): the streamed route switches model inside
+      // one chat, so on a gateway that keeps the chat the pick reaches the
+      // wire with the next message and nothing is released. Only a chat that
+      // cannot take the pick (a direct Hermes with no provider known) is
+      // released, and the announcement below says so.
       // Pinning the client is not enough: connect copies stored onto live
       // before disconnect can rewrite it. Same persist as createNewSession.
       const previousModel = effectiveModel(activeGateway, selectedBackendId, selectedBotId);
@@ -8864,6 +8909,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         previous: previousModel,
         next: modelId,
         hasSession: Boolean(sessionIdRef.current),
+        keepsChat: keepsChat(updated),
       });
       let next = updated;
       if (released) {
@@ -9903,6 +9949,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       // have re-picked while the catalogue read was in flight.
       const current = activeGatewayRef.current ?? fallbackGateway;
       if (!current) return;
+      const fallbackPick = (modelId: string) => ({
+        modelId,
+        providerId: catalog.find((entry) => entry.id === modelId)?.providerId,
+      });
       // This device's own turn-failure verdict for the pin outranks a
       // catalogue that still says available (2026-09-16: omen-alpha marked
       // available under a provider every turn refused). A lock forces the
@@ -9922,15 +9972,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           setMessages((prev) => appendSystemNote(prev, stalePinNote(stale)));
           return;
         }
-        const updated = withSelectedModel(current, stale.fallback, backendId, botId);
-        sessionIdRef.current = undefined;
-        setCurrentSessionId(undefined);
-        const pinnedProfile = pinLiveSession({
-          client: clientRef.current ?? { setSessionId: () => undefined },
-          sessionId: undefined,
-          profile: updated,
-        });
-        const next = pinnedProfile ?? updated;
+        // The fallback keeps the chat: the next message carries it into this
+        // session, so nothing is released here.
+        const next = withPickedModel(current, fallbackPick(stale.fallback), backendId, botId);
         activeGatewayRef.current = next;
         setActiveGateway(next);
         persistGateway(next);
@@ -9947,18 +9991,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         setMessages((prev) => appendSystemNote(prev, stalePinNote(stale)));
         return;
       }
-      const updated = withSelectedModel(current, stale.fallback, backendId, botId);
-      // Same release as selectModel: the open session is pinned to the dead
-      // model and a Hermes session cannot change its own, so the next send must
-      // open a fresh one on the fallback.
-      sessionIdRef.current = undefined;
-      setCurrentSessionId(undefined);
-      const pinnedProfile = pinLiveSession({
-        client: clientRef.current ?? { setSessionId: () => undefined },
-        sessionId: undefined,
-        profile: updated,
-      });
-      const next = pinnedProfile ?? updated;
+      // The fallback keeps the chat, as a pick does: the next message carries
+      // it into this session instead of opening a fresh one on it.
+      const next = withPickedModel(current, fallbackPick(stale.fallback), backendId, botId);
       activeGatewayRef.current = next;
       setActiveGateway(next);
       persistGateway(next);
@@ -10120,9 +10155,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
           // The environment this line was typed in, restored before anything is
           // sent or started. A plain reconnect puts the same backend back on its
           // own, so this is a no-op there; the operator switching backends while
-          // the row waited is not — and a Hermes session's model pin is
-          // immutable, so the words would have run in an environment nobody
-          // typed them in. Before the Bot open below, because selecting a
+          // the row waited is not, and the words would have run in an
+          // environment nobody typed them in. Before the Bot open below, because selecting a
           // backend clears the Bot scope.
           if (!item.lined && item.backendId !== undefined && item.backendId !== selectedBackendIdRef.current) {
             selectBackend(item.backendId);
@@ -10357,6 +10391,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             backendId: selectedBackendIdRef.current ?? '',
             botId: selectedBotIdRef.current,
           });
+          // A chat deleted in the app takes its on-device model-change lines too.
+          void forgetModelChanges({ gatewayId: activeGatewayRef.current.id, sessionId });
         }
         // The thread's device-local transcript would outlive its row and merge
         // back into a later paint. Best-effort: the delete already landed on

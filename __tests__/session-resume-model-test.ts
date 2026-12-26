@@ -1,4 +1,4 @@
-import { canServeModel, resolveResumeSession } from '@/lib/gateway/session-resume';
+import { resolveResumeSession } from '@/lib/gateway/session-resume';
 import type { HermesSession } from '@/lib/gateway/types';
 
 const session = (overrides: Partial<HermesSession> = {}): HermesSession => ({
@@ -28,36 +28,10 @@ const session = (overrides: Partial<HermesSession> = {}): HermesSession => ({
   ...overrides,
 });
 
-describe('canServeModel', () => {
-  test('a session pinned to another model cannot serve the requested one', () => {
-    // The real case: one app session opened days earlier and frozen on
-    // dots-3-note-preview, while the operator had since chosen laguna.
-    expect(canServeModel(session({ model: 'dots-studio/dots-3-note-preview:free' }), 'opencode-zen/laguna-s-2.1-free'))
-      .toBe(false);
-  });
-
-  test('the same model written two ways is not a mismatch', () => {
-    // The app carries `provider/model`; a session records whichever form its
-    // creator used. A raw compare would throw away a perfectly good session.
-    expect(canServeModel(session({ model: 'laguna-s-2.1-free' }), 'opencode-zen/laguna-s-2.1-free')).toBe(true);
-    expect(canServeModel(session({ model: 'opencode-zen/laguna-s-2.1-free' }), 'laguna-s-2.1-free')).toBe(true);
-    expect(
-      canServeModel(
-        session({ model: 'poolside/laguna-xs-2.1:free' }),
-        'nous/poolside/laguna-xs-2.1:free',
-      ),
-    ).toBe(true);
-  });
-
-  test('wanting no particular model keeps whatever session exists', () => {
-    // A Bot sends no model — it answers as itself — and must keep its history.
-    expect(canServeModel(session({ model: 'anything' }), undefined)).toBe(true);
-  });
-
-  test('a session with no model recorded is not a mismatch', () => {
-    expect(canServeModel(session({ model: null }), 'opencode-zen/laguna-s-2.1-free')).toBe(true);
-  });
-});
+// The old `canServeModel` rule — a session begun on another model is not
+// resumed — was removed with the keep-chat change: measured 2026-12-26
+// (keep-chat-spike), the streamed route switches model inside one chat, so a
+// reconnect resumes the chat and the next message carries the current pick.
 
 describe('resolveResumeSession', () => {
   const client = (sessions: HermesSession[], created = 'api_new') => {
@@ -79,13 +53,13 @@ describe('resolveResumeSession', () => {
     expect(c.calls).toHaveLength(0);
   });
 
-  test('opens a new pinned session rather than resuming a mismatched one', async () => {
-    // Without this the operator's model pick could never take effect: the old
-    // session answered every turn while the picker showed the new choice.
+  test('a chat begun on another model is resumed after a reconnect, and no chat is created', async () => {
+    // Changed with the keep-chat rule: the old session no longer answers on
+    // its first model regardless of the pick — each message carries its own.
     const c = client([session({ id: 'api_old', model: 'dots-studio/dots-3-note-preview:free' })]);
     const outcome = await resolveResumeSession(c, 'opencode-zen/laguna-s-2.1-free');
-    expect(outcome.sessionId).toBe('api_new');
-    expect(c.calls).toEqual([{ model: 'opencode-zen/laguna-s-2.1-free' }]);
+    expect(outcome.sessionId).toBe('api_old');
+    expect(c.calls).toHaveLength(0);
   });
 
   test('still degrades to stateless when the gateway cannot create sessions', async () => {

@@ -14,7 +14,7 @@
 // 'generic' and every caller falls back to today's raw-text behavior — a
 // misfire can only cost us the nicer wording, never the truth.
 
-import { sameModelId } from '@/lib/gateway/model-selection';
+import { modelPickerName, sameModelId } from '@/lib/gateway/model-selection';
 
 /**
  * A recorded failure of a pinned model, kept on the device against the
@@ -325,7 +325,7 @@ const TITLES: Record<Exclude<RunFailureKind, 'generic'>, Pick<RunFailureView, 't
   },
   empty_turn: {
     title: 'The model did not answer',
-    next: 'The session is pinned to a model whose provider could not run (often a missing login on the host). Pick a model from a signed-in provider; a new session opens so the next turn actually runs on it.',
+    next: 'The model’s provider could not run it, often because the PC isn’t signed in there. Pick a model from a signed-in provider, and your next message uses it.',
   },
 };
 
@@ -401,11 +401,12 @@ export function describeModelSubstitution(report: ModelReport): RunFailureView |
   if (sameModelId(requested, ran)) return null;
   const servedBy = report.provider?.trim() ? `${report.provider.trim()}/${ran}` : ran;
   if (sameModelId(requested, servedBy)) return null;
+  const name = (id: string) => modelPickerName({ id });
   return {
     kind: 'generic',
     title: 'A different model answered',
-    cause: `You chose ${requested}; ${servedBy} replied.`,
-    next: 'Check the gateway\'s fallback_providers — a thread also keeps the model it was opened with, which is why changing model starts a fresh session.',
+    cause: `${name(requested)} wasn’t available, so ${name(ran)} answered.`,
+    next: `Your next message asks ${name(requested)} again.`,
   };
 }
 
@@ -420,8 +421,7 @@ export function describeModelSubstitution(report: ModelReport): RunFailureView |
 export function modelSubstitutionNote(report: ModelReport): string | null {
   const view = describeModelSubstitution(report);
   if (!view?.next) return null;
-  const separator = /[.!?]$/.test(view.cause.trim()) ? ' ' : '. ';
-  return `${view.title} — ${view.cause}${separator}${view.next}`;
+  return `${view.cause} ${view.next}`;
 }
 
 /**

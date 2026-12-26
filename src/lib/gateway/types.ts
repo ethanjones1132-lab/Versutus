@@ -250,6 +250,13 @@ export type ChatMessage = {
   /** Set when the connection drops mid-stream; the bubble may be reconciled later. */
   interrupted?: boolean;
   /**
+   * The picked model id this system line marks: "kimi-k3 from here". Set only
+   * on the divider line a model change leaves in the thread (see
+   * `src/lib/chat/model-changes.ts`). The line is the app's own furniture —
+   * a system message, never sent to a model.
+   */
+  modelChange?: string;
+  /**
    * The bubble was raised by joining a turn already running, so its timestamp is
    * when this phone joined, not when the turn began.
    */

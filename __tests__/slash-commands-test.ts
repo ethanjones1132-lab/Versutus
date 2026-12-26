@@ -151,7 +151,8 @@ describe('slash command palette', () => {
 });
 
 describe('/model set override', () => {
-  test('confirmed override tells the operator the session will reopen', async () => {
+  // Wording changed with the keep-chat rule: the pick runs in this chat now.
+  test('confirmed override tells the operator the next message runs on it, in this chat', async () => {
     const setModelOverride = jest.fn();
     const result = await executeGatewaySlashCommand('/model set kimi-k3 --confirm', {
       hello: null,
@@ -160,7 +161,7 @@ describe('/model set override', () => {
       setModelOverride,
     });
     expect(setModelOverride).toHaveBeenCalledWith('kimi-k3');
-    expect(result.text).toMatch(/session will reopen/i);
+    expect(result.text).toMatch(/next message runs on this model, in this chat/i);
   });
 });
 

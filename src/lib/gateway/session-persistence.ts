@@ -53,8 +53,7 @@ export type OfflineQueueItem = {
    * `executeGatewaySlashCommand` resolve the environment from the live
    * selection when the flush dispatches them, so `/run` typed under
    * `claude-local` started under whatever was selected by the time the tailnet
-   * link came back — and a Hermes session's model pin is immutable, so the work
-   * ran where the operator did not type it. Absent on a row written before this
+   * link came back, and the work ran where the operator did not type it. Absent on a row written before this
    * field existed, which flushes exactly as it always did.
    */
   backendId?: string;

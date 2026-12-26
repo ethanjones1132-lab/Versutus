@@ -1,5 +1,5 @@
 import { effectiveModel, resolveSendModel, withSelectedModel,
-  shouldReleaseSessionForModel, applyModelOverride,
+  shouldReleaseSessionForModel, applyModelOverride, keepsChat, withPickedModel,
   sameModelId, flattenHermesModelOptions, modelPickerName,
   staleModelPin,
   stalePinNote,
@@ -168,7 +168,7 @@ test('an empty pick is never a reason to throw the thread away', () => {
 });
 
 test('two names for the same model do not release the session', () => {
-  // Same rule canServeModel applies: the app carries `providerId/modelId`
+  // The app carries `providerId/modelId`
   // while a session records whichever form its creator used. A raw compare
   // would throw away a thread that was already answering on the right model.
   expect(shouldReleaseSessionForModel({ previous: 'openai/gpt-5', next: 'gpt-5', hasSession: true })).toBe(false);
@@ -177,6 +177,51 @@ test('two names for the same model do not release the session', () => {
 
 test('a genuinely different model still releases when both names are qualified', () => {
   expect(shouldReleaseSessionForModel({ previous: 'openai/gpt-5', next: 'moonshot/kimi-k3', hasSession: true })).toBe(true);
+});
+
+describe('withPickedModel', () => {
+  const direct = { model: 'moonshot/kimi-k3', providerId: 'moonshot' };
+
+  test('the owner picked with the model is kept beside it', () => {
+    expect(withPickedModel(direct, { modelId: 'beta', providerId: 'custom:onea' }, undefined)).toEqual(
+      { model: 'beta', providerId: 'custom:onea' },
+    );
+  });
+
+  test('a new model named without its owner does not inherit the last one’s', () => {
+    expect(withPickedModel(direct, { modelId: 'beta' }, undefined).providerId).toBeUndefined();
+  });
+
+  test('the same model named again keeps its owner', () => {
+    expect(withPickedModel(direct, { modelId: 'kimi-k3' }, undefined).providerId).toBe('moonshot');
+  });
+
+  test('a Bot’s pick leaves the direct chat alone', () => {
+    expect(withPickedModel(direct, { modelId: 'beta', providerId: 'x' }, undefined, 'anvil')).toEqual(
+      { ...direct, botModels: { anvil: 'beta' } },
+    );
+  });
+});
+
+describe('keepsChat', () => {
+  test('a Gate keeps the chat, with no provider named at all', () => {
+    expect(keepsChat({ kind: 'custom' })).toBe(true);
+  });
+
+  test('a direct Hermes keeps the chat only when the provider is known', () => {
+    expect(keepsChat({ kind: 'hermes', providerId: 'custom:onea' })).toBe(true);
+    expect(keepsChat({ kind: 'hermes' })).toBe(false);
+    expect(keepsChat({ kind: 'hermes', providerId: '  ' })).toBe(false);
+  });
+
+  test('OpenClaw never keeps the chat through this rule', () => {
+    expect(keepsChat({ kind: 'openclaw', providerId: 'custom:onea' })).toBe(false);
+  });
+
+  test('a kept chat is never released, whatever the change', () => {
+    expect(shouldReleaseSessionForModel({ previous: 'longcat-2.0', next: 'kimi-k3', hasSession: true, keepsChat: true })).toBe(false);
+    expect(shouldReleaseSessionForModel({ next: 'kimi-k3', hasSession: true, keepsChat: true })).toBe(false);
+  });
 });
 
 describe('applyModelOverride', () => {
