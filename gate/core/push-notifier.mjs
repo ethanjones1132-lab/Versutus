@@ -71,7 +71,7 @@ function quietExemptsEvent(row, classified) {
   return kind === 'approval' || kind === 'question';
 }
 
-function allowedForBot(row, botId) {
+export function allowedForBot(row, botId) {
   const allowed = Array.isArray(row.botIds) ? row.botIds : [];
   if (allowed.length === 0) return true;
   // The filter chooses which Bots may speak. An event that names no Bot — an
@@ -158,6 +158,16 @@ function classifiedEvent(event) {
         ...(nonEmptyString(event.botId) ? { botId: event.botId } : {}),
       },
     };
+  }
+
+  if (trigger === 'alert') {
+    const deviceId = nonEmptyString(event.deviceId);
+    const noticeId = nonEmptyString(event.noticeId);
+    const kind = event.open?.kind;
+    if (!deviceId || !noticeId || !['hermes', 'routine-alert', 'routines'].includes(kind)) return null;
+    const routine = nonEmptyString(event.open.routine);
+    if (kind === 'routine-alert' && !routine) return null;
+    return { trigger, id: JSON.stringify([deviceId, noticeId]), data: { kind, ...(routine && kind === 'routine-alert' ? { routine } : {}) } };
   }
 
   if (trigger === 'usage') {
@@ -273,6 +283,16 @@ function messageFor(classified, event, row) {
       channelId: 'approvals',
       sound: 'default',
       priority: 'high',
+    };
+  }
+  if (classified.trigger === 'alert') {
+    return {
+      to: row.expoPushToken,
+      title: event.title,
+      body: richBody ? event.text : '',
+      data,
+      channelId: 'routine-results',
+      sound: 'default',
     };
   }
   if (classified.data.kind === 'usage') {
@@ -406,10 +426,15 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
   const receiptDelay = typeof receiptDelayMs === 'number' ? receiptDelayMs : 15 * 60 * 1000;
 
   const seen = new Set();
+  const alertDelivered = new Set();
 
   function remember(key) {
     if (seen.has(key)) return false;
-    if (seen.size >= DEDUPE_LIMIT) seen.delete(seen.values().next().value);
+    if (seen.size >= DEDUPE_LIMIT) {
+      const oldest = seen.values().next().value;
+      seen.delete(oldest);
+      alertDelivered.delete(oldest);
+    }
     seen.add(key);
     return true;
   }
@@ -420,7 +445,7 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
   // removeByToken path the ticket-level dead tokens already use. The send
   // result's ticket-to-token map must travel with the ticket ids — a receipt
   // names a ticket id, but the store prunes by push token.
-  function scheduleReceiptCollection(result) {
+  function scheduleReceiptCollection(result, alert = false) {
     if (typeof collectReceipts !== 'function') return;
     const ticketIds = (Array.isArray(result?.tickets) ? result.tickets : [])
       .filter((ticket) => ticket?.status === 'ok' && typeof ticket.id === 'string')
@@ -438,6 +463,7 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
             // failure repeated on every send. Name the tickets whose receipts
             // were lost (never the push token values) and leave those devices
             // in the store, where a later successful sweep can still prune them.
+            if (alert) return;
             const reason = receiptResult?.error?.message ?? receiptResult?.error ?? 'receipts unavailable';
             console.warn(
               `Deferred push receipt collection failed (tickets: ${ticketIds.join(', ')}):`,
@@ -449,7 +475,7 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
           return Promise.all(deadTokens.map((token) => tokens.removeByToken(token)));
         })
         .catch((error) => {
-          console.warn('Deferred push receipt collection failed:', error?.message ?? error);
+          if (!alert) console.warn('Deferred push receipt collection failed:', error?.message ?? error);
         });
     }, receiptDelay);
     // A pending receipt collection must never hold the process open.
@@ -466,10 +492,16 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
     // inside the loop would let the first recipient consume the slot and skip
     // every later device.
     const key = `${classified.trigger}:${classified.id}:${event?.state ?? ''}`;
-    if (!remember(key)) return { ok: true, sent: 0 };
-
-    const oneDevice = classified.trigger === 'button' || classified.trigger === 'usage';
-    const rows = oneDevice ? [await tokens.get(event.deviceId)] : await tokens.listEnabled();
+    const alert = classified.trigger === 'alert';
+    if (!remember(key)) return { ok: true, sent: alertDelivered.has(key) ? 1 : 0 };
+    const oneDevice = classified.trigger === 'button' || classified.trigger === 'usage' || alert;
+    let rows;
+    try {
+      rows = oneDevice ? [await tokens.get(event.deviceId)] : await tokens.listEnabled();
+    } catch (error) {
+      if (alert) seen.delete(key);
+      throw error;
+    }
     const messages = [];
     let addressed = false;
     for (const row of Array.isArray(rows) ? rows : []) {
@@ -478,7 +510,7 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
       addressed = true;
       if (isQuiet(row, localMinutes(row.timezone, nowSource())) && !quietExemptsEvent(row, classified)) continue;
       messages.push(messageFor(classified, event, row));
-      if (oneDevice && classified.trigger === 'button') continue;
+      if (alert || (oneDevice && classified.trigger === 'button')) continue;
       const companion = widgetCompanion(row, event, snapshot);
       if (companion) messages.push(companion);
     }
@@ -491,10 +523,10 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
       // that exists to reach a phone which is not connected, silently and for the
       // life of the process. Quiet hours are not that: the device is there and
       // policy chose not to speak, so the claim stands and a replay is still a
-      // replay. A plan notice is the exception: usage/alerts.mjs keeps its own
-      // record and asks again until the phone has been told.
-      if (!addressed || classified.trigger === 'usage') seen.delete(key);
-      return { ok: true, sent: 0 };
+      // replay. Usage and alerts keep their own record and ask again until
+      // the phone has been told.
+      if (!addressed || classified.trigger === 'usage' || alert) seen.delete(key);
+      return { ok: true, sent: 0, ...(alert && addressed ? { held: 'quiet' } : {}) };
     }
     let result;
     try {
@@ -513,18 +545,26 @@ export function createPushNotifier({ tokens, send, collectReceipts = null, snaps
       // notify can retry the same event. A batch that reached Expo — even
       // with dead tokens to prune — keeps its claim.
       seen.delete(key);
-      return result;
+      return alert ? { ok: false, sent: 0 } : result;
     }
     const deadTokens = Array.isArray(result?.deadTokens) ? result.deadTokens : [];
-    await Promise.all(deadTokens.map((token) => tokens.removeByToken(token)));
-    scheduleReceiptCollection(result);
-    return result;
+    await Promise.all(deadTokens.map((token) => tokens.removeByToken(token))).catch((error) => {
+      if (!alert) throw error;
+    });
+    if (alert && result.tickets?.[0]?.status !== 'ok') {
+      seen.delete(key);
+      return { ok: false, sent: 0 };
+    }
+    if (alert) alertDelivered.add(key);
+    scheduleReceiptCollection(result, alert);
+    return alert ? { ok: true, sent: 1 } : result;
   }
 
   return {
     notify,
     forget(key) {
       seen.delete(key);
+      alertDelivered.delete(key);
     },
   };
 }
