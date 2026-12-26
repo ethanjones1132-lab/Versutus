@@ -56,6 +56,7 @@ export function createBackendManager({
   // one and one failed start is one step of the ladder rather than one per
   // caller.
   const starting = new Map();
+  const explicitStarts = new Map();
   // The credentials resolved for the environment whose server is cached above,
   // remembered for exactly that server's lifetime (cleared in stopAll): a
   // lookup of a running environment must not decrypt the vault again, but a
@@ -76,6 +77,7 @@ export function createBackendManager({
 
   return {
     get, list, describe, methodsOf, stopAll, isBackendCapable, subscribe, liveStdioRpc, credentialsOf,
+    isAnswering, isStarting, getIfAnswering, start,
   };
 
   /**
@@ -196,8 +198,38 @@ export function createBackendManager({
     });
   }
 
+  async function isAnswering(id) {
+    const record = await store.get(id).catch(() => null);
+    if (!isBackendCapable(record)) return false;
+    const adapter = registry.get(record.adapterId);
+    const server = servers.get(id);
+    if (server) return Boolean(await (server.reachable?.() ?? server.current?.()));
+    if ((adapter.server.transport ?? 'http') !== 'http') return false;
+    const probe = (createServer ?? createNativeServer)({ record, adapter });
+    return Boolean(await probe.reachable?.());
+  }
+
+  function isStarting(id) {
+    return explicitStarts.has(id) || starting.has(id) || opening.has(id);
+  }
+
+  async function getIfAnswering(id) {
+    if (!await isAnswering(id)) return null;
+    return get(id, { onlyIfAnswering: true });
+  }
+
+  function start(id) {
+    if (explicitStarts.has(id)) return explicitStarts.get(id);
+    unavailable.delete(id);
+    const attempt = get(id).then(() => undefined).finally(() => {
+      if (explicitStarts.get(id) === attempt) explicitStarts.delete(id);
+    });
+    explicitStarts.set(id, attempt);
+    return attempt;
+  }
+
   /** Ensure the environment's server is up and return a backend bound to it. */
-  async function get(environmentId) {
+  async function get(environmentId, { onlyIfAnswering = false } = {}) {
     const record = await store.get(environmentId);
     if (!record) throw new Error(`environment "${environmentId}" not found`);
     if (!isBackendCapable(record)) {
@@ -376,7 +408,13 @@ export function createBackendManager({
     // four concurrent reads of a cold environment landed it in the five-minute
     // step after a single failure.
     let attempt = starting.get(environmentId);
-    if (!attempt) {
+    if (onlyIfAnswering) {
+      // A health answer can disappear between the look and the list.
+      if (isStdio) attempt = server.current?.();
+      else if (server.attachIfReachable) attempt = server.attachIfReachable();
+      else if (await server.reachable?.()) attempt = server.ensureRunning();
+      else return null;
+    } else if (!attempt) {
       const pending = server.ensureRunning().then(
         (handle) => handle,
         (error) => {
@@ -394,6 +432,7 @@ export function createBackendManager({
       attempt = shared;
     }
     const handle = await attempt;
+    if (!handle) return null;
     unavailable.delete(environmentId);
     // A stdio backend is bound to one pipe, so a respawn must rebind rather than
     // hand back the backend wrapped around the dead child's rpc.
@@ -577,6 +616,7 @@ export function createBackendManager({
     // An attempt still in flight belongs to a server that no longer exists; a
     // caller must not be handed its handle.
     starting.clear();
+    explicitStarts.clear();
   }
 }
 

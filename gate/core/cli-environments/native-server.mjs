@@ -58,6 +58,7 @@ export function createNativeServer({
     isOwned: () => owned,
     current: () => handle,
     reachable,
+    attachIfReachable,
     // Internal manager-to-adapter handoff. Keep the runtime credential off
     // the serializable server handle and return a copy so callers cannot mutate
     // the supervisor's bound credentials.
@@ -231,7 +232,18 @@ export function createNativeServer({
    */
   async function reachable() {
     if (!adapter?.server) return false;
+    if (handle && await isHealthy(handle.baseUrl, adapter.server)) return true;
     return Boolean(await findReachable(adapter.server));
+  }
+
+  async function attachIfReachable() {
+    if (starting) return null;
+    if (handle && await isHealthy(handle.baseUrl, adapter.server)) return handle;
+    if (!allowAttach || owned) return null;
+    const baseUrl = await findReachable(adapter.server);
+    if (!baseUrl || starting || owned) return null;
+    handle = { baseUrl, attached: true };
+    return handle;
   }
 
   async function spawnServer(descriptor) {
