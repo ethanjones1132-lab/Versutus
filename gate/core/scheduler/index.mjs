@@ -41,6 +41,7 @@ export function createRoutineScheduler({
   let timer = null;
   let stopped = false;
   let queue = Promise.resolve();
+  const running = new Map();
 
   async function load() {
     if (jobs) return;
@@ -155,6 +156,7 @@ export function createRoutineScheduler({
     const runId = `cron_${job.id}_${stamp}`;
     let result;
     let timeout;
+    running.set(job.id, (running.get(job.id) ?? 0) + 1);
     try {
       result = await Promise.race([
         execute(structuredClone(job), { catchUp, runId }),
@@ -191,7 +193,13 @@ export function createRoutineScheduler({
       delete job.catch_up_pending;
       job.history = job.history.slice(0, HISTORY_LIMIT);
       if (job.enabled) job.next_run_at = nextCronRun(job.schedule, new Date(now())).toISOString();
-      await serialize(save);
+      try {
+        await serialize(save);
+      } finally {
+        const count = running.get(job.id) - 1;
+        if (count) running.set(job.id, count);
+        else running.delete(job.id);
+      }
     }
     return structuredClone(job.history[0]);
   }
@@ -223,5 +231,5 @@ export function createRoutineScheduler({
     timer = null;
   }
 
-  return { listJobs, createJob, updateJob, setJobPaused, removeJob, runJob, start, stop, tick };
+  return { listJobs, isRunning: (id) => running.has(id), createJob, updateJob, setJobPaused, removeJob, runJob, start, stop, tick };
 }

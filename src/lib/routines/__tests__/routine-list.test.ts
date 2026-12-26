@@ -1,3 +1,4 @@
+import healthCases from '../../../../gate/__tests__/fixtures/routine-health-cases.json';
 import { GatewayHttpError } from '@/lib/gateway/errors';
 import type { GateRoutine } from '@/lib/routines/automation-types';
 import {
@@ -296,6 +297,13 @@ describe('how the last run went', () => {
     declarations: [],
     gateSteps: true,
   })[0];
+
+  it('every shared case gives the same verdict', () => {
+    for (const item of healthCases) {
+      const result = routineTrouble(row({ lastStatus: item.lastStatus, paused: item.paused }), Date.parse('2026-06-15T12:00:00Z'));
+      expect({ name: item.name, failed: result !== null }).toEqual({ name: item.name, failed: item.failed });
+    }
+  });
 
   it('travels with a routine the Bot keeps', () => {
     expect(row({ lastRunAt: '2026-06-15T08:00:00.000Z', lastStatus: 'error' })).toMatchObject({ lastRunAt: '2026-06-15T08:00:00.000Z', lastStatus: 'error' });

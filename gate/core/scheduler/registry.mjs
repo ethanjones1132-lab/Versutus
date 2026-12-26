@@ -34,7 +34,7 @@ export function createRoutineRegistry({
     return Boolean(record && SCHEDULED_ADAPTERS.has(record.adapterId));
   }
 
-  async function forEnvironment(environmentId, botId = null) {
+  async function forEnvironment(environmentId, botId = null, { start = true } = {}) {
     const record = await environment(environmentId);
     if (!record || !SCHEDULED_ADAPTERS.has(record.adapterId)) return null;
     const normalizedBotId = botId ?? null;
@@ -74,7 +74,7 @@ export function createRoutineRegistry({
       entry = { scheduler, started: false, startPromise: null };
       schedulers.set(key, entry);
     }
-    if (running && !entry.started) {
+    if (start && running && !entry.started) {
       entry.started = true;
       entry.startPromise = entry.scheduler.start();
     }

@@ -1,4 +1,5 @@
 import { toCronJobView } from './cron-view.mjs';
+import { readBotScopedRows } from './bot-scoped-read.mjs';
 
 /**
  * Routines across every backend, for the Activity tab's Routines view.
@@ -73,6 +74,7 @@ export function routineRow(backend, job) {
     ...(view.schedule ? { schedule: view.schedule } : {}),
     ...(view.scheduleDisplay ? { scheduleDisplay: view.scheduleDisplay } : {}),
     paused: view.paused,
+    ...(view.running || job.running === true ? { running: true } : {}),
     ...(view.lastRunAt ? { lastRunAt: view.lastRunAt } : {}),
     ...(view.lastStatus ? { lastStatus: view.lastStatus } : {}),
     ...(view.nextRunAt ? { nextRunAt: view.nextRunAt } : {}),
@@ -158,4 +160,38 @@ export async function collectRoutines({ backendId, backends = [], now = Date.now
     backends: coverage,
     routines,
   };
+}
+
+/** The same listing sources serve both the route and the watcher. */
+export async function routineBackends({ entries, manager, routineRegistry, only, scheduled = true }) {
+  const reads = await Promise.all(entries.map(async (entry) => {
+    const base = { id: entry.id, label: entry.label };
+    if (await routineRegistry.isScheduled(entry.id)) {
+      if (!scheduled) return null;
+      const scheduler = await routineRegistry.forEnvironment(entry.id, null, { start: !only });
+      return {
+        ...base,
+        listJobs: async () => {
+          const result = await scheduler.listJobs();
+          if (!scheduler.isRunning) return result;
+          return { ...result, jobs: result.jobs.map((job) => scheduler.isRunning(job.id) ? { ...job, running: true } : job) };
+        },
+      };
+    }
+    if (only && !only.has(entry.id)) return null;
+    const methods = await manager.methodsOf(entry.id);
+    if (methods && !methods.has('listJobs')) return base;
+    return {
+      ...base,
+      listJobs: async () => {
+        const backend = only ? await manager.getIfAnswering(entry.id) : await manager.get(entry.id);
+        if (!backend) throw new Error('Backend is not answering');
+        if (typeof backend.listJobs !== 'function') throw unsupportedRoutineRead(entry.label);
+        return entry.adapterId === 'hermes'
+          ? readBotScopedRows({ backend, method: 'listJobs' })
+          : backend.listJobs();
+      },
+    };
+  }));
+  return reads.filter(Boolean);
 }

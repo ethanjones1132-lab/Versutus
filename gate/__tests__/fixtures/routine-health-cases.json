@@ -1,0 +1,11 @@
+[
+  { "name": "ok", "lastStatus": "ok", "paused": false, "failed": false },
+  { "name": "OKAY", "lastStatus": "OKAY", "paused": false, "failed": false },
+  { "name": "error", "lastStatus": "error", "paused": false, "failed": true },
+  { "name": "Failed", "lastStatus": "Failed", "paused": false, "failed": true },
+  { "name": "failure", "lastStatus": "failure", "paused": false, "failed": true },
+  { "name": "blocked_config", "lastStatus": "blocked_config", "paused": false, "failed": true },
+  { "name": "null", "lastStatus": null, "paused": false, "failed": false },
+  { "name": "unknown word", "lastStatus": "unknown", "paused": false, "failed": false },
+  { "name": "paused failure", "lastStatus": "error", "paused": true, "failed": false }
+]
