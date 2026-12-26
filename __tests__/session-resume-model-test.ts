@@ -62,6 +62,16 @@ describe('resolveResumeSession', () => {
     expect(c.calls).toHaveLength(0);
   });
 
+  test('after a pick that could not be kept, the next chat is a new one', async () => {
+    const c = client([session({ id: 'api_old' })]);
+    const waiting = await resolveResumeSession(c, 'm-new', { create: false, fresh: true });
+    expect(waiting.sessionId).toBeUndefined();
+    expect(waiting.sessions).toHaveLength(1);
+    const outcome = await resolveResumeSession(c, 'm-new', { fresh: true });
+    expect(outcome.sessionId).toBe('api_new');
+    expect(c.calls).toEqual([{ model: 'm-new' }]);
+  });
+
   test('still degrades to stateless when the gateway cannot create sessions', async () => {
     const outcome = await resolveResumeSession(
       { getSessions: async () => [], createSession: undefined },

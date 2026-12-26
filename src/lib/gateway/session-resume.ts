@@ -87,8 +87,12 @@ export async function resolveResumeSession(
    * measured 2026-12-26).
    */
   model?: string,
-  /** `create: false` resumes what is there: connecting must not open chats. */
-  options?: { create?: boolean },
+  /**
+   * `create: false` resumes what is there: connecting must not open chats.
+   * `fresh: true` never resumes: the last chat could not take the picked model,
+   * and the user was told the next message starts a new one.
+   */
+  options?: { create?: boolean; fresh?: boolean },
 ): Promise<SessionResumeOutcome> {
   if (client.canManageSessions === false) return { sessionId: undefined, sessions: [] };
 
@@ -100,7 +104,7 @@ export async function resolveResumeSession(
     // create a duplicate thread while the session catalogue is unavailable.
     return { sessionId: undefined, sessions: [] };
   }
-  const own = pickAppSession(sessions);
+  const own = options?.fresh ? undefined : pickAppSession(sessions);
   if (own) return { sessionId: own.id, sessions };
 
   if (!client.createSession || options?.create === false) return { sessionId: undefined, sessions };

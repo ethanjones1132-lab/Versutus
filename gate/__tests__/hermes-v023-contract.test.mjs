@@ -270,6 +270,8 @@ test('a session chat turn reads the reply, usage and the model that actually ran
     system_message: DRAWN_REPLY,
     model: 'longcat-2.0',
     provider: 'opencode-go',
+    // A whole reply answers on the chat's first model without it (ADR 0023).
+    require_model_lock: true,
   });
   assert.equal(result.text, 'The build passed.');
   assert.deepEqual(result.message, {

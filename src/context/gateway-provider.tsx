@@ -2430,6 +2430,16 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     return opening;
   }, []);
 
+  /**
+   * Where the next message was promised a new chat: the open one could not take
+   * the picked model. Kept until a chat is open there, so neither a send nor a
+   * reload goes back to the one that was left.
+   */
+  const freshChatScopeRef = useRef<ReplyScope | undefined>(undefined);
+  useEffect(() => {
+    if (currentSessionId) freshChatScopeRef.current = undefined;
+  }, [currentSessionId]);
+
   // Replies being written, each with the conversation it was asked in.
   const liveRepliesRef = useRef<LiveReplies>(new Map());
   const replyScope = useCallback(
@@ -2440,6 +2450,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       backendId: selectedBackendIdRef.current,
     }),
     [],
+  );
+  const startsFresh = useCallback(
+    () => freshChatScopeRef.current !== undefined && sameReplyScope(freshChatScopeRef.current, replyScope()),
+    [replyScope],
   );
   /** A writer for one reply: its own copy always, the screen only in its own conversation. */
   const replyWriter = useCallback(
@@ -2795,13 +2809,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         const outcome = await resolveResumeSession(
           client,
           effectiveModel(gateway, selectedBackendIdRef.current, selectedBotIdRef.current),
-          { create: false },
+          { create: false, fresh: startsFresh() },
         );
         if (requestId === historyRequestRef.current) {
           setSessionListState((previous) => ({ ...previous, sessions: outcome.sessions }));
         }
         // A send or a call may have opened one while the list was read.
-        sessionId = sessionIdRef.current ?? outcome.sessionId;
+        sessionId = sessionIdRef.current ?? (startsFresh() ? undefined : outcome.sessionId);
       }
 
       // Only the newest reload may claim the live thread. Cold start races
@@ -6072,7 +6086,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         let sessionId = sessionIdRef.current;
         if (!sessionIdRef.current) {
           const outcome = await openSessionOnce(() =>
-            resolveResumeSession(held!, effectiveModel(gateway, selectedBackendId, selectedBotId)),
+            resolveResumeSession(held!, effectiveModel(gateway, selectedBackendId, selectedBotId), { fresh: startsFresh() }),
           );
           const here = sameReplyScope(reply.scope, replyScope());
           if (outcome.sessionId && !sessionIdRef.current) {
@@ -6088,26 +6102,25 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         turnSessionId = sessionId;
         reply.sessionId = turnSessionId;
 
-        // The line where this chat changed model is decided at SEND time, on
-        // the model that actually goes out — so a waiting message typed before
-        // a pick carries the line above it once, sent once, in the same chat.
-        // Nothing here is waited for: the line may be lost, the message not.
+        // The line where this chat changed model is decided on the model that
+        // actually goes out, so a waiting message typed before a pick carries
+        // it once, in the same chat. It is recorded when the message is taken:
+        // one that was refused or never arrived changed nothing, and a later
+        // resend is the moment the PC knows. Nothing here is waited for.
         const sentModel = effectiveModel(gateway, selectedBackendId, selectedBotId);
-        const sentAt = Date.now();
         let noted = false;
         const noteModelChange = async (forSession: string | undefined) => {
           if (!forSession || noted) return;
           noted = true;
           const chatKey = { gatewayId: gateway.id, sessionId: forSession };
-          // A chat whose earlier messages came from the host has no local
+          // A chat whose earlier turns came from the host has no local
           // record of its first model; the Gate still lists the chat under it.
           void seedModelChangeLast(chatKey, sessionModelsRef.current.get(forSession) ?? undefined);
-          const change = await noteSend(chatKey, sentModel, sentAt);
+          const change = await noteSend(chatKey, sentModel, Date.now());
           // Another chat is open by now: this one draws its line when it is painted.
           if (!change || sessionIdRef.current !== forSession || !sameReplyScope(reply.scope, replyScope())) return;
           setMessages((prev) => insertModelChangeBefore(prev, change, messageId));
         };
-        void noteModelChange(sessionId);
 
         // Only a kept effort is checked: a turn without one goes straight out.
         const effortOption = keptEffort(gateway, selectedBackendId, selectedBotId)
@@ -6132,6 +6145,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             // the work is the Gate's, whatever happens to this stream next.
             onAccepted: () => {
               accepted = true;
+              void noteModelChange(turnSessionId);
             },
             onToolCall: (toolCall) => {
               batcher.queueTool(toolCall);
@@ -7381,6 +7395,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
                   if (applied.releaseSession) {
                     sessionIdRef.current = undefined;
                     setCurrentSessionId(undefined);
+                    freshChatScopeRef.current = replyScope();
                     const client = clientRef.current ?? { setSessionId: () => undefined };
                     const pinned = pinLiveSession({
                       client,
@@ -8915,6 +8930,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       if (released) {
         sessionIdRef.current = undefined;
         setCurrentSessionId(undefined);
+        freshChatScopeRef.current = replyScope();
         setMessages((prev) => {
           const note = appendSystemNote(
             [],
@@ -9826,7 +9842,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       : undefined;
     try {
       if (options?.fresh) {
-        // A session's model cannot be changed later, so the Bot's own is set here.
+        // The Bot's own model, so its chat does not open on the host's default.
         const created = await client.createSession(
           undefined,
           effectiveModel(scopeGateway, selectedBackendIdRef.current, botId),
@@ -10307,9 +10323,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // the thread that was just left.
     clearInterruptedRecovery();
     try {
-      // Pin the operator's model as the session is opened. A Hermes session's
-      // model cannot be changed afterwards, so a session created bare is
-      // permanently stuck on the host default no matter what the picker shows.
+      // Opened on the operator's model, so it is listed under that one and not
+      // under the host's default.
       // The Bot ref, not the state: a fresh thread opened from clearBot in the
       // same tick must not be pinned to the Bot that was just left (OPEN-1).
       const created = await client.createSession(

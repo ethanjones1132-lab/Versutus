@@ -291,9 +291,11 @@ export function createHermesBackend({
   async function withProvider(model) {
     if (!model?.modelId || model.providerId || model.modelId === 'hermes-agent') return model;
     const catalog = await api.listModels();
+    const offers = catalog.filter((entry) => entry.modelId === model.modelId);
+    // One that is signed out cannot answer, so it is no rival to one that can.
+    const ready = offers.filter((entry) => entry.available !== false);
     const owners = [...new Set(
-      catalog
-        .filter((entry) => entry.modelId === model.modelId)
+      (ready.length > 0 ? ready : offers)
         .map((entry) => entry.providerId)
         .filter((providerId) => typeof providerId === 'string' && providerId),
     )];

@@ -1370,6 +1370,15 @@ test('a model without its provider is sent with the one that offers it', async (
   assert.equal(wholeChat.body.require_model_lock, true);
 });
 
+test('a provider that is signed out does not make a model ambiguous', async () => {
+  const { calls, hermes } = backend(catalogResponder([
+    { slug: 'custom:onea', name: 'One A', authenticated: false, models: ['beta'] },
+    { slug: 'custom:oneb', name: 'One B', authenticated: true, models: ['beta'] },
+  ]));
+  await hermes.sendMessage('ses_1', { text: 'hi', model: { modelId: 'beta' } });
+  assert.equal(calls.find((c) => String(c.url).includes('/api/sessions/')).body.provider, 'custom:oneb');
+});
+
 test('one offered twice, or by nobody, is refused before anything is sent', async () => {
   const twice = [
     { slug: 'custom:onea', name: 'One A', authenticated: true, models: ['beta'] },

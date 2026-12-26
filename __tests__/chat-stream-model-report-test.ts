@@ -44,6 +44,20 @@ test('streamChat sends providerId as provider in the request body', async () => 
   expect(lastBody).toEqual(expect.objectContaining({ model: 'kimi-k3', provider: 'moonshot', stream: true }));
 });
 
+test.each([
+  ['custom:onea/beta', 'custom:onea', 'beta'],
+  ['openrouter/openai/gpt-5', 'openrouter', 'openai/gpt-5'],
+  ['nvidia/nvidia/nemotron', 'nvidia', 'nvidia/nemotron'],
+  ['openai/gpt-5', 'openrouter', 'openai/gpt-5'],
+])('the picker’s %s goes to %s as %s', async (model, providerId, sent) => {
+  installStreamingFetch((async (_url: unknown, init?: RequestInit) => {
+    lastBody = JSON.parse(String(init?.body ?? '{}'));
+    return sseResponse([JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })]);
+  }) as unknown as typeof globalThis.fetch);
+  await new HermesGatewayClient(PROFILE, {}).streamChat([{ role: 'user', content: 'hi' }], () => undefined, { model, providerId });
+  expect(lastBody).toEqual(expect.objectContaining({ model: sent, provider: providerId }));
+});
+
 test('streamChat fires onModelReport once for a model substitution frame', async () => {
   const reports: Array<{ requested?: string; ran?: string; provider?: string }> = [];
   installStreamingFetch((async () =>

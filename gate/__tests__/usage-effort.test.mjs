@@ -306,14 +306,14 @@ test('Hermes names efforts only when the catalog does, and sends reasoning_effor
   assert.equal(calls[0].body.model, 'gpt-5.6');
 
   calls.length = 0;
-  await hermes.sendMessage('ses_1', { text: 'hi', model: { modelId: 'plain-model' } });
+  await hermes.sendMessage('ses_1', { text: 'hi', model: { providerId: 'openai', modelId: 'plain-model' } });
   assert.equal(Object.hasOwn(calls[0].body, 'model_options'), false);
 
   calls.length = 0;
-  await hermes.sendMessageStreaming('ses_1', { text: 'hi', model: { modelId: 'gpt-5.6' }, effort: 'low' });
+  await hermes.sendMessageStreaming('ses_1', { text: 'hi', model: { providerId: 'openai', modelId: 'gpt-5.6' }, effort: 'low' });
   assert.equal(calls[0].body.model_options.reasoning_effort, 'low');
   calls.length = 0;
-  await hermes.sendMessageStreaming('ses_1', { text: 'hi', model: { modelId: 'gpt-5.6' } });
+  await hermes.sendMessageStreaming('ses_1', { text: 'hi', model: { providerId: 'openai', modelId: 'gpt-5.6' } });
   assert.equal(Object.hasOwn(calls[0].body, 'model_options'), false);
 });
 

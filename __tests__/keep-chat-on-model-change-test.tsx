@@ -35,6 +35,8 @@ const mockState = {
   sessionModel: null as string | null,
   /** Delay before the catalogue answers, when a test needs history first. */
   modelsDelayMs: 0,
+  /** The PC cannot be reached for the next send, or refuses it. */
+  refuseSend: false,
 };
 
 jest.mock('@/lib/gateway/storage', () => ({
@@ -215,6 +217,8 @@ function mockMakeClient(callbacks: PortalClientCallbacks): FakeClient {
     rpcRequest: async () => ({}),
     streamChat: async (messages: unknown, onDelta: (text: string) => void, options?: StreamOptions) => {
       client.streams.push({ messages, options: options ?? {} });
+      if (mockState.refuseSend) throw new Error('Pick the model again.');
+      options?.onAccepted?.(options.turnId ?? 'turn');
       const latest = Array.isArray(messages) ? (messages.at(-1) as { content?: unknown })?.content : undefined;
       if (typeof latest === 'string') {
         sharedHistory = [...sharedHistory, { role: 'user', content: latest, timestamp: Date.now() }];
@@ -306,6 +310,7 @@ beforeEach(async () => {
   mockState.models = [{ id: 'm-old', object: 'model' }];
   mockState.sessionModel = null;
   mockState.modelsDelayMs = 0;
+  mockState.refuseSend = false;
   sharedHistory = [];
   mockClients.length = 0;
   observed.gateway = null;
@@ -478,11 +483,17 @@ describe('keeping the chat when the model changes', () => {
       gatewayApi().selectModel('m-new');
     });
 
-    // Asserted synchronously: a history reload still in flight from connect
-    // may re-resume the thread afterwards, which is connect's own race, not
-    // the pick's. The release and its announcement are the pick's doing.
     expect(gatewayApi().currentSessionId).toBeUndefined();
     expect(texts()).toEqual([expect.stringContaining('New chat on m-new')]);
+
+    // And it is true: the message opens a chat, it does not go back to the old one.
+    await settle();
+    await send('first words');
+    expect(client().createdSessions).toEqual([expect.objectContaining({ model: 'm-new' })]);
+    expect(client().streams.at(-1)?.options.sessionId).toBe('created-session');
+    await send('second words');
+    expect(client().createdSessions).toHaveLength(1);
+    expect(client().streams.at(-1)?.options.sessionId).toBe('created-session');
   });
 
   test('a model typed on a direct Hermes is not sent under the last one’s provider', async () => {
@@ -497,6 +508,9 @@ describe('keeping the chat when the model changes', () => {
     expect(gatewayApi().activeGateway?.providerId).toBeUndefined();
     expect(gatewayApi().currentSessionId).toBeUndefined();
     expect(texts().join('\n')).toMatch(/next message starts a new chat on this model/i);
+    await send('first words');
+    expect(client().createdSessions).toHaveLength(1);
+    expect(client().streams.at(-1)?.options.sessionId).toBe('created-session');
   });
 
   test('a removed model’s stand-in goes out under its own provider', async () => {
@@ -615,6 +629,24 @@ describe('the line where the model changed', () => {
     await settle(8, 20);
     expect(gatewayApi().currentSessionId).toBe('other-session');
     expect(texts()).not.toContain('m-new from here');
+  });
+
+  test('a message the PC never took leaves no line, and its resend is timed when it goes', async () => {
+    await mount();
+    await act(async () => {
+      gatewayApi().selectModel('m-new', 'custom:onea');
+    });
+    await settle();
+    mockState.refuseSend = true;
+    await send('next words');
+    expect(texts()).not.toContain('m-new from here');
+
+    mockState.refuseSend = false;
+    await settle(5, 60_000);
+    const before = Date.now();
+    await send('next words again');
+    const line = chatApi().messages.find((m) => m.modelChange === 'm-new');
+    expect(line?.timestamp).toBeGreaterThanOrEqual(before);
   });
 
   test('the line is back in place after the chat is reopened', async () => {

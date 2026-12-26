@@ -755,8 +755,12 @@ export class HermesGatewayClient {
     },
   ): Promise<string> {
     if (options?.source === 'voice') throw new Error(VOICE_POLICY_REQUIRED);
+    // The picker names a model `provider/model`. Beside its provider Hermes
+    // wants the bare name, and strips the prefix itself only for some of them.
+    const owned = options?.providerId ? `${options.providerId}/` : undefined;
+    const model = options?.model ?? 'hermes-agent';
     const body: Record<string, unknown> = {
-      model: options?.model ?? 'hermes-agent',
+      model: owned && model.startsWith(owned) ? model.slice(owned.length) : model,
       messages,
       stream: true,
     };
