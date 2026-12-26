@@ -2912,7 +2912,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
-  }, []);
+  }, [replyScope, startsFresh]);
 
   /**
    * Freeze whatever was streaming, re-read history, and settle every
@@ -6472,6 +6472,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       persistGateway,
       publishLined,
       rememberThreadSession,
+      startsFresh,
     ],
   );
 
@@ -7501,6 +7502,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       workflowTools,
       activeManifest,
       gatewayFetch,
+      replyScope,
     ],
   );
 
@@ -8956,7 +8958,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
       persistGateway(next);
     },
-    [activeGateway, closeModelPicker, modelCatalog, persistGateway, sendChatInput, selectedBackendId, selectedBotId],
+    [activeGateway, closeModelPicker, modelCatalog, persistGateway, replyScope, sendChatInput, selectedBackendId, selectedBotId],
   );
 
   const keepModel = useCallback(async (choice: { modelId: string; providerId?: string; effort?: string }) => {
