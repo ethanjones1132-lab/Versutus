@@ -48,28 +48,13 @@ answering an approval from the lock screen.
 
 ### 2. Keep the chat when the model changes
 
-**Problem.** Changing the model in a Hermes chat starts an empty chat. Hermes
-keeps the model a session was started with, and that wins over the model named
-in a later request.
+**Built 2026-12-26** ([ADR 0023](docs/adr/0023-model-changes-inside-a-chat.md)):
+picking a model stays in the chat, a thin line marks where the new model took
+over, and a chat is told when a different model had to answer.
 
-**What the user sees.** Pick a model, stay in the same chat, and a small line
-marks where the change happened. The reply really comes from the new model.
-
-**Where to build.**
-
-- `gate/core/cli-environments/backends/hermes.mjs`: `sendMessageStreaming` uses
-  `/v1/chat/completions`. Only the session route,
-  `/api/sessions/{id}/chat/stream`, accepts a confirmed model lock. Its events
-  have a different shape, so the Gate must translate them.
-- The app's own Hermes client takes the same path for direct connections.
-
-**Constraints.** Show the model that answered, as reported by the backend, not
-the one that was asked for. If the lock is refused, say so and offer a new chat;
-never answer from the old model silently. Tool calls, approvals, stopping and
-reconnecting must work as they do now.
-
-**Done when.** In one chat, three models in a row each answer with the earlier
-messages in context, and stop, approval and reconnect still pass on a phone.
+**Done when.** On a phone, in one chat: three models in a row each answer with
+the earlier messages in context, and stopping a reply, answering an approval and
+reconnecting still work. Not checked yet.
 
 ### 3. Useful results
 

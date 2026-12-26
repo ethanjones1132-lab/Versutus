@@ -249,7 +249,7 @@ Live smoke exercises connect, capability snapshot, auth rejection, and every cap
 | Coverage floor on `src/lib/gateway` | 90.30% statements · 92.95% lines · 83.12% branches · 92.16% functions |
 | Coverage direction | ratcheted — `scripts/coverage-ratchet.mts` fails the build if it drops |
 | CI | `tsc`, lint, Jest, gate tests, and portal smoke on every push and PR |
-| Architecture decisions | 22 records in `docs/adr/` |
+| Architecture decisions | 23 records in `docs/adr/` |
 
 Coverage is scoped deliberately to `src/lib/gateway` — the transport, routing, and persistence layer where a regression is silent. UI is covered by behaviour tests rather than counted toward that gate. The ratchet exists so the number cannot quietly go backwards.
 
@@ -290,7 +290,7 @@ scripts/         smoke:live, smoke:portal, verification tooling
 
 - **[CONTEXT.md](CONTEXT.md)** — the domain glossary. Every term the codebase uses, what it means, and what not to call it. Read this before the code; the naming is load-bearing.
 - **[FUTURE-ITEMS.md](FUTURE-ITEMS.md)** — what comes next, in order. **[CHANGELOG.md](CHANGELOG.md)** — what has shipped.
-- **[docs/README.md](docs/README.md)** — which documents are current. **[docs/adr/](docs/adr/)** — 22 architecture decision records.
+- **[docs/README.md](docs/README.md)** — which documents are current. **[docs/adr/](docs/adr/)** — 23 architecture decision records.
 - [docs/portal-architecture.md](docs/portal-architecture.md) — the portal seam.
 - [docs/provider-setup.md](docs/provider-setup.md) · [docs/cli-environments.md](docs/cli-environments.md) — Gate operations.
 

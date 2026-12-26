@@ -19,6 +19,8 @@ Entries are written for the person using the app. The commit history holds the r
 - Alerts: your phone hears when Hermes stops or comes back, and when a routine fails, misses its
   time or, for the ones you choose, finishes. The app says when Hermes is down and can start it
   again, by itself if you allow it (ADR 0022).
+- Change the model without losing the chat. A thin line marks where the new model took over, and the
+  app says so when a different model had to answer (ADR 0023).
 - Usage: how much is left on your ChatGPT, Claude and OpenCode Go plans and when each refills. When
   a plan runs out in a chat, carry on with another plan, model and effort.
 - Chat: replies show tables and pictures, an agent's work folds into one line, the next message can
