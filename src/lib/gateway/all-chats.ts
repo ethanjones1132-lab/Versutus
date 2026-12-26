@@ -67,6 +67,10 @@ function millis(time: unknown): number {
   return time > 1_000_000_000_000 ? time : time * 1000;
 }
 
+/** A scheduled run that ended before a word was said. There is nothing in it to open. */
+const saidNothing = (session: HermesSession) =>
+  session.source === 'cron' && session.message_count === 0 && !session.title?.trim();
+
 /** Newest first. The same id in two scopes is two chats. */
 export function mergeChats(
   reads: { scope: ChatScope; sessions: HermesSession[] }[],
@@ -75,7 +79,7 @@ export function mergeChats(
 ): AllChat[] {
   return reads
     .flatMap(({ scope, sessions }) =>
-      sessions.map((session): AllChat => {
+      sessions.filter((session) => !saidNothing(session)).map((session): AllChat => {
         const label = labels[sessionLabelKey(gatewayId, session.id)];
         return {
           id: session.id,

@@ -1,5 +1,5 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { Modal, PanResponder, type PanResponderCallbacks } from 'react-native';
+import { Keyboard, Modal, PanResponder, type PanResponderCallbacks } from 'react-native';
 import { BaseSheet } from '@/components/ui/BaseSheet';
 import { ConfirmSheet } from '@/components/ui/ConfirmSheet';
 
@@ -44,6 +44,17 @@ test('Android Back goes back inside the sheet before it closes it', () => {
   const view = mount(<BaseSheet visible onClose={close} onBack={back}>{null}</BaseSheet>);
   act(() => view.root.findByType(Modal).props.onRequestClose());
   expect(back).toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  act(() => view.unmount());
+});
+
+test('Back with the keyboard up puts the keyboard away and keeps the sheet', () => {
+  jest.spyOn(Keyboard, 'metrics').mockReturnValue({ screenX: 0, screenY: 500, width: 384, height: 300 });
+  const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+  const close = jest.fn();
+  const view = mount(<BaseSheet visible onClose={close}>{null}</BaseSheet>);
+  act(() => view.root.findByType(Modal).props.onRequestClose());
+  expect(dismiss).toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
   act(() => view.unmount());
 });

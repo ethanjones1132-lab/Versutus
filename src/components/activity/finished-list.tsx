@@ -15,6 +15,7 @@ import { type ActivityItem, type ActivityState } from '@/lib/gateway/activity-fe
 import type { ActivityRun } from '@/lib/gateway/runs';
 import type { TurnMeta } from '@/lib/gateway/turns';
 import { haptics } from '@/lib/haptics';
+import { HOME_BOT } from '@/lib/routines/routine-list';
 
 const FIRST = 5;
 const MORE = 20;
@@ -131,6 +132,7 @@ export function FinishedList({
   connected,
   nameOf,
   book,
+  hermes,
   onOpenRun,
   onOpenSession,
   gapsSaid,
@@ -142,6 +144,8 @@ export function FinishedList({
   connected: boolean;
   nameOf: (botId?: string) => string | undefined;
   book: BackendBook;
+  /** Backends whose unnamed work is their first Bot's. */
+  hermes: ReadonlySet<string>;
   onOpenRun: (runId: string) => void;
   onOpenSession: (target: SessionTarget) => void;
   /** The page already says what could not be read. */
@@ -216,7 +220,9 @@ export function FinishedList({
       {rows.slice(0, count).map((row, index, shown) => {
         const { run, session } = row;
         const day = dayName(row.at, now);
-        const who = nameOf(row.botId) ?? book.name(row.backendId);
+        // Only its face and name: it still opens where it lives.
+        const face = row.botId ?? (row.backendId && hermes.has(row.backendId) ? HOME_BOT : undefined);
+        const who = nameOf(face) ?? book.name(row.backendId);
         // An untitled chat is called after who ran it, so that is not said twice.
         const title = row.untitled ? untitledName(who) : row.title;
         const turnsCount = row.metrics?.turns;
@@ -256,7 +262,7 @@ export function FinishedList({
                 accessibilityRole={open ? 'button' : undefined}
                 accessibilityLabel={[title, said].filter(Boolean).join('. ')}
                 style={styles.row}>
-                <Face botId={row.botId} mark={book.mark(row.backendId)} size={44} />
+                <Face botId={face} mark={book.mark(row.backendId)} size={44} />
                 <View style={styles.text}>
                   <Text numberOfLines={1} style={styles.title}>{title}</Text>
                   {ending || detail ? (

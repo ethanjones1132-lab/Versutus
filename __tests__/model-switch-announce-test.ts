@@ -9,11 +9,11 @@ const nodeFs = jest.requireActual('fs') as {
 };
 
 describe('modelSwitchAnnouncement', () => {
-  test('names both models and says a new session was opened', () => {
+  test('names both models and says a new chat was opened', () => {
     const text = modelSwitchAnnouncement({ previous: 'longcat-2.0', next: 'kimi-k3' });
     expect(text).toMatch(/longcat-2\.0/);
     expect(text).toMatch(/kimi-k3/);
-    expect(text).toMatch(/new session/i);
+    expect(text).toMatch(/new chat/i);
   });
 
   test('releasing still happens — the announcement does not replace the release check', () => {
@@ -31,24 +31,24 @@ describe('modelSwitchAnnouncement', () => {
   // phone: a swap that never happened.
   test('no known previous model names only the new one, never "Was X, now X"', () => {
     expect(modelSwitchAnnouncement({ previous: undefined, next: 'opencode-go/mimo-v2.6-pro' }))
-      .toBe('New session opened on opencode-go/mimo-v2.6-pro.');
+      .toBe('New chat on mimo-v2.6-pro.');
     expect(modelSwitchAnnouncement({ previous: null, next: 'kimi-k3' }))
-      .toBe('New session opened on kimi-k3.');
+      .toBe('New chat on kimi-k3.');
     expect(modelSwitchAnnouncement({ previous: '   ', next: 'kimi-k3' }))
-      .toBe('New session opened on kimi-k3.');
+      .toBe('New chat on kimi-k3.');
   });
 
   test('a previous that is the same model by identity is not reported as a change', () => {
     expect(modelSwitchAnnouncement({ previous: 'kimi-k3', next: 'kimi-k3' }))
-      .toBe('New session opened on kimi-k3.');
+      .toBe('New chat on kimi-k3.');
     // Qualification-insensitive, like every other model comparison here.
     expect(modelSwitchAnnouncement({ previous: 'moonshot/kimi-k3', next: 'kimi-k3' }))
-      .toBe('New session opened on kimi-k3.');
+      .toBe('New chat on kimi-k3.');
   });
 
   test('a real change still names both models', () => {
-    expect(modelSwitchAnnouncement({ previous: 'longcat-2.0', next: 'kimi-k3' }))
-      .toBe('New session opened. Was longcat-2.0, now kimi-k3.');
+    expect(modelSwitchAnnouncement({ previous: 'opencode-go-session/longcat-2.0', next: 'opencode-go-session/kimi-k3' }))
+      .toBe('New chat on kimi-k3. The last one used longcat-2.0.');
   });
 });
 
@@ -82,6 +82,6 @@ describe('selectModel writes the announcement onto the fresh transcript', () => 
     const next = appendSystemNote([], modelSwitchAnnouncement({ previous: 'a', next: 'b' }));
     expect(next).toHaveLength(1);
     expect(next[0].role).toBe('system');
-    expect(next[0].text).toMatch(/new session/i);
+    expect(next[0].text).toMatch(/new chat/i);
   });
 });

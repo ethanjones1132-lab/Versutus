@@ -533,10 +533,9 @@ export function shouldReleaseSessionForModel(input: {
  */
 export function modelSwitchAnnouncement(input: { previous?: string | null; next: string }): string {
   const previous = input.previous?.trim();
-  if (!previous || sameModelId(previous, input.next)) {
-    return `New session opened on ${input.next}.`;
-  }
-  return `New session opened. Was ${previous}, now ${input.next}.`;
+  const name = (id: string) => modelPickerName({ id });
+  const opened = `New chat on ${name(input.next)}.`;
+  return !previous || sameModelId(previous, input.next) ? opened : `${opened} The last one used ${name(previous)}.`;
 }
 
 /**

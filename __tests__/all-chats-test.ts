@@ -39,6 +39,22 @@ describe('mergeChats', () => {
     expect(chats.map((chat) => [chat.title, chat.pinned])).toEqual([['Mine', true], ['Untitled', false]]);
   });
 
+  test('a scheduled run that never said anything is not a chat', () => {
+    const cron = (id: string, over: Partial<HermesSession> = {}) => session(id, { source: 'cron', title: null, message_count: 0, ...over });
+    const chats = mergeChats(
+      [{ scope: forge, sessions: [
+        cron('empty'),
+        cron('named', { title: 'Morning brief' }),
+        cron('spoke', { message_count: 4 }),
+        // Some agents report no count, and one just started has none yet.
+        session('mine', { source: 'app', title: null, message_count: 0 }),
+      ] }],
+      {},
+      'gw',
+    );
+    expect(chats.map((chat) => chat.id)).toEqual(['named', 'spoke', 'mine']);
+  });
+
   test('a bad or missing time sorts last', () => {
     const chats = mergeChats(
       [{ scope: forge, sessions: [session('none', { last_active: undefined }), session('nan', { last_active: NaN }), session('ok')] }],

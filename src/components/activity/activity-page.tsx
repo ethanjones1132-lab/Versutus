@@ -214,6 +214,7 @@ export function ActivityPage({
         connected={connected}
         nameOf={nameOf}
         book={book}
+        hermes={hermesBackends(runtimes)}
         onOpenRun={onOpenRun}
         onOpenSession={onOpenSession}
         gapsSaid={gapInSummary}

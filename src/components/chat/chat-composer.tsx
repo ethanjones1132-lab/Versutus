@@ -122,6 +122,8 @@ type ChatComposerProps = {
    * with a line for its controls under the words, as the opening draws it.
    */
   modelLabel?: string;
+  /** Opens the choice of that model. */
+  onModelPress?: () => void;
   /**
    * The room's colours — the crest tone of the Bot this thread talks to, the
    * house violet otherwise. The glass kindles in them when it holds the
@@ -164,6 +166,7 @@ export const ChatComposer = memo(function ChatComposer({
   onRemoveAttachment,
   recipientName,
   modelLabel,
+  onModelPress,
   tone = BRAND_TONE,
   lossSaid,
 }: ChatComposerProps) {
@@ -804,10 +807,17 @@ export const ChatComposer = memo(function ChatComposer({
             </PressableScale>
           ) : null}
           {card ? (
-            <View style={[styles.cardModel, canOpenMenu ? null : styles.cardModelAlone]} pointerEvents="none">
-              <Text variant="caption" color="secondary" numberOfLines={1}>
-                {modelLabel}
-              </Text>
+            <View style={[styles.cardModel, canOpenMenu ? null : styles.cardModelAlone]} pointerEvents="box-none">
+              <PressableScale
+                onPress={onModelPress}
+                disabled={!onModelPress}
+                accessibilityRole={onModelPress ? 'button' : undefined}
+                accessibilityLabel={onModelPress ? `Model: ${modelLabel}. Change model.` : modelLabel}
+                style={styles.cardModelKey}>
+                <Text variant="caption" color="secondary" numberOfLines={1}>
+                  {modelLabel}
+                </Text>
+              </PressableScale>
             </View>
           ) : null}
         </Card>
@@ -975,6 +985,7 @@ const styles = StyleSheet.create({
   cardTrailing: { position: 'absolute', right: Spacing.one, bottom: 3 },
   cardMicBesideCall: { position: 'absolute', right: 54, bottom: 3 },
   cardModel: { position: 'absolute', left: 54, right: 104, bottom: 3, height: 48, justifyContent: 'center' },
+  cardModelKey: { height: 48, alignSelf: 'flex-start', maxWidth: '100%', justifyContent: 'center', paddingRight: Spacing.two },
   cardModelAlone: { left: Spacing.three },
   plusButton: {
     width: 36,

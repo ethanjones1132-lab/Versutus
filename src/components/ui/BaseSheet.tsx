@@ -255,6 +255,12 @@ export function BaseSheet({
 
   if (!mounted) return null;
 
+  // Back puts the keyboard away first, as it does on a page.
+  const handleBack = () => {
+    if (getKeyboardHeight() > 0) Keyboard.dismiss();
+    else (onBack ?? onClose)?.();
+  };
+
   const isBottom = position === 'bottom';
 
   const handleBackdrop = () => {
@@ -322,7 +328,7 @@ export function BaseSheet({
   );
 
   return (
-    <Modal visible={mounted} transparent animationType="none" onRequestClose={onBack ?? onClose} statusBarTranslucent>
+    <Modal visible={mounted} transparent animationType="none" onRequestClose={handleBack} statusBarTranslucent>
       <View style={[styles.overlay, isBottom ? styles.overlayBottom : styles.overlayTop]}>
         <Pressable style={styles.backdrop} onPress={handleBackdrop} accessibilityLabel="Dismiss sheet" />
         <Animated.View

@@ -268,3 +268,10 @@ test.each([
   const written = renderer.root.findAll((n) => n.props.children === 'Connect a gateway to talk with your voice.');
   expect(written.length > 0).toBe(shows);
 });
+
+test('the opening’s model is a key that opens the choice of it', async () => {
+  const onModelPress = jest.fn();
+  const renderer = await mount({ ...spies(), isStreaming: false, draft: '', onChangeText: jest.fn(), modelLabel: 'hy4-flash', onModelPress });
+  await press(renderer, 'Model: hy4-flash. Change model.');
+  expect(onModelPress).toHaveBeenCalledTimes(1);
+});

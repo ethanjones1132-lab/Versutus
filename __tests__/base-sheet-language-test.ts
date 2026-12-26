@@ -97,7 +97,7 @@ describe('BaseSheet open/close and confirm flows are untouched', () => {
     expect(src).toContain('accessibilityLabel="Dismiss sheet"');
     // The close haptic, still Light, now via the wrapper that cannot reject.
     expect(src).toContain('haptics.light()');
-    expect(src).toContain('onRequestClose={onBack ?? onClose}');
+    expect(src).toContain('onRequestClose={handleBack}');
   });
 
   test('the slide animation and keyboard-lift wiring are unchanged', () => {

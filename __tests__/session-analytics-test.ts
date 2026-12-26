@@ -1,6 +1,7 @@
 import {
   applySessionSpendRead,
   EMPTY_SESSION_SPEND,
+  headerSpendNote,
   overflowSpendCopy,
   overflowSpendSession,
   relativeMeter,
@@ -304,6 +305,13 @@ describe('overflowSpendCopy', () => {
     });
     expect(overflowSpendCopy(state, 's1')).toBe(threadSpendCopy(state, 's1'));
     expect(overflowSpendCopy(state, 's1')).toBe('1.5k · $0.42');
+    // The header has room for the model and one figure, and only a real one.
+    expect(headerSpendNote(state, 's1')).toBe('$0.42');
+    const cost = (costUsd: number | undefined) =>
+      headerSpendNote({ ...state, sessions: [{ id: 's1', input_tokens: 1400, actual_cost_usd: costUsd }] }, 's1');
+    expect(cost(0)).toBeUndefined();
+    expect(cost(undefined)).toBeUndefined();
+    expect(headerSpendNote(state, 'another')).toBeUndefined();
   });
 
   test('a failed re-read keeps last-good copy without a selector prompt', () => {

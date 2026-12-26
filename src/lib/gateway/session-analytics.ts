@@ -197,6 +197,16 @@ export function threadSpendCopy(
 }
 
 /**
+ * What the chat's header says beside the model: money, when some was spent. A
+ * turn covered by a plan costs $0.00, and that and the token count only pushed
+ * the model's name out of view. Both are still in the chat's own sheet.
+ */
+export function headerSpendNote(state: SessionSpendState, sessionId: string | undefined): string | undefined {
+  const cost = state.loaded ? threadUsage(state.sessions, sessionId)?.costUsd : undefined;
+  return cost != null && cost > 0 ? formatCost(cost) : undefined;
+}
+
+/**
  * Overflow spend is the glance fold. A missing selector list is not a miss:
  * unread and empty-ok stay silent. A failed read is named. Never tells the
  * operator to open Sessions.

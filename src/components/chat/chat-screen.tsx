@@ -112,6 +112,7 @@ import {
   overflowSpendSession,
   SESSION_SPEND_LIST_LIMIT,
   sessionSpendReadFromUnknown,
+  headerSpendNote,
   threadSpendCopy,
   threadSpendFinishedRead,
   threadSpendNeedsWideRead,
@@ -1854,6 +1855,18 @@ export function ChatScreen() {
       () => showSurface({ kind: 'opening' }),
     );
   }, [clearBot, enterThread, openBot, openingBot?.displayName, openingBotId, router, showSurface]);
+  // The picker lists and keeps a model for the Bot that is open, so the one in
+  // front opens behind the opening first.
+  const handleOpeningModel = useCallback(() => {
+    if (!openingBotId || openingBotId === selectedBotId) {
+      void openModelPicker('default');
+      return;
+    }
+    void openBot(openingBotId).then(
+      (ok) => (ok ? openModelPicker('default') : setAttachNotice(`Connect to ${gatewayLabel} to choose a model.`)),
+      () => setAttachNotice('The models could not be opened.'),
+    );
+  }, [gatewayLabel, openBot, openModelPicker, openingBotId, selectedBotId]);
   const decideWaiting = useCallback(
     async (id: string, decision: 'approve' | 'deny') => {
       await decideApproval(id, decision);
@@ -3164,7 +3177,7 @@ export function ChatScreen() {
         onChatsPress={threadSurface ? handleHeaderSessionPress : undefined}
         titleHidden={surface.kind === 'opening'}
         crestHidden={travel !== undefined}
-        spendNote={threadSurface && !spendRetry ? spendCopy : undefined}
+        spendNote={threadSurface && spendState.surfaceKey === spendSurfaceKey ? headerSpendNote(spendState, currentSessionId) : undefined}
         onBackendPress={surface.kind === 'configurable' && backends.length > 0 ? handleHeaderBackendPress : undefined}
         onRosterPress={surface.kind === 'opening' ? undefined : handleHeaderRosterPress}
         onMenuPress={surface.kind === 'opening' ? handleHeaderMenuPress : undefined}
@@ -3588,6 +3601,7 @@ export function ChatScreen() {
         onRemoveAttachment={handleRemoveAttachment}
         recipientName={onOpening ? openingBot?.displayName : surface.kind === 'bot' ? activeBotRow?.displayName : undefined}
         modelLabel={onOpening ? openingModel : undefined}
+        onModelPress={onOpening ? handleOpeningModel : undefined}
       />
       </>
       ) : null}

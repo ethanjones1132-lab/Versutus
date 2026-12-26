@@ -767,6 +767,22 @@ describe('backends told apart', () => {
     delete (mockGateway as { backends?: unknown }).backends;
   });
 
+  test('a Hermes chat with no Bot named wears the first Bot’s face, and still opens where it lives', async () => {
+    (mockGateway as { backends?: unknown }).backends = [{ id: 'h', adapterId: 'hermes', label: 'Hermes' }];
+    mockBots.push({ id: 'default', displayName: 'Atlas', routable: true });
+    try {
+      mockGateway.activityFeed.readActivity.mockResolvedValue(
+        activity([session('a', { botId: undefined, title: 'Tea table', metrics: { turns: 38 } })]),
+      );
+      await draw();
+      expect(monograms()).toEqual([]);
+      expect(labelled(/^Tea table\. Atlas, 38 turns/)).toBeDefined();
+    } finally {
+      mockBots.pop();
+      delete (mockGateway as { backends?: unknown }).backends;
+    }
+  });
+
   test('an untitled chat is called after who ran it, once', async () => {
     mockGateway.activityFeed.readActivity.mockResolvedValue(activity([unnamed('b', 'claude-code')], { backends }));
     await draw();
