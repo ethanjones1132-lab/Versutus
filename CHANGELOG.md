@@ -10,6 +10,23 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- A new look for every page, with a cut-stone gem for each Bot that is the same everywhere.
+- The app opens on your default Bot, ready to talk to. Tabs run along the bottom, and the drawer
+  lists your recent chats under the Bot they belong to, up to three each.
+- Routines: build a routine or a workflow on the phone, choose when it runs, start or stop it, and
+  read its results. A ring shows the day's routines as they happen. The page says when Hermes is
+  down, and which routines failed, were missed or have stopped running.
+- Usage: how much is left on your ChatGPT, Claude and OpenCode Go plans and when each refills. When
+  a plan runs out in a chat, carry on with another plan, model and effort.
+- Chat: replies show tables and pictures, an agent's work folds into one line, the next message can
+  be lined up while a reply is running, and effort can be set where the model supports it.
+- Attach photos and files in chats with Claude Code, Codex, OpenCode and ACP agents.
+- When an OpenCode agent stops to ask you something, answer from the chat, Activity or the notice.
+- Tools: shells that wait 30 minutes for your phone, your own buttons for PC commands and Bot jobs,
+  Council answers side by side, workflows, recent files and the folders you choose (ADR 0021).
+- Search every chat by word or by Bot.
+- First launch is three steps and the camera, and Gateways is one page that shows which part of the
+  connection broke.
 - Any Agent Client Protocol agent (Gemini CLI, Goose and others) can be added as a CLI
   environment and appears on the roster as a Bot under its own name. Its requests to run
   tools wait in the approval inbox (ADR 0017).
@@ -28,6 +45,18 @@ Entries are written for the person using the app. The commit history holds the r
 - Tools has a Files view: browse the agents' folders on the PC, read text files with colouring,
   edit and save them, and make new ones. Nothing outside those folders can be reached, and a file
   the agent changed while you were editing is never overwritten; you are offered a reload (ADR 0020).
+
+### Changed
+
+- Runs is gone. Its work moved to Routines and Activity, and old links lead there.
+- Spend is now Usage, and shows what is left rather than what is used.
+- Session, model, backend and connection choices open in lit sheets that rise from the bottom.
+
+### Fixed
+
+- A Bot no longer drops off the list when one backend is slow to answer.
+- The "Could not reach the gateway" card clears itself once the connection is back.
+- With the keyboard open, Back closes the keyboard first and keeps the sheet.
 
 ## [1.0.0]
 

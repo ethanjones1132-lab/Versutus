@@ -48,16 +48,19 @@ What that buys, and what is implemented:
 - **Fail-closed multiplex** — if a Bot cannot be addressed with its own credential, the request does not silently fall back to the default profile ([ADR 0008](docs/adr/0008-bot-multiplex-fail-closed.md)).
 - **Credential hygiene** — profile inventory reads the Bot list without ingesting the provider keys those profiles hold. Provider credentials stay in Hermes.
 
-Deferred on purpose, and tracked: New Agent creation, routines, `@mention` handoff, and group chats. The first slice is talk-to-existing, because the runtime is worth proving before the surface area grows ([ADR 0007](docs/adr/0007-bot-slice-talk-then-create.md)).
+Since that first slice ([ADR 0007](docs/adr/0007-bot-slice-talk-then-create.md)): creating a Bot from the phone ([ADR 0015](docs/adr/0015-new-agent-via-bounded-cli.md)), routines, `@mention` handoff and group chats have shipped, and Bots can run on OpenCode ([ADR 0016](docs/adr/0016-bots-on-opencode.md)) or any Agent Client Protocol agent ([ADR 0017](docs/adr/0017-any-acp-agent.md)).
 
 ---
 
 ## Surface
 
-- **Home** — connection hero, capability groups ordered ready-first, saved profiles, live run and approval presence.
-- **Chat** — streaming markdown, executable-first slash command palette, sessions, model picker and `/model set` override, durable offline outbox, tool-call cards when the stream or history exposes them, inline run approvals.
-- **Activity** — start an agentic run, watch live events, approve or deny, stop, persisted history, profile-scoped gateway targets.
-- **Tools** — return to a waiting shell, make buttons for PC commands or Bot jobs, compare answers in Council, and run the same workflows as `/workflow` in chat. Files includes recent files and My folders. Spend opens the detailed report. [ADR 0021](docs/adr/0021-commands-and-waiting-shells.md) covers permissions, reconnects and output retention.
+- **Opening** — your default Bot, ready to talk to. The drawer holds your chats under the Bot they belong to, pinned Bots and every other page.
+- **Chat** — streaming replies with tables and pictures, the agent's work folded into one line of plain words, photos and files where the agent accepts them, model and effort choice, slash commands, approvals and an agent's questions answered in place, and an outbox that survives going offline.
+- **Bots** — a card for every Bot, with its own chats, memory and routines.
+- **Activity** — the day at a glance: what needs your answer, what is running and what finished.
+- **Routines** — build routines and workflows, choose when they run, start or stop them, and read their results. This page replaced Runs.
+- **Usage** — how much is left on your ChatGPT, Claude and OpenCode Go plans, read on your PC from the sign-ins already there, and when each one refills.
+- **Tools** — return to a waiting shell, make buttons for PC commands or Bot jobs, compare answers in Council, and run the same workflows as `/workflow` in chat. Files includes recent files and My folders. [ADR 0021](docs/adr/0021-commands-and-waiting-shells.md) covers permissions, reconnects and output retention.
 - **Connecting** — the relay first (scan the QR code on the PC's pairing page, type the 6-digit code; ADR 0018; see [Connect your phone](#connect-your-phone)), saved gateways, the gateway you chose reconnected on launch, configured host candidates (Tailscale names or LAN IPs), manual add, `versutus://add` deep links (the address only — a link never carries a token). Automatic LAN discovery (mDNS) is not in this build: its native module crashed under the New Architecture.
 - **Identity** — SecureStore-backed profiles, tokens, device identity; Gate pairing for custom and OpenClaw access grants.
 - **Voice** — hold-to-talk dictation into the composer (never auto-sends), optional per-Bot spoken replies, and a separate opt-in hands-free call. See [Voice](#voice).
@@ -241,14 +244,14 @@ Live smoke exercises connect, capability snapshot, auth rejection, and every cap
 
 | | |
 |---|---|
-| Test files | 1,032 — 813 app (Jest) + 219 gate (`node:test`) |
-| Test cases | 10,357 — 8,244 Jest + 2,113 gate |
-| Coverage on `src/lib/gateway` | 89.74% statements · 92.37% lines · 82.17% branches · 91.36% functions |
+| Test files | 1,495 — 1,144 app (Jest) + 351 gate (`node:test`), counted 2026-12-26 |
+| Test cases | 14,318 — 11,079 Jest + 3,239 gate |
+| Coverage floor on `src/lib/gateway` | 90.30% statements · 92.95% lines · 83.12% branches · 92.16% functions |
 | Coverage direction | ratcheted — `scripts/coverage-ratchet.mts` fails the build if it drops |
 | CI | `tsc`, lint, Jest, gate tests, and portal smoke on every push and PR |
-| Architecture decisions | 16 ADRs in `docs/adr/`, including one that supersedes an earlier one |
+| Architecture decisions | 21 records in `docs/adr/` |
 
-Coverage is mid-40s and rising, scoped deliberately to `src/lib/gateway` — the transport, routing, and persistence layer where a regression is silent. UI is covered by behaviour tests rather than counted toward that gate. The ratchet exists so the number cannot quietly go backwards.
+Coverage is scoped deliberately to `src/lib/gateway` — the transport, routing, and persistence layer where a regression is silent. UI is covered by behaviour tests rather than counted toward that gate. The ratchet exists so the number cannot quietly go backwards.
 
 ---
 
@@ -276,7 +279,8 @@ src/lib/portal/  Identification, manifest, adapters
 src/lib/terminal/Terminal stream and output model
 src/constants/   Dark-only design tokens
 gate/            Versutus Gate server — providers, capabilities, CLI
-docs/            Glossary, ADRs, audits, plans
+relay/           The encrypted relay you deploy to your own Cloudflare account
+docs/            Decisions, contracts, design language, release papers
 scripts/         smoke:live, smoke:portal, verification tooling
 ```
 
@@ -285,7 +289,8 @@ scripts/         smoke:live, smoke:portal, verification tooling
 ## Docs
 
 - **[CONTEXT.md](CONTEXT.md)** — the domain glossary. Every term the codebase uses, what it means, and what not to call it. Read this before the code; the naming is load-bearing.
-- **[docs/adr/](docs/adr/)** — 13 architecture decision records.
+- **[FUTURE-ITEMS.md](FUTURE-ITEMS.md)** — what comes next, in order. **[CHANGELOG.md](CHANGELOG.md)** — what has shipped.
+- **[docs/README.md](docs/README.md)** — which documents are current. **[docs/adr/](docs/adr/)** — 21 architecture decision records.
 - [docs/portal-architecture.md](docs/portal-architecture.md) — the portal seam.
 - [docs/provider-setup.md](docs/provider-setup.md) · [docs/cli-environments.md](docs/cli-environments.md) — Gate operations.
 

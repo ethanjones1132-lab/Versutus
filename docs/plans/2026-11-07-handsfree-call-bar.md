@@ -7,7 +7,7 @@ Written 2026-11-07 against `master` 428593b. This is the bar the hands-free call
 Evidence collected for this document (read-only):
 - `node --test gate/__tests__/voice-*.test.mjs`: 258 pass, 0 fail (2026-11-07).
 - `npm run test:voice-worker`: 85 pass (2026-11-07).
-- Live host logs: `%LOCALAPPDATA%\Versutus\Gate\voice\audit.jsonl` (27 calls, the last one on **2026-10-02**) and `logs\gate.log` (the last voice session is e9d87175, 2026-10-02). No call has been placed in five weeks. The device matrix in `docs/plans/2026-09-12-realtime-voice-device-log.md` was never run ("Install (not run)").
+- Live host logs: `%LOCALAPPDATA%\Versutus\Gate\voice\audit.jsonl` (27 calls, the last one on **2026-10-02**) and `logs\gate.log` (the last voice session is e9d87175, 2026-10-02). No call has been placed in five weeks. The device matrix in `docs/archive/plans/2026-09-12-realtime-voice-device-log.md` was never run ("Install (not run)").
 
 ---
 

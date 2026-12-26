@@ -7,8 +7,8 @@ You are executing a **feature implementation pass** after completing 3 Android U
 1. Read `scripts/optimization-loop/status.json` — confirm `phase` is `"features"` and `featurePhase.status` is `"active"`.
 2. Read `scripts/optimization-loop/features-backlog.json` — full prioritized feature list.
 3. Read relevant source docs for the feature you select:
-   - `docs/openclaw-gateway-followup.md`
-   - `docs/gateway-detection-connection-loop-plan.md`
+   - `docs/archive/openclaw-gateway-followup.md`
+   - `docs/archive/gateway-detection-connection-loop-plan.md`
    - `scripts/ui-overhaul/HANDOFF.md`
 4. Read `AGENTS.md`.
 

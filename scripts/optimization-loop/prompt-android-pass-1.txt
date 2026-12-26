@@ -5,7 +5,7 @@ You are executing **Pass 1 of 3** in the Versutus Android native UI optimization
 ## Before you start
 
 1. Read `scripts/optimization-loop/status.json` — confirm `phase` is `android-ui` and `currentPass` is 1.
-2. Read `docs/ui-polish-loop-plan.md` (Loop 1 section) and `scripts/ui-overhaul/phase-3-plan.md`.
+2. Read `docs/archive/ui-polish-loop-plan.md` (Loop 1 section) and `scripts/ui-overhaul/phase-3-plan.md`.
 3. Read `AGENTS.md` and Expo SDK 56 docs before writing native Android UI code.
 4. Read existing Android splits: `src/app/onboarding.android.tsx`, `src/app/(tabs)/index.android.tsx`, `src/components/ui/*.android.tsx`.
 

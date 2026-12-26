@@ -168,6 +168,8 @@ priority screens.
 - "profile" meant three things — resolved: **gateway profile** (phone's stored gateway), **Bot** (Hermes profile / Bot Mode agent), **provider profile** (`providers.profiles.list` connection template). Never say "profile" alone.
 - "bot" was briefly used for Discord/Telegram platform adapters (`runner.adapters`) — resolved: those are channels. A Bot is a Hermes profile.
 - A Bot that is "just a CLI backend" (Codex/Claude/OpenCode wearing the roster UI) is deferred — a Bot is a Hermes profile. See ADR 0004.
-- First Bot slice is talk-to-existing only. New Agent, routines, `@mention`, and group chats are the decided next work after that runtime is proven. See ADR 0007.
+- "Run" and "Runs" were a page of their own — resolved: that page is gone. **Routines** is the home for automations, workflows and their results; a run is one execution of any of them.
+- "Spend" was the name of a page — resolved: the page is **Usage**, and it shows how much of each plan is left, never how much is used.
+- The first Bot slice was talk-to-existing only (ADR 0007). New Agent, routines, `@mention`, and group chats have shipped since.
 - "Chat" meant the tab, the first roster row, and the act of messaging — resolved: the tab opens the **roster**; the first row is **configurable chat**; a **Bot** is a row under it. See ADR 0010.
 - The default Hermes profile **is** a Bot, listed with the others. Configurable chat remains a separate first row; the overlap is accepted. See ADR 0013 (supersedes 0011).

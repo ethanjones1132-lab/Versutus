@@ -5,7 +5,7 @@ You are executing **Pass 2 of 3** in the Versutus Android native UI optimization
 ## Before you start
 
 1. Read `scripts/optimization-loop/status.json` — confirm `currentPass` is 2 and pass1 is completed.
-2. Read `docs/ui-polish-loop-plan.md` (Loop 2 section) and `scripts/ui-overhaul/phase-3-plan.md`.
+2. Read `docs/archive/ui-polish-loop-plan.md` (Loop 2 section) and `scripts/ui-overhaul/phase-3-plan.md`.
 3. Review pass 1 changes (git diff or read modified Android files).
 
 ## Mission

@@ -4,7 +4,7 @@ Status: **ACCEPTED 2026-09-23** (palette + Chat-first) · **CORRECTED 2026-09-24
 
 Peer bar: Claude mobile, Codex mobile, Grok Bot / ChatGPT.
 
-Authoritative correction: `docs/ui-audit-claude-2026-09-24.md`. That audit outranks any reading of this file as “recolour the existing dashboard violet.”
+Authoritative correction: `docs/archive/ui-audit-claude-2026-09-24.md`. That audit outranks any reading of this file as “recolour the existing dashboard violet.”
 
 ## Verdict locked 2026-09-24
 

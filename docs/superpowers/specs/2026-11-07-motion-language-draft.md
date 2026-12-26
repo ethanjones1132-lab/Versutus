@@ -9,7 +9,7 @@ signals), `src/components/layout/AmbientCanvas.native.tsx`, `src/components/chat
 (streaming-indicator, composer-lens, message-bubble, chat-screen list setup),
 `src/components/ui/*` (PressableScale, Skeleton, SegmentedControl, BaseSheet),
 `src/components/voice/handsfree-call-indicator.native.tsx`, `src/lib/haptics.ts`,
-`docs/plans/overnight-performance.md`, `docs/visual-direction-2026-09.md`, and the light lab
+`docs/archive/plans/overnight-performance.md`, `docs/visual-direction-2026-09.md`, and the light lab
 (`scratchpad/light-preview/src/lab.ts`) for the working reaction curves.
 
 API claims were checked against the installed packages' type definitions, not the docs website:

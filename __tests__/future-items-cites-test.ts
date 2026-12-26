@@ -9,7 +9,8 @@ function read(...parts: string[]): string {
   return nodeFs.readFileSync([__dirname, '..', ...parts].join(SEP), 'utf8').replace(/\r\n/g, '\n');
 }
 
-const futureItems = read('FUTURE-ITEMS.md');
+// P1 and D5 shipped; their specs live in the archived list.
+const futureItems = read('docs', 'archive', 'FUTURE-ITEMS-2026-09-to-12.md');
 const chatScreen = read('src', 'components', 'chat', 'chat-screen.tsx').split('\n');
 const chatComposer = read('src', 'components', 'chat', 'chat-composer.tsx').split('\n');
 const chatParts = read('src', 'lib', 'gateway', 'chat-parts.ts').split('\n');

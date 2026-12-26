@@ -59,7 +59,7 @@ Two requirements shape everything below:
   single active gateway. Delegating specific RPC methods to a second,
   concurrently-connected backend while staying on Hermes is explicitly out —
   that is the "fleet" gap already tracked in
-  `docs/repo-scope-multi-agent-remote-gateway.md` and is not solved here.
+  `docs/archive/repo-scope-multi-agent-remote-gateway.md` and is not solved here.
 - **No OpenClaw changes.** OpenClaw stays a hand-written WS adapter, entirely
   outside this registry.
 - **No real OS-keychain integration.** §7 ships an encrypted local file. A
@@ -98,7 +98,7 @@ gate/secrets/.key                         # local decryption key, gitignored
 ```
 
 `gate/providers/`, `gate/core/providers.mjs`, and `gate/core/config.mjs` are
-deleted outright, not deprecated. Per `docs/2026-08-11-session-handoff.md` no
+deleted outright, not deprecated. Per `docs/archive/2026-08-11-session-handoff.md` no
 provider is configured yet ("no providers configured, no `.env`, not
 running"), so there is nothing to migrate at the data level — only the code
 moves, to `gate/core/capabilities/provider/kind.mjs`.

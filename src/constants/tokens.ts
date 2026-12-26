@@ -2,7 +2,7 @@ import { Easing } from 'react-native-reanimated';
 
 /**
  * Versutus design tokens — dark-only (decision 2026-08-10, see
- * docs/roadmap-capability-ui-overhaul.md). `Palette` is the single source of
+ * docs/archive/roadmap-capability-ui-overhaul.md). `Palette` is the single source of
  * truth. Feature components should consume it via `useTokens()`; primitives
  * under components/ui may import `Palette` directly.
  *

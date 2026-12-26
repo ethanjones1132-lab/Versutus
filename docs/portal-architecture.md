@@ -2,7 +2,7 @@
 
 Date: 2026-08-05
 Status: **Foundational phase — contract defined, core implemented**
-Supersedes: the "gateway type detection is theory only, DO NOT IMPLEMENT" rule in `docs/gateway-detection-connection-loop-plan.md` (that rule belonged to the old OpenClaw-first plan; the product direction is now explicit: Versutus **identifies** gateways and **requests access** to them regardless of origin).
+Supersedes: the "gateway type detection is theory only, DO NOT IMPLEMENT" rule in `docs/archive/gateway-detection-connection-loop-plan.md` (that rule belonged to the old OpenClaw-first plan; the product direction is now explicit: Versutus **identifies** gateways and **requests access** to them regardless of origin).
 
 ## 1. Vision
 

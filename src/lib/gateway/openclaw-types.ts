@@ -40,7 +40,7 @@ export type GatewayFrame =
 /**
  * One OpenClaw `chat` push frame.
  *
- * This is the VERIFIED dialect (docs/audit-bugs-architecture.md P1-1, from the
+ * This is the VERIFIED dialect (docs/archive/audit-bugs-architecture.md P1-1, from the
  * pre-migration handler): `state` is one of started/delta/final/error, the text
  * rides either on `deltaText` or nested under `message.content`, and an error
  * carries `errorMessage`. The union used to read 'streaming'|'complete'|'error'

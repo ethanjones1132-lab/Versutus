@@ -49,7 +49,7 @@ Final `npm run verify` passed: 914 app suites, 8,939 tests; 2,582 Gate tests pas
 - Supported deletion marked the dedicated `finishline-qa-20261114` profile deleted, but its live Hermes multiplexer still holds the directory. Filesystem/identity cleanup remains pending. Retry the supported profile-delete command after that gateway releases the home; do not stop unrelated live work to force removal. Test jobs were paused or terminal at their last confirmed read.
 - Main Gate/Hermes listeners remain on 8760/8642. Existing keys, default model pins, jobs and app data were not reset.
 
-Raw frame verdicts and dumps are in `docs/perf/finishline-*.json` and `docs/perf/raw/`. Private screenshots, recordings, traces and host proof remain in the original checkout’s `temp/finish-line/`. Resumption details are in `docs/plans/2026-11-14-app-finish-line.md`.
+Raw frame verdicts and dumps are in `docs/perf/finishline-*.json` and `docs/perf/raw/`. Private screenshots, recordings, traces and host proof remain in the original checkout’s `temp/finish-line/`. Resumption details are in `docs/archive/plans/2026-11-14-app-finish-line.md`.
 
 ## Routing log
 

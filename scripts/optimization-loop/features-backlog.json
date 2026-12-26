@@ -6,7 +6,7 @@
       "id": "local-command-transcript",
       "priority": "P1",
       "title": "Local command transcript persistence",
-      "source": "docs/openclaw-gateway-followup.md",
+      "source": "docs/archive/openclaw-gateway-followup.md",
       "status": "done",
       "description": "Persist slash-command events locally keyed by gateway/session so history reload does not erase command output. Compact cards with running/complete/error states.",
       "acceptance": ["Command messages survive history reload", "Keyed by gatewayId + sessionId", "tsc clean"]
@@ -15,7 +15,7 @@
       "id": "destructive-confirm-sheets",
       "priority": "P1",
       "title": "Confirmation UI for write/destructive commands",
-      "source": "docs/openclaw-gateway-followup.md",
+      "source": "docs/archive/openclaw-gateway-followup.md",
       "status": "done",
       "description": "Replace --confirm-only flows with luxury ConfirmationSheet previews for channel stop, session abort, config writes, model set, approvals.",
       "acceptance": ["Preview shows diff/summary before apply", "Danger haptics on confirm", "Exact verbs per luxury rules"]
@@ -24,7 +24,7 @@
       "id": "live-capability-catalog",
       "priority": "P1",
       "title": "Live gateway capability catalog",
-      "source": "docs/openclaw-gateway-followup.md",
+      "source": "docs/archive/openclaw-gateway-followup.md",
       "status": "done",
       "description": "Replace static capability counts with live descriptor snapshot: supported, scoped, healthy, unconfigured, experimental groups.",
       "acceptance": ["Home dashboard reflects hello/method descriptors", "Missing scopes visible", "Warmup states distinguished"]
@@ -33,7 +33,7 @@
       "id": "gateway-connection-hardening",
       "priority": "P1",
       "title": "Gateway connection loop hardening",
-      "source": "docs/gateway-detection-connection-loop-plan.md",
+      "source": "docs/archive/gateway-detection-connection-loop-plan.md",
       "status": "done",
       "description": "Improve auto-connect robustness: smarter candidate ordering, clearer phase messages, recovery on token/network flaps, debounced reachability.",
       "acceptance": ["Structured error cards (cause/target/next)", "No probe storms", "tsc clean"]
@@ -42,7 +42,7 @@
       "id": "session-commands",
       "priority": "P2",
       "title": "Session management commands",
-      "source": "docs/openclaw-gateway-followup.md",
+      "source": "docs/archive/openclaw-gateway-followup.md",
       "status": "partial",
       "description": "Add /session current, get, restore, abort, compact, messages with confirmation sheets and SessionSelector integration.",
       "acceptance": ["/session restore works from Chat", "Confirmation before destructive session ops"]
@@ -69,7 +69,7 @@
       "id": "command-autocomplete",
       "priority": "P2",
       "title": "Slash command history and fuzzy discovery",
-      "source": "docs/openclaw-gateway-followup.md",
+      "source": "docs/archive/openclaw-gateway-followup.md",
       "status": "done",
       "description": "Recent commands, aliases, fuzzy match in composer palette; permission-aware unavailable states in /help.",
       "acceptance": ["Palette shows recent commands", "Fuzzy filter on typing", "/help shows scope gaps"]
@@ -78,7 +78,7 @@
       "id": "pairing-device-auth",
       "priority": "P2",
       "title": "Device auth and pairing repair UX",
-      "source": "docs/openclaw-gateway-followup.md",
+      "source": "docs/archive/openclaw-gateway-followup.md",
       "status": "partial",
       "description": "Show approved scopes/role after pairing, token repair path, /device diagnostics, device identity in Settings.",
       "acceptance": ["Scopes visible post-pair", "Repair without re-setup token when possible"]
@@ -87,7 +87,7 @@
       "id": "gateway-management",
       "priority": "P2",
       "title": "Gateway rename, repair, and stale cleanup",
-      "source": "docs/openclaw-gateway-followup.md",
+      "source": "docs/archive/openclaw-gateway-followup.md",
       "status": "done",
       "description": "Rename/edit gateways from Home, pairing repair action, delete-active clears state cleanly, manual reachability refresh with checkedAt.",
       "acceptance": ["Rename flow on Home", "Delete active disconnects cleanly", "checkedAt on probe results"]
@@ -96,7 +96,7 @@
       "id": "channel-commands",
       "priority": "P3",
       "title": "Channel start/stop/logout with confirmation",
-      "source": "docs/openclaw-gateway-followup.md",
+      "source": "docs/archive/openclaw-gateway-followup.md",
       "status": "done",
       "description": "Implement /channel start|stop|logout with human-readable summaries and Discord/Telegram-specific formatting.",
       "acceptance": ["Channel ops require confirmation sheet", "Status formatting improved"]
@@ -114,7 +114,7 @@
       "id": "lint-cleanup",
       "priority": "P3",
       "title": "ESLint and React Compiler cleanup",
-      "source": "docs/openclaw-gateway-followup.md",
+      "source": "docs/archive/openclaw-gateway-followup.md",
       "status": "done",
       "description": "Fix set-state-in-effect, Reanimated shared-value immutability, unused imports without changing behavior.",
       "acceptance": ["npm run lint passes or major warnings resolved"]

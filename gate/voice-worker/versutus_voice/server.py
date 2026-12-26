@@ -2,7 +2,7 @@
 
 Only this module knows about model libraries, and only inside its loader
 functions, so importing the package never loads a model. The RPC surface is
-fixed in ``docs/plans/2026-09-12-voice-m5.md`` §Task 5.1: one JSON object per
+fixed in ``docs/archive/plans/2026-09-12-voice-m5.md`` §Task 5.1: one JSON object per
 line, notifications for partial/final/speech/error.
 """
 
