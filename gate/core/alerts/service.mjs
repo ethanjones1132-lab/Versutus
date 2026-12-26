@@ -116,7 +116,10 @@ export function createAlerts({
     const entries = await hermesEntries();
     const hermes = await Promise.all(entries.map(async ({ id, label }) => {
       const saved = state?.hermes[id];
-      const status = manager.isStarting(id) ? 'starting' : await manager.isAnswering(id) ? 'up' : 'down';
+      // An ordinary request also counts as starting while it checks a healthy
+      // Hermes, so an answer comes first.
+      const starting = manager.isStarting(id);
+      const status = await manager.isAnswering(id) ? 'up' : starting ? 'starting' : 'down';
       const since = status === 'up' ? saved?.upSince : saved?.lastUpAt;
       return { id, label, state: status, ...(since != null ? { since } : {}),
         due: since != null && status !== 'up' ? dueBetween(state.routines, id, since, now()) : 0,

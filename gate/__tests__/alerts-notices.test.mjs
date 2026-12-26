@@ -164,3 +164,84 @@ test('a later finish does not replace an earlier refused one', async () => {
   await h.tell();
   assert.equal(h.sent.length, 2);
 });
+
+async function morning(h) {
+  h.result({ ok: true, sent: 0, held: 'quiet' });
+  await h.tell();
+  h.sent.length = 0;
+  h.result({ ok: true, sent: 1 });
+  await h.tell();
+  return h.sent.map(({ title, text, open }) => ({ title, text, open }));
+}
+test('one routine that finished all night is one finished routine', async () => {
+  const h = harness();
+  h.state.phones.phone.finished = [key('A')];
+  h.result({ ok: true, sent: 0, held: 'quiet' });
+  for (let i = 9; i > 0; i--) {
+    routine(h.state, 'A', 'finished');
+    h.state.routines[key('A')].finishedAt = now - i * 60_000;
+    await h.tell();
+  }
+  assert.deepEqual(await morning(h), [
+    { title: 'A finished', text: 'Ada. Tap to see the result.', open: { kind: 'routine-alert', routine: key('A') } },
+  ]);
+});
+test('three good runs finished and do not need a look', async () => {
+  const h = harness();
+  h.state.phones.phone.finished = ['A', 'B', 'C'].map(key);
+  for (const name of ['A', 'B', 'C']) routine(h.state, name, 'finished');
+  assert.deepEqual(await morning(h), [{ title: '3 routines finished', text: 'Tap to see them.', open: { kind: 'routines' } }]);
+});
+test('a failure among good runs is what the notice names', async () => {
+  const h = harness();
+  h.state.phones.phone.finished = ['B', 'C'].map(key);
+  routine(h.state, 'A'); routine(h.state, 'B', 'finished'); routine(h.state, 'C', 'finished');
+  assert.deepEqual(await morning(h), [{ title: 'A failed', text: '2 others finished. Tap to see them.', open: { kind: 'routines' } }]);
+});
+test('good runs beside a stopped Hermes do not need a look', async () => {
+  const h = harness();
+  h.state.phones.phone.finished = [key('A')];
+  h.state.hermes.hermes = { stopped: true, lastUpAt: now - 600_000 };
+  routine(h.state, 'A', 'finished');
+  assert.deepEqual((await morning(h)).map(({ title, text }) => ({ title, text })), [
+    { title: 'Hermes stopped', text: 'No answer since 11:50 AM. Its routines wait until it is back.' },
+    { title: 'A finished', text: 'Ada. Tap to see the result.' },
+  ]);
+});
+test('one missed check does not lose Hermes is back', async () => {
+  const h = harness();
+  const hermes = { stopped: true, lastUpAt: now - 600_000 };
+  h.state.hermes.hermes = hermes;
+  await h.tell();
+  Object.assign(hermes, { stopped: false, backAt: now, wasDownFrom: hermes.lastUpAt, downFrom: null });
+  h.result({ ok: true, sent: 0, held: 'quiet' });
+  await h.tell();
+  hermes.downFrom = now;
+  h.result({ ok: true, sent: 1 });
+  h.sent.length = 0;
+  await h.tell();
+  assert.equal(h.sent.length, 0);
+  hermes.downFrom = null;
+  await h.tell();
+  assert.deepEqual(h.sent.map((event) => event.title), ['Hermes is back']);
+});
+test('a long outage is told in hours', async () => {
+  const h = harness();
+  const from = now - 724 * 60_000;
+  const hermes = { stopped: true, lastUpAt: from };
+  h.state.hermes.hermes = hermes;
+  await h.tell();
+  Object.assign(hermes, { stopped: false, backAt: now, wasDownFrom: from });
+  await h.tell();
+  assert.equal(h.sent[1].text, 'It was down for 12 hours 4 minutes. No routines were due.');
+});
+test('stopped and won’t start held overnight are one notice, and back still follows', async () => {
+  const h = harness();
+  const hermes = { stopped: true, lastUpAt: now - 3_600_000, wontStart: true, tries: [now - 60_000] };
+  h.state.hermes.hermes = hermes;
+  assert.deepEqual((await morning(h)).map(({ title }) => title), ['Hermes won’t start']);
+  Object.assign(hermes, { stopped: false, wontStart: false, backAt: now, wasDownFrom: hermes.lastUpAt });
+  h.sent.length = 0;
+  await h.tell();
+  assert.deepEqual(h.sent.map((event) => event.title), ['Hermes is back']);
+});

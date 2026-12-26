@@ -170,8 +170,14 @@ export type RoutineTrouble = {
 export function routineTrouble(item: RoutineItem, now: number, missedDue?: number): RoutineTrouble | null {
   if (item.source !== 'backend' || item.paused) return null;
   if (missedDue !== undefined && Number.isFinite(missedDue)) {
-    const time = new Date(missedDue).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-    return { line: `Was due at ${time} and hasn’t run`, stalled: false };
+    const date = new Date(missedDue);
+    const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const day = date.toDateString() === new Date(now).toDateString() ? ''
+      : date.toDateString() === yesterday.toDateString() ? 'yesterday '
+        : `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} `;
+    return { line: `Was due ${day}at ${time} and hasn’t run`, stalled: false };
   }
   const due = Date.parse(item.nextRunAt ?? '');
   if (due < now - DAY_MS) {

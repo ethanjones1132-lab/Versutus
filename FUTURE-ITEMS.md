@@ -208,6 +208,10 @@ routine run by each, and Usage showing what each program itself reports.
 - The last usage reading is kept in memory only, so the drawer shows a plain
   icon until Usage or Tools has been opened once.
 - Voice calls do not take an effort setting.
+- If the Gate's saved alert file cannot be read, alerts stop and nothing says so
+  (`gate/core/alerts/store.mjs`).
+- On a phone with no saved list of Bots, the opening keeps its read error after
+  Hermes comes back, until it is tapped.
 
 **Tools, second round**
 

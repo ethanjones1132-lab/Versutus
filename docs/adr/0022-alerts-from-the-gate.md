@@ -17,14 +17,14 @@ Only Hermes is watched this way. The other agents start when they are needed, so
 Every five minutes the Gate reads the routine lists it already serves to the app and compares them with what it saved. It asks Hermes only while Hermes is up.
 
 - **Failed:** the last run failed and the one before it did not. A routine that keeps failing is told once.
-- **Missed:** 30 minutes past its time, with Hermes up for all of them. A time that passed while Hermes was down belongs to the "stopped" and "back" notices.
-- **Finished:** only for a routine the phone chose.
+- **Missed:** 30 minutes past its time, with Hermes up for all of them. A time that passed while Hermes was down belongs to the "stopped" and "back" notices. Once missed, it stays missed until the routine runs, is paused or is moved.
+- **Finished:** only for a routine the phone chose. A run someone stopped is neither finished nor failed.
 
 The first sight of a routine is a baseline and sends nothing. The failed and missed rules match `src/lib/routines/routine-list.ts`; one table of cases tests both.
 
 ## Telling a phone
 
-What was told is saved for each phone, so a Gate restart repeats nothing. Quiet hours hold a notice; when they end, one notice says what is still wrong. The Bot filter covers routines and not Hermes itself. More than two failures in one check become one notice. With message text off, only the title is sent.
+What was told is saved for each phone, so a Gate restart repeats nothing. Quiet hours hold a notice; when they end, one notice says what is still wrong. It counts routines, not runs, and names trouble before finishes. The Bot filter covers routines and not Hermes itself. More than two failures in one check become one notice. With message text off, only the title is sent.
 
 ## Starting Hermes again
 

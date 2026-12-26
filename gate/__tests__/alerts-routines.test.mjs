@@ -72,3 +72,25 @@ test('a pause does not turn the same failure streak into a new failure', () => {
   const resumed = step(paused, [{ ...row, lastRunAt: 3 * minute, lastStatus: 'error' }], 4);
   assert.equal(resumed[key].failedAt, 2 * minute);
 });
+test('a missed run stays missed when Hermes restarts or the PC sleeps', () => {
+  const missed = step(initial(), [row], 40);
+  const restarted = step(missed, [{ ...row, nextRunAt: 100 * minute }], 45, { hermes: 42 * minute });
+  assert.equal(restarted[key].missedDue, 10 * minute);
+  assert.equal(step(restarted, [{ ...row, nextRunAt: 100 * minute, lastRunAt: 50 * minute }], 50)[key].missedDue, null);
+  assert.equal(step(restarted, [{ ...row, nextRunAt: 100 * minute, paused: true }], 50)[key].missedDue, null);
+});
+test('a second missed time replaces the first', () => {
+  const missed = step(initial(), [row], 40);
+  const restarted = step(missed, [{ ...row, nextRunAt: 100 * minute }], 45, { hermes: 42 * minute });
+  const later = step(restarted, [{ ...row, nextRunAt: 200 * minute }], 130, { hermes: 42 * minute });
+  assert.equal(later[key].missedDue, 100 * minute);
+});
+test('moving a routine just before its time is not a missed run', () => {
+  const saved = step({}, [{ ...row, schedule: '10 0 * * *' }], 8);
+  const moved = [{ ...row, schedule: '10 12 * * *', nextRunAt: 730 * minute }];
+  assert.equal(step(step(saved, moved, 13), moved, 45)[key].missedDue, null);
+});
+test('a run someone stopped did not finish', () => {
+  const stopped = step(initial(), [{ ...row, lastRunAt: 3 * minute, lastStatus: 'cancelled' }], 3);
+  assert.equal(stopped[key].finishedAt, null);
+});

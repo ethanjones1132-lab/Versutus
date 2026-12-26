@@ -154,6 +154,9 @@ const CONTEXT_KEYS_WITHOUT_COMPONENT_CONSUMER = new Set<string>([
   // The relay page hands the whole context to the pairing session, which lives
   // in src/lib/relay/pairing-session.ts and calls it when a PC is paired again.
   'replaceGatewayRoute',
+  // Read by PcHealthProvider in src/context, which every page uses through
+  // usePcHealth.
+  'pcAlerts',
 ]);
 
 function contextKeys(source: string): string[] {

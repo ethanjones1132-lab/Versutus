@@ -68,6 +68,12 @@ test('now answers in under a second while a start is running, and says starting'
   assert.ok(Date.now() - at < 1000);
   assert.equal(result.hermes[0].state, 'starting');
 });
+test('a healthy Hermes that is being asked for something else is up, not starting', async (t) => {
+  const h = await harness(t);
+  h.set(1, true);
+  h.starting();
+  assert.equal((await h.alerts.now()).hermes[0].state, 'up');
+});
 test('closing the Gate stops the clock', async (t) => {
   const h = await harness(t);
   await h.alerts.start();

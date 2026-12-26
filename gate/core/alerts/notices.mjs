@@ -6,15 +6,17 @@ const RETAIN_MS = 35 * 24 * 60 * 60 * 1000;
 export function openNotices(state) {
   const notices = [];
   for (const [env, hermes] of Object.entries(state.hermes)) {
-    if (hermes.stopped) notices.push({ id: `stopped:${env}:${hermes.lastUpAt}`, kind: 'stopped', at: hermes.lastUpAt, still: true });
-    if (hermes.backAt != null && hermes.downFrom == null) notices.push({
+    if (hermes.stopped) notices.push({ id: `stopped:${env}:${hermes.lastUpAt}`, kind: 'stopped', env, at: hermes.lastUpAt, still: true });
+    if (hermes.backAt != null) notices.push({
       id: `back:${env}:${hermes.backAt}`, kind: 'back', at: hermes.backAt, still: false,
+      // One missed check may be nothing. Say it once Hermes answers again.
+      wait: hermes.downFrom != null,
       stoppedId: `stopped:${env}:${hermes.wasDownFrom}`, from: hermes.wasDownFrom,
       due: hermes.backDue ?? dueBetween(state.routines, env, hermes.wasDownFrom, hermes.backAt),
     });
     if (hermes.wontStart) {
       const at = hermes.tries.at(-1);
-      notices.push({ id: `wontstart:${env}:${at}`, kind: 'wontstart', at, still: true });
+      notices.push({ id: `wontstart:${env}:${at}`, kind: 'wontstart', env, at, still: true });
     }
   }
   for (const [key, routine] of Object.entries(state.routines)) {
@@ -65,38 +67,64 @@ function botName(id) {
   return id ? id.replace(/[-_]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) : '';
 }
 
+function duration(ms) {
+  const minutes = Math.round(ms / 60_000);
+  const say = (count, unit) => `${count} ${unit}${count === 1 ? '' : 's'}`;
+  if (minutes < 60) return say(minutes, 'minute');
+  const rest = minutes % 60;
+  return say(Math.floor(minutes / 60), 'hour') + (rest ? ` ${say(rest, 'minute')}` : '');
+}
+
+/** The newest notice for each routine: nine good runs are one routine. */
+function perRoutine(notices) {
+  const newest = new Map();
+  for (const notice of notices) {
+    if (!newest.has(notice.key) || newest.get(notice.key).at < notice.at) newest.set(notice.key, notice);
+  }
+  return [...newest.values()];
+}
+
+function routineWords(notices, { timezone }) {
+  const troubles = perRoutine(notices.filter((notice) => notice.kind !== 'finished'));
+  const finished = perRoutine(notices.filter((notice) => notice.kind === 'finished'
+    && !troubles.some((trouble) => trouble.key === notice.key)));
+  const list = { kind: 'routines' };
+  const told = troubles.length ? troubles : finished;
+  const others = troubles.length ? finished.length : 0;
+  const more = others ? `${others} other${others === 1 ? '' : 's'} finished. ` : '';
+  if (told.length > 1) {
+    const word = told.every((notice) => notice.kind === 'finished') ? 'finished'
+      : told.every((notice) => notice.kind === 'failed') ? 'failed'
+        : told.every((notice) => notice.kind === 'missed') ? 'haven’t run' : 'need a look';
+    return { title: `${told.length} routines ${word}`, text: `${more}Tap to see them.`, open: list };
+  }
+  const [only] = told;
+  const title = `${only.name} ${only.kind === 'missed' ? 'hasn’t run' : only.kind}`;
+  if (others) return { title, text: `${more}Tap to see them.`, open: list };
+  const open = { kind: 'routine-alert', routine: only.key };
+  if (only.kind === 'missed') return { title, text: `It was due at ${timeAt(only.at, timezone)}.`, open };
+  const bot = botName(only.botId);
+  return { title, text: `${bot ? bot + '. ' : ''}Tap to see ${only.kind === 'failed' ? 'why' : 'the result'}.`, open };
+}
+
 export function wordsFor(notices, { timezone }) {
   const first = notices[0];
-  const count = notices.length;
+  const troubles = perRoutine(notices.filter((notice) => notice.key)).length;
   const hermes = { kind: 'hermes' };
   if (first.kind === 'stopped') return {
     title: 'Hermes stopped',
-    text: `No answer since ${timeAt(first.at, timezone)}. ${count > 1 ? `${count - 1} routine${count === 2 ? ' needs' : 's need'} a look too.` : 'Its routines wait until it is back.'}`,
+    text: `No answer since ${timeAt(first.at, timezone)}. ${troubles ? `${troubles} routine${troubles === 1 ? ' needs' : 's need'} a look too.` : 'Its routines wait until it is back.'}`,
     open: hermes,
   };
   if (first.kind === 'back') {
-    const minutes = Math.round((first.at - first.from) / 60_000);
     const due = first.due === 0 ? 'No routines were due.' : first.due === 1
       ? 'One routine was due in that time.' : `${first.due} routines were due in that time.`;
-    return { title: 'Hermes is back', text: `It was down for ${minutes} minute${minutes === 1 ? '' : 's'}. ${due}`, open: hermes };
+    return { title: 'Hermes is back', text: `It was down for ${duration(first.at - first.from)}. ${due}`, open: hermes };
   }
   if (first.kind === 'wontstart') return {
     title: 'Hermes won’t start', text: 'Tried 3 times in an hour. Open Versutus to try again.', open: hermes,
   };
-  if (count > 1) {
-    const word = notices.every((notice) => notice.kind === 'failed') ? 'failed'
-      : notices.every((notice) => notice.kind === 'missed') ? 'haven’t run' : 'need a look';
-    return { title: `${count} routines ${word}`, text: 'Tap to see them.', open: { kind: 'routines' } };
-  }
-  const open = { kind: 'routine-alert', routine: first.key };
-  if (first.kind === 'missed') return {
-    title: `${first.name} hasn’t run`, text: `It was due at ${timeAt(first.at, timezone)}.`, open,
-  };
-  const bot = botName(first.botId);
-  return {
-    title: `${first.name} ${first.kind}`,
-    text: `${bot ? bot + '. ' : ''}Tap to see ${first.kind === 'failed' ? 'why' : 'the result'}.`, open,
-  };
+  return routineWords(notices, { timezone });
 }
 
 function owedFinishes(phone, current) {
@@ -115,7 +143,7 @@ export async function tellPhone(state, phoneId, row, { notify, now }) {
     if (now - Math.abs(at) > RETAIN_MS && !open.has(id)) delete phone.told[id];
   }
   const pending = notices.filter((notice) => {
-    if (Object.hasOwn(phone.told, notice.id)) return false;
+    if (Object.hasOwn(phone.told, notice.id) || notice.wait) return false;
     if (!notice.still && now - notice.at > RETAIN_MS) return false;
     if (row?.enabled !== true || !enabled(phone, notice) || !allowedForBot(row, notice.botId)) {
       silent(phone, notice.id, now);
@@ -150,10 +178,17 @@ export async function tellPhone(state, phoneId, row, { notify, now }) {
   }
 
   let routines = pending.filter((notice) => notice.key);
-  for (const notice of pending.filter((notice) => !notice.key)) {
-    if (notice.kind === 'stopped' && wasHeld.has(notice.id) && routines.some((routine) => wasHeld.has(routine.id))) {
-      await speak([notice, ...routines]);
-      routines = [];
+  const aboutHermes = pending.filter((notice) => !notice.key);
+  for (const notice of aboutHermes) {
+    const troubles = routines.filter((routine) => routine.kind !== 'finished');
+    const gaveUp = notice.kind === 'stopped'
+      && aboutHermes.find((other) => other.kind === 'wontstart' && other.env === notice.env);
+    // "Won't start" already says it stopped. Both count as told.
+    if (gaveUp) await speak([gaveUp, notice]);
+    else if (notice.kind === 'wontstart' && aboutHermes.some((other) => other.kind === 'stopped' && other.env === notice.env)) continue;
+    else if (notice.kind === 'stopped' && wasHeld.has(notice.id) && troubles.some((routine) => wasHeld.has(routine.id))) {
+      await speak([notice, ...troubles]);
+      routines = routines.filter((routine) => routine.kind === 'finished');
     } else await speak([notice]);
   }
   if (routines.length > 2 || (routines.length > 1 && routines.some((notice) => wasHeld.has(notice.id)))) {

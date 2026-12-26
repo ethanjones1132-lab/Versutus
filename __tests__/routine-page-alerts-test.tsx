@@ -1,5 +1,6 @@
 import { act, create } from 'react-test-renderer';
 import { FinishSwitch, RoutineFailure } from '@/components/routines/finish-switch';
+import type { CronRun } from '@/lib/gateway/cron';
 import type { RoutineItem } from '@/lib/routines/routine-list';
 
 jest.mock('@/components/ui', () => ({ GlassSurface: 'GlassSurface', PressableScale: 'PressableScale', SwitchRow: 'SwitchRow', Text: 'Text' }));
@@ -30,4 +31,27 @@ test('the last failure stands above the switch and opens that run', () => {
   expect(open).toHaveBeenCalledWith('run');
   act(() => tree.update(<RoutineFailure item={item} now={at} runs={[]} onOpen={open} />));
   expect(tree.root.findAllByType('PressableScale' as never)).toHaveLength(0);
+});
+function opened(runs: CronRun[], at: number) {
+  open.mockClear();
+  let tree!: ReturnType<typeof create>;
+  act(() => { tree = create(<RoutineFailure item={{ ...item, lastRunAt: new Date(at).toISOString() }} now={at} runs={runs} onOpen={open} />); });
+  tree.root.findAllByType('PressableScale' as never).forEach(card => act(() => card.props.onPress()));
+  return open.mock.calls.map(([id]) => id);
+}
+const failedRun = (id: string, startedAt: number, finishedAt: number | null): CronRun =>
+  ({ id, jobId: 'job', startedAt, finishedAt, status: 'completed', turnCount: 1, error: 'failed' });
+test('the failure opens its run though Hermes stamps the routine a little later', () => {
+  const at = Date.parse(item.lastRunAt!);
+  const older = failedRun('older', at - 3_700_000, at - 3_600_000);
+  const last = failedRun('last', at - 95_000, at - 4_000);
+  expect(opened([last, older], at)).toEqual(['last']);
+  expect(opened([older, last], at)).toEqual(['last']);
+});
+test('a failure with no run of its own never opens an older one', () => {
+  const at = Date.parse(item.lastRunAt!);
+  expect(opened([failedRun('older', at - 3_700_000, at - 3_600_000)], at)).toEqual([]);
+  const good: CronRun = { id: 'good', jobId: 'job', startedAt: at - 60_000, finishedAt: at - 30_000, status: 'completed', turnCount: 1 };
+  expect(opened([good, failedRun('before', at - 200_000, at - 120_000)], at)).toEqual([]);
+  expect(opened([failedRun('later', at + 60_000, at + 90_000)], at)).toEqual([]);
 });

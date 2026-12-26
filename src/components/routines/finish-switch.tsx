@@ -32,6 +32,20 @@ export function isLastFailure(item: RoutineItem): boolean {
   return item.source === 'backend' && (word === 'Last run failed' || word === 'Needs setup');
 }
 
+const STAMP_GAP_MS = 10 * 60_000;
+
+/** The run behind a failure. Hermes ends a run first and stamps its routine a
+ * little later, so the times are close and never equal. */
+function failedRunAt(runs: readonly CronRun[], at: number): CronRun | undefined {
+  let last: { run: CronRun; end: number } | undefined;
+  for (const run of runs) {
+    const started = run.startedAt ?? Date.parse(run.at ?? '');
+    const end = run.finishedAt ?? started;
+    if (started <= at && (!last || end > last.end)) last = { run, end };
+  }
+  return last && at - last.end <= STAMP_GAP_MS && cronRunVerdict(last.run).tone === 'failed' ? last.run : undefined;
+}
+
 export function RoutineFailure({ item, runs, now, onOpen }: {
   item: RoutineItem;
   runs: readonly CronRun[];
@@ -49,8 +63,7 @@ export function RoutineFailure({ item, runs, now, onOpen }: {
       : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const title = Number.isFinite(at) ? `Failed ${day} at ${time}` : 'Failed last time';
-  const run = runs.find(row => cronRunVerdict(row).tone === 'failed' &&
-    (row.startedAt === at || row.finishedAt === at || Date.parse(row.at ?? '') === at));
+  const run = failedRunAt(runs, at);
   const words = <Text style={styles.failureTitle}>{title}</Text>;
   return (
     <GlassSurface radius={22} style={styles.failure}>
