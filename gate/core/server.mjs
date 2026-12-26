@@ -102,7 +102,9 @@ import {
 import { createModelHealth, healthScopeId, modelHealthKey } from './model-health.mjs';
 import { isModelFault } from './model-fault.mjs';
 import { collectActivity, parseActivitySince, readActivitySessions } from './activity.mjs';
-import { collectRoutines, unsupportedRoutineRead } from './routines.mjs';
+import { collectRoutines, routineBackends } from './routines.mjs';
+import { createAlerts } from './alerts/service.mjs';
+import { ALERT_WRITE_SCOPES, createAlertHandler, isAlertRoute } from './routes/alerts.mjs';
 import { readBotScopedRows } from './bot-scoped-read.mjs';
 import { curateModels } from './model-curation.mjs';
 import { backendUpstreamRefusal } from './upstream-refusal.mjs';
@@ -911,6 +913,7 @@ const DEVICE_ACT_SCOPES = [
   { method: 'DELETE', path: /^\/v1\/jobs\/[^/]+$/, scope: 'routines:manage', action: 'delete a routine' },
   { method: 'PATCH', path: /^\/v1\/jobs\/[^/]+$/, scope: 'routines:manage', action: 'edit a routine' },
   ...AUTOMATION_WRITE_SCOPES,
+  ...ALERT_WRITE_SCOPES,
 ];
 
 /**
@@ -1933,6 +1936,7 @@ export async function createGate(config = {}) {
     turnsDir,
     usageService: injectedUsageService,
     usageAlerts: injectedUsageAlerts,
+    alerts: injectedAlerts,
   } = config;
 
   await migrateLegacyProviders({ sourceRoot: root, gateHome });
@@ -2169,6 +2173,18 @@ export async function createGate(config = {}) {
       return { output };
     },
   });
+
+  const alerts = injectedAlerts ?? createAlerts({
+    gateHome,
+    listEnvironments: () => environmentStore.list(),
+    manager: backendManager,
+    readRoutines: async ({ only, scheduled }) => collectRoutines({
+      backends: await routineBackends({ entries: await backendManager.list(), manager: backendManager, routineRegistry, only, scheduled }),
+    }),
+    phones: pushTokens,
+    notify: (event) => pushNotifier.notify(event),
+  });
+  alerts.start();
 
   // OpenCode's CLI protocol probe can time out while its native HTTP backend
   // is already usable. This fallback proves the actual chat path with a
@@ -2864,6 +2880,7 @@ export async function createGate(config = {}) {
     'notifications.register': async (params, ctx) => {
       const registered = await notificationMethods['notifications.register'](params, ctx);
       void usageAlerts.start().catch(() => {});
+      alerts.start();
       return registered;
     },
     ...voiceRpc.methods,
@@ -3304,6 +3321,7 @@ export async function createGate(config = {}) {
         (pathname === '/v1/gate' && method === 'GET') ||
         (pathname === '/v1/activity' && method === 'GET') ||
         (pathname === '/v1/routines' && method === 'GET') ||
+        isAlertRoute(method, pathname) ||
         (pathname === '/v1/usage' && method === 'GET') ||
         (pathname === '/v1/usage/alerts' && (method === 'GET' || method === 'PUT')) ||
         (pathname === '/v1/usage/tell-me' && method === 'POST') ||
@@ -3493,31 +3511,7 @@ export async function createGate(config = {}) {
           res.end(JSON.stringify({ error: { message: error?.message ?? 'Could not list backends', code: 'routines_read_failed' } }));
           return;
         }
-        const backends = await Promise.all(entries.map(async (entry) => {
-          const base = { id: entry.id, label: entry.label };
-          if (await routineRegistry.isScheduled(entry.id)) {
-            const scheduler = await routineRegistry.forEnvironment(entry.id);
-            return { ...base, listJobs: () => scheduler.listJobs() };
-          }
-          // A method list that proves no `listJobs` is a backend with no
-          // routine concept: say unavailable without starting it. `null` is
-          // unknown, not proof of support — the started backend's own shape
-          // has to answer, and its answer may still be "no routines".
-          const methods = await backendManager.methodsOf(entry.id);
-          if (methods && !methods.has('listJobs')) return base;
-          return {
-            ...base,
-            // Omitted, not faked: collectRoutines reads the absence as
-            // unavailable and the app explains why instead of showing zero.
-            listJobs: async () => {
-              const backend = await backendManager.get(entry.id);
-              if (typeof backend.listJobs !== 'function') throw unsupportedRoutineRead(entry.label);
-              return entry.adapterId === 'hermes'
-                ? readBotScopedRows({ backend, method: 'listJobs' })
-                : backend.listJobs();
-            },
-          };
-        }));
+        const backends = await routineBackends({ entries, manager: backendManager, routineRegistry });
         try {
           const result = await collectRoutines({ backendId: requestedBackendId, backends });
           res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -3599,6 +3593,11 @@ export async function createGate(config = {}) {
           writeScopeRefusal(res, requirement);
           return;
         }
+      }
+
+      if (isAlertRoute(method, pathname)) {
+        const handle = createAlertHandler({ alerts, readBody: (request) => readJsonBody(request, { maxBytes: AUTH_MAX_BODY_BYTES }) });
+        if (await handle({ req, res, method, pathname, url, deviceGrant })) return;
       }
 
       if (isAutomationRoute(method, pathname)) {
@@ -6217,6 +6216,7 @@ export async function createGate(config = {}) {
       automationRunner.stop();
       environmentService.approvals.close();
       questions.close();
+      await alerts.stop();
       await routineRegistry.stopAll();
       usageAlerts.stop?.();
       // The health table coalesces its write on a timer, so shutdown lands it
