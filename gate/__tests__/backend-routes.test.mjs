@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createGate, runVoiceTurn } from '../core/server.mjs';
 import { DeviceTokenStore } from '../core/device-tokens.mjs';
-import { createHermesBackend } from '../core/cli-environments/backends/hermes.mjs';
+import { createHermesBackend, DRAWN_REPLY } from '../core/cli-environments/backends/hermes.mjs';
 
 const kindModulePath = fileURLToPath(new URL('../core/capabilities/provider/kind.mjs', import.meta.url));
 const roots = [];
@@ -384,7 +384,7 @@ test('a completed Hermes phone exchange is native, survives Gate restart and doe
       assert.equal(init.headers['X-Hermes-Session-Id'], 'ses_1');
       const source = init.headers['X-Versutus-Turn-Source'];
       bodies.push([source, JSON.parse(init.body)]);
-      const content = JSON.parse(init.body).messages[0].content;
+      const content = JSON.parse(init.body).messages.at(-1).content;
       const answer = source === 'voice' ? 'answer canary' : 'ok';
       rows.push({ id: `${rows.length}`, role: 'user', content },
         { id: `${rows.length + 1}`, role: 'assistant', content: answer });
@@ -424,7 +424,7 @@ test('a completed Hermes phone exchange is native, survives Gate restart and doe
     assert.deepEqual((await history.json()).data.map((row) => row.content[0].text),
       ['spoken canary', 'answer canary', 'typed now', 'ok']);
     assert.deepEqual(bodies, [['voice', { model: 'model', provider: 'nous', messages: [{ role: 'user', content: 'spoken canary' }], stream: true }],
-      [undefined, { model: 'model', provider: 'nous', messages: [{ role: 'user', content: 'typed now' }], stream: true }]]);
+      [undefined, { model: 'model', provider: 'nous', messages: [{ role: 'system', content: DRAWN_REPLY }, { role: 'user', content: 'typed now' }], stream: true }]]);
   } finally {
     await restarted.close();
   }

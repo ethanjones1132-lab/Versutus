@@ -100,7 +100,7 @@ export function toGatewayMessage(message) {
  * with each turn and laid over Hermes' own prompt, never saved in the chat. A
  * spoken turn keeps the plain rule: nobody wants a table read aloud.
  */
-const DRAWN_REPLY = [
+export const DRAWN_REPLY = [
   'The person reads this reply in Versutus, a chat app that draws markdown, so ignore any instruction to assume plain text or avoid formatting.',
   'Use tables for comparisons, fenced code blocks with the language named for code and commands, and lists or short headings where they make a longer answer easier to read.',
   'Keep ordinary conversation in plain sentences.',

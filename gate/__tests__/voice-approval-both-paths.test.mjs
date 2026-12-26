@@ -9,7 +9,7 @@ import { runBackendTurn } from '../core/voice/turn-runner.mjs';
 import { runVoiceTurn } from '../core/server.mjs';
 import { parseGateFrame } from '../core/voice/protocol.mjs';
 import { createVoiceHandoff } from '../core/voice/handoff.mjs';
-import { createHermesBackend } from '../core/cli-environments/backends/hermes.mjs';
+import { createHermesBackend, DRAWN_REPLY } from '../core/cli-environments/backends/hermes.mjs';
 import { createCodexBackend } from '../core/cli-environments/backends/codex.mjs';
 import { createOpenCodeBackend } from '../core/cli-environments/backends/opencode.mjs';
 import { createClaudeCodeBackend, transcriptDirFor } from '../core/cli-environments/backends/claude-code.mjs';
@@ -122,7 +122,11 @@ for (const decision of ['approve', 'deny', 'expire']) {
     assert.deepEqual(cards.map((card) => card.state), ['pending', result[decision]]);
     assert.deepEqual(turns, [undefined, 'voice'].map((source) => ({
       source, session: 'existing',
-      body: { model: 'test-model', provider: 'nous', messages: [{ role: 'user', content: 'Write draft.txt' }], stream: true },
+      body: { model: 'test-model', provider: 'nous', messages: [
+        // What is spoken stays plain; what is read may be drawn.
+        ...(source ? [] : [{ role: 'system', content: DRAWN_REPLY }]),
+        { role: 'user', content: 'Write draft.txt' },
+      ], stream: true },
     })));
     await verify(pending.approvalId, thread.backendId, result[decision]);
   });

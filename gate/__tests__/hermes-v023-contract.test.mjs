@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createHermesBackend } from '../core/cli-environments/backends/hermes.mjs';
+import { createHermesBackend, DRAWN_REPLY } from '../core/cli-environments/backends/hermes.mjs';
 import { toCronJobView } from '../core/cron-view.mjs';
 
 /**
@@ -267,6 +267,7 @@ test('a session chat turn reads the reply, usage and the model that actually ran
   assert.equal(calls[0].url, `http://h:8642/api/sessions/${SESSION_ID}/chat`);
   assert.deepEqual(calls[0].body, {
     message: 'Summarize the overnight build.',
+    system_message: DRAWN_REPLY,
     model: 'longcat-2.0',
     provider: 'opencode-go',
   });
