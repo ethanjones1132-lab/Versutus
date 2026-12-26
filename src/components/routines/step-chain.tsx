@@ -7,6 +7,7 @@ import { MarkdownText } from '@/components/chat/markdown/markdown-text';
 import { Text } from '@/components/ui';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
+import { plainWords } from '@/lib/routines/day-words';
 import { hexAlpha } from '@/lib/stage/composer-light';
 
 export type ChainStep = {
@@ -82,7 +83,7 @@ function StepRow({ step, last }: StepRowProps) {
           {step.mark ? <Text color="secondary" style={styles.mark}>{step.mark}</Text> : null}
         </View>
         <Text numberOfLines={long && !open ? FOLDED_LINES : undefined} style={[styles.prompt, { color: promptColor }]}>
-          {step.prompt}
+          {plainWords(step.prompt)}
         </Text>
         {long ? (
           <Pressable

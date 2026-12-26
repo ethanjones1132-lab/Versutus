@@ -25,9 +25,9 @@ import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { AutomationRequestError } from '@/lib/routines/automation-client';
 import type { AutomationRun } from '@/lib/routines/automation-types';
-import { deviceHour12, relativeUntil, resultWhen, scheduleLine } from '@/lib/routines/day-words';
+import { deviceHour12, plainWords, relativeUntil, resultWhen, scheduleLine } from '@/lib/routines/day-words';
 import { lately, newestFirst, resultListTitle, spanWords, startedMs } from '@/lib/routines/result-copy';
-import { homeBotId, type RoutineItem } from '@/lib/routines/routine-list';
+import { homeBotId, routineTrouble, type RoutineItem } from '@/lib/routines/routine-list';
 import { itemAsks, OLD_GATE } from '@/lib/routines/save-plan';
 import { nextCronRun } from '@/lib/routines/schedule';
 
@@ -67,7 +67,7 @@ function detailLine(item: RoutineItem, hour12: boolean, now: Date): string {
     steps,
     hour12,
   });
-  if (item.paused || item.when.kind !== 'cron') return words;
+  if (item.paused || item.when.kind !== 'cron' || routineTrouble(item, now.getTime())?.stalled) return words;
   const next = nextCronRun(item.when.cron, new Date(now.getTime() - 60_000));
   if (!next || next.getTime() <= now.getTime()) return words;
   return `${words}\nNext ${relativeUntil(next.getTime(), now.getTime())}`;
@@ -145,6 +145,7 @@ export default function RoutinePage() {
   // A Bot's own routine keeps its words and its results on the Bot.
   const { detail: own, read: readOwn, watch: watchOwn } = useBackendRoutine(item, focused);
   const [asking, setAsking] = useState(false);
+  const trouble = item ? routineTrouble(item, now.getTime()) : null;
 
   const warned = useRef('');
   useEffect(() => {
@@ -340,6 +341,9 @@ export default function RoutinePage() {
                 <Text style={styles.name}>{item.name}</Text>
               </View>
               <Text color="secondary" style={styles.when}>{detailLine(item, hour12, now)}</Text>
+              {trouble ? (
+                <Text style={[styles.when, { color: Palette.statusDisconnected }]}>{trouble.line}</Text>
+              ) : null}
               <View style={styles.keys}>
                 {item.can.run ? (
                   <WideKey
@@ -505,7 +509,8 @@ export default function RoutinePage() {
 }
 
 /** A one-step routine's words, folded when they are long. */
-function WhatItDoes({ text, color }: { text: string; color: string }) {
+function WhatItDoes({ text: raw, color }: { text: string; color: string }) {
+  const text = plainWords(raw);
   const [open, setOpen] = useState(false);
   const long = text.length > 220 || text.split('\n').length > FOLDED_LINES;
   return (

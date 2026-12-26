@@ -6,7 +6,7 @@ import { litGround } from '@/components/material/ground';
 import { StandingGem } from '@/components/material/standing-gem';
 import { Glyph } from '@/components/material/glyph';
 import { PressableScale, Text, type IconName } from '@/components/ui';
-import { FontFamily } from '@/constants/tokens';
+import { FontFamily, Palette } from '@/constants/tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { nameToWrap } from '@/lib/routines/day-words';
 
@@ -18,6 +18,8 @@ type RoutineCardProps = {
   itemKey: string;
   name: string;
   line: string;
+  /** The line says something went wrong. */
+  wrong?: boolean;
   /** Its next time, on the right. */
   clock?: string;
   meridiem?: string;
@@ -39,6 +41,7 @@ function RoutineCardInner({
   itemKey,
   name,
   line,
+  wrong = false,
   clock,
   meridiem,
   said,
@@ -60,7 +63,7 @@ function RoutineCardInner({
         </View>
         <View style={styles.copy}>
           <Text numberOfLines={2} style={styles.name}>{nameToWrap(name)}</Text>
-          <Text numberOfLines={2} color="secondary" style={styles.line}>{line}</Text>
+          <Text numberOfLines={2} color={wrong ? undefined : 'secondary'} style={[styles.line, wrong ? styles.wrong : null]}>{line}</Text>
         </View>
         {clock ? (
           <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.clock}>
@@ -123,6 +126,7 @@ const styles = StyleSheet.create({
   copy: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   name: { fontFamily: FontFamily.sans, fontSize: 16, lineHeight: 20 },
   line: { fontSize: 14, lineHeight: 18, marginTop: 2 },
+  wrong: { color: Palette.statusDisconnected },
   clock: { fontFamily: FontFamily.serif, fontSize: 28, lineHeight: 34, flexShrink: 0 },
   meridiem: { fontFamily: FontFamily.serif, fontSize: 15 },
   go: { width: 48, height: 48, borderRadius: 24, marginRight: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255, 255, 255, 0.09)' },

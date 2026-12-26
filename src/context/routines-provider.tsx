@@ -44,6 +44,8 @@ export type RoutinesValue = {
   running: AutomationRun[];
   results: AutomationRun[];
   unreadable: number;
+  /** Backends that are not answering. The routines they keep are the last ones known. */
+  down?: HeldBoard['down'];
   /** Phone workflows the PC has already confirmed. The copy on the phone stays. */
   movedIds: readonly string[];
   /** What could not move to the PC, in one line. */
@@ -194,13 +196,14 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       foreground,
       runningPage,
       somethingRunning: openGateWork(board.running),
+      somethingDown: Boolean(board.down),
     });
     if (ms == null || board.state === 'loading') return undefined;
     const timer = setInterval(() => {
       void refresh();
     }, ms);
     return () => clearInterval(timer);
-  }, [foreground, runningPage, board.running, board.state, refresh]);
+  }, [foreground, runningPage, board.running, board.state, board.down, refresh]);
 
   const setRunningPage = useCallback((open: boolean) => {
     setRunningPageState(open);
@@ -303,6 +306,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       running: shown.running,
       results: shown.results,
       unreadable: shown.unreadable,
+      ...(shown.down ? { down: shown.down } : {}),
       movedIds,
       ...(notMoved ? { notMoved } : {}),
       refresh,

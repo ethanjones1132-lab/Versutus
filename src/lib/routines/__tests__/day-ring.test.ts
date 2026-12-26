@@ -61,6 +61,25 @@ describe('dayRing', () => {
     expect(started(new Date(2026, 5, 14, 8)).marks).toEqual([]);
   });
 
+  test('a time that passed without a run is missed, and a late run makes it done', () => {
+    const last = (hour: number | null) => dayRing({
+      now,
+      items: [{ ...item(8, 0, 'Briefing', { cron: '0 4,8,18 * * *' }), lastRunAt: hour === null ? null : new Date(2026, 5, 15, hour, 5).getTime() }],
+      results: [],
+      hour12: true,
+    });
+    expect(states(last(4))).toEqual([[4, 'done'], [8, 'missed'], [18, 'next']]);
+    expect(states(last(9))).toEqual([[4, 'done'], [8, 'done'], [18, 'next']]);
+    // One that has never run was made since, so it missed nothing.
+    expect(states(last(null))).toEqual([[18, 'next']]);
+    // One that was due a moment ago is still being started.
+    expect(states(dayRing({
+      now: new Date(2026, 5, 15, 8, 4),
+      items: [{ ...item(8, 0, 'Briefing', { cron: '0 4,8,18 * * *' }), lastRunAt: new Date(2026, 5, 15, 4, 1).getTime() }],
+      results: [],
+    }))).toEqual([[4, 'done'], [8, 'later'], [18, 'next']]);
+  });
+
   test('marks never touch, however often something runs, on a day of any length', () => {
     for (const day of [new Date(2026, 2, 8, 12), new Date(2026, 10, 1, 12), now]) {
       const { marks } = ring([item(0, 0, 'Watch', { cron: '* * * * *' })], day);

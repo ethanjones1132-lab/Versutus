@@ -1,5 +1,5 @@
 import { GatewayHttpError } from '@/lib/gateway/errors';
-import type { RoutineEntry, RoutineScope } from '@/lib/gateway/activity-feed';
+import type { ActivityCoverage, RoutineEntry, RoutineScope } from '@/lib/gateway/activity-feed';
 import { parseRoutineFeed } from '@/lib/gateway/activity-feed';
 import {
   isOpenRun,
@@ -7,6 +7,7 @@ import {
   type GateRoutine,
   type When,
 } from '@/lib/routines/automation-types';
+import { routineStatusWord } from '@/lib/routines/status';
 import { createAutomationClient, type AutomationTransport, type RoutineDraft } from '@/lib/routines/automation-client';
 
 export type RoutineCan = {
@@ -36,6 +37,9 @@ export type RoutineItem = {
   scopeBotId?: string | null;
   schedule?: string;
   nextRunAt?: string | null;
+  /** When the Bot last ran it, and the word it left behind. */
+  lastRunAt?: string;
+  lastStatus?: string;
   clientId?: string;
   /** The Bot's own words, when the read declared them. Never filled in. */
   prompt?: string;
@@ -148,8 +152,33 @@ export function backendItem(
     ...(routine.scopeBotId !== undefined ? { scopeBotId: routine.scopeBotId } : {}),
     ...(routine.schedule ? { schedule: routine.schedule } : {}),
     ...(routine.nextRunAt ? { nextRunAt: routine.nextRunAt } : {}),
+    ...(routine.lastRunAt ? { lastRunAt: routine.lastRunAt } : {}),
+    ...(routine.lastStatus ? { lastStatus: routine.lastStatus } : {}),
     ...(prompt ? { prompt } : {}),
   };
+}
+
+const DAY_MS = 86_400_000;
+
+export type RoutineTrouble = {
+  line: string;
+  /** Nothing is running it any more, whatever its schedule says. */
+  stalled: boolean;
+};
+
+/** What is wrong with a routine the Bot keeps, by its last run and the next one it was promised. */
+export function routineTrouble(item: RoutineItem, now: number): RoutineTrouble | null {
+  if (item.source !== 'backend' || item.paused) return null;
+  const due = Date.parse(item.nextRunAt ?? '');
+  if (due < now - DAY_MS) {
+    const last = Date.parse(item.lastRunAt ?? '');
+    const day = new Date(Number.isFinite(last) ? last : due).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return { line: Number.isFinite(last) ? `Hasn’t run since ${day}` : `Was due ${day} and hasn’t run`, stalled: true };
+  }
+  const word = routineStatusWord(item.lastStatus);
+  if (word === 'Last run failed') return { line: 'Failed last time', stalled: false };
+  if (word === 'Needs setup') return { line: 'Couldn’t start last time', stalled: false };
+  return null;
 }
 
 /** Stands for the Gate itself where Activity names the backend that keeps a routine. */
@@ -285,10 +314,11 @@ export function nextReadMs(input: {
   foreground: boolean;
   runningPage: boolean;
   somethingRunning: boolean;
+  somethingDown?: boolean;
 }): number | null {
   if (!input.foreground) return null;
   if (input.runningPage) return RUNNING_PAGE_MS;
-  if (input.somethingRunning) return OPEN_RUN_MS;
+  if (input.somethingRunning || input.somethingDown) return OPEN_RUN_MS;
   return null;
 }
 
@@ -332,12 +362,16 @@ export function failureSentence(error: unknown): string {
   return 'The routine list could not be read.';
 }
 
+/** A backend that did not answer, so nothing is known about its routines right now. */
+export type DownBackend = Pick<ActivityCoverage, 'id' | 'label'>;
+
 export type RoutineBoard = {
   state: 'ready' | 'old-gate';
   routines: RoutineItem[];
   running: AutomationRun[];
   results: AutomationRun[];
   unreadable: number;
+  down?: DownBackend[];
 };
 
 export type HeldBoard = {
@@ -348,6 +382,7 @@ export type HeldBoard = {
   running: AutomationRun[];
   results: AutomationRun[];
   unreadable: number;
+  down?: DownBackend[];
 };
 
 export const EMPTY_HELD: HeldBoard = {
@@ -363,11 +398,15 @@ const MISSING_ROUTE = new Set([404, 405]);
 
 async function readBackendOrEmpty(
   read: () => Promise<unknown>,
-): Promise<(RoutineEntry & { can?: unknown; prompt?: unknown })[]> {
+): Promise<{ rows: (RoutineEntry & { can?: unknown; prompt?: unknown })[]; down?: DownBackend[] }> {
   try {
-    return backendRoutinesFromFeed(await read());
+    const raw = await read();
+    const down = parseRoutineFeed(raw).backends
+      .filter((backend) => backend.status === 'failed')
+      .map(({ id, label }) => ({ id, label }));
+    return { rows: backendRoutinesFromFeed(raw), ...(down.length ? { down } : {}) };
   } catch (error) {
-    if (error instanceof GatewayHttpError && MISSING_ROUTE.has(error.status)) return [];
+    if (error instanceof GatewayHttpError && MISSING_ROUTE.has(error.status)) return { rows: [] };
     throw error;
   }
 }
@@ -388,13 +427,14 @@ export async function readRoutineBoard(input: {
       state: 'old-gate',
       routines: mergeRoutines({
         gate: [],
-        backend,
+        backend: backend.rows,
         declarations: input.declarations,
         gateSteps: false,
       }),
       running: [],
       results: [],
       unreadable: 0,
+      ...(backend.down ? { down: backend.down } : {}),
     };
   }
   const client = createAutomationClient(input.transport);
@@ -408,13 +448,14 @@ export async function readRoutineBoard(input: {
     state: 'ready',
     routines: mergeRoutines({
       gate,
-      backend,
+      backend: backend.rows,
       declarations: input.declarations,
       gateSteps: true,
     }),
     running: split.running,
     results: split.results,
     unreadable: listed.unreadable,
+    ...(backend.down ? { down: backend.down } : {}),
   };
 }
 
@@ -428,10 +469,17 @@ export function settleBoard(
 ): HeldBoard {
   if (!sameRead(started, current)) return previous;
   if (outcome.ok) {
+    const { down, routines } = outcome.board;
+    // One that did not answer said nothing about its routines, so they stay as they were.
+    const have = new Set(routines.map((item) => item.key));
+    const kept = down && previous.gatewayId === current.gatewayId
+      ? previous.routines.filter((item) => !have.has(item.key) && down.some((backend) => backend.id === item.backendId))
+      : [];
     return {
       gatewayId: current.gatewayId,
       state: outcome.board.state,
-      routines: outcome.board.routines,
+      ...(down ? { down } : {}),
+      routines: [...routines, ...kept],
       running: outcome.board.running,
       results: outcome.board.results,
       unreadable: outcome.board.unreadable,

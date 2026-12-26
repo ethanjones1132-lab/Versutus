@@ -1,3 +1,4 @@
+import { plainWords } from '@/lib/routines/day-words';
 import {
   cadenceLine,
   clockFace,
@@ -90,4 +91,11 @@ describe('clock and list words', () => {
 test('a dash in a name stays with the word before it when the line wraps', () => {
   expect(nameToWrap('Kalshi Monster — morning pass')).toBe('Kalshi Monster\u00a0— morning pass');
   expect(nameToWrap('pre-run check')).toBe('pre-run check');
+});
+
+test('a job’s words read as words, with its lists still lists', () => {
+  expect(plainWords('## Task\n**Scan** the `inbox`.\n\n- first\n  * nested\n2. second')).toBe(
+    'Task\nScan the inbox.\n\n• first\n  • nested\n2. second',
+  );
+  expect(plainWords('Say 2 * 3 * 4 and snake_case_name')).toBe('Say 2 * 3 * 4 and snake_case_name');
 });

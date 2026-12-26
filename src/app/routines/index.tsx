@@ -15,6 +15,7 @@ import { useBotRosterIfAny } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useRoutines } from '@/context/routines-provider';
 import { useTokens } from '@/hooks/use-tokens';
+import { backendName } from '@/lib/activity/backends';
 import { ROUTINE_TEMPLATES } from '@/lib/gateway/routine-templates';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
@@ -25,7 +26,7 @@ import type { AutomationRun } from '@/lib/routines/automation-types';
 import { dayRing, type RingItem, type RingResult } from '@/lib/routines/day-ring';
 import { cadenceLine, clockFace, deviceHour12, resultSubtitle, resultWhen, scheduleLine } from '@/lib/routines/day-words';
 import { newestFirst, startedMs } from '@/lib/routines/result-copy';
-import { homeBotId, type RoutineItem } from '@/lib/routines/routine-list';
+import { homeBotId, routineTrouble, type RoutineItem } from '@/lib/routines/routine-list';
 import { itemAsks } from '@/lib/routines/save-plan';
 
 const PLUS = { ios: 'plus', android: 'add', web: 'add' } as const;
@@ -57,13 +58,26 @@ function botPile(item: RoutineItem): string {
   return ids.slice(0, 3).join('\n');
 }
 
-function toRingItem(item: RoutineItem): RingItem {
+/** When it last ran, where that is known. Null is never. */
+function lastRan(item: RoutineItem, results: readonly AutomationRun[]): number | null | undefined {
+  if (item.source === 'gate') {
+    const at = Math.max(...results.filter((run) => run.routineId === item.id).map(startedMs));
+    return at > 0 ? at : null;
+  }
+  const at = Date.parse(item.lastRunAt ?? '');
+  return Number.isFinite(at) ? at : undefined;
+}
+
+function toRingItem(item: RoutineItem, results: readonly AutomationRun[], now: number): RingItem {
   const botId = stepBot(item);
+  // Nothing is running a stalled one, so it has no time today to show.
+  const cron = item.when.kind === 'cron' && !routineTrouble(item, now)?.stalled ? item.when.cron : null;
   return {
     key: item.key,
     name: item.name,
     paused: item.paused,
-    cron: item.when.kind === 'cron' ? item.when.cron : null,
+    cron,
+    lastRunAt: lastRan(item, results),
     ...(botId ? { botId } : {}),
   };
 }
@@ -80,6 +94,7 @@ function toRingResult(run: AutomationRun): RingResult {
 type Card = {
   item: RoutineItem;
   line: string;
+  wrong?: boolean;
   said: string;
   clock?: string;
   meridiem?: string;
@@ -90,10 +105,12 @@ function timedCard(item: RoutineItem, at: number, now: number, hour12: boolean, 
   const cron = item.when.kind === 'cron' ? item.when.cron : '';
   const steps = item.steps?.length ?? 1;
   const face = at - now < DAY_MS ? clockFace(new Date(at), hour12) : { clock: resultWhen(at, now, hour12) };
+  const trouble = going ? null : routineTrouble(item, now);
   return {
     item,
-    line: going ?? cadenceLine({ cron, steps, hour12 }),
-    said: `${item.name}. ${going ?? scheduleLine({ cron, paused: false, steps, hour12 })}`,
+    line: going ?? trouble?.line ?? cadenceLine({ cron, steps, hour12 }),
+    wrong: Boolean(trouble),
+    said: `${item.name}. ${trouble ? `${trouble.line}. ` : ''}${going ?? scheduleLine({ cron, paused: false, steps, hour12 })}`,
     ...face,
   };
 }
@@ -114,6 +131,7 @@ export default function RoutinesHome() {
     running,
     results,
     unreadable,
+    down,
     notMoved,
     refresh,
     runRoutine,
@@ -170,22 +188,23 @@ export default function RoutinesHome() {
   }, [roster?.bots]);
 
   const ring = useMemo(
-    () => dayRing({ now, items: routines.map(toRingItem), results: results.map(toRingResult), hour12 }),
-    [hour12, now, results, routines],
+    () => dayRing({ now, items: routines.map((item) => toRingItem(item, [...running, ...results], now.getTime())), results: results.map(toRingResult), hour12 }),
+    [hour12, now, results, routines, running],
   );
   const newest = useMemo(() => newestFirst(results), [results]);
   const going = useMemo(() => new Set(running.map((run) => run.routineId)), [running]);
-  const [timed, onTap, paused] = useMemo(() => {
+  const [timed, onTap, stalled, paused] = useMemo(() => {
     const word = (item: RoutineItem) =>
       item.source === 'gate' && going.has(item.id) ? 'Running' : started === item.key ? 'Started' : null;
     const plain = (item: RoutineItem): Card => {
-      const line = word(item) ?? scheduleLine({
+      const trouble = word(item) ? null : routineTrouble(item, now.getTime());
+      const line = word(item) ?? trouble?.line ?? scheduleLine({
         cron: item.when.kind === 'cron' ? item.when.cron : null,
         paused: item.paused,
         steps: item.steps?.length ?? 1,
         hour12,
       });
-      return { item, line, said: `${item.name}. ${line}` };
+      return { item, line, wrong: Boolean(trouble), said: `${item.name}. ${line}` };
     };
     const byKey = new Map(routines.map((item) => [item.key, item]));
     const withTime = ring.after.flatMap((fire) => {
@@ -196,7 +215,13 @@ export default function RoutinesHome() {
     const rest = routines
       .filter((item) => !placed.has(item.key))
       .sort((a, b) => a.name.localeCompare(b.name));
-    return [withTime, rest.filter((item) => !item.paused).map(plain), rest.filter((item) => item.paused).map(plain)];
+    const stuck = (item: RoutineItem) => Boolean(routineTrouble(item, now.getTime())?.stalled);
+    return [
+      withTime,
+      rest.filter((item) => !item.paused && !stuck(item)).map(plain),
+      rest.filter(stuck).map(plain),
+      rest.filter((item) => item.paused).map(plain),
+    ];
   }, [going, hour12, now, ring.after, routines, started]);
   const shownResults = allResults ? newest : newest.slice(0, SHOWN_RESULTS);
 
@@ -265,7 +290,11 @@ export default function RoutinesHome() {
     if (!locked) openEdit(key);
   }, [locked, openEdit]);
 
-  const status = notice ?? error;
+  const downNames = down?.map((backend) => backendName(backend.label, backend.id)).join(' and ');
+  const plural = (down?.length ?? 0) > 1;
+  const status = notice ?? error ?? (downNames
+    ? `${downNames} ${plural ? 'aren’t' : 'isn’t'} answering. ${plural ? 'Their' : 'Its'} routines wait until ${plural ? 'they’re' : 'it’s'} back.`
+    : undefined);
   const cardsOf = (title: string, cards: readonly Card[], act = false) =>
     cards.length === 0 ? null : (
       <>
@@ -334,6 +363,7 @@ export default function RoutinesHome() {
                 hour12={hour12}
                 active={focused}
                 empty={routines.length === 0}
+                down={downNames}
                 idle={routines.length > 0 && routines.every((item) => item.paused) ? 'Paused ones stay in the list' : 'These run when you tap'}
                 onOpen={openRoutine}
               />
@@ -359,9 +389,10 @@ export default function RoutinesHome() {
                 <>
                   {cardsOf('After that', timed)}
                   {cardsOf('When you tap', onTap, true)}
+                  {cardsOf('Not running', stalled, true)}
                   {cardsOf('Paused', paused, true)}
                 </>
-              ) : (
+              ) : downNames ? null : (
                 <>
                   <Section title="Start with one" />
                   {ROUTINE_TEMPLATES.map((template) => (

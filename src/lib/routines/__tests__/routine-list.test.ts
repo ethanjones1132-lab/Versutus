@@ -16,6 +16,7 @@ import {
   nextReadMs,
   openGateWork,
   readRoutineBoard,
+  routineTrouble,
   settleBoard,
   type HeldBoard,
   type RoutineItem,
@@ -191,6 +192,9 @@ describe('names, the clock, and a read for another PC', () => {
     expect(nextReadMs({ foreground: true, runningPage: false, somethingRunning: true })).toBe(15000);
     expect(nextReadMs({ foreground: true, runningPage: false, somethingRunning: false })).toBeNull();
     expect(nextReadMs({ foreground: false, runningPage: true, somethingRunning: true })).toBeNull();
+    // A backend that is down is asked again until it answers.
+    expect(nextReadMs({ foreground: true, runningPage: false, somethingRunning: false, somethingDown: true })).toBe(15000);
+    expect(nextReadMs({ foreground: false, runningPage: false, somethingRunning: false, somethingDown: true })).toBeNull();
     expect(openGateWork([{ ...gateRun('paused') }, { ...gateRun('running') }])).toBe(true);
     expect(openGateWork([gateRun('paused')])).toBe(false);
   });
@@ -241,6 +245,80 @@ describe('names, the clock, and a read for another PC', () => {
     expect(away.routines).toEqual([]);
     expect(away.error).toBe('Can’t reach Other');
     expect(boardForGateway(previous, 'pc-a', 'Can’t reach Ethanspc', true)).toBe(previous);
+  });
+});
+
+describe('a backend that does not answer', () => {
+  const coverage = (status: string, error?: string) => ({ id: 'hermes', label: 'Hermes', status, ...(error ? { error } : {}) });
+  const read = (backends: object[], routines: object[] = []) => readRoutineBoard({
+    automations: true,
+    transport: {
+      async request(_method, path) {
+        return path === '/v1/automations' ? { routines: [gateRoutine] } : { runs: [], unreadable: 0 };
+      },
+    },
+    readBackendFeed: async () => ({ generatedAt: '2026-06-15T12:00:00.000Z', backends, routines }),
+    declarations: [{ id: 'hermes', capabilities: ['cron'] }],
+  });
+  const at = { gatewayId: 'pc-a', token: 1 };
+  const settle = (previous: HeldBoard, next: Awaited<ReturnType<typeof read>>) =>
+    settleBoard(previous, at, at, { ok: true, board: next }, 'Can’t reach Ethanspc');
+
+  it('keeps its routines and says it is down, until it answers again', async () => {
+    const up = settle(EMPTY_HELD, await read([coverage('complete')], [backendRow]));
+    expect(up.down).toBeUndefined();
+    const down = settle({ ...up, gatewayId: 'pc-a' }, await read([coverage('failed', 'Default Bot could not be read')]));
+    expect(down.down).toEqual([{ id: 'hermes', label: 'Hermes' }]);
+    expect(down.routines.map((item) => item.key)).toEqual(['gate:routine-1', 'backend:hermes:job-1']);
+    const back = settle(down, await read([coverage('complete')]));
+    expect(back.down).toBeUndefined();
+    expect(back.routines.map((item) => item.key)).toEqual(['gate:routine-1']);
+  });
+
+  it('does not bring over another PC’s routines, and a backend without routines is not down', async () => {
+    const other = { ...board(), gatewayId: 'pc-b', routines: mergeRoutines({ gate: [], backend: [backendRow], declarations: [], gateSteps: true }) };
+    const down = settle(other, await read([coverage('failed')]));
+    expect(down.down).toHaveLength(1);
+    expect(down.routines.map((item) => item.key)).toEqual(['gate:routine-1']);
+    expect((await read([coverage('unavailable'), coverage('partial', 'Bot relay could not be read')])).down).toBeUndefined();
+  });
+
+  it('is still known to be down once the phone loses the PC', async () => {
+    const down = settle(EMPTY_HELD, await read([coverage('failed')]));
+    expect(disconnectedBoard(down, 'pc-a', 'Can’t reach Ethanspc').down).toBeUndefined();
+  });
+});
+
+describe('how the last run went', () => {
+  const row = (extra: object) => mergeRoutines({
+    gate: [],
+    backend: backendRoutinesFromFeed({ generatedAt: '2026-06-15T12:00:00.000Z', backends: [], routines: [{ ...backendRow, ...extra }] }),
+    declarations: [],
+    gateSteps: true,
+  })[0];
+
+  it('travels with a routine the Bot keeps', () => {
+    expect(row({ lastRunAt: '2026-06-15T08:00:00.000Z', lastStatus: 'error' })).toMatchObject({ lastRunAt: '2026-06-15T08:00:00.000Z', lastStatus: 'error' });
+    expect(row({}).lastRunAt).toBeUndefined();
+  });
+
+  it('is said when it went wrong, and not when it went well', () => {
+    const now = Date.parse('2026-06-15T12:00:00.000Z');
+    const said = (extra: object) => routineTrouble(row({ nextRunAt: '2026-06-16T08:00:00.000Z', ...extra }), now);
+    expect(said({ lastStatus: 'ok' })).toBeNull();
+    expect(said({})).toBeNull();
+    expect(said({ lastStatus: 'error' })).toEqual({ line: 'Failed last time', stalled: false });
+    expect(said({ lastStatus: 'blocked_config' })).toEqual({ line: 'Couldn’t start last time', stalled: false });
+    expect(said({ lastStatus: 'error', paused: true })).toBeNull();
+  });
+
+  it('is not running when its next time went by more than a day ago', () => {
+    const now = new Date(2026, 5, 15, 12).getTime();
+    const due = (at: Date, extra: object = {}) =>
+      routineTrouble(row({ nextRunAt: at.toISOString(), lastRunAt: new Date(2026, 5, 3, 8).toISOString(), ...extra }), now);
+    expect(due(new Date(2026, 5, 3, 14), { lastStatus: 'error' })).toEqual({ line: 'Hasn’t run since Jun 3', stalled: true });
+    expect(due(new Date(2026, 5, 15, 8))).toBeNull();
+    expect(due(new Date(2026, 5, 3, 14), { paused: true })).toBeNull();
   });
 });
 

@@ -25,11 +25,13 @@ type DayHeroProps = {
   empty: boolean;
   /** Said when nothing is coming up, and there are routines. */
   idle: string;
+  /** Who is not answering, when that is why there is nothing here. */
+  down?: string;
   onOpen: (key: string) => void;
 };
 
 /** Today, filling from midnight at the top round to now, with what comes next inside it. */
-export function DayHero({ ring, now, hour12, active, empty, idle, onOpen }: DayHeroProps) {
+export function DayHero({ ring, now, hour12, active, empty, idle, down, onOpen }: DayHeroProps) {
   const { width, fontScale } = useWindowDimensions();
   const k = Math.min(width, 440) / PAGE;
   const x = width / 2;
@@ -37,12 +39,13 @@ export function DayHero({ ring, now, hour12, active, empty, idle, onOpen }: DayH
   const radius = RING.radius * k;
   const room = (radius - (RING.thick * k) / 2) * 2;
   const next = ring.next;
-  const said = empty
-    ? 'Nothing planned yet. Give a Bot a job and a time.'
-    : next
-      ? ring.summary
-      : `Nothing coming up. ${idle}`;
-  const inside = <Inside ring={ring} now={now} hour12={hour12} empty={empty} idle={idle} k={k} named={fontScale <= 1.2} />;
+  const [head, tail] = down && empty
+    ? ['Can’t see your routines', `${down} isn’t answering`]
+    : empty
+      ? ['Nothing planned yet', 'Give a Bot a job and a time']
+      : ['Nothing coming up', idle];
+  const said = next ? ring.summary : `${head}. ${tail}.`;
+  const inside = <Inside ring={ring} now={now} hour12={hour12} head={head} tail={tail} k={k} named={fontScale <= 1.2} />;
   const place = [styles.inside, { left: x - room / 2, top: y - room / 2, width: room, height: room, borderRadius: room / 2 }];
   return (
     <View>
@@ -73,20 +76,20 @@ export function DayHero({ ring, now, hour12, active, empty, idle, onOpen }: DayH
       </View>
       {fontScale > 1.2 ? (
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Text style={styles.under}>{next ? next.name : empty ? 'Give a Bot a job and a time' : idle}</Text>
+          <Text style={styles.under}>{next ? next.name : tail}</Text>
         </View>
       ) : null}
     </View>
   );
 }
 
-function Inside({ ring, now, hour12, empty, idle, k, named }: Pick<DayHeroProps, 'ring' | 'now' | 'hour12' | 'empty' | 'idle'> & { k: number; named: boolean }) {
+function Inside({ ring, now, hour12, head, tail, k, named }: Pick<DayHeroProps, 'ring' | 'now' | 'hour12'> & { head: string; tail: string; k: number; named: boolean }) {
   const next = ring.next;
   if (!next) {
     return (
       <>
-        <Text maxFontSizeMultiplier={1.2} style={styles.none}>{empty ? 'Nothing planned yet' : 'Nothing coming up'}</Text>
-        {named ? <Text color="secondary" style={styles.name}>{empty ? 'Give a Bot a job and a time' : idle}</Text> : null}
+        <Text maxFontSizeMultiplier={1.2} style={styles.none}>{head}</Text>
+        {named ? <Text color="secondary" style={styles.name}>{tail}</Text> : null}
       </>
     );
   }
@@ -109,7 +112,7 @@ export function onRing(hour: number, x: number, y: number, radius: number): { x:
   return { x: x + Math.sin(angle) * radius, y: y - Math.cos(angle) * radius };
 }
 
-/** A run on the ring: a lit bead once it is done, an open one ahead, and a wide lit rim for the next. */
+/** A run on the ring: a lit bead once it is done, a dark one where it was missed, an open one ahead, and a wide lit rim for the next. */
 export function Mark({ mark, x, y, radius }: { mark: Pick<RingMark, 'hour' | 'state'>; x: number; y: number; radius: number }) {
   const size = mark.state === 'next' ? 14 : 8;
   const at = onRing(mark.hour, x, y, radius);
@@ -121,6 +124,8 @@ export function Mark({ mark, x, y, radius }: { mark: Pick<RingMark, 'hour' | 'st
         { left: half(at.x), top: half(at.y), width: size, height: size, borderRadius: size / 2 },
         mark.state === 'done'
           ? styles.done
+          : mark.state === 'missed'
+            ? styles.missed
           : mark.state === 'later'
             ? styles.later
             : [styles.next, { boxShadow: `0px 0px 14px ${hexAlpha(hourTone(mark.hour).from, 0.9)}` }],
@@ -140,6 +145,7 @@ const styles = StyleSheet.create({
   hour: { position: 'absolute', width: 52, textAlign: 'center', fontSize: 13, lineHeight: 18 },
   mark: { position: 'absolute' },
   done: { backgroundColor: '#ffffff', boxShadow: '0px 0px 9px rgba(255, 255, 255, 0.7)' },
+  missed: { backgroundColor: '#0b0a10', borderWidth: 1.5, borderColor: 'rgba(255, 255, 255, 0.45)' },
   later: { backgroundColor: 'rgba(255, 255, 255, 0.08)', borderWidth: 1.5, borderColor: 'rgba(255, 255, 255, 0.55)' },
   next: { backgroundColor: '#0b0a10', borderWidth: 2.5, borderColor: '#ffffff' },
 });

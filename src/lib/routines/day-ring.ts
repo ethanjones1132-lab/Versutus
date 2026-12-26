@@ -7,6 +7,8 @@ export type RingItem = {
   paused: boolean;
   cron: string | null;
   botId?: string;
+  /** When it last ran. Null is never, and left out is not known. */
+  lastRunAt?: number | null;
 };
 
 export type RingResult = {
@@ -16,8 +18,8 @@ export type RingResult = {
   startedAt?: string;
 };
 
-/** One run on the ring: already done, the one coming up, or later today. */
-export type RingMark = { key: string; hour: number; state: 'done' | 'next' | 'later' };
+/** One run on the ring: already done, passed without running, the one coming up, or later today. */
+export type RingMark = { key: string; hour: number; state: 'done' | 'missed' | 'next' | 'later' };
 
 export type Fire = { key: string; name: string; botId?: string; at: number };
 
@@ -35,6 +37,8 @@ export type DayRingModel = {
 const DAY_MS = 86_400_000;
 /** Marks closer than this many hours would touch on the ring. */
 const APART = 0.28;
+/** One due this recently may still be starting. */
+const GRACE_MS = 15 * 60_000;
 
 function dayWindow(now: Date): { start: number; end: number } | null {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -104,21 +108,26 @@ export function dayRing(input: {
 }): DayRingModel {
   const nowMs = input.now.getTime();
   const window = dayWindow(input.now);
-  const fires: (Fire & { past: boolean })[] = [];
+  const fires: (Fire & { state: RingMark['state'] })[] = [];
 
   if (window) {
     for (const item of input.items) {
       if (!item.cron) continue;
       for (const at of firesIn(item.cron, window.start, window.end)) {
-        if (item.paused && at > nowMs) continue;
-        fires.push({ key: item.key, name: item.name, at, past: at < nowMs });
+        const past = at < nowMs;
+        if (item.paused && !past) continue;
+        if (past && item.lastRunAt === null) continue;
+        // A late run settles every time before it.
+        const ran = item.lastRunAt === undefined || item.lastRunAt === null || item.lastRunAt >= at - 60_000;
+        const state = !past ? 'later' : ran ? 'done' : at > nowMs - GRACE_MS ? 'later' : 'missed';
+        fires.push({ key: item.key, name: item.name, at, state });
       }
     }
     for (const result of input.results) {
       const at = Date.parse(result.startedAt ?? '');
       if (!Number.isFinite(at) || at < window.start || at >= window.end) continue;
       if (fires.some((fire) => fire.key === result.routineKey && Math.abs(fire.at - at) < 90_000)) continue;
-      fires.push({ key: result.routineKey, name: result.name, at, past: true });
+      fires.push({ key: result.routineKey, name: result.name, at, state: 'done' });
     }
   }
 
@@ -139,7 +148,7 @@ export function dayRing(input: {
   const marks: RingMark[] = fires
     .sort((a, b) => a.at - b.at)
     .filter((mark) => !(next && mark.key === next.key && mark.at === next.at))
-    .map((mark) => ({ key: `${mark.key}@${mark.at}`, hour: dayFraction(new Date(mark.at)), state: mark.past ? 'done' : 'later' }));
+    .map((mark) => ({ key: `${mark.key}@${mark.at}`, hour: dayFraction(new Date(mark.at)), state: mark.state }));
   // One that is due tomorrow at this hour still has its place on the clock.
   if (next && next.at - nowMs < DAY_MS) {
     marks.push({ key: `${next.key}@${next.at}`, hour: dayFraction(new Date(next.at)), state: 'next' });

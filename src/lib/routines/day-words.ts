@@ -110,6 +110,18 @@ export function plainLine(line: string): string {
     .trim();
 }
 
+/** A job's whole text as words: no marks, with its lines and lists kept. */
+export function plainWords(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      const [, indent, mark, rest] = /^(\s*)(?:([-*+]|\d+[.)])\s+)?(.*)$/.exec(line) ?? ['', '', '', line];
+      const lead = !mark ? '' : /\d/.test(mark) ? `${mark} ` : '•\u00a0';
+      return `${indent}${lead}${plainLine(rest)}`;
+    })
+    .join('\n');
+}
+
 function firstLine(value: string | undefined): string | undefined {
   for (const part of value?.split('\n') ?? []) {
     // A rule or a fence is not a line anyone reads.

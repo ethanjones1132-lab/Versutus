@@ -29,7 +29,7 @@ const button = (made: ReactTestRenderer) =>
   made.root.findAll((node) => node.props.accessibilityRole === 'button' && typeof node.props.onPress === 'function');
 
 test('a long prompt opens folded and unfolds in place', () => {
-  const prompt = 'Check every market. '.repeat(40);
+  const prompt = 'Check every market. '.repeat(40).trim();
   const made = draw(prompt);
   expect(folded(made, prompt)).toBe(6);
   act(() => button(made)[0].props.onPress());
