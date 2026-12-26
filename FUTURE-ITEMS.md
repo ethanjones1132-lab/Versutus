@@ -19,7 +19,7 @@ House rules for every item:
   than the Gate has seen, and the README's scope limits must stay true.
 - Show a control only when the connected backend supports it.
 
-## The six, in order
+## The next seven, in order
 
 | | Item | What it gives the user | Size |
 |---|---|---|---|
@@ -29,6 +29,7 @@ House rules for every item:
 | 4 | [Pick up PC work from the phone](#4-pick-up-pc-work-from-the-phone) | Continue any project or open session | Large |
 | 5 | [Review code changes](#5-review-code-changes) | Comment on, discard and set limits on an agent's work | Large |
 | 6 | [Reach](#6-reach) | A morning brief, a usage widget, app stores, iPhone | Large |
+| 7 | [Antigravity and Grok Build](#7-antigravity-and-grok-build) | Two more agents to chat with, and how much of each plan is left | Medium |
 
 ### 1. Alerts
 
@@ -172,6 +173,46 @@ Four pieces that can ship separately:
    signing, the store listing and the account owner's declarations.
 4. **iPhone.** Needs a Mac or a cloud build, and an Apple developer account. The
    app has never been checked on a real iPhone.
+
+### 7. Antigravity and Grok Build
+
+Added 2026-12-26 at the user's request.
+
+**Problem.** Versutus reaches Hermes, Claude Code, Codex and OpenCode, but not
+Google's Antigravity or xAI's Grok Build. The Usage page covers ChatGPT, Claude
+and OpenCode Go only.
+
+**What the user sees.**
+
+- Both appear as backends with their own logo and Bot, and work in chat,
+  approvals and Routines like any other.
+- Both plans appear on the Usage page, as how much is left and when it refills,
+  with the same alerts as the other plans.
+
+**Where to build.**
+
+- Both speak the Agent Client Protocol, so the Gate's `acp` adapter
+  ([ADR 0017](docs/adr/0017-any-acp-agent.md)) should start them:
+  `grok agent stdio` and `agy acp`. Neither has been tried with it yet. Check
+  the handshake, models, effort, approvals and reopening a chat for each.
+- Usage: one reader for each in `gate/core/usage/`, added to `ORDER` in
+  `service.mjs` and to `PLAN_IDS` in `alerts.mjs`.
+  - Antigravity documents `agy usage --json`: a five-hour and a weekly limit
+    for each group of models, with the amount left and the reset time.
+  - Grok has `grok usage --json`, but version 1.0.106 answers that it cannot
+    show plan usage there yet. Find out what it needs, or wait for a version
+    that answers. Until then show the plan without numbers, never a guess.
+- On this PC Grok Build is installed. The Antigravity app is installed, but its
+  `agy` command is not.
+
+**Constraints.** Run each company's own unmodified program and let it hold the
+sign-in. Google's FAQ allows other apps to run `agy acp` and `agy -p`, and does
+not allow using its sign-in token directly. Read the terms again before
+building; they changed on 2026-12-01. Never start either with approvals turned
+off.
+
+**Done when.** From the phone: a chat with each, one approval answered, a
+routine run by each, and Usage showing what each program itself reports.
 
 ## Smaller items
 
