@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEffortReader } from '../core/usage/effort.mjs';
-import { effortForTurn } from '../core/usage/effort.mjs';
+import { createEffortReader, effortForTurn } from '../core/usage/effort.mjs';
 
 const model = { modelId: 'sonnet' };
 
