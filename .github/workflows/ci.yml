@@ -8,8 +8,7 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    # The full verify passed 14 minutes in December 2026 and kept being cancelled.
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4

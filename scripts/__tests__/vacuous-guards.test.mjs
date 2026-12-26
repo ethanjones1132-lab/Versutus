@@ -183,7 +183,8 @@ test('a leg whose grandchild keeps the stdio pipes open still times out', async 
   const script = [
     "const { spawn } = require('node:child_process');",
     // The grandchild inherits stdout/stderr, exactly like `shell: true` + npm.
-    "spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });",
+    "const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });",
+    "process.stdout.write(`grandchild ${grandchild.pid}\\n`);",
     'setInterval(() => {}, 1000);',
   ].join('\n');
 
@@ -194,6 +195,23 @@ test('a leg whose grandchild keeps the stdio pipes open still times out', async 
   assert.equal(leg.timedOut, true, 'the deadline must decide the timeout');
   assert.equal(leg.code, null, 'a killed leg has no exit code');
   assert.ok(elapsedMs < 15_000, `the leg resolved after its deadline (${elapsedMs}ms)`);
+
+  // The kill must reach the grandchild too. Left alive it keeps this file's
+  // pipes open, and the whole Gate suite then never ends on Linux.
+  const grandchild = Number(/grandchild (\d+)/.exec(leg.stdout)?.[1]);
+  assert.ok(grandchild > 0, 'the grandchild started before the deadline');
+  const alive = () => {
+    try {
+      process.kill(grandchild, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 40 && alive(); i += 1) await new Promise((done) => setTimeout(done, 50));
+  const survived = alive();
+  if (survived) process.kill(grandchild, 'SIGKILL');
+  assert.equal(survived, false, 'no process outlives the leg');
 });
 
 test('killProcessTree reports when it has no process to kill', () => {

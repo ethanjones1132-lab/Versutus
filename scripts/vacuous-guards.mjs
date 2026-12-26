@@ -235,9 +235,11 @@ export function killProcessTree(child, platform = process.platform) {
     });
     // ENOENT (no taskkill) falls through to the plain kill below.
     if (!result.error) return true;
-  } else if (child.detached) {
+  } else {
     try {
-      // Negative pid = the whole process group the child leads.
+      // Negative pid = the whole process group the child leads. A child that
+      // leads none has no such group, so this throws and the plain kill runs.
+      // A ChildProcess does not say whether it was spawned detached.
       process.kill(-pid, 'SIGKILL');
       return true;
     } catch {
