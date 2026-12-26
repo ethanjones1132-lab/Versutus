@@ -1313,3 +1313,113 @@ test('a run with no model names none, so Hermes keeps its own default', async ()
   assert.equal(calls[0].body.provider, undefined);
   assert.equal(calls[0].body.session_id, 'ses_1');
 });
+
+// ─── A pick is never ignored (keep-chat task 2) ──────────────────────
+
+/** A catalogue where `custom:onea` alone offers beta, unless a test says otherwise. */
+function catalogResponder(providers) {
+  return (url) => {
+    if (String(url).endsWith('/api/model/options')) {
+      return Response.json({ providers });
+    }
+    if (String(url).includes('/v1/chat/completions')) {
+      return { ok: true, status: 200, body: 'stream' };
+    }
+    return Response.json({ message: { id: 'm1', role: 'assistant', content: 'ok' } });
+  };
+}
+
+test('a whole reply on a picked model asks Hermes to hold to it', async () => {
+  const { calls, hermes } = backend(catalogResponder([]));
+  await hermes.sendMessage('ses_1', {
+    text: 'hi',
+    model: { modelId: 'beta', providerId: 'custom:onea' },
+  });
+  const chat = calls.find((c) => String(c.url).includes('/chat'));
+  assert.equal(chat.body.model, 'beta');
+  assert.equal(chat.body.provider, 'custom:onea');
+  assert.equal(chat.body.require_model_lock, true);
+});
+
+test('one with no model named sends no lock', async () => {
+  const { calls, hermes } = backend(catalogResponder([]));
+  await hermes.sendMessage('ses_1', { text: 'hi' });
+  const chat = calls.find((c) => String(c.url).includes('/chat'));
+  assert.equal(Object.hasOwn(chat.body, 'require_model_lock'), false);
+  assert.equal(Object.hasOwn(chat.body, 'model'), false);
+});
+
+test('a model without its provider is sent with the one that offers it', async () => {
+  const providers = [
+    { slug: 'custom:onea', name: 'One A', authenticated: true, models: ['beta'] },
+    { slug: 'nous', name: 'Nous Portal', authenticated: true, models: ['laguna'] },
+  ];
+  const streamed = backend(catalogResponder(providers));
+  await streamed.hermes.sendMessageStreaming('ses_1', {
+    text: 'hi',
+    model: { modelId: 'beta' },
+  });
+  const streamChat = streamed.calls.find((c) => String(c.url).includes('/v1/chat/completions'));
+  assert.equal(streamChat.body.model, 'beta');
+  assert.equal(streamChat.body.provider, 'custom:onea');
+
+  const whole = backend(catalogResponder(providers));
+  await whole.hermes.sendMessage('ses_1', { text: 'hi', model: { modelId: 'beta' } });
+  const wholeChat = whole.calls.find((c) => String(c.url).includes('/api/sessions/'));
+  assert.equal(wholeChat.body.provider, 'custom:onea');
+  assert.equal(wholeChat.body.require_model_lock, true);
+});
+
+test('one offered twice, or by nobody, is refused before anything is sent', async () => {
+  const twice = [
+    { slug: 'custom:onea', name: 'One A', authenticated: true, models: ['beta'] },
+    { slug: 'custom:oneb', name: 'One B', authenticated: true, models: ['beta'] },
+  ];
+  const offeredTwice = backend(catalogResponder(twice));
+  await assert.rejects(
+    () => offeredTwice.hermes.sendMessageStreaming('ses_1', { text: 'hi', model: { modelId: 'beta' } }),
+    (error) => {
+      assert.equal(error.status, 400);
+      assert.equal(error.code, 'model_needs_provider');
+      assert.equal(error.message, 'Pick the model again. More than one provider, or none, offers beta.');
+      return true;
+    },
+  );
+  assert.equal(
+    offeredTwice.calls.filter((c) => String(c.url).includes('/v1/chat/completions')).length,
+    0,
+    'chat calls 0 when the provider cannot be settled',
+  );
+
+  const nobody = backend(catalogResponder(twice));
+  await assert.rejects(
+    () => nobody.hermes.sendMessage('ses_1', { text: 'hi', model: { modelId: 'ghost' } }),
+    (error) => {
+      assert.equal(error.status, 400);
+      assert.equal(error.code, 'model_needs_provider');
+      assert.equal(error.message, 'Pick the model again. More than one provider, or none, offers ghost.');
+      return true;
+    },
+  );
+  assert.equal(
+    nobody.calls.filter((c) => String(c.url).includes('/api/sessions/')).length,
+    0,
+    'chat calls 0 when nobody offers the model',
+  );
+});
+
+test('a model with its provider reads no catalogue', async () => {
+  const { calls, hermes } = backend(catalogResponder([]));
+  await hermes.sendMessageStreaming('ses_1', {
+    text: 'hi',
+    model: { modelId: 'beta', providerId: 'custom:onea' },
+  });
+  assert.equal(calls.filter((c) => String(c.url).endsWith('/api/model/options')).length, 0);
+  assert.equal(calls[0].body.provider, 'custom:onea');
+
+  await hermes.sendMessageStreaming('ses_1', { text: 'hi', model: { modelId: 'hermes-agent' } });
+  assert.equal(calls.filter((c) => String(c.url).endsWith('/api/model/options')).length, 0);
+  const bare = calls.at(-1);
+  assert.equal(bare.body.model, 'hermes-agent');
+  assert.equal(Object.hasOwn(bare.body, 'provider'), false);
+});

@@ -175,6 +175,34 @@ test('sending a turn passes input and workspace, and records the turn for interr
   assert.equal(calls[1].params.turnId, 'tu_1', 'interrupt must target the live turn');
 });
 
+test('changing model passes the new model with the same thread id', async () => {
+  // Plan: Codex takes a model with each message, so a pick stays in this chat.
+  const handlers = new Set();
+  const { calls, rpc } = stubRpc({
+    'turn/start': ({ input }) => {
+      setTimeout(() => {
+        for (const handler of handlers) {
+          handler({ method: 'turn/completed', params: { threadId: 'th_1', turn: { id: input[0].text, status: 'completed' } } });
+        }
+      }, 1);
+      return { turnId: input[0].text };
+    },
+  });
+  const backend = createCodexBackend({
+    rpc, cwd: 'C:\\ws',
+    subscribe: (handler) => { handlers.add(handler); return () => handlers.delete(handler); },
+  });
+  await backend.sendMessage('th_1', { text: 'first', model: { modelId: 'gpt-5.6' } });
+  await backend.sendMessage('th_1', { text: 'second', model: { modelId: 'gpt-5.5' } });
+
+  const starts = calls.filter((call) => call.method === 'turn/start');
+  assert.deepEqual(
+    starts.map((call) => [call.params.threadId, call.params.model]),
+    [['th_1', 'gpt-5.6'], ['th_1', 'gpt-5.5']],
+  );
+  assert.equal(calls.filter((call) => call.method === 'thread/start').length, 0, 'no second chat');
+});
+
 test('a native voice append waits for all active typed sends and gates later sends on that thread', async () => {
   const handlers = new Set();
   let acceptSecond;

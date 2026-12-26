@@ -198,6 +198,25 @@ test('a turn the server accepts with 204 and answers on the bus is that answer',
   });
 });
 
+test('changing model passes the new model with the same session id', async () => {
+  // Plan: OpenCode takes a model with each message, so a pick stays in this chat.
+  const { baseUrl, state } = await startFakeOpenCode();
+  const backend = createOpenCodeBackend({ baseUrl });
+
+  await backend.sendMessage(SESSION_ID, { text: 'first', model: MODEL });
+  await backend.sendMessage(SESSION_ID, { text: 'second', model: { providerId: 'opencode', modelId: 'mimo-v2.6-flash-free' } });
+
+  const prompts = state.requests.filter((request) => request.path.endsWith('/prompt_async'));
+  assert.deepEqual(
+    prompts.map((request) => [request.path, JSON.parse(request.raw).model.modelID]),
+    [
+      [`/session/${SESSION_ID}/prompt_async`, 'fledge-alpha-free'],
+      [`/session/${SESSION_ID}/prompt_async`, 'mimo-v2.6-flash-free'],
+    ],
+  );
+  assert.equal(state.requests.filter((request) => request.path === '/session' && request.method === 'POST').length, 0, 'no second chat');
+});
+
 test('a turn the server accepts and then never answers fails with the model named', async () => {
   const { baseUrl, state } = await startFakeOpenCode({ silent: true });
   const backend = createOpenCodeBackend({ baseUrl, firstOutputIdleMs: 150, idleMs: 150 });

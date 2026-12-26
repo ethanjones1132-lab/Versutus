@@ -206,6 +206,31 @@ test('a turn binds the session id and assembles the reply', async () => {
   assert.ok(!args.some((a) => /dangerously|bypassPermissions|dontAsk/i.test(a)), 'must never bypass permissions');
 });
 
+test('changing model passes the new model with the same session id', async () => {
+  // Plan: Claude Code takes a model with each message, so picking another one
+  // stays in this chat — no new session, no --resume to a different id.
+  const { home, cwd } = await makeHome([]);
+  const launches = [];
+  const backend = createClaudeCodeBackend({
+    claudeHome: home, cwd, executablePath: 'claude.exe',
+    spawnImpl: (_cmd, argv) => {
+      launches.push(argv);
+      return fakeChild([
+        { type: 'system', subtype: 'init', session_id: SESSION_ID },
+        { type: 'assistant', message: { content: [{ type: 'text', text: 'ok' }] } },
+        { type: 'result', subtype: 'success', result: 'ok', num_turns: 1 },
+      ]);
+    },
+  });
+  await backend.sendMessage(SESSION_ID, { text: 'first', model: { modelId: 'sonnet' } });
+  await backend.sendMessage(SESSION_ID, { text: 'second', model: { modelId: 'opus' } });
+
+  assert.deepEqual(
+    launches.map((argv) => [argv[argv.indexOf('--session-id') + 1], argv[argv.indexOf('--model') + 1]]),
+    [[SESSION_ID, 'sonnet'], [SESSION_ID, 'opus']],
+  );
+});
+
 test('Claude Code delivers a pending voice handoff into the original typed transcript with --resume', async () => {
   const { home, cwd } = await makeHome([]);
   const launches = [];

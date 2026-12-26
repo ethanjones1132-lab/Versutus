@@ -272,7 +272,43 @@ export function createHermesBackend({
     return match ? toGatewaySession(match) : null;
   }
 
-  return {
+  // Assigned by the returned backend below; `withProvider` is declared here
+  // so both send paths share it and it reads the catalogue through the one
+  // `listModels` the backend itself serves.
+  let api;
+
+  /**
+   * The provider a bare model id needs, settled before anything is sent.
+   *
+   * Measured: a streamed model with no provider named is answered by the
+   * DEFAULT model while the reply is labelled with the one asked for — a
+   * pick silently ignored. Exactly one catalogue owner settles it; none or
+   * several refuse in plain words (400, `model_needs_provider`) rather than
+   * guess. A model already carrying its provider, `hermes-agent`, and no
+   * model at all (group chats, handoffs) pass through untouched and read no
+   * catalogue.
+   */
+  async function withProvider(model) {
+    if (!model?.modelId || model.providerId || model.modelId === 'hermes-agent') return model;
+    const catalog = await api.listModels();
+    const owners = [...new Set(
+      catalog
+        .filter((entry) => entry.modelId === model.modelId)
+        .map((entry) => entry.providerId)
+        .filter((providerId) => typeof providerId === 'string' && providerId),
+    )];
+    if (owners.length !== 1) {
+      const error = new Error(
+        `Pick the model again. More than one provider, or none, offers ${model.modelId}.`,
+      );
+      error.code = 'model_needs_provider';
+      error.status = 400;
+      throw error;
+    }
+    return { ...model, providerId: owners[0] };
+  }
+
+  api = {
     kind: 'hermes',
     supportsContentParts: true,
 
@@ -350,9 +386,14 @@ export function createHermesBackend({
     },
 
     async sendMessage(sessionId, { text, model, effort, source, includesHandoff, signal } = {}) {
+      const resolved = await withProvider(model);
       const payload = { message: text, ...(source === 'voice' ? {} : { system_message: DRAWN_REPLY }) };
-      if (model?.modelId) payload.model = model.modelId;
-      if (model?.providerId) payload.provider = model.providerId;
+      if (resolved?.modelId) payload.model = resolved.modelId;
+      if (resolved?.providerId) payload.provider = resolved.providerId;
+      // Measured: a whole reply in a chat opened on another model answers on
+      // the chat's model unless Hermes is told to hold to the pick. Both
+      // halves are required — a lock on no model would name nothing to hold.
+      if (resolved?.modelId && resolved?.providerId) payload.require_model_lock = true;
       if (typeof effort === 'string' && effort) payload.model_options = { reasoning_effort: effort };
       const body = await call(`/api/sessions/${encodeURIComponent(sessionId)}/chat`, {
         method: 'POST',
@@ -617,6 +658,7 @@ export function createHermesBackend({
      * Returns the raw Response: the caller owns the framing.
      */
     async sendMessageStreaming(sessionId, { text, model, effort, images, files, source } = {}, signal) {
+      const resolved = await withProvider(model);
       const headers = {
         'Content-Type': 'application/json',
         'X-Hermes-Session-Id': sessionId,
@@ -639,8 +681,8 @@ export function createHermesBackend({
         headers,
         signal,
         body: JSON.stringify({
-          model: model?.modelId ?? 'hermes-agent',
-          ...(model?.providerId ? { provider: model.providerId } : {}),
+          model: resolved?.modelId ?? 'hermes-agent',
+          ...(resolved?.providerId ? { provider: resolved.providerId } : {}),
           ...(typeof effort === 'string' && effort ? { model_options: { reasoning_effort: effort } } : {}),
           messages: [
             ...(source === 'voice' ? [] : [{ role: 'system', content: DRAWN_REPLY }]),
@@ -1060,4 +1102,5 @@ export function createHermesBackend({
       });
     },
   };
+  return api;
 }

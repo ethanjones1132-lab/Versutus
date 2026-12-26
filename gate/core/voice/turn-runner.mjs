@@ -51,6 +51,24 @@ function toolDetail(value) {
 }
 
 /**
+ * The fallback a Hermes status event announces, or null.
+ *
+ * Measured against the installed Hermes: a model that fails with a fallback
+ * set answers as the fallback while every chunk still names the model asked
+ * for, and only this event tells the truth. The shape is read strictly —
+ * `Model fallback: <asked> via <provider> unavailable (<reason>); using <ran>
+ * via <provider>.`, with the retry sentence Hermes adds after a rate limit, and
+ * nothing looser — because a looser read would put a model's name on a reply
+ * it never gave.
+ */
+export function readFallback(text) {
+  if (typeof text !== 'string') return null;
+  const match = /^(?:⚠️ )?Model fallback: (\S+) via (\S+) unavailable \(.*?\); using (\S+) via (\S+)\.(?: Primary retry eligible in ~\d+ s; recovery is not guaranteed\.)?$/.exec(text.trim());
+  if (!match) return null;
+  return { asked: match[1], ran: match[3], provider: match[4] };
+}
+
+/**
  * The model that actually answered, alongside the one the caller asked for.
  *
  * Backends are allowed to substitute — Hermes does it silently through
@@ -87,7 +105,7 @@ export function modelReport(runtime, requested) {
  *   with no terminal frame and the caller has not aborted.
  */
 async function relayStreamingTurn(upstream, {
-  onDelta, onToolCall, onApproval, nativeApproval, onChunk, onProgress = NOOP, signal, includesHandoff, source,
+  onDelta, onToolCall, onApproval, nativeApproval, onChunk, onProgress = NOOP, onFallback, signal, includesHandoff, source,
 }) {
   const reader = upstream.body?.getReader?.();
   if (!reader) return false;
@@ -169,6 +187,14 @@ async function relayStreamingTurn(upstream, {
     try {
       if (eventType === 'approval.required' || payload?.type === 'approval.required') {
         onApproval(payload.payload ?? payload);
+        return;
+      }
+      if (eventType === 'hermes.status' || payload?.type === 'hermes.status') {
+        // The one place a streamed Hermes reply says a fallback answered.
+        // Read here, on this event only: a chunk's own `model` is copied from
+        // the request, so it can never be evidence of who ran.
+        const fallback = readFallback(payload?.text);
+        if (fallback) onFallback?.(fallback);
         return;
       }
       if (eventType === 'hermes.tool.progress' || payload?.type === 'hermes.tool.progress') {
@@ -473,6 +499,9 @@ export async function runBackendTurn(backend, sessionId, { text, model, images, 
           // abandoned here is released on abort, so the read it is parked on
           // and the connection under it both go away with the call.
           armStall('the reply stream');
+          // Two fallbacks in one reply: the first asked-for name is kept and
+          // the last answer wins, so the report names who was picked and who ran.
+          let fallbackReport = null;
           const relay = relayStreamingTurn(upstream, {
             onDelta: answerDelta,
             onToolCall,
@@ -484,6 +513,13 @@ export async function runBackendTurn(backend, sessionId, { text, model, images, 
             includesHandoff,
             source,
             onProgress: () => noteActivity('the reply stream'),
+            onFallback: (fallback) => {
+              fallbackReport = {
+                model: fallback.ran,
+                requested_model: fallbackReport?.requested_model ?? fallback.asked,
+                provider: fallback.provider,
+              };
+            },
             signal: controller.signal,
           });
           // The race below can settle before the relay does, and nothing is left
@@ -499,7 +535,7 @@ export async function runBackendTurn(backend, sessionId, { text, model, images, 
           if (controller.signal.aborted) return ABORTED_OUTCOME;
           stage('turn.response', { path: turnPath });
           stage('turn.settled');
-          return { hasContent, report: {} };
+          return { hasContent, report: fallbackReport ?? {} };
         }
         fellThrough = true;
       } finally {
