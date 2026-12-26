@@ -544,7 +544,6 @@ type GatewayContextValue = {
    * last list; a disconnect does NOT clear it (the widget's rule), so the
    * map masks it by status itself.
    */
-  routineJobs: import('@/lib/gateway/cron').CronJob[];
   routineRead: FleetRoutineRead;
   /**
    * Whether this gateway can be asked for one Bot's own session catalogue.
@@ -9266,7 +9265,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * said. The snapshot's own `writtenAt` is what says how old the list is.
    */
   const [routineRead, setRoutineRead] = useState<FleetRoutineRead>({ jobs: [], status: 'unreported' });
-  const routineJobs = routineRead.jobs;
 
   useEffect(() => {
     let live = true;
@@ -9437,7 +9435,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * Item 4a's fold, handed to item 4b's seam when the write gate accepts it.
    * The facts above trigger a decision on each change: a start, an
    * approval wait, a decision, a settle and the disconnect settle each move
-   * `activityRuns`, `routineJobs` or `status`, and each is the write's own
+   * `activityRuns`, `routineRead` or `status`, and each is the write's own
    * trigger. The approval count is not a fourth input because item 4a folds it
    * from the run rows, which this effect already watches. A device with no
    * widget target writes nothing at all.
@@ -10481,7 +10479,6 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       requestRunFocus,
       clearRequestedRunFocus,
       botJobs,
-      routineJobs,
       routineRead,
       botGroups,
       cron,
@@ -10576,7 +10573,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       settings, isBootstrapped, needsOnboarding, refreshGateways, addGateway, replaceGatewayRoute, deleteGateway, renameGateway,
       connectGateway, disconnectGateway, sendChatInput, stopStreaming, reloadHistory,
       gateHoldsTurns, waitingMessage, lineUpMessage, sendWaitingNow, removeWaitingMessage,
-      cron, activityFeed, gatewayRequest, gatewayFetch, backends, activeManifest, selectedBackendId, selectBackend, selectedBotId, listBots, canReadBotSessions, readBotSessions, createBot, updateBot, hasBotManagement, hasGroupRooms, openBot, openDirectChat, clearBot, requestedSurface, requestSurface, clearRequestedSurface, requestedComposerFocus, requestComposerFocus, clearRequestedComposerFocus, requestedComposeRequest, requestComposeRequest, clearRequestedComposeRequest, requestedRunFocus, requestRunFocus, clearRequestedRunFocus, botJobs, routineJobs, routineRead, botGroups, runAgentCommand, setupFromPcAddress, acceptGatewayAddressUpdate, pendingGatewayAddressUpdate, retryAutoConnect, autoRetry,
+      cron, activityFeed, gatewayRequest, gatewayFetch, backends, activeManifest, selectedBackendId, selectBackend, selectedBotId, listBots, canReadBotSessions, readBotSessions, createBot, updateBot, hasBotManagement, hasGroupRooms, openBot, openDirectChat, clearBot, requestedSurface, requestSurface, clearRequestedSurface, requestedComposerFocus, requestComposerFocus, clearRequestedComposerFocus, requestedComposeRequest, requestComposeRequest, clearRequestedComposeRequest, requestedRunFocus, requestRunFocus, clearRequestedRunFocus, botJobs, routineRead, botGroups, runAgentCommand, setupFromPcAddress, acceptGatewayAddressUpdate, pendingGatewayAddressUpdate, retryAutoConnect, autoRetry,
       setAutoConnect, recentCommands, commandTranscripts, retryCommand, cancelCommand, capabilitySnapshot,
       refreshCapabilities, pendingConfirmation, confirmPendingAction, cancelPendingConfirmation,
       pendingRunApproval, resolveRunApproval,

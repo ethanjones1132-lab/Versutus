@@ -151,6 +151,9 @@ const CONTEXT_KEYS_WITHOUT_COMPONENT_CONSUMER = new Set<string>([
   // Slash commands and retryCommand still run through the provider. The
   // Workbench's independent PC commands no longer call this chat API.
   'runAgentCommand',
+  // The relay page hands the whole context to the pairing session, which lives
+  // in src/lib/relay/pairing-session.ts and calls it when a PC is paired again.
+  'replaceGatewayRoute',
 ]);
 
 function contextKeys(source: string): string[] {

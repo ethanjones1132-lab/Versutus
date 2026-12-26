@@ -306,7 +306,6 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
         registerCrestFleet(SHOWCASE_BOTS.map((bot) => bot.id));
         return SHOWCASE_BOTS;
       },
-      routineJobs: [],
       routineRead: { jobs: [], status: 'ready', gatewayId: SHOWCASE_GATEWAY.id },
       canReadBotSessions: false,
       readBotSessions: async () => ({ sessions: [] }),
