@@ -33,6 +33,7 @@ jest.mock('@/components/ui', () => ({
   Text: 'Text',
   TextField: 'TextField',
 }));
+jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('@/context/gateway-provider', () => ({
   useGateway: () => mockGateway,
 }));

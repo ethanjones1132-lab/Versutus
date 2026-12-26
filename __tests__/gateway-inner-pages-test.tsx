@@ -7,6 +7,7 @@ jest.mock('@/hooks/use-notification-preferences', () => ({
     synced: true,
   }),
 }));
+jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
 jest.mock(
   '@/components/ui',

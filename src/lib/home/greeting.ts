@@ -34,12 +34,14 @@ export function gateLineFor(input: {
   readyBots: number;
   /** Every Bot the roster knows, routable or not. */
   totalBots: number;
+  hermesDown?: boolean;
 }): string {
   const { gatewayName, status, readyBots, totalBots } = input;
   if (status !== 'connected') {
     const line = awayLine(gatewayName, status);
     return status === 'disconnected' ? `${line} — messages will wait` : line;
   }
+  if (input.hermesDown) return 'Hermes is down';
   if (totalBots === 0) return `${gatewayName} is connected`;
   if (readyBots === totalBots) {
     return totalBots === 1 ? `${gatewayName} · your Bot is ready` : `${gatewayName} · all ${totalBots} Bots ready`;

@@ -50,6 +50,7 @@ export type OpeningSendResult =
 
 type OpeningSendDeps = {
   isConnected: () => boolean;
+  canSend?: () => boolean;
   openBot: (botId: string, options: { fresh: true }) => Promise<boolean>;
   openDirectChat: () => Promise<boolean>;
   sendChatInput: (
@@ -79,6 +80,7 @@ export function createOpeningSend(deps: OpeningSendDeps): OpeningSend {
     { botId, text, attachments }: OpeningSendInput,
     left: () => void,
   ): Promise<OpeningSendResult> => {
+    if (deps.canSend?.() === false) return { kind: 'kept', reason: 'Hermes is down. Your message is still here.' };
     if (!deps.isConnected()) {
       if (attachments.length > 0) return { kind: 'kept', reason: FILES_CANNOT_WAIT };
       const outcome = await deps.sendChatInput(text, botId ? { botId } : { botId, direct: true });
@@ -92,6 +94,7 @@ export function createOpeningSend(deps: OpeningSendDeps): OpeningSend {
     } catch {
       return { kind: 'kept', reason: NOT_OPENED };
     }
+    if (deps.canSend?.() === false) return { kind: 'kept', reason: 'Hermes is down. Your message is still here.' };
     deps.onOpened(botId);
     left();
     const outcome = await deps.sendChatInput(text, { botId, attachments });

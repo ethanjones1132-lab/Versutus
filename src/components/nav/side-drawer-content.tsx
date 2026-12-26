@@ -19,6 +19,7 @@ import { useDrawerPlan } from '@/hooks/use-drawer-plan';
 import { useGatewayTurns } from '@/hooks/use-gateway-turns';
 import { useOpenChat } from '@/hooks/use-open-chat';
 import { useTokens } from '@/hooks/use-tokens';
+import { usePcHealth } from '@/context/pc-health-provider';
 import { botStates } from '@/lib/activity/bot-state';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { drawerBots } from '@/lib/gateway/bot-home';
@@ -195,6 +196,7 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
   const shown = useMemo(() => drawerBots({ pins, recents: [], bots }), [pins, bots]);
   const council = useMemo(() => bots.filter((bot) => bot.routable).slice(0, 3), [bots]);
   const day = useDayFraction(drawerOpen);
+  const { hermesFor } = usePcHealth(drawerOpen);
   const journal = useGatewayTurns(drawerOpen);
   const states = useMemo(
     () =>
@@ -204,9 +206,10 @@ export function SideDrawerContent(props: DrawerContentComponentProps) {
         turns: journal.turns ?? [],
         questions: pendingQuestions,
         approvals: pendingApprovals,
+        hermesFor,
         offline: status !== 'connected',
       }),
-    [bots, activityRunsForActiveGateway, journal.turns, pendingQuestions, pendingApprovals, status],
+    [bots, activityRunsForActiveGateway, journal.turns, pendingQuestions, pendingApprovals, status, hermesFor],
   );
   const list = useAllChats(drawerOpen);
   const botNames = useMemo(() => new Map(bots.map((bot) => [bot.id, bot.displayName])), [bots]);

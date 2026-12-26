@@ -6,6 +6,7 @@ import {
   type RoutineFeed,
   type RoutineScope,
 } from '@/lib/gateway/activity-feed';
+import { createAlertClient } from '@/lib/alerts/alerts';
 import { parseUsageAlerts, type UsageAlerts } from '@/lib/usage/alerts';
 import { parseUsageReading, type UsageReading } from '@/lib/usage/types';
 import type { PublicBot } from '@/lib/gateway/bots';
@@ -693,6 +694,10 @@ export class ManifestClient implements PortalClient {
     const query = options?.fresh ? '?fresh=1' : '';
     const raw = await this.rootTransport.request<unknown>('GET', `/v1/usage${query}`);
     return parseUsageReading(raw);
+  }
+
+  alertClient(deviceId?: string | null) {
+    return createAlertClient(this.rootTransport, deviceId);
   }
 
   /** The four bells. Anything else in the answer is dropped. */

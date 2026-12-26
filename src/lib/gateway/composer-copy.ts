@@ -15,10 +15,14 @@ export type ComposerCopyInput = {
   lining?: boolean;
   /** The button is Stop: false once there are words to line up. */
   stops?: boolean;
+  /** What answers for this Bot has stopped: nothing can be sent until it is back. */
+  waits?: boolean;
 };
 
 /** The longest recipient name the idle placeholder carries on one line. */
 const RECIPIENT_MAX = 18;
+/** The longest one that still fits before “when it’s back” at 360 wide. */
+const WAITS_MAX = 16;
 
 export type ComposerCopy = {
   placeholder: string;
@@ -45,6 +49,7 @@ export function composerCopy(input: ComposerCopyInput): ComposerCopy {
       queuedCount: input.queuedCount,
       recipient: input.recipient,
       lining: input.lining,
+      waits: input.waits,
     }),
     sendLabel: input.lining && !input.stops ? 'Send next' : sendLabelCopy({ isStreaming: input.isStreaming, queues }),
   };
@@ -57,7 +62,12 @@ function placeholderCopy(input: {
   queuedCount?: number;
   recipient?: string;
   lining?: boolean;
+  waits?: boolean;
 }): string {
+  if (input.waits) {
+    const name = input.recipient?.trim();
+    return `Message ${name && name.length <= WAITS_MAX ? name : 'this Bot'} when it’s back`;
+  }
   if (input.lining) return 'Say what’s next';
   if (input.isStreaming && input.queuedCount && input.queuedCount > 0) {
     return input.queuedCount === 1 ? '1 queued — sends next' : `${input.queuedCount} queued — sends in order`;

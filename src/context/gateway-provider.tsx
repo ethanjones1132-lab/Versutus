@@ -663,6 +663,7 @@ type GatewayContextValue = {
     runs: (jobId: string, backendId?: string | RoutineScope) => Promise<import('@/lib/gateway/cron').CronRun[]>;
     transcript: (runId: string, limit?: number, scope?: RoutineScope) => Promise<import('@/lib/gateway/cron').CronTurn[]>;
   };
+  pcAlerts?: import('@/lib/alerts/alerts').AlertClient;
   /**
    * Activity's universal read, per gateway. Separate from `cron` because it spans
    * every backend and carries per-backend coverage instead of one job list.
@@ -5252,6 +5253,26 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     },
     [fetchGateId, fetchToken],
   );
+
+  const pcAlerts = useMemo(() => {
+    function bound() {
+      const client = clientRef.current;
+      if (statusRef.current !== 'connected' || clientGatewayIdRef.current !== fetchGateId ||
+        fetchGateId !== activeGatewayRef.current?.id || fetchToken !== activeGatewayRef.current?.token) {
+        throw new Error('The connected PC changed.');
+      }
+      if (!client?.alertClient) throw new GatewayHttpError('Not Found', 404);
+      return client.alertClient(deviceIdRef.current);
+    }
+    return {
+      readPcNow: async () => bound().readPcNow(),
+      readAlertSettings: async () => bound().readAlertSettings(),
+      saveAlertSettings: async (next: import('@/lib/alerts/alerts').NoticeSwitches) => bound().saveAlertSettings(next),
+      setAlertFinished: async (key: string, on: boolean) => bound().setAlertFinished(key, on),
+      setAlertAutoStart: async (on: boolean) => bound().setAlertAutoStart(on),
+      startHermes: async (id: string) => bound().startHermes(id),
+    };
+  }, [fetchGateId, fetchToken]);
 
   const backends = useMemo(() => activeManifest?.backends ?? [], [activeManifest]);
 
@@ -10483,6 +10504,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       botGroups,
       cron,
       activityFeed,
+      pcAlerts,
       relatedWorkflows,
       workflowTools,
       runAgentCommand,
@@ -10573,7 +10595,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       settings, isBootstrapped, needsOnboarding, refreshGateways, addGateway, replaceGatewayRoute, deleteGateway, renameGateway,
       connectGateway, disconnectGateway, sendChatInput, stopStreaming, reloadHistory,
       gateHoldsTurns, waitingMessage, lineUpMessage, sendWaitingNow, removeWaitingMessage,
-      cron, activityFeed, gatewayRequest, gatewayFetch, backends, activeManifest, selectedBackendId, selectBackend, selectedBotId, listBots, canReadBotSessions, readBotSessions, createBot, updateBot, hasBotManagement, hasGroupRooms, openBot, openDirectChat, clearBot, requestedSurface, requestSurface, clearRequestedSurface, requestedComposerFocus, requestComposerFocus, clearRequestedComposerFocus, requestedComposeRequest, requestComposeRequest, clearRequestedComposeRequest, requestedRunFocus, requestRunFocus, clearRequestedRunFocus, botJobs, routineRead, botGroups, runAgentCommand, setupFromPcAddress, acceptGatewayAddressUpdate, pendingGatewayAddressUpdate, retryAutoConnect, autoRetry,
+      cron, activityFeed, pcAlerts, gatewayRequest, gatewayFetch, backends, activeManifest, selectedBackendId, selectBackend, selectedBotId, listBots, canReadBotSessions, readBotSessions, createBot, updateBot, hasBotManagement, hasGroupRooms, openBot, openDirectChat, clearBot, requestedSurface, requestSurface, clearRequestedSurface, requestedComposerFocus, requestComposerFocus, clearRequestedComposerFocus, requestedComposeRequest, requestComposeRequest, clearRequestedComposeRequest, requestedRunFocus, requestRunFocus, clearRequestedRunFocus, botJobs, routineRead, botGroups, runAgentCommand, setupFromPcAddress, acceptGatewayAddressUpdate, pendingGatewayAddressUpdate, retryAutoConnect, autoRetry,
       setAutoConnect, recentCommands, commandTranscripts, retryCommand, cancelCommand, capabilitySnapshot,
       refreshCapabilities, pendingConfirmation, confirmPendingAction, cancelPendingConfirmation,
       pendingRunApproval, resolveRunApproval,

@@ -382,7 +382,7 @@ function BotsPageImpl({
   const visibleGroups = filterGroupRooms(groups, query);
   const visibleBotCount = visibleRows.filter((row) => row.kind === 'bot').length;
   const totalBotCount = rows.filter((row) => row.kind === 'bot').length;
-  const readyBotCount = rows.filter((row) => row.kind === 'bot' && botReportedRoutable(row.bot)).length;
+  const readyBotCount = rows.filter((row) => row.kind === 'bot' && botReportedRoutable(row.bot) && states.get(row.bot.id)?.kind !== 'down').length;
   const emptyView = rosterEmptyView({
     totalBotRows: totalBotCount,
     visibleBotRows: visibleBotCount,
@@ -404,7 +404,7 @@ function BotsPageImpl({
   });
   const gateLine =
     !connected && gatewayName && status
-      ? gateLineFor({ gatewayName, status, readyBots: readyBotCount, totalBots: totalBotCount })
+      ? gateLineFor({ gatewayName, status, readyBots: readyBotCount, totalBots: totalBotCount, hermesDown: [...states.values()].some(state => state.kind === 'down') })
       : undefined;
   // An offline or failed-read line already says why the rows are old.
   const staleLine =

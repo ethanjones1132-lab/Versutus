@@ -21,14 +21,19 @@ export type DrawerBot = Pick<PublicBot, 'id' | 'displayName'>;
 export type TeamNoteRetry = { kind: 'read' } | { kind: 'open'; bot: DrawerBot };
 export type TeamNote = { message: string; retry?: TeamNoteRetry };
 
-const SPOKEN: Partial<Record<BotState['kind'], string>> = {
+const SPOKEN: Partial<Record<ShownState, string>> = {
   waiting: ', waiting on you',
   working: ', working',
+  down: ', Hermes is down',
+  starting: ', Hermes is starting',
   setup: ', needs setup',
 };
 
 /** Only what a gem says something about, so a change nobody sees redraws nothing. */
-function shownState(state: BotState | undefined): BotState['kind'] | undefined {
+type ShownState = BotState['kind'] | 'starting';
+
+function shownState(state: BotState | undefined): ShownState | undefined {
+  if (state?.kind === 'down' && state.starting) return 'starting';
   return state && SPOKEN[state.kind] ? state.kind : undefined;
 }
 
@@ -47,7 +52,7 @@ const DrawerBotGem = memo(function DrawerBotGem({
 }: {
   botId: string;
   name: string;
-  state: BotState['kind'] | undefined;
+  state: ShownState | undefined;
   pinned: boolean;
   onPress: (bot: DrawerBot) => void;
   onHold: (botId: string) => void;
@@ -75,20 +80,27 @@ const DrawerBotGem = memo(function DrawerBotGem({
         if (event.nativeEvent.actionName === 'longpress') void hold();
       }}
       style={styles.gem}>
-      <View>
+      <View style={state === 'down' || state === 'starting' ? { opacity: 0.5 } : undefined}>
         <StandingGem botId={botId} name={name} size={52} pool={0.6} mirror={0.22} />
         {state === 'waiting' || state === 'working' ? (
           <View style={[styles.dot, { backgroundColor: dot, borderColor: tokens.background }]} />
         ) : null}
       </View>
-      <Text variant="caption" color="secondary" numberOfLines={2} style={styles.label}>
-        {name}
-      </Text>
-      {state === 'setup' ? (
-        <Text variant="caption" numberOfLines={2} style={[styles.label, { color: tokens.statusConnecting }]}>
-          Needs setup
+      <View style={styles.words}>
+        <Text variant="caption" color="secondary" numberOfLines={2} style={styles.label}>
+          {name}
         </Text>
-      ) : null}
+        {state === 'down' || state === 'starting' ? (
+          <Text variant="caption" color="tertiary" numberOfLines={2} style={styles.label}>
+            {state === 'starting' ? 'Hermes is starting' : 'Hermes is down'}
+          </Text>
+        ) : null}
+        {state === 'setup' ? (
+          <Text variant="caption" numberOfLines={2} style={[styles.label, { color: tokens.statusConnecting }]}>
+            Needs setup
+          </Text>
+        ) : null}
+      </View>
     </PressableScale>
   );
 });
@@ -169,6 +181,7 @@ const styles = StyleSheet.create({
   gems: { flexDirection: 'row', gap: 4, marginLeft: -6 },
   // Four across 316; narrower phones share what there is.
   gem: { flex: 1, maxWidth: 78, minHeight: 44, alignItems: 'center', gap: 15 },
+  words: { alignSelf: 'stretch', gap: 2 },
   dot: { position: 'absolute', top: -3, right: -3, width: 17, height: 17, borderRadius: 9, borderWidth: 3 },
   label: { fontSize: 13.5, lineHeight: 17, textAlign: 'center', alignSelf: 'stretch' },
   note: { minHeight: 44, justifyContent: 'center' },

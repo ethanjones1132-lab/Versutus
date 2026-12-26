@@ -5,7 +5,7 @@ import type { PublicBot } from '@/lib/gateway/bots';
 import type { AgentQuestion, QuestionPrompt } from '@/lib/gateway/questions';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 
 const bot = (id: string, patch: Partial<PublicBot> = {}): PublicBot => ({ id, displayName: id, routable: true, ...patch });
@@ -96,4 +96,15 @@ test('one choice with up to three options answers in place; anything else opens 
   expect(inlineOptions(question([prompt(['a', 'b'], { mode: 'multiple' })]))).toBeNull();
   expect(inlineOptions(question([prompt(['a']), prompt(['b'], { key: 'k2' })]))).toBeNull();
   expect(inlineOptions(question([prompt([])]))).toBeNull();
+});
+
+test('no Hermes Bot reads Ready, Finished or Working while it is down', () => {
+  const bots = [bot('a'), bot('b'), bot('c'), bot('d'), bot('codex', { runtime: 'codex' })];
+  const states = botStates({
+    ...nothing, bots,
+    runs: [run({ botId: 'a' }), run({ botId: 'b', status: 'complete', finishedAt: 5000 })],
+    questions: [question([prompt(['Yes'])], { botId: 'd' })],
+    hermesFor: (one: PublicBot) => one.runtime === 'codex' ? undefined : { id: 'h', label: 'Hermes', state: 'down', due: 0, wontStart: false },
+  });
+  expect([...states.values()]).toEqual([{ kind: 'down', starting: false }, { kind: 'down', starting: false }, { kind: 'down', starting: false }, { kind: 'waiting' }, { kind: 'ready' }]);
 });

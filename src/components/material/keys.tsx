@@ -35,13 +35,14 @@ export function WideKey({
   icon,
   ink,
   danger = false,
+  pale = false,
   onPress,
   disabled = false,
   busy = false,
   style,
-}: KeyProps & { said?: string; icon?: IconName; ink?: InkHex; danger?: boolean }) {
+}: KeyProps & { said?: string; icon?: IconName; ink?: InkHex; danger?: boolean; pale?: boolean }) {
   const lit = ink && !disabled ? ink : null;
-  const color = disabled ? 'textTertiary' : danger ? 'statusDisconnected' : lit ? LIT_INK : 'textPrimary';
+  const color = disabled ? 'textTertiary' : danger ? 'statusDisconnected' : pale ? '#101014' : lit ? LIT_INK : 'textPrimary';
   return (
     <PressableScale
       accessibilityRole="button"
@@ -49,12 +50,12 @@ export function WideKey({
       accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.wide, lit ? litKey(lit) : disabled ? styles.off : DARK, style]}>
+      style={[styles.wide, disabled ? styles.off : pale ? { backgroundColor: '#F4F3F8' } : lit ? litKey(lit) : DARK, style]}>
       {icon ? <Glyph name={icon} size={20} color={color} /> : null}
       <Text
         numberOfLines={2}
         color={disabled ? 'tertiary' : danger ? 'statusDisconnected' : 'primary'}
-        style={[styles.label, lit ? { color: LIT_INK } : null]}>
+        style={[styles.label, pale && !disabled ? { color: '#101014' } : lit ? { color: LIT_INK } : null]}>
         {label}
       </Text>
     </PressableScale>

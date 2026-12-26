@@ -396,3 +396,9 @@ function gateRun(status: 'running' | 'paused') {
     steps: [],
   };
 }
+
+test('a missed time from the Gate shows on the card and the page', () => {
+  const due = new Date(2026, 11, 26, 12, 15).getTime();
+  const item = { ...board().routines[0], source: 'backend' as const, nextRunAt: new Date(due + 86400000).toISOString() };
+  expect(routineTrouble(item, due + 1800000, due)).toEqual({ line: 'Was due at 12:15 PM and hasn\u2019t run', stalled: false });
+});

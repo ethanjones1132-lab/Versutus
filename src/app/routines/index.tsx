@@ -1,4 +1,4 @@
-import { useFocusEffect, useIsFocused, useRouter } from 'expo-router';
+import { useFocusEffect, useIsFocused, useRouter, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -13,6 +13,7 @@ import { AppHeader, Icon, PressableScale, Screen, Text } from '@/components/ui';
 import { FontFamily } from '@/constants/tokens';
 import { useBotRosterIfAny } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
+import { usePcHealth } from '@/context/pc-health-provider';
 import { useRoutines } from '@/context/routines-provider';
 import { useTokens } from '@/hooks/use-tokens';
 import { backendName } from '@/lib/activity/backends';
@@ -68,10 +69,10 @@ function lastRan(item: RoutineItem, results: readonly AutomationRun[]): number |
   return Number.isFinite(at) ? at : undefined;
 }
 
-function toRingItem(item: RoutineItem, results: readonly AutomationRun[], now: number): RingItem {
+function toRingItem(item: RoutineItem, results: readonly AutomationRun[], now: number, missedDue?: number): RingItem {
   const botId = stepBot(item);
   // Nothing is running a stalled one, so it has no time today to show.
-  const cron = item.when.kind === 'cron' && !routineTrouble(item, now)?.stalled ? item.when.cron : null;
+  const cron = item.when.kind === 'cron' && !routineTrouble(item, now, missedDue)?.stalled ? item.when.cron : null;
   return {
     key: item.key,
     name: item.name,
@@ -101,11 +102,11 @@ type Card = {
 };
 
 /** A card that has a time: today's or tomorrow's by the clock, further out by its day. */
-function timedCard(item: RoutineItem, at: number, now: number, hour12: boolean, going: string | null): Card {
+function timedCard(item: RoutineItem, at: number, now: number, hour12: boolean, going: string | null, missedDue?: number): Card {
   const cron = item.when.kind === 'cron' ? item.when.cron : '';
   const steps = item.steps?.length ?? 1;
   const face = at - now < DAY_MS ? clockFace(new Date(at), hour12) : { clock: resultWhen(at, now, hour12) };
-  const trouble = going ? null : routineTrouble(item, now);
+  const trouble = going ? null : routineTrouble(item, now, missedDue);
   return {
     item,
     line: going ?? trouble?.line ?? cadenceLine({ cron, steps, hour12 }),
@@ -122,6 +123,9 @@ export default function RoutinesHome() {
   const router = useRouter();
   const tokens = useTokens();
   const focused = useIsFocused();
+  const pc = usePcHealth(focused);
+  const missed = pc.now?.missed;
+  const { warning, pc: warningPc } = useLocalSearchParams<{ warning?: string; pc?: string }>();
   const roster = useBotRosterIfAny();
   const { activeGateway } = useGateway();
   const {
@@ -183,13 +187,15 @@ export default function RoutinesHome() {
 
   const names = useMemo(() => {
     const map = new Map<string, string>();
-    for (const bot of roster?.bots ?? []) map.set(bot.id, bot.displayName);
+    if (roster && (!roster.gatewayId || roster.gatewayId === activeGateway?.id)) {
+      for (const bot of roster.bots) map.set(bot.id, bot.displayName);
+    }
     return map;
-  }, [roster?.bots]);
+  }, [roster, activeGateway?.id]);
 
   const ring = useMemo(
-    () => dayRing({ now, items: routines.map((item) => toRingItem(item, [...running, ...results], now.getTime())), results: results.map(toRingResult), hour12 }),
-    [hour12, now, results, routines, running],
+    () => dayRing({ now, items: routines.map((item) => toRingItem(item, [...running, ...results], now.getTime(), missed?.get(item.key))), results: results.map(toRingResult), hour12 }),
+    [hour12, now, results, routines, running, missed],
   );
   const newest = useMemo(() => newestFirst(results), [results]);
   const going = useMemo(() => new Set(running.map((run) => run.routineId)), [running]);
@@ -197,7 +203,7 @@ export default function RoutinesHome() {
     const word = (item: RoutineItem) =>
       item.source === 'gate' && going.has(item.id) ? 'Running' : started === item.key ? 'Started' : null;
     const plain = (item: RoutineItem): Card => {
-      const trouble = word(item) ? null : routineTrouble(item, now.getTime());
+      const trouble = word(item) ? null : routineTrouble(item, now.getTime(), missed?.get(item.key));
       const line = word(item) ?? trouble?.line ?? scheduleLine({
         cron: item.when.kind === 'cron' ? item.when.cron : null,
         paused: item.paused,
@@ -209,20 +215,20 @@ export default function RoutinesHome() {
     const byKey = new Map(routines.map((item) => [item.key, item]));
     const withTime = ring.after.flatMap((fire) => {
       const item = byKey.get(fire.key);
-      return item ? [timedCard(item, fire.at, now.getTime(), hour12, word(item))] : [];
+      return item ? [timedCard(item, fire.at, now.getTime(), hour12, word(item), missed?.get(item.key))] : [];
     });
     const placed = new Set(withTime.map((card) => card.item.key));
     const rest = routines
       .filter((item) => !placed.has(item.key))
       .sort((a, b) => a.name.localeCompare(b.name));
-    const stuck = (item: RoutineItem) => Boolean(routineTrouble(item, now.getTime())?.stalled);
+    const stuck = (item: RoutineItem) => Boolean(routineTrouble(item, now.getTime(), missed?.get(item.key))?.stalled);
     return [
       withTime,
       rest.filter((item) => !item.paused && !stuck(item)).map(plain),
       rest.filter(stuck).map(plain),
       rest.filter((item) => item.paused).map(plain),
     ];
-  }, [going, hour12, now, ring.after, routines, started]);
+  }, [going, hour12, now, ring.after, routines, started, missed]);
   const shownResults = allResults ? newest : newest.slice(0, SHOWN_RESULTS);
 
   const openRoutine = useCallback((key: string) => {
@@ -292,7 +298,7 @@ export default function RoutinesHome() {
 
   const downNames = down?.map((backend) => backendName(backend.label, backend.id)).join(' and ');
   const plural = (down?.length ?? 0) > 1;
-  const status = notice ?? error ?? (downNames
+  const status = notice ?? (warningPc === activeGateway?.id ? warning : undefined) ?? error ?? (downNames
     ? `${downNames} ${plural ? 'aren’t' : 'isn’t'} answering. ${plural ? 'Their' : 'Its'} routines wait until ${plural ? 'they’re' : 'it’s'} back.`
     : undefined);
   const cardsOf = (title: string, cards: readonly Card[], act = false) =>

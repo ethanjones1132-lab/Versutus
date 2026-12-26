@@ -30,6 +30,7 @@ import { DemoGatewayProvider } from '@/context/demo-gateway-provider';
 import { HandsfreeVoiceProvider } from '@/context/handsfree-voice-provider';
 import { ToolsProvider } from '@/context/tools-provider';
 import { BotRosterProvider } from '@/context/bot-roster-provider';
+import { PcHealthProvider } from '@/context/pc-health-provider';
 import { RoutinesProvider } from '@/context/routines-provider';
 import { ShellProvider } from '@/context/shell-provider';
 import { isShowcaseMode } from '@/lib/demo/showcase-mode';
@@ -75,7 +76,8 @@ import {
   notifySessionOpenFailed,
 } from '@/lib/notifications/local';
 import type { RunFocus } from '@/lib/notifications/run-focus';
-import { routeForTap } from '@/lib/notifications/tap-route';
+import { routeForTap, routineAlertDestination } from '@/lib/notifications/tap-route';
+import { parseRoutineFeed, type RoutineFeed } from '@/lib/gateway/activity-feed';
 
 // React Native's global fetch cannot stream a response body, so SSE readers
 // throw on device. Install the WinterCG implementation before any gateway
@@ -169,6 +171,18 @@ async function deliverBotReply(
   if (outcome === 'queued') void notifyBotReplyNotSent('queued');
 }
 
+async function readRoutineFeed(
+  read: (path: string) => Promise<{ ok: boolean; json(): Promise<unknown> }>,
+): Promise<RoutineFeed | undefined> {
+  try {
+    const answer = await read('/v1/routines');
+    return answer.ok ? parseRoutineFeed(await answer.json()) : undefined;
+  } catch {
+    // The routine's own page reads it again when the PC answers.
+    return undefined;
+  }
+}
+
 export function NotificationRouter() {
   const router = useRouter();
   const {
@@ -184,11 +198,12 @@ export function NotificationRouter() {
     requestSurface,
     requestRunFocus,
     gatewayRequest,
+    gatewayFetch,
   } = useGateway();
-  const gatewayStateRef = useRef({ gateways, activeGateway, connectGateway, gatewayRequest });
+  const gatewayStateRef = useRef({ gateways, activeGateway, connectGateway, gatewayRequest, gatewayFetch });
   useEffect(() => {
-    gatewayStateRef.current = { gateways, activeGateway, connectGateway, gatewayRequest };
-  }, [gateways, activeGateway, connectGateway, gatewayRequest]);
+    gatewayStateRef.current = { gateways, activeGateway, connectGateway, gatewayRequest, gatewayFetch };
+  }, [gateways, activeGateway, connectGateway, gatewayRequest, gatewayFetch]);
   // The launch tap is read once, and its route is held until bootstrap has
   // mounted the Stack: navigating any earlier loses to the boot overlay's
   // first-run redirect (the wait GatewayDeepLinkRouter already does). A tap
@@ -201,7 +216,9 @@ export function NotificationRouter() {
     | '/bots'
     | { pathname: '/terminal'; params: { run: string; pc?: string } }
     | { pathname: '/routines/run/[runId]'; params: { runId: string }; pc?: string }
-    | { pathname: '/usage'; pc?: string };
+    | { pathname: '/usage'; pc?: string }
+    | { pathname: '/chat' | '/routines'; pc?: string; alert: true }
+    | { pathname: '/routines/[id]'; params: { id: string; alert: string; pc?: string }; pc?: string; alert: true };
   const pendingTapRef = useRef<TapTarget | null>(null);
   // The run a held tap named, applied with the held destination. A run notice
   // is usually tapped from a cold start, and a focus dropped on the way through
@@ -322,6 +339,11 @@ export function NotificationRouter() {
         return { pathname: '/routines/run/[runId]', params: { runId: route.runId }, pc: route.gatewayKey };
       }
       if (route?.kind === 'usage') return { pathname: '/usage', pc: route.gatewayKey };
+      if (route?.kind === 'hermes') return { pathname: '/chat', pc: route.gatewayKey, alert: true };
+      if (route?.kind === 'routines') return { pathname: '/routines', pc: route.gatewayKey, alert: true };
+      if (route?.kind === 'routine-alert') return {
+        pathname: '/routines/[id]', params: { id: route.routine, alert: '1', pc: route.gatewayKey }, pc: route.gatewayKey, alert: true,
+      };
       if (route?.kind === 'weekly-report') return '/bots';
       return '/activity';
     };
@@ -363,6 +385,33 @@ export function NotificationRouter() {
       const { pc, ...target } = destination;
       const state = gatewayStateRef.current;
       const other = pc && pc !== state.activeGateway?.id ? state.gateways.find((gateway) => gateway.id === pc) : undefined;
+      if ('alert' in target) {
+        if (pc && pc !== state.activeGateway?.id && !other) {
+          router.navigate('/activity');
+          return;
+        }
+        if (other) {
+          try { await state.connectGateway(other); }
+          catch { router.navigate('/activity'); return; }
+          for (let attempt = 0; attempt < 500 && gatewayStateRef.current.activeGateway?.id !== pc; attempt += 1) {
+            await new Promise<void>(resolve => setTimeout(resolve, 10));
+          }
+          if (gatewayStateRef.current.activeGateway?.id !== pc) { router.navigate('/activity'); return; }
+        }
+        if (target.pathname === '/chat') replySenderRef.current?.requestSurface({ kind: 'opening' });
+        if (target.pathname === '/routines/[id]') {
+          // The list only tells a deleted routine from one to open, so it gets a
+          // moment. A slow or reconnecting PC must not swallow the tap.
+          const feed = await Promise.race([
+            readRoutineFeed(gatewayStateRef.current.gatewayFetch),
+            new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 1500)),
+          ]);
+          const now = gatewayStateRef.current.activeGateway?.id;
+          if (pc && now !== pc) return;
+          router.navigate(routineAlertDestination(target.params.id, now, feed));
+        } else router.navigate(target.pathname);
+        return;
+      }
       if (other) await state.connectGateway(other).catch(() => {});
       router.navigate(target);
     };
@@ -695,6 +744,7 @@ export default function RootLayout() {
     // and AppBootstrap still gates the Stack on isBootstrapped.
     <GatewayProvider>
       <BotRosterProvider>
+      <PcHealthProvider>
       <RoutinesProvider>
       {/* Above the screens, so leaving a page does not end the shell. */}
       <ShellProvider>
@@ -840,6 +890,7 @@ export default function RootLayout() {
         </ToolsProvider>
       </ShellProvider>
       </RoutinesProvider>
+      </PcHealthProvider>
       </BotRosterProvider>
     </GatewayProvider>
   );

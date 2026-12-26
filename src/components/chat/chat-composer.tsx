@@ -80,6 +80,7 @@ type ChatComposerProps = {
   onSendWaiting?: () => void;
   onRemoveWaiting?: () => void;
   canSend: boolean;
+  waitForHermes?: boolean;
   /** A message is on its way: the send button waits for it to leave. */
   sending?: boolean;
   status: ConnectionStatus;
@@ -153,11 +154,12 @@ export const ChatComposer = memo(function ChatComposer({
   onSendWaiting,
   onRemoveWaiting,
   canSend,
+  waitForHermes,
   sending = false,
   status,
   queuedCount,
   inputRef,
-  onStartCall,
+  onStartCall: startCall,
   callActive = false,
   onAttach,
   onTakePhoto,
@@ -220,11 +222,13 @@ export const ChatComposer = memo(function ChatComposer({
     };
   }, []);
 
+  // Nobody would pick up while Hermes is down.
+  const onStartCall = waitForHermes ? undefined : startCall;
   // While a reply is written the button is Stop, until there are words that can
   // wait behind it; Stop then moves to the line above.
   const lining = isStreaming && Boolean(onLineUp) && !callActive;
   const stops = isStreaming && !(lining && draft.trim().length > 0);
-  const copy = composerCopy({ canSend, isStreaming, status, queuedCount, recipient: recipientName, lining, stops });
+  const copy = composerCopy({ canSend, isStreaming, status, queuedCount, recipient: recipientName, lining, stops, waits: waitForHermes });
   const dockUtilities = composerDockUtilities({ canBrowseCommands: Boolean(onBrowseCommands) });
   const micState = micControlState({
     available: micDevice.available,
@@ -255,6 +259,7 @@ export const ChatComposer = memo(function ChatComposer({
   );
 
   const handleAction = async () => {
+    if (waitForHermes) return;
     setMenuOpen(false);
     if (stops) {
       await haptics.warning();
@@ -359,7 +364,7 @@ export const ChatComposer = memo(function ChatComposer({
   // A live call holds manual send and dictation for its thread: speech is the
   // call's to send, and a typed draft is preserved untouched rather than
   // cleared.
-  const isActionDisabled = callActive || !canSend || (!isStreaming && (sending || !draft.trim()));
+  const isActionDisabled = callActive || !canSend || waitForHermes || (!isStreaming && (sending || !draft.trim()));
   // Input stays editable whenever the user can queue or send (including offline).
   const inputEditable = !callActive && canSend && (!isStreaming || lining);
   const micDisabled = callActive || micState.kind !== 'live';

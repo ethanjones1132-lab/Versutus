@@ -18,17 +18,18 @@ export type SwitchBotSheetProps = {
   defaultId?: string;
   /** Not connected: nothing is claimed to be ready. */
   offline?: boolean;
+  availableOnly?: boolean;
   onPick: (botId: string) => void;
   onClose: () => void;
 };
 
 /** Every Bot that can answer, to choose who stands in the light. */
-export function SwitchBotSheet({ visible, bots, states, currentId, defaultId, offline, onPick, onClose }: SwitchBotSheetProps) {
+export function SwitchBotSheet({ visible, bots, states, currentId, defaultId, offline, availableOnly, onPick, onClose }: SwitchBotSheetProps) {
   const { height } = useWindowDimensions();
   return (
     <BaseSheet visible={visible} title="Switch Bot" onClose={onClose} closeLabel="Close">
       <ScrollView style={{ maxHeight: Math.min(height * 0.58, 440) }} contentContainerStyle={styles.grid}>
-        {bots.map((bot) => (
+        {bots.filter(bot => !availableOnly || states.get(bot.id)?.kind !== 'down').map((bot) => (
           <Cell
             key={bot.id}
             bot={bot}
@@ -67,6 +68,7 @@ function Cell({
   const word =
     state?.kind === 'waiting' ? 'Waiting'
       : offline ? 'Offline'
+        : state?.kind === 'down' ? (state.starting ? 'Hermes is starting' : 'Hermes is down')
         : state?.kind === 'working' ? 'Working' : isDefault ? 'Default' : 'Ready';
   const ink =
     word === 'Waiting' ? tokens.statusConnecting : word === 'Working' ? tone.from : tokens.textSecondary;

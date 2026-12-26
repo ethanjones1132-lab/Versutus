@@ -20,6 +20,7 @@ import { ThreadWelcome } from '@/components/chat/thread-welcome';
 import { ChatComposer } from '@/components/chat/chat-composer';
 import { QuestionSheet } from '@/components/chat/question-card';
 import { HandsfreeCallSheet } from '@/components/chat/handsfree-call-sheet';
+import { usePcHealth } from '@/context/pc-health-provider';
 import { OpeningView, type InFrame } from '@/components/opening/opening-view';
 import { StoneTravel, type StonePlace } from '@/components/opening/stone-travel';
 import { SwitchBotSheet } from '@/components/opening/switch-bot-sheet';
@@ -92,6 +93,7 @@ import {
   botProfileFeatures,
   botRuntimeWritable,
   type ChatSurface,
+  type PublicBot,
   type RosterRow,
 } from '@/lib/gateway/bots';
 import {
@@ -443,6 +445,8 @@ const noQuestionAnswer = async (_questionId: string, _answer: QuestionAnswer): P
 const noQuestionDecline = async (_questionId: string): Promise<void> => undefined;
 const NO_PENDING_APPROVALS: ApprovalRow[] = [];
 const NO_ACTIVITY_RUNS: ActivityRun[] = [];
+const NO_BOTS: PublicBot[] = [];
+const DOWN_COMPOSER_TONE = { from: '#8A8F98', to: '#17171C' };
 const noDecision = async (_id: string, _decision: 'approve' | 'deny'): Promise<void> => undefined;
 const QUESTION_REFRESH_INTERVAL_MS = 3_000;
 /** How far below the top of the list a sent message comes to rest. */
@@ -622,6 +626,7 @@ export function ChatScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [surface, setSurface] = useState<ChatSurface>({ kind: 'opening' });
   const {
+    gatewayId: rosterGatewayId,
     rows: rosterRows,
     bots: rosterBots,
     loading: rosterLoading,
@@ -695,11 +700,23 @@ export function ChatScreen() {
   // still buys the glance is the one at its end.
   const [spendFinishTick, setSpendFinishTick] = useState(0);
   // ── The opening: who stands in the light, and what waits on you ──
+  const isFocused = useIsFocused();
+  const pc = usePcHealth(isFocused);
+  const hermesDown = pc.now?.hermes.find(h => h.state !== 'up');
+  const rosterOwned = !rosterGatewayId || rosterGatewayId === activeGateway?.id;
+  const openingBots = rosterOwned ? rosterBots : NO_BOTS;
+  const openingLoading = !rosterOwned || rosterLoading || Boolean(hermesDown && rosterError && !openingBots.length);
+  const manifestAlternatives = useMemo<PublicBot[]>(() => hermesDown && openingLoading ? (backends ?? []).flatMap(backend => {
+    const runtime = backend.adapterId;
+    if ((runtime !== 'claude-code' && runtime !== 'codex') || (backend.state !== 'ready' && backend.state !== 'busy')) return [];
+    return [{ id: runtime, displayName: runtime === 'codex' ? 'Codex' : 'Claude Code', routable: true, backendId: backend.id, runtime }];
+  }) : [], [hermesDown, openingLoading, backends]);
   const waiting = useMemo(() => waitingQueue(pendingQuestions, pendingApprovals), [pendingQuestions, pendingApprovals]);
   const opening = useOpeningBot({
     gatewayId: activeGateway?.id,
-    bots: rosterBots,
-    loading: rosterLoading,
+    bots: openingBots,
+    provisional: manifestAlternatives,
+    loading: openingLoading,
     status,
     waiting,
   });
@@ -708,6 +725,17 @@ export function ChatScreen() {
   const { height: windowHeight } = useWindowDimensions();
   const openingBotId = opening.botId;
   const openingBot = opening.front;
+  const knownBackend = backends?.find(backend => backend.adapterId === openingBotId || backend.id === openingBotId);
+  const pendingHermes = knownBackend && knownBackend.adapterId !== 'hermes' ? undefined
+    : pc.now?.hermes.find(h => h.id === knownBackend?.id) ?? hermesDown;
+  const openingHermes = openingBot ? pc.hermesFor(openingBot) : opening.pending ? pendingHermes : undefined;
+  const openingDown = openingHermes && openingHermes.state !== 'up' ? openingHermes : undefined;
+  const availableBots = [...opening.ready, ...manifestAlternatives.filter(bot => !opening.ready.some(row => row.id === bot.id))]
+    .filter(bot => {
+      const hermes = pc.hermesFor(bot);
+      return !bot.lastSeen && (!hermes || hermes.state === 'up');
+    });
+  const openingBlocked = Boolean(onOpening && openingDown);
   const [switchVisible, setSwitchVisible] = useState(false);
   // Words typed before this device knows who the Bot is. They belong to
   // whoever steps into the light, so nothing typed from the first frame is lost.
@@ -1210,7 +1238,6 @@ export function ChatScreen() {
   // operator has left. A request that names another thread is held rather than
   // dropped: the promise was that Bot Chat. Cleared as it is applied, because a
   // focus is a one-shot and not a surface.
-  const isFocused = useIsFocused();
   useEffect(() => {
     if (!requestedComposerFocus || !isFocused) return undefined;
     if (!composerFocusApplies(requestedComposerFocus, surface)) return undefined;
@@ -1745,15 +1772,16 @@ export function ChatScreen() {
   // What a send reads after it has waited for a conversation to open.
   const writingKey = writingThread ? composerDraftKey(writingThread) : undefined;
   const liveRef = useRef({
-    status, openBot, openDirectChat, sendChatInput, draft, setDraft, surface, drafts, writingKey,
+    status, openBot, openDirectChat, sendChatInput, draft, setDraft, surface, drafts, writingKey, openingBlocked, gatewayId: activeGateway?.id,
   });
   useEffect(() => {
     liveRef.current = {
-      status, openBot, openDirectChat, sendChatInput, draft, setDraft, surface, drafts, writingKey,
+      status, openBot, openDirectChat, sendChatInput, draft, setDraft, surface, drafts, writingKey, openingBlocked, gatewayId: activeGateway?.id,
     };
   });
   const onOpenedRef = useRef<(botId: string | undefined) => void>(() => undefined);
   const openingSendRef = useRef<ReturnType<typeof createOpeningSend> | null>(null);
+  const openingSendGateway = useRef<string | undefined>(undefined);
   // One send per message: the guard is let go once the words have left the composer.
   const [openingBusy, setOpeningBusy] = useState(false);
   const [wordsLeft, setWordsLeft] = useState(0);
@@ -1763,6 +1791,7 @@ export function ChatScreen() {
     releaseSendRef.current = undefined;
   }, [wordsLeft]);
   const handleOpeningSend = useCallback(async () => {
+    if (openingBlocked || liveRef.current.openingBlocked) return;
     const text = draft;
     const files = attachments;
     const gatewayId = activeGateway?.id;
@@ -1771,8 +1800,10 @@ export function ChatScreen() {
       setAttachNotice('Still finding your Bots. Your message is here.');
       return;
     }
+    openingSendGateway.current = gatewayId;
     openingSendRef.current ??= createOpeningSend({
       isConnected: () => liveRef.current.status === 'connected',
+      canSend: () => !liveRef.current.openingBlocked && openingSendGateway.current === liveRef.current.gatewayId,
       openBot: (id, options) => liveRef.current.openBot(id, options),
       openDirectChat: () => liveRef.current.openDirectChat(),
       sendChatInput: (words, options) => liveRef.current.sendChatInput(words, options),
@@ -1835,7 +1866,7 @@ export function ChatScreen() {
     }
   }, [
     activeGateway?.id, attachments, draft, enterThread, forgetOpeningDraft, gatewayLabel, nobodyYet, opening,
-    openingBot?.displayName, openingBotId,
+    openingBot?.displayName, openingBotId, openingBlocked,
   ]);
   // A call is spoken into a conversation, so the Bot's own opens first and the
   // sheet asks there, exactly as a call link does.
@@ -1885,14 +1916,15 @@ export function ChatScreen() {
   const openingStates = useMemo(
     () =>
       botStates({
-        bots: rosterBots,
+        bots: openingBots,
         runs: activityRuns,
         turns: journal.turns ?? [],
         questions: pendingQuestions,
         approvals: pendingApprovals,
+        hermesFor: pc.hermesFor,
         offline: status !== 'connected',
       }),
-    [rosterBots, activityRuns, journal.turns, pendingQuestions, pendingApprovals, status],
+    [openingBots, activityRuns, journal.turns, pendingQuestions, pendingApprovals, status, pc.hermesFor],
   );
   const openingState = openingBotId ? openingStates.get(openingBotId) : undefined;
   const inFrame = useMemo<InFrame>(() => {
@@ -1908,7 +1940,7 @@ export function ChatScreen() {
     return opening.pending ? {} : { name: 'Direct chat' };
   }, [opening.pending, openingBot, openingModelId]);
   const rosterFailed = Boolean(rosterError) && rosterBots.length === 0;
-  const openingLine = rosterFailed
+  const openingLine = hermesDown && !openingDown ? (hermesDown.state === 'starting' ? 'Hermes is starting' : 'Hermes is down') : rosterFailed
     ? plainCause(rosterError)
     : gateLineFor({
         gatewayName: gatewayLabel,
@@ -2919,9 +2951,11 @@ export function ChatScreen() {
     if (surface.kind === 'bot') return { kind: 'bot', botId: surface.botId };
     if (surface.kind === 'group' && activeGroup) return { kind: 'room', memberIds: activeGroup.memberIds };
     if (surface.kind === 'configurable') return { kind: 'direct' };
-    if (surface.kind === 'opening') return { kind: 'opening', botId: openingBotId, name: openingBot?.displayName };
+    if (surface.kind === 'opening') return openingDown
+      ? { kind: 'tone', id: 'hermes-down', from: '#22222A', to: '#08080A' }
+      : { kind: 'opening', botId: openingBotId, name: openingBot?.displayName };
     return { kind: 'lobby' };
-  }, [surface, activeGroup, openingBotId, openingBot?.displayName]);
+  }, [surface, activeGroup, openingBotId, openingBot?.displayName, openingDown]);
   // The composer is glass in this room's light: it kindles in the Bot's crest
   // colours in the Bot's own thread, and in the house violet elsewhere.
   const lightBotId = surface.kind === 'bot' ? surface.botId : onOpening ? openingBot?.id : undefined;
@@ -3324,6 +3358,10 @@ export function ChatScreen() {
       {surface.kind === 'opening' ? (
         <OpeningView
           front={inFrame}
+          hermesDown={openingDown ? {
+            hermes: openingDown, now: Date.now(), readyNames: availableBots.map(bot => bot.displayName).sort((a, b) => a.localeCompare(b)),
+            error: pc.startError, onStart: () => void pc.startHermes(openingDown.id), onSwitch: openSwitch,
+          } : undefined}
           isDefault={opening.isDefault}
           line={openingLine}
           onLine={
@@ -3335,7 +3373,7 @@ export function ChatScreen() {
           tone={composerTone}
           mood={openingState?.kind === 'working' ? 'thinking' : 'idle'}
           active={isFocused}
-          onStonePress={opening.ready.length > 1 ? openSwitch : undefined}
+          onStonePress={!openingDown && opening.ready.length > 1 ? openSwitch : undefined}
           placeRef={stonePlaceRef}
         />
       ) : surface.kind === 'group' ? (
@@ -3588,6 +3626,7 @@ export function ChatScreen() {
         // Allow send while disconnected so the offline outbox can queue; the
         // provider flushes on reconnect. Block only when no gateway exists.
         canSend={!!activeGateway && (onOpening || !isCommandRunning)}
+        waitForHermes={openingBlocked}
         sending={onOpening && openingBusy}
         // Offered only where the provider says a tap can start a session.
         onStartCall={canStartHandsfree ? (onOpening ? handleOpeningCall : openCallSheet) : undefined}
@@ -3597,10 +3636,10 @@ export function ChatScreen() {
         onTakePhoto={canAttach ? handleTakePhoto : undefined}
         onAttachFile={canAttachFile ? handleAttachFile : undefined}
         attachments={attachments}
-        tone={composerTone}
+        tone={openingBlocked ? DOWN_COMPOSER_TONE : composerTone}
         onRemoveAttachment={handleRemoveAttachment}
-        recipientName={onOpening ? openingBot?.displayName : surface.kind === 'bot' ? activeBotRow?.displayName : undefined}
-        modelLabel={onOpening ? openingModel : undefined}
+        recipientName={onOpening ? openingBot?.displayName ?? (openingBlocked ? openingBotId : undefined) : surface.kind === 'bot' ? activeBotRow?.displayName : undefined}
+        modelLabel={onOpening ? openingModel ?? (openingBlocked ? openingModelId ?? 'Model' : undefined) : undefined}
         onModelPress={onOpening ? handleOpeningModel : undefined}
       />
       </>
@@ -3834,7 +3873,8 @@ export function ChatScreen() {
       {surface.kind === 'opening' ? <TabBar active="chat" botId={opening.isDefault ? undefined : openingBotId} onReselect={opening.goHome} /> : null}
       <SwitchBotSheet
         visible={onOpening && switchVisible}
-        bots={opening.ready}
+        bots={openingDown ? availableBots : opening.ready}
+        availableOnly={Boolean(openingDown)}
         states={openingStates}
         currentId={openingBotId}
         defaultId={opening.home?.id}

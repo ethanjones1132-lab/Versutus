@@ -22,6 +22,7 @@ import { CameraButton, PairSteps } from '@/components/onboarding/pair-steps';
 import { SectionHead } from '@/components/tools/section-head';
 import { Card, ErrorCard, Icon, PressableScale, RowGroup, RowGroupRow, Screen, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
+import { usePcHealth } from '@/context/pc-health-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useGatewaySettingsScreen } from '@/hooks/use-gateway-settings-screen';
 import { useTokens } from '@/hooks/use-tokens';
@@ -33,10 +34,10 @@ import { SECTION_TITLES, type Section } from '@/lib/gateway/on-this-pc';
 import { haptics } from '@/lib/haptics';
 
 /** The page's one line of chrome: a way out and the page's name. */
-export function PageTop({ title, back = false }: { title: string; back?: boolean }) {
+export function PageTop({ title, back = false, large = false }: { title: string; back?: boolean; large?: boolean }) {
   const router = useRouter();
   return (
-    <View style={styles.top}>
+    <View style={[styles.top, large && styles.largeTop]}>
       <PressableScale
         testID={back ? 'page-back' : 'gateways-close'}
         onPress={() => (router.canGoBack() ? router.back() : router.replace(back ? '/gateway/setup' : '/chat'))}
@@ -49,12 +50,12 @@ export function PageTop({ title, back = false }: { title: string; back?: boolean
               ? { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }
               : { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }
           }
-          size={22}
+          size={large ? 24 : 22}
           color="textSecondary"
         />
       </PressableScale>
-      <View accessible accessibilityRole="header" style={styles.topName}>
-        <Text variant="title" style={styles.topTitle}>
+      <View accessible accessibilityRole="header" style={[styles.topName, large && styles.largeName]}>
+        <Text variant="title" style={[styles.topTitle, large && styles.largeTitle]}>
           {title}
         </Text>
       </View>
@@ -211,7 +212,7 @@ function Checks({ reach }: { reach: GateSetupReach }) {
   );
 }
 
-function SectionBody({ section }: { section: Section }) {
+function SectionBody({ section, alerts }: { section: Section; alerts?: boolean }) {
   const { status, activeGateway, activeManifest } = useGateway();
   if (section === 'add') return <AddPc />;
   const reach = gateSetupReach({ status, kind: activeGateway?.kind, hasManifest: activeManifest !== null });
@@ -235,7 +236,7 @@ function SectionBody({ section }: { section: Section }) {
     case 'notifications':
       return (
         <View style={styles.panel}>
-          <Intro>Runs, approvals, replies and routines, even when Versutus is closed.</Intro>
+          {!alerts ? <Intro>Runs, approvals, replies and routines, even when Versutus is closed.</Intro> : null}
           <NotificationsSection />
         </View>
       );
@@ -245,15 +246,17 @@ function SectionBody({ section }: { section: Section }) {
 }
 
 export function SectionPage({ section }: { section: Section }) {
+  const pc = usePcHealth(false);
+  const alerts = section === 'notifications' && pc.settings !== null;
   return (
     <Screen>
-      <PageTop title={SECTION_TITLES[section]} back />
+      <PageTop title={SECTION_TITLES[section]} back large={alerts} />
       <ScrollView
         testID={`section-page-${section}`}
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, alerts && styles.alertContent]}
         keyboardShouldPersistTaps="handled">
-        <SectionBody section={section} />
+        <SectionBody section={section} alerts={alerts} />
       </ScrollView>
     </Screen>
   );
@@ -267,6 +270,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: Spacing.one,
   },
+  largeTop: { flexDirection: 'column', alignItems: 'flex-start', gap: 10 },
+  largeName: { flex: 0, alignSelf: 'stretch', marginLeft: 10, marginTop: 6 },
+  largeTitle: { fontSize: 44, lineHeight: 48 },
+  alertContent: { paddingHorizontal: 24, paddingTop: 0 },
   round: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   topName: { flex: 1 },
   topTitle: { fontSize: 27, lineHeight: 32 },

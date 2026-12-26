@@ -9,6 +9,7 @@ import { FlatList } from 'react-native';
 import { getStageSignals } from '@/lib/stage/signals';
 
 import BotsScreen from '@/app/(tabs)/bots';
+import { hermesForBot as mockHermesForBot, type PcNow } from '@/lib/alerts/alerts';
 import { botStateLine } from '@/lib/activity/bot-state';
 import type { PublicBot } from '@/lib/gateway/bots';
 
@@ -47,7 +48,7 @@ jest.mock('react-native-reanimated', () => {
 });
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@react-native-async-storage/async-storage', () =>
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 jest.mock('@/lib/haptics', () => ({ haptics: { selection: () => Promise.resolve() } }));
 jest.mock('@/components/ui', () => {
@@ -68,7 +69,7 @@ jest.mock('@/components/avatar/stone-stage', () => ({ StoneStage: 'StoneStage', 
 const mockSheets = { detail: jest.fn(), newBot: jest.fn(), newGroup: jest.fn(), groupDetail: jest.fn() };
 jest.mock('@/components/bots/bot-sheets', () => ({
   BotSheets: ({ ref }: { ref: { current: unknown } }) => {
-    require('react').useImperativeHandle(ref, () => mockSheets, []);
+    jest.requireActual<typeof import('react')>('react').useImperativeHandle(ref, () => mockSheets, []);
     return null;
   },
 }));
@@ -87,6 +88,10 @@ const ROOM = { id: 'r1', name: 'Council of three', memberIds: ['writer', 'coder'
 
 const mockRoster: Record<string, unknown> = {};
 jest.mock('@/context/bot-roster-provider', () => ({ useBotRoster: () => mockRoster }));
+let mockPcNow: PcNow | null = null;
+jest.mock('@/context/pc-health-provider', () => ({
+  usePcHealth: () => ({ hermesFor: (bot: PublicBot) => mockHermesForBot(mockPcNow, bot) }),
+}));
 const mockGateway: Record<string, unknown> = {};
 jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGateway }));
 
@@ -123,6 +128,7 @@ const add = () => root().findByType('AppHeader' as never).props.onTrailingPress 
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockPcNow = null;
   mockFontScale = 1;
   mockFocused = true;
   mockOnFocus = () => undefined;
@@ -354,7 +360,7 @@ test('cards say what the Gate journal shows each Bot doing, read on focus and on
   const running = { turnId: 't', botId: 'coder', status: 'running', startedAt: now - 60_000 };
   const readTurns = jest.fn().mockResolvedValueOnce([running]).mockResolvedValue(null);
   // Focus runs the screen's effects, as expo-router does on arrival.
-  mockOnFocus = (effect) => require('react').useEffect(effect, [effect]);
+  mockOnFocus = (effect) => jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]);
   Object.assign(mockGateway, { activityFeed: { readTurns } });
   await draw();
   expect(texts()).toContain('Replying to you');
@@ -412,4 +418,15 @@ test('a list left shorter than where it was scrolled moves to its new end', asyn
   await act(async () => list().props.onScroll({ nativeEvent: { contentOffset: { y: 800 } } }));
   await act(async () => list().props.onContentSizeChange(360, 400));
   expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+});
+
+
+test('no Hermes Bot reads Ready, Finished or Working while it is down', async () => {
+  mockPcNow = { hermes: [{ id: 'h', label: 'Hermes', state: 'down', due: 0, wontStart: false }], missed: new Map() };
+  team([bot('writer'), bot('coder', { runtime: 'codex' }), bot('scout')]);
+  await draw();
+  expect(labelled('Writer, Hermes is down')).toBeTruthy();
+  expect(labelled('Scout, Hermes is down')).toBeTruthy();
+  expect(labelled('Coder, Ready')).toBeTruthy();
+  expect(texts()).toContain('Hermes is down');
 });

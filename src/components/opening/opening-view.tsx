@@ -23,6 +23,7 @@ import { greetingFor } from '@/lib/home/greeting';
 import { OPENING_HEADER, WORDS_BELOW, largestStone, openingLayout } from '@/lib/opening/layout';
 import { FIRST_LIGHT_MS, HANDOVER_MS, firstLight } from '@/lib/opening/light';
 
+import { HermesDown, type HermesDownProps } from './hermes-down';
 import { OpeningStone } from './opening-stone';
 
 /** Who stands in the light. No `botId` is Direct chat, or a Bot not read yet. */
@@ -32,6 +33,7 @@ export type OpeningAction = { label: string; onPress: () => void };
 
 export type OpeningViewProps = {
   front: InFrame;
+  hermesDown?: HermesDownProps;
   /** The one Chat opens on; the words then greet you instead of naming it. */
   isDefault: boolean;
   /** The Gate's one line, or what went wrong reading the Bots. */
@@ -63,6 +65,7 @@ const SETTLE = { duration: 240, easing: Easing.out(Easing.cubic) };
 /** Your default Bot, alone in its own light, and what to do next. */
 export function OpeningView({
   front,
+  hermesDown,
   isDefault,
   line,
   onLine,
@@ -175,7 +178,7 @@ export function OpeningView({
     opacity: withTiming(showText ? 1 : 0, { duration: reduced ? 0 : 160 }),
     transform: [{ translateY: centreY.get() + base * scale.get() * WORDS_BELOW + 12 * (1 - firstLight(dawn.get()).words) }],
   }));
-  const titleStyle = useAnimatedStyle(() => ({ opacity: titles.get() * firstLight(dawn.get()).words }));
+  const titleStyle = useAnimatedStyle(() => ({ opacity: hermesDown ? 1 : titles.get() * firstLight(dawn.get()).words }));
   const targetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: centreY.get() - base / 2 }, { scale: scale.get() }],
   }));
@@ -193,6 +196,7 @@ export function OpeningView({
       leaving={leaving}
       wake={first || one.arriving}
       active={awake}
+      dark={Boolean(hermesDown)}
       mood={leaving ? 'idle' : mood}
       reaction={leaving ? 0 : reaction}
       tiltX={tiltX}
@@ -230,6 +234,7 @@ export function OpeningView({
         accessibilityElementsHidden={!showText}
         importantForAccessibility={showText ? 'auto' : 'no-hide-descendants'}>
         <Animated.View style={[styles.lines, titleStyle]} accessibilityLiveRegion="polite" pointerEvents="box-none">
+          {hermesDown ? <HermesDown {...hermesDown} /> : <>
           <Title text={title} italic={greets} size={titleSize} />
           {shown.isDefault || !shown.front.about ? (
             <Pressable
@@ -266,6 +271,7 @@ export function OpeningView({
               </PressableScale>
             ) : null}
           </View>
+          </>}
         </Animated.View>
       </Animated.View>
     </View>

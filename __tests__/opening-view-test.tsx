@@ -8,6 +8,8 @@ import { BackHandler, Platform, StyleSheet } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatScreen } from '@/components/chat/chat-screen';
+import { GatewayHttpError } from '@/lib/gateway/errors';
+import { PcHealthProvider } from '@/context/pc-health-provider';
 import { BotRosterProvider } from '@/context/bot-roster-provider';
 import { resetBotHomeForTests, saveDefaultBot } from '@/lib/gateway/bot-home-store';
 import type { PublicBot } from '@/lib/gateway/bots';
@@ -77,6 +79,7 @@ jest.mock('react-native-reanimated', () => {
   // Bot's blink.
   return new Proxy(known, { get: (target, key) => (key in target ? target[key as string] : chain()) });
 });
+jest.mock('@/hooks/use-app-foreground', () => ({ useAppForeground: () => true }));
 jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useFocusEffect: () => undefined,
@@ -85,7 +88,7 @@ jest.mock('expo-router', () => ({
   useNavigation: () => ({ dispatch: jest.fn(), setOptions: jest.fn() }),
 }));
 jest.mock('@react-native-async-storage/async-storage', () =>
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 jest.mock('@shopify/react-native-skia', () => ({
   Canvas: 'Canvas',
@@ -288,7 +291,7 @@ let renderer: ReactTestRenderer | null = null;
 async function mount(patch: Record<string, unknown> = {}) {
   mockEnv.gateway = gatewayEnv(patch);
   await act(async () => {
-    renderer = create(createElement(BotRosterProvider, null, createElement(ChatScreen)));
+    renderer = create(createElement(BotRosterProvider, null, createElement(PcHealthProvider, null, createElement(ChatScreen))));
   });
   await settle();
 }
@@ -298,7 +301,7 @@ async function mount(patch: Record<string, unknown> = {}) {
 async function redraw(patch: Record<string, unknown>) {
   mockEnv.gateway = { ...mockEnv.gateway, ...patch };
   await act(async () => {
-    renderer?.update(createElement(BotRosterProvider, null, createElement(ChatScreen)));
+    renderer?.update(createElement(BotRosterProvider, null, createElement(PcHealthProvider, null, createElement(ChatScreen))));
   });
   await settle();
 }
@@ -671,4 +674,67 @@ test('the Gate line is 44 dp to touch and drawn where it was', async () => {
   // One line of callout is 20 dp, and the room above it is added to the touch only.
   expect(20 + style.paddingTop).toBeGreaterThanOrEqual(44);
   expect(style.marginTop + style.paddingTop).toBe(8);
+});
+
+
+test('a typed message is kept, not sent, while it is down', async () => {
+  await open([WRITER, { ...CODER, runtime: 'codex' }], {
+    pcAlerts: {
+      readPcNow: async () => ({ hermes: [{ id: 'h', label: 'Hermes', state: 'down', due: 0, wontStart: false }], missed: new Map() }),
+      readAlertSettings: async () => ({ hermes: true, failed: true, missed: true, finished: [], autoStart: false }),
+    },
+  });
+  expect(view.button('Start Hermes')).toBeTruthy();
+  expect(view.button('Use another Bot')).toBeTruthy();
+  await type('save these words');
+  expect(view.button('Send message')?.props.disabled).toBe(true);
+  expect(view.composerText()).toBe('save these words');
+  await press('Use another Bot');
+  expect(view.button(/^Coder, /)).toBeTruthy();
+  expect(view.button(/^Writer, /)).toBeUndefined();
+  expect(mockEnv.openBot).not.toHaveBeenCalled();
+});
+
+
+test('a default Bot that is not on Hermes keeps its page, with one line: Hermes is down', async () => {
+  await saveDefaultBot('gw-a', 'coder');
+  await open([WRITER, { ...CODER, runtime: 'codex' }], {
+    pcAlerts: {
+      readPcNow: async () => ({ hermes: [{ id: 'h', label: 'Hermes', state: 'down', due: 0, wontStart: false }], missed: new Map() }),
+      readAlertSettings: async () => ({ hermes: true, failed: true, missed: true, finished: [], autoStart: false }),
+    },
+  });
+  expect(view.composer()!.props.placeholder).toBe('Message Coder');
+  expect(view.says('Hermes is down')).toBe(true);
+  expect(view.button('Start Hermes')).toBeUndefined();
+});
+test('with an old Gate the opening is unchanged', async () => {
+  const readPcNow = jest.fn().mockRejectedValue(new GatewayHttpError('Not Found', 404));
+  await saveDefaultBot('gw-a', 'writer');
+  await open([WRITER, CODER], { pcAlerts: { readPcNow } });
+  expect(view.composer()!.props.placeholder).toBe('Message Writer');
+  expect(view.says('Studio · all 2 Bots ready')).toBe(true);
+  expect(readPcNow).toHaveBeenCalledTimes(1);
+});
+
+
+test('the stopped words and both keys arrive before the roster', async () => {
+  let answer!: (bots: PublicBot[]) => void;
+  mockEnv.listBots.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  await mount({
+    backends: [
+      { id: 'h', label: 'Hermes', adapterId: 'hermes', kind: 'environment', state: 'stopped' },
+      { id: 'cc', label: 'Claude Code', adapterId: 'claude-code', kind: 'environment', state: 'ready' },
+      { id: 'cx', label: 'Codex', adapterId: 'codex', kind: 'environment', state: 'ready' },
+    ],
+    pcAlerts: {
+      readPcNow: async () => ({ hermes: [{ id: 'h', label: 'Hermes', state: 'down', due: 2, wontStart: false }], missed: new Map() }),
+      readAlertSettings: async () => ({ hermes: true, failed: true, missed: true, finished: [], autoStart: false }),
+    },
+  });
+  expect(view.button('Start Hermes')).toBeTruthy();
+  expect(view.button('Use another Bot')).toBeTruthy();
+  expect(view.says('Claude Code and Codex are ready')).toBe(true);
+  expect(view.bots()).toHaveLength(0);
+  await act(async () => { answer([WRITER, { ...CODER, runtime: 'codex' }]); });
 });

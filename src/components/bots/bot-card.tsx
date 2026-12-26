@@ -225,7 +225,9 @@ export const BotCard = memo(function BotCard({ bot, state = READY, now, onOpen, 
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={styles.castBody}>
-        <BotAvatar botId={bot.id} name={bot.displayName} size={STONE} mood={state.kind === 'working' ? 'thinking' : 'idle'} />
+        <View style={state.kind === 'down' ? { opacity: 0.5 } : undefined}>
+          <BotAvatar botId={bot.id} name={bot.displayName} size={STONE} mood={state.kind === 'working' ? 'thinking' : 'idle'} />
+        </View>
         <View style={styles.castText}>
           <Text variant="callout" numberOfLines={1} style={styles.name}>
             {bot.displayName}

@@ -355,6 +355,14 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       // the shape a Gate answers with, so Today renders for real on the web
       // demo instead of claiming a Gateway reported nothing. Routines stay
       // unavailable because the demo has no job store behind them.
+      pcAlerts: {
+        readPcNow: async () => { throw new GatewayHttpError('Not Found', 404); },
+        readAlertSettings: async () => { throw new GatewayHttpError('Not Found', 404); },
+        saveAlertSettings: async () => { throw new GatewayHttpError('Not Found', 404); },
+        setAlertFinished: async () => { throw new GatewayHttpError('Not Found', 404); },
+        setAlertAutoStart: async () => { throw new GatewayHttpError('Not Found', 404); },
+        startHermes: async () => { throw new GatewayHttpError('Not Found', 404); },
+      },
       activityFeed: {
         readTurns: async () => [],
         readActivity: async ({ since: requestedSince }) => ({

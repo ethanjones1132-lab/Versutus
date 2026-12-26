@@ -12,6 +12,7 @@
 import { APPROVAL_NOTICE_DATA_KIND } from './categories';
 import { ROUTINE_NOTICE_DATA_KIND } from './routine-schedule';
 import { WEEKLY_REPORT_NOTICE_DATA_KIND } from './weekly-report-schedule';
+import type { RoutineFeed } from '@/lib/gateway/activity-feed';
 
 /** data.kind marker a run notice carries, so a tap knows the run. */
 export const RUN_NOTICE_DATA_KIND = 'run';
@@ -45,6 +46,8 @@ export type TapRoute =
   | { kind: 'run'; runId: string }
   | { kind: 'automation'; runId: string; gatewayKey?: string }
   | { kind: 'usage'; gatewayKey?: string }
+  | { kind: 'hermes' | 'routines'; gatewayKey?: string }
+  | { kind: 'routine-alert'; routine: string; gatewayKey?: string }
   | { kind: 'approval'; runId: string }
   | { kind: 'reply'; sessionId: string; botId?: string; gatewayKey?: string }
   | { kind: 'weekly-report' };
@@ -61,6 +64,16 @@ export type TapRoute =
 export function routeForTap(data: unknown): TapRoute | null {
   if (!data || typeof data !== 'object') return null;
   const payload = data as Record<string, unknown>;
+  if (payload.kind === 'hermes' || payload.kind === 'routines') {
+    const gatewayKey = nonEmptyString(payload.gatewayKey);
+    return { kind: payload.kind, ...(gatewayKey ? { gatewayKey } : {}) };
+  }
+  if (payload.kind === 'routine-alert') {
+    const routine = nonEmptyString(payload.routine);
+    const gatewayKey = nonEmptyString(payload.gatewayKey);
+    if (!routine || !/^backend:[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,127}){1,2}$/.test(routine) || routine.includes('..')) return null;
+    return { kind: 'routine-alert', routine, ...(gatewayKey ? { gatewayKey } : {}) };
+  }
   if (payload.kind === 'button') {
     const runId = nonEmptyString(payload.runId);
     const gatewayKey = nonEmptyString(payload.gatewayKey);
@@ -134,4 +147,14 @@ export function routeForTap(data: unknown): TapRoute | null {
 /** A present, non-empty string id — anything else is not an id. */
 function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/** Only a complete read can establish that the routine that sent a notice is gone. */
+export function routineAlertDestination(routine: string, pc: string | undefined, feed?: RoutineFeed) {
+  const backend = routine.split(':')[1];
+  const removed = feed?.backends.some(row => row.id === backend && row.status === 'complete') &&
+    !feed.routines.some(row => `backend:${row.backendId}:${row.scopeBotId ? row.scopeBotId + ':' : ''}${row.id}` === routine);
+  return removed
+    ? { pathname: '/routines' as const, params: { warning: 'This routine is no longer on this PC.', pc } }
+    : { pathname: '/routines/[id]' as const, params: { id: routine, alert: '1', pc } };
 }

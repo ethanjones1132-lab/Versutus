@@ -28,6 +28,7 @@ import type {
 
 /** The unified client surface the provider uses, regardless of kind. */
 export interface PortalClient {
+  alertClient?(deviceId?: string | null): import('@/lib/alerts/alerts').AlertClient;
   connect(): Promise<void> | void;
   disconnect(): void;
   readonly connectionStatus: ConnectionStatus;

@@ -4,6 +4,7 @@
  * Pure rules over what this Gate reports. Work with no recorded Bot changes no
  * Bot's state, and a waiting item with no Bot stays without one.
  */
+import type { HermesNow } from '@/lib/alerts/alerts';
 import { runIsInFlight } from '@/lib/activity/run-partition';
 import { approvalInboxCopy, type ApprovalRow } from '@/lib/gateway/approvals';
 import type { PublicBot } from '@/lib/gateway/bots';
@@ -14,6 +15,7 @@ import type { TurnMeta } from '@/lib/gateway/turns';
 
 export type BotState =
   | { kind: 'waiting' }
+  | { kind: 'down'; starting: boolean }
   | { kind: 'working'; label: string; since: number }
   | { kind: 'finished'; at: number }
   | { kind: 'ready' }
@@ -29,6 +31,7 @@ export function botStates(input: {
   approvals: readonly ApprovalRow[];
   /** Not connected: nothing is known to be still going, or ready. */
   offline?: boolean;
+  hermesFor?: (bot: PublicBot) => HermesNow | undefined;
 }): ReadonlyMap<string, BotState> {
   const waiting = new Set<string | null | undefined>([
     ...input.questions.map((question) => question.botId),
@@ -57,6 +60,8 @@ export function botStates(input: {
 
   const stateOf = (bot: PublicBot): BotState => {
     if (waiting.has(bot.id)) return { kind: 'waiting' };
+    const hermes = input.hermesFor?.(bot);
+    if (hermes && hermes.state !== 'up') return { kind: 'down', starting: hermes.state === 'starting' };
     const now = working.get(bot.id);
     if (now) return { kind: 'working', ...now };
     if (!botReportedRoutable(bot)) return { kind: 'setup' };
@@ -74,6 +79,8 @@ export function botStateLine(state: BotState, now: number): string {
   switch (state.kind) {
     case 'waiting':
       return 'Waiting on you';
+    case 'down':
+      return state.starting ? 'Hermes is starting' : 'Hermes is down';
     case 'working':
       return state.label.replace(/\s+/g, ' ').trim() || 'Working';
     case 'finished':

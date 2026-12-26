@@ -16,6 +16,7 @@ const SAID_MS = 2600;
 export function useOpeningBot(input: {
   gatewayId?: string;
   bots: readonly PublicBot[];
+  provisional?: readonly PublicBot[];
   loading: boolean;
   status: ConnectionStatus;
   waiting: readonly WaitingItem[];
@@ -34,7 +35,8 @@ export function useOpeningBot(input: {
   const pending = !asked || (bots.length === 0 && loading && status !== 'disconnected');
   const trayOpen = mine.tray && waiting.length > 0;
   const asking = trayOpen ? bots.find((bot) => bot.id === waiting[0]?.botId) : undefined;
-  const front = pending ? undefined : (asking ?? ready.find((bot) => bot.id === mine.picked) ?? home);
+  const provisional = input.provisional?.find(bot => bot.id === (mine.picked ?? defaultId));
+  const front = pending ? provisional : (asking ?? ready.find((bot) => bot.id === mine.picked) ?? home);
 
   const pick = useCallback((botId: string) => setChoice({ gatewayId, picked: botId, tray: false }), [gatewayId]);
   const goHome = useCallback(() => setChoice({ gatewayId, tray: false }), [gatewayId]);
@@ -63,7 +65,7 @@ export function useOpeningBot(input: {
     /** Known before the Bots are: this Gate's saved choice. */
     botId: front?.id ?? (pending ? defaultId : undefined),
     pending,
-    isDefault: front?.id === home?.id,
+    isDefault: front?.id === home?.id || (pending && front?.id === defaultId),
     home,
     ready,
     trayOpen,

@@ -3,6 +3,7 @@ import {
   REPLY_NOTICE_DATA_KIND,
   RUN_NOTICE_DATA_KIND,
   routeForTap,
+  routineAlertDestination,
   type TapRoute,
 } from '@/lib/notifications/tap-route';
 import {
@@ -324,5 +325,26 @@ describe('a finished model reply opens the conversation it is about', () => {
     expect(src).toContain("route?.kind === 'routine'");
     expect(src).toContain("return route?.kind === 'run' ? { runId: route.runId } : null;");
     expect(src).toContain('if (runFocus) runFocusRef.current?.(runFocus);');
+  });
+});
+
+test('each notice opens its page on the PC that sent it', () => {
+  for (const kind of ['hermes', 'routines'] as const) {
+    expect(routeForTap({ kind, gatewayKey: 'pc-a' })).toEqual({ kind, gatewayKey: 'pc-a' });
+  }
+  expect(routeForTap({ kind: 'routine-alert', routine: 'backend:hermes:job', gatewayKey: 'pc-b' })).toEqual({ kind: 'routine-alert', routine: 'backend:hermes:job', gatewayKey: 'pc-b' });
+});
+test('half a payload opens Activity', () => {
+  expect(routeForTap({ kind: 'routine-alert', gatewayKey: 'pc' })).toBeNull();
+  expect(routeForTap({ kind: 'routine-alert', routine: 'backend:job' })).toBeNull();
+});
+
+test('a routine deleted since opens Routines and says so', () => {
+  const feed = { generatedAt: '2026-12-26T12:00:00Z', backends: [{ id: 'hermes', label: 'Hermes', status: 'complete' as const }], routines: [] };
+  expect(routineAlertDestination('backend:hermes:job', 'pc', feed)).toEqual({
+    pathname: '/routines', params: { warning: 'This routine is no longer on this PC.', pc: 'pc' },
+  });
+  expect(routineAlertDestination('backend:hermes:job', 'pc', { ...feed, backends: [{ ...feed.backends[0], status: 'partial' }] })).toEqual({
+    pathname: '/routines/[id]', params: { id: 'backend:hermes:job', alert: '1', pc: 'pc' },
   });
 });

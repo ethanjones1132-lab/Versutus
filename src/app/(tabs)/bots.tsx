@@ -14,16 +14,20 @@ import { useGateway } from '@/context/gateway-provider';
 import { useCallBot } from '@/hooks/use-call-bot';
 import { useGatewayTurns } from '@/hooks/use-gateway-turns';
 import { useOpenBotChat } from '@/hooks/use-open-bot-chat';
+import { usePcHealth } from '@/context/pc-health-provider';
 import { botStates } from '@/lib/activity/bot-state';
 import { BotFigureAnimationProvider } from '@/lib/avatar/figure-motion-context';
 import { resolveDefaultBot } from '@/lib/gateway/bot-home';
 import { useBotHome } from '@/lib/gateway/bot-home-store';
 import { groupsListCopy } from '@/lib/gateway/groups';
+import type { PublicBot, RosterRow } from '@/lib/gateway/bots';
 import type { TurnMeta } from '@/lib/gateway/turns';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 
 const NO_TURNS: TurnMeta[] = [];
+const NO_BOTS: PublicBot[] = [];
+const NO_ROWS: RosterRow[] = [];
 
 /**
  * Every Bot this Gate has, what each one is doing, and the ways to add one.
@@ -42,7 +46,14 @@ export default function BotsScreen() {
     pendingQuestions,
     pendingApprovals,
   } = useGateway();
-  const { bots, rows, loading, error, fullRead, groups, refresh, revalidate } = useBotRoster();
+  const roster = useBotRoster();
+  const owned = !roster.gatewayId || roster.gatewayId === activeGateway?.id;
+  const bots = owned ? roster.bots : NO_BOTS;
+  const rows = owned ? roster.rows : NO_ROWS;
+  const { groups, refresh, revalidate } = roster;
+  const loading = !owned || roster.loading;
+  const error = owned ? roster.error : undefined;
+  const fullRead = owned && roster.fullRead;
   const { defaultId } = useBotHome(activeGateway?.id);
   const sheets = useRef<BotSheetsHandle>(null);
   const [adding, setAdding] = useState(false);
@@ -54,6 +65,7 @@ export default function BotsScreen() {
 
   useFocusEffect(useCallback(() => revalidate(), [revalidate]));
 
+  const { hermesFor } = usePcHealth(focused);
   const journal = useGatewayTurns(focused);
   const turns = journal.turns ?? NO_TURNS;
 
@@ -65,9 +77,10 @@ export default function BotsScreen() {
         turns,
         questions: pendingQuestions,
         approvals: pendingApprovals,
+        hermesFor,
         offline: !connected,
       }),
-    [bots, activityRunsForActiveGateway, turns, pendingQuestions, pendingApprovals, connected],
+    [bots, activityRunsForActiveGateway, turns, pendingQuestions, pendingApprovals, connected, hermesFor],
   );
   const openGroup = useCallback(
     (groupId: string) => {

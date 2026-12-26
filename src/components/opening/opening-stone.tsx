@@ -23,6 +23,7 @@ const DIRECT_SEED = 'versutus:direct';
 
 export type OpeningStoneProps = {
   botId?: string;
+  dark?: boolean;
   name?: string;
   /** What it is drawn at; `scale` brings it down to its place. */
   size: number;
@@ -47,6 +48,7 @@ export type OpeningStoneProps = {
 /** One Bot's big stone with its face, coming into the light or going out of it. */
 export function OpeningStone({
   botId,
+  dark = false,
   name,
   size,
   scale,
@@ -65,7 +67,11 @@ export function OpeningStone({
   const own = useBotLook(seed, name);
   const look = useMemo(() => (botId ? own : { ...own, tone: BRAND_TONE }), [botId, own]);
   const reducedMotion = useReducedMotion();
-  const live = active && !leaving;
+  const live = active && !leaving && !dark;
+  const dim = useSharedValue(dark ? 1 : 0);
+  useEffect(() => {
+    dim.set(reducedMotion ? Number(dark) : withTiming(Number(dark), { duration: 600 }));
+  }, [dark, dim, reducedMotion]);
   const plan = figureAnimationPlan({ animated: true, animationActive: live, reducedMotion, size, mood, face: look.face });
   const tracks = useFaceTracks({ plan, seed, mood, wake, reaction });
 
@@ -85,6 +91,8 @@ export function OpeningStone({
     const drawn = size * scale.get();
     return {
       opacity: there * still,
+      // No filter at all on a lit stone: an empty one still costs a layer every frame.
+      filter: dim.get() > 0 ? [{ grayscale: dim.get() * 0.88 }, { brightness: 1 - dim.get() * 0.5 }] : [],
       transform: [
         { translateY: centreY.get() - size / 2 + drawn * (0.16 * (1 - there) + 0.12 * (1 - still)) },
         { scale: scale.get() * (0.9 + 0.1 * there) * (0.84 + 0.16 * still) },

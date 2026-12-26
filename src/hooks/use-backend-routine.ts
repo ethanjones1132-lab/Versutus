@@ -24,31 +24,34 @@ const ASKED_MS = 150_000;
  * has neither. Read while its page is in front, and again while it runs.
  */
 export function useBackendRoutine(item: RoutineItem | undefined, active: boolean) {
-  const { cron } = useGateway();
+  const { cron, activeGateway } = useGateway();
+  const gatewayId = activeGateway?.id;
   const wanted = item?.source === 'backend' ? item : undefined;
-  const key = wanted?.key ?? '';
+  const key = wanted ? `${gatewayId ?? ''}:${wanted.key}` : '';
   const [held, setHeld] = useState<BackendRoutine>({ key: '', phase: 'loading', runs: [] });
   const [askedUntil, setAskedUntil] = useState(0);
-  const latest = useRef({ wanted, cron });
+  const readSequence = useRef(0);
+  const latest = useRef({ wanted, cron, key, gatewayId });
   useEffect(() => {
-    latest.current = { wanted, cron };
+    latest.current = { wanted, cron, key, gatewayId };
   });
 
   const read = useCallback(async () => {
-    const { wanted: row, cron: jobs } = latest.current;
+    const { wanted: row, cron: jobs, key: askedKey } = latest.current;
     if (!row) return;
+    const seq = ++readSequence.current;
     const scope = backendScope(row);
     const [listed, runs] = await Promise.all([
       jobs.list(scope).catch(() => null),
       jobs.runs(row.id, scope).catch(() => null),
     ]);
-    if (latest.current.wanted?.key !== row.key) return;
+    if (latest.current.key !== askedKey || seq !== readSequence.current) return;
     const job = listed?.find((candidate) => candidate.id === row.id);
     setHeld((prev) => {
-      const same = prev.key === row.key ? prev : undefined;
+      const same = prev.key === askedKey ? prev : undefined;
       const prompt = typeof job?.prompt === 'string' ? job.prompt : same?.prompt;
       return {
-        key: row.key,
+        key: askedKey,
         phase: prompt === undefined ? 'failed' : 'ready',
         ...(prompt === undefined ? {} : { prompt }),
         taggedBotId: job ? (parseRoutineName(job.name ?? '').botId ?? null) : same?.taggedBotId,
@@ -60,7 +63,7 @@ export function useBackendRoutine(item: RoutineItem | undefined, active: boolean
   useEffect(() => {
     if (!active || !key) return undefined;
     const timer = setTimeout(() => void read(), 0);
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); readSequence.current += 1; };
   }, [active, key, read]);
 
   const detail: BackendRoutine = held.key === key ? held : { key, phase: 'loading', runs: [] };

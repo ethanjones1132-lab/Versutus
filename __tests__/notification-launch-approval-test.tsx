@@ -35,6 +35,7 @@ const mockGateway = {
   requestSurface: jest.fn(),
   requestRunFocus: jest.fn(),
   gatewayRequest: jest.fn(),
+  gatewayFetch: jest.fn(),
 };
 
 jest.mock('@/global.css', () => ({}));
@@ -192,6 +193,10 @@ beforeEach(() => {
   mockGateway.pendingRunApproval = { runId: 'run-7', prompt: 'Allow this write?' };
   mockGateway.resolveRunApproval = jest.fn();
   mockGateway.status = 'connected';
+  mockGateway.activeGateway = null;
+  mockGateway.gateways = [];
+  mockGateway.connectGateway.mockReset();
+  mockGateway.gatewayFetch.mockReset();
 });
 
 afterEach(() => {
@@ -321,4 +326,68 @@ describe('the router wires the launch response to the dispatcher', () => {
     // holds the destination it named.
     expect(launchBlock).toContain("if (launchApproval !== 'decided')");
   });
+});
+
+
+test.each([
+  { kind: 'hermes', target: '/chat' },
+  { kind: 'routines', target: '/routines' },
+  { kind: 'routine-alert', target: { pathname: '/routines/[id]', params: { id: 'backend:h:job', alert: '1', pc: 'gw-b' } } },
+])('each notice opens its page on the PC that sent it ($kind)', async ({ kind, target }) => {
+  const a = { id: 'gw-a' };
+  const b = { id: 'gw-b' };
+  mockGateway.activeGateway = a;
+  mockGateway.gateways = [a, b];
+  mockGateway.connectGateway.mockImplementation(async (gateway: typeof b) => {
+    mockGateway.activeGateway = gateway;
+    renderer?.update(<NotificationRouter />);
+  });
+  mockGateway.gatewayFetch.mockImplementation(async () => {
+    expect(mockGateway.activeGateway?.id).toBe('gw-b');
+    return { ok: true, json: async () => ({
+      generatedAt: '2026-12-26T12:00:00Z', backends: [{ id: 'h', label: 'Hermes', status: 'complete' }],
+      routines: [{ id: 'job', backendId: 'h', name: 'Routine', paused: false }],
+    }) };
+  });
+  const response = approvalResponse(Notifications.DEFAULT_ACTION_IDENTIFIER, 'irrelevant');
+  response.notification.request.content.data = { kind, gatewayKey: 'gw-b', ...(kind === 'routine-alert' ? { routine: 'backend:h:job' } : {}) };
+  mockNative.last = response;
+  await act(async () => {
+    mountRouter();
+    await new Promise(resolve => setTimeout(resolve, 50));
+  });
+  expect(mockGateway.connectGateway).toHaveBeenCalledWith(b);
+  expect(mockRouter.navigate).toHaveBeenCalledWith(target);
+  if (kind === 'hermes') expect(mockGateway.requestSurface).toHaveBeenCalledWith({ kind: 'opening' });
+});
+
+async function tapRoutineAlert(fetchFeed: () => Promise<unknown>, wait: number) {
+  mockGateway.activeGateway = { id: 'gw-a' };
+  mockGateway.gateways = [{ id: 'gw-a' }];
+  mockGateway.gatewayFetch.mockImplementation(fetchFeed);
+  const response = approvalResponse(Notifications.DEFAULT_ACTION_IDENTIFIER, 'irrelevant');
+  response.notification.request.content.data = { kind: 'routine-alert', gatewayKey: 'gw-a', routine: 'backend:h:job' };
+  mockNative.last = response;
+  mountRouter();
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, wait));
+  });
+}
+const ROUTINE_PAGE = { pathname: '/routines/[id]', params: { id: 'backend:h:job', alert: '1', pc: 'gw-a' } };
+
+test('a routine notice still opens its page when the PC is slow to answer', async () => {
+  await tapRoutineAlert(() => new Promise(() => undefined), 1800);
+  expect(mockRouter.navigate).toHaveBeenCalledWith(ROUTINE_PAGE);
+});
+
+test('a routine notice is not lost when the PC reconnects while it is read', async () => {
+  const first = mockGateway.gatewayFetch;
+  await tapRoutineAlert(async () => {
+    mockGateway.gatewayFetch = jest.fn();
+    renderer?.update(<NotificationRouter />);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    throw new Error('Connection lost');
+  }, 120);
+  mockGateway.gatewayFetch = first;
+  expect(mockRouter.navigate).toHaveBeenCalledWith(ROUTINE_PAGE);
 });

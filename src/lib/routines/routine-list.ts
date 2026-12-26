@@ -167,8 +167,12 @@ export type RoutineTrouble = {
 };
 
 /** What is wrong with a routine the Bot keeps, by its last run and the next one it was promised. */
-export function routineTrouble(item: RoutineItem, now: number): RoutineTrouble | null {
+export function routineTrouble(item: RoutineItem, now: number, missedDue?: number): RoutineTrouble | null {
   if (item.source !== 'backend' || item.paused) return null;
+  if (missedDue !== undefined && Number.isFinite(missedDue)) {
+    const time = new Date(missedDue).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    return { line: `Was due at ${time} and hasn’t run`, stalled: false };
+  }
   const due = Date.parse(item.nextRunAt ?? '');
   if (due < now - DAY_MS) {
     const last = Date.parse(item.lastRunAt ?? '');

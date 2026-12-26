@@ -124,3 +124,10 @@ describe('composerDockUtilities', () => {
     expect(composerDockUtilities({ canBrowseCommands: false })).toEqual([]);
   });
 });
+
+test('while Hermes is down the field says when to write, on one line at 360 wide', () => {
+  const base = { canSend: true, isStreaming: false, status: 'connected' as const, waits: true };
+  expect(composerCopy({ ...base, recipient: 'Aria' }).placeholder).toBe('Message Aria when it’s back');
+  expect(composerCopy({ ...base, recipient: 'Kalshi Monster Desk' }).placeholder).toBe('Message this Bot when it’s back');
+  expect(composerCopy({ ...base }).placeholder).toBe('Message this Bot when it’s back');
+});

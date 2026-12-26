@@ -56,3 +56,8 @@ describe('gateLineFor', () => {
     expect(gateLineFor({ ...base, status: 'disconnected' })).toBe('Atlas is offline — messages will wait');
   });
 });
+
+
+test('a default Bot that is not on Hermes keeps its page, with one line: Hermes is down', () => {
+  expect(gateLineFor({ gatewayName: 'PC', status: 'connected', readyBots: 1, totalBots: 2, hermesDown: true })).toBe('Hermes is down');
+});

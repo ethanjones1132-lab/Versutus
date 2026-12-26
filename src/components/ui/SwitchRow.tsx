@@ -20,6 +20,8 @@ export type SwitchRowProps = {
   onValueChange: (value: boolean) => void;
   /** Locks the switch while a write is in flight or the setting is unavailable. */
   disabled?: boolean;
+  accent?: string;
+  muted?: boolean;
   /** The read that backs this setting is still running: show a placeholder, not a switch. */
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -30,15 +32,15 @@ export type SwitchRowProps = {
  * label, the controlled-value contract and the off-track contrast cannot drift
  * from row to row.
  */
-export function SwitchRow({ title, body, value, onValueChange, disabled, loading, style }: SwitchRowProps) {
+export function SwitchRow({ title, body, value, onValueChange, disabled, accent, muted, loading, style }: SwitchRowProps) {
   const tokens = useTokens();
 
   return (
     <View style={[styles.row, style]}>
       <View style={styles.copy}>
-        <Text variant="body">{title}</Text>
+        <Text variant="body" color={muted ? 'tertiary' : 'primary'}>{title}</Text>
         {body ? (
-          <Text variant="caption" color="secondary">
+          <Text variant="caption" color={muted ? 'tertiary' : 'secondary'}>
             {body}
           </Text>
         ) : null}
@@ -52,8 +54,10 @@ export function SwitchRow({ title, body, value, onValueChange, disabled, loading
           value={value}
           onValueChange={onValueChange}
           disabled={disabled}
-          trackColor={{ true: tokens.accent, false: tokens.controlTrackOff }}
+          trackColor={{ true: accent ?? tokens.accent, false: tokens.controlTrackOff }}
           thumbColor={tokens.textPrimary}
+          hitSlop={{ top: 7, bottom: 7, left: 0, right: 0 }}
+          accessibilityRole="switch"
           accessibilityLabel={title}
           accessibilityState={{ checked: value, disabled }}
         />

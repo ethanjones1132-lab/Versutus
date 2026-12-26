@@ -7,6 +7,7 @@ import { RoundKey, WideKey } from '@/components/material/keys';
 import { StandingGem } from '@/components/material/standing-gem';
 import { Wash } from '@/components/material/wash';
 import { BACK, HeaderIcon } from '@/components/nav/header-icon';
+import { FinishSwitch, isLastFailure, RoutineFailure } from '@/components/routines/finish-switch';
 import { BotStrand } from '@/components/routines/bot-strand';
 import { InputSheet } from '@/components/routines/input-sheet';
 import { RunBars } from '@/components/routines/run-bars';
@@ -15,6 +16,7 @@ import { AppHeader, ConfirmSheet, Icon, PressableScale, Screen, Text } from '@/c
 import { FontFamily, Palette } from '@/constants/tokens';
 import { useBotRosterIfAny } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
+import { usePcHealth } from '@/context/pc-health-provider';
 import { useRoutines } from '@/context/routines-provider';
 import { useBackendRoutine } from '@/hooks/use-backend-routine';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
@@ -59,7 +61,7 @@ function oneParam(value: string | string[] | undefined): string {
   }
 }
 
-function detailLine(item: RoutineItem, hour12: boolean, now: Date): string {
+function detailLine(item: RoutineItem, hour12: boolean, now: Date, alerts = false, missedDue?: number): string {
   const steps = item.steps?.length ?? 1;
   const words = scheduleLine({
     cron: item.when.kind === 'cron' ? item.when.cron : null,
@@ -67,10 +69,10 @@ function detailLine(item: RoutineItem, hour12: boolean, now: Date): string {
     steps,
     hour12,
   });
-  if (item.paused || item.when.kind !== 'cron' || routineTrouble(item, now.getTime())?.stalled) return words;
+  if (item.paused || item.when.kind !== 'cron' || routineTrouble(item, now.getTime(), missedDue)?.stalled) return words;
   const next = nextCronRun(item.when.cron, new Date(now.getTime() - 60_000));
   if (!next || next.getTime() <= now.getTime()) return words;
-  return `${words}\nNext ${relativeUntil(next.getTime(), now.getTime())}`;
+  return alerts ? `${words}, next ${relativeUntil(next.getTime(), now.getTime())}` : `${words}\nNext ${relativeUntil(next.getTime(), now.getTime())}`;
 }
 
 function chainOf(item: RoutineItem, names: ReadonlyMap<string, string>, words: string): ChainStep[] {
@@ -114,8 +116,9 @@ export default function RoutinePage() {
   const router = useRouter();
   const tokens = useTokens();
   const focused = useIsFocused();
+  const pc = usePcHealth(focused);
   const { width } = useWindowDimensions();
-  const params = useLocalSearchParams<{ id?: string | string[]; warning?: string | string[] }>();
+  const params = useLocalSearchParams<{ id?: string | string[]; warning?: string | string[]; alert?: string; pc?: string }>();
   const id = oneParam(params.id);
   const warning = oneParam(params.warning);
   const roster = useBotRosterIfAny();
@@ -141,11 +144,14 @@ export default function RoutinePage() {
   const [allResults, setAllResults] = useState(false);
   const hour12 = deviceHour12();
   const locked = state === 'offline' || state === 'loading';
-  const item = routines.find((row) => row.key === id);
+  const onNoticePc = !params.pc || activeGateway?.id === params.pc;
+  const item = routines.find(row => onNoticePc && row.key === id);
   // A Bot's own routine keeps its words and its results on the Bot.
   const { detail: own, read: readOwn, watch: watchOwn } = useBackendRoutine(item, focused);
+  const alerts = Boolean(pc.settings && item?.source === 'backend');
+  const missedDue = item ? pc.now?.missed.get(item.key) : undefined;
   const [asking, setAsking] = useState(false);
-  const trouble = item ? routineTrouble(item, now.getTime()) : null;
+  const trouble = item ? routineTrouble(item, now.getTime(), missedDue) : null;
 
   const warned = useRef('');
   useEffect(() => {
@@ -182,9 +188,11 @@ export default function RoutinePage() {
 
   const names = useMemo(() => {
     const map = new Map<string, string>();
-    for (const bot of roster?.bots ?? []) map.set(bot.id, bot.displayName);
+    if (roster && (!roster.gatewayId || roster.gatewayId === activeGateway?.id)) {
+      for (const bot of roster.bots) map.set(bot.id, bot.displayName);
+    }
     return map;
-  }, [roster?.bots]);
+  }, [roster, activeGateway?.id]);
 
   const steps = useMemo(
     () => (item ? chainOf(item, names, own.prompt ?? item.prompt ?? (own.phase === 'failed' ? 'Its words could not be read.' : '')) : []),
@@ -296,6 +304,25 @@ export default function RoutinePage() {
   const canCopy = Boolean(item && item.source === 'gate' && item.steps?.length);
   const showEnd = canCopy || Boolean(item?.can.remove);
 
+  const details = (
+    <>
+      {steps.length > 1 ? (
+        <View>
+          <Text style={styles.section}>Steps</Text>
+          <StepChain steps={steps} />
+        </View>
+      ) : steps[0]?.prompt ? (
+        <WhatItDoes key={item?.key ?? id} text={steps[0].prompt} color={lead.tone.from} />
+      ) : null}
+      {pastRuns.bars.length > 0 ? (
+        <View>
+          <Text style={styles.section}>Lately</Text>
+          <RunBars bars={pastRuns.bars} line={pastRuns.line} ink={lead.tone} />
+        </View>
+      ) : null}
+    </>
+  );
+
   return (
     <Screen
       edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })}
@@ -312,7 +339,7 @@ export default function RoutinePage() {
         {!item ? (
           <View style={styles.missing}>
             <Text color="secondary" style={styles.status}>
-              {state === 'loading' ? 'Loading routines' : 'This routine is not on this PC.'}
+              {state === 'loading' ? 'Loading routines' : params.alert === '1' ? 'This routine could not be read.' : 'This routine is not on this PC.'}
             </Text>
           </View>
         ) : (
@@ -331,17 +358,17 @@ export default function RoutinePage() {
               {bots.length > 1 ? (
                 <BotStrand bots={bots} width={contentWidth} />
               ) : (
-                <View style={styles.gem}>
+                <View style={[styles.gem, alerts && { marginBottom: 32 }]}>
                   <StandingGem botId={bots[0] ?? id} name={steps[0]?.botName} size={GEM} pool={0.85} mirror={0.32}>
                     <LiveGem botId={bots[0] ?? id} name={steps[0]?.botName} size={GEM} active={focused} />
                   </StandingGem>
                 </View>
               )}
               <View accessible accessibilityRole="header">
-                <Text style={styles.name}>{item.name}</Text>
+                <Text style={[styles.name, alerts && { fontSize: 32, lineHeight: 35 }]}>{item.name}</Text>
               </View>
-              <Text color="secondary" style={styles.when}>{detailLine(item, hour12, now)}</Text>
-              {trouble ? (
+              <Text color="secondary" style={styles.when}>{detailLine(item, hour12, now, alerts, missedDue)}</Text>
+              {trouble && (!alerts || !isLastFailure(item) || missedDue !== undefined) ? (
                 <Text style={[styles.when, { color: Palette.statusDisconnected }]}>{trouble.line}</Text>
               ) : null}
               <View style={styles.keys}>
@@ -349,16 +376,18 @@ export default function RoutinePage() {
                   <WideKey
                     label={busy === 'run' ? 'Starting' : 'Run it now'}
                     icon={PLAY}
-                    ink={lead.tone}
+                    ink={alerts ? undefined : lead.tone}
+                    pale={alerts}
                     disabled={locked || busy !== null}
                     busy={busy === 'run'}
                     onPress={onRun}
-                    style={styles.run}
+                    style={[styles.run, alerts && { minHeight: 50, borderRadius: 25, flexGrow: 0 }]}
                   />
                 ) : null}
                 {item.can.pause ? (
                   <RoundKey
                     label={item.paused ? 'Resume' : 'Pause'}
+                    style={alerts ? { width: 50, height: 50, borderRadius: 25 } : undefined}
                     icon={PAUSE}
                     on={item.paused ? lead.tone : undefined}
                     disabled={locked || busy !== null}
@@ -366,24 +395,19 @@ export default function RoutinePage() {
                   />
                 ) : null}
                 {item.can.edit ? (
-                  <RoundKey label="Edit" icon={EDIT} disabled={locked || busy !== null} onPress={onEdit} />
+                  <RoundKey style={alerts ? { width: 50, height: 50, borderRadius: 25 } : undefined} label="Edit" icon={EDIT} disabled={locked || busy !== null} onPress={onEdit} />
                 ) : null}
               </View>
+              {alerts ? (
+                <>
+                  <RoutineFailure item={item} runs={own.runs} now={now.getTime()}
+                    onOpen={runId => router.push({ pathname: '/routines/own/[runId]', params: { runId, id } })} />
+                  <FinishSwitch item={item} settings={pc.settings} tone={lead.tone} saving={pc.saving} error={pc.error}
+                    save={(key, on) => void pc.setFinished(key, on)} />
+                </>
+              ) : null}
               {state === 'old-gate' ? <Text color="secondary" style={styles.note}>{OLD_GATE}</Text> : null}
-              {steps.length > 1 ? (
-                <View>
-                  <Text style={styles.section}>Steps</Text>
-                  <StepChain steps={steps} />
-                </View>
-              ) : steps[0]?.prompt ? (
-                <WhatItDoes key={item.key} text={steps[0].prompt} color={lead.tone.from} />
-              ) : null}
-              {pastRuns.bars.length > 0 ? (
-                <View>
-                  <Text style={styles.section}>Lately</Text>
-                  <RunBars bars={pastRuns.bars} line={pastRuns.line} ink={lead.tone} />
-                </View>
-              ) : null}
+              {!alerts ? details : null}
               {mine.length > 0 ? (
                 <View>
                   <View style={styles.sectionRow}>
@@ -429,7 +453,9 @@ export default function RoutinePage() {
                   {own.runs.slice(0, OWN_SHOWN).map((run, index) => {
                     const line = ownRunLine(run, now.getTime());
                     const at = run.startedAt ?? 0;
-                    const when = at ? resultWhen(at, now.getTime(), hour12) : '';
+                    const yesterday = new Date(now);
+                    yesterday.setDate(yesterday.getDate() - 1);
+                    const when = at ? alerts && new Date(at).toDateString() === yesterday.toDateString() ? 'Yesterday' : resultWhen(at, now.getTime(), hour12) : '';
                     return (
                       <PressableScale
                         key={run.id}
@@ -440,10 +466,10 @@ export default function RoutinePage() {
                         <View style={styles.resultCopy}>
                           <Text
                             numberOfLines={2}
-                            style={[styles.resultTitle, { color: line.failed ? Palette.statusDisconnected : tokens.textPrimary }]}>
-                            {line.text}
+                            style={[styles.resultTitle, { color: line.failed ? alerts ? '#ECD08F' : Palette.statusDisconnected : tokens.textPrimary }]}>
+                            {alerts && line.failed ? 'Failed' : line.text}
                           </Text>
-                          {line.took ? <Text color="secondary" style={styles.resultSub}>{line.took}</Text> : null}
+                          {line.took && !alerts ? <Text color="secondary" style={styles.resultSub}>{line.took}</Text> : null}
                         </View>
                         <Text color="secondary" style={styles.resultWhen}>{when}</Text>
                       </PressableScale>
@@ -451,6 +477,7 @@ export default function RoutinePage() {
                   })}
                 </View>
               ) : null}
+              {alerts ? details : null}
               {showEnd ? (
                 <View style={styles.end}>
                   {item.source === 'gate' && item.steps?.length ? (

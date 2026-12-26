@@ -1,0 +1,33 @@
+import { act, create } from 'react-test-renderer';
+import { FinishSwitch, RoutineFailure } from '@/components/routines/finish-switch';
+import type { RoutineItem } from '@/lib/routines/routine-list';
+
+jest.mock('@/components/ui', () => ({ GlassSurface: 'GlassSurface', PressableScale: 'PressableScale', SwitchRow: 'SwitchRow', Text: 'Text' }));
+jest.mock('@/constants/tokens', () => ({ FontFamily: { sansSemiBold: 'bold' } }));
+const item: RoutineItem = { key: 'backend:h:job', source: 'backend', id: 'job', name: 'Evening maintenance', paused: false, can: { run: true, pause: true, edit: true, remove: true, addSteps: true }, when: { kind: 'tap' }, lastStatus: 'failed', lastRunAt: new Date(2026, 11, 25, 16, 54).toISOString() };
+const settings = { hermes: true, failed: true, missed: true, finished: [], autoStart: false };
+const tone = { from: '#E278B3', to: '#68234E' };
+const save = jest.fn();
+const open = jest.fn();
+function render(one = item) {
+  let tree!: ReturnType<typeof create>;
+  act(() => { tree = create(<FinishSwitch item={one} settings={settings} tone={tone} save={save} />); });
+  return tree.root;
+}
+test('Tell me when it finishes saves for this routine only', () => {
+  const root = render();
+  act(() => root.findByProps({ title: 'Tell me when it finishes' }).props.onValueChange(true));
+  expect(save).toHaveBeenCalledWith(item.key, true);
+});
+test('a routine built in Versutus keeps its own switch', () => {
+  expect(render({ ...item, source: 'gate' }).findAllByType('SwitchRow' as never)).toHaveLength(0);
+});
+test('the last failure stands above the switch and opens that run', () => {
+  const at = Date.parse(item.lastRunAt!);
+  let tree!: ReturnType<typeof create>;
+  act(() => { tree = create(<RoutineFailure item={item} now={new Date(2026, 11, 26, 7).getTime()} runs={[{ id: 'run', jobId: 'job', startedAt: at, status: 'completed', turnCount: 1, error: 'failed' }]} onOpen={open} />); });
+  act(() => tree.root.findByType('PressableScale' as never).props.onPress());
+  expect(open).toHaveBeenCalledWith('run');
+  act(() => tree.update(<RoutineFailure item={item} now={at} runs={[]} onOpen={open} />));
+  expect(tree.root.findAllByType('PressableScale' as never)).toHaveLength(0);
+});

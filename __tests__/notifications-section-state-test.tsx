@@ -32,6 +32,7 @@ jest.mock('@/components/ui', () => ({
   Text: 'Text',
   TextField: 'TextField',
 }));
+jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('@/context/gateway-provider', () => ({
   useGateway: () => ({
     activeGateway: { kind: 'custom' },
@@ -373,4 +374,13 @@ test('a refused write locks the switches the error card says are locked', async 
   await flush();
   expect(control('Include message text in notifications').props.disabled).toBe(false);
   expect(errorCard()).toBeUndefined();
+});
+
+
+test('an old Gate shows today’s page', async () => {
+  await mount();
+  expect(screen()).not.toContain('Tell me when');
+  expect(screen()).not.toContain('Start Hermes again by itself');
+  expect(field('Quiet hours start, HH:MM').props.value).toBe('22:00');
+  expect(control('Push notifications from this Gate').props.value).toBe(true);
 });

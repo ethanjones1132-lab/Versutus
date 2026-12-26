@@ -47,7 +47,9 @@ export function DefaultBotCard({ bot, state = READY, now, active, onOpen, onDeta
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={styles.top}>
-        <LiveGem botId={bot.id} name={bot.displayName} size={STONE} active={active} mood={mood} />
+        <View style={state.kind === 'down' ? { opacity: 0.5 } : undefined}>
+          <LiveGem botId={bot.id} name={bot.displayName} size={STONE} active={active && state.kind !== 'down'} mood={mood} />
+        </View>
         <View style={styles.words}>
           <Text variant="caption" numberOfLines={1} style={{ color: tone.from }}>
             Opens first
