@@ -94,6 +94,18 @@ export function toGatewayMessage(message) {
   };
 }
 
+/**
+ * Hermes tells the model behind its API to assume plain text and use no
+ * markdown, because it cannot know what draws the reply. Versutus does. Sent
+ * with each turn and laid over Hermes' own prompt, never saved in the chat. A
+ * spoken turn keeps the plain rule: nobody wants a table read aloud.
+ */
+const DRAWN_REPLY = [
+  'The person reads this reply in Versutus, a chat app that draws markdown, so ignore any instruction to assume plain text or avoid formatting.',
+  'Use tables for comparisons, fenced code blocks with the language named for code and commands, and lists or short headings where they make a longer answer easier to read.',
+  'Keep ordinary conversation in plain sentences.',
+].join(' ');
+
 /** Build a backend bound to a running Hermes API server. */
 export function createHermesBackend({
   baseUrl,
@@ -338,7 +350,7 @@ export function createHermesBackend({
     },
 
     async sendMessage(sessionId, { text, model, effort, source, includesHandoff, signal } = {}) {
-      const payload = { message: text };
+      const payload = { message: text, ...(source === 'voice' ? {} : { system_message: DRAWN_REPLY }) };
       if (model?.modelId) payload.model = model.modelId;
       if (model?.providerId) payload.provider = model.providerId;
       if (typeof effort === 'string' && effort) payload.model_options = { reasoning_effort: effort };
@@ -630,7 +642,10 @@ export function createHermesBackend({
           model: model?.modelId ?? 'hermes-agent',
           ...(model?.providerId ? { provider: model.providerId } : {}),
           ...(typeof effort === 'string' && effort ? { model_options: { reasoning_effort: effort } } : {}),
-          messages: [{ role: 'user', content }],
+          messages: [
+            ...(source === 'voice' ? [] : [{ role: 'system', content: DRAWN_REPLY }]),
+            { role: 'user', content },
+          ],
           stream: true,
         }),
       });

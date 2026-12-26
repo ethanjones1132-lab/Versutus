@@ -173,7 +173,7 @@ test('a streamed turn is bound to its session and asks for OpenAI-shaped chunks'
   assert.equal(calls[0].body.stream, true);
   assert.equal(calls[0].body.model, 'gpt-4o');
   assert.equal(calls[0].body.provider, 'openai');
-  assert.deepEqual(calls[0].body.messages, [{ role: 'user', content: 'hello' }]);
+  assert.deepEqual(calls[0].body.messages.slice(1), [{ role: 'user', content: 'hello' }]);
   // The raw response is handed back: the caller owns the framing.
   assert.equal(response.body, 'stream');
 });
@@ -189,7 +189,7 @@ test('a captioned attachment travels as an OpenAI content part', async () => {
     text: 'what is this',
     images: [{ type: 'image_url', image_url: { url } }],
   });
-  assert.deepEqual(calls[0].body.messages, [{
+  assert.deepEqual(calls[0].body.messages.slice(1), [{
     role: 'user',
     content: [
       { type: 'text', text: 'what is this' },
@@ -204,10 +204,32 @@ test('a captioned attachment travels as an OpenAI content part', async () => {
     text: '',
     images: [{ type: 'image_url', image_url: { url } }],
   });
-  assert.deepEqual(bare.calls[0].body.messages, [{
+  assert.deepEqual(bare.calls[0].body.messages.slice(1), [{
     role: 'user',
     content: [{ type: 'image_url', image_url: { url } }],
   }]);
+});
+
+test('Hermes is told the reply is drawn as markdown, unless it will be spoken', async () => {
+  // Hermes tells every API client's model to answer in plain text, so the
+  // tables and code blocks the app draws never came.
+  const { calls, hermes } = backend(() => Response.json({ message: { content: 'ok' } }));
+  await hermes.sendMessageStreaming('ses_9', { text: 'compare them' });
+  const [system, user] = calls[0].body.messages;
+  assert.equal(system.role, 'system');
+  assert.match(system.content, /markdown/);
+  assert.match(system.content, /tables/);
+  assert.match(system.content, /code blocks/);
+  assert.deepEqual(user, { role: 'user', content: 'compare them' });
+
+  await hermes.sendMessage('ses_9', { text: 'compare them' });
+  assert.equal(calls[1].body.system_message, system.content);
+  assert.equal(calls[1].body.message, 'compare them');
+
+  await hermes.sendMessageStreaming('ses_9', { text: 'compare them', source: 'voice' });
+  assert.deepEqual(calls[2].body.messages, [{ role: 'user', content: 'compare them' }]);
+  await hermes.sendMessage('ses_9', { text: 'compare them', source: 'voice' });
+  assert.equal(Object.hasOwn(calls[3].body, 'system_message'), false);
 });
 
 test('an abort signal is forwarded so a walk-away stops the upstream turn', async () => {
