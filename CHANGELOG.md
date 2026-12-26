@@ -16,6 +16,9 @@ Entries are written for the person using the app. The commit history holds the r
 - Routines: build a routine or a workflow on the phone, choose when it runs, start or stop it, and
   read its results. A ring shows the day's routines as they happen. The page says when Hermes is
   down, and which routines failed, were missed or have stopped running.
+- Alerts: your phone hears when Hermes stops or comes back, and when a routine fails, misses its
+  time or, for the ones you choose, finishes. The app says when Hermes is down and can start it
+  again, by itself if you allow it (ADR 0022).
 - Usage: how much is left on your ChatGPT, Claude and OpenCode Go plans and when each refills. When
   a plan runs out in a chat, carry on with another plan, model and effort.
 - Chat: replies show tables and pictures, an agent's work folds into one line, the next message can

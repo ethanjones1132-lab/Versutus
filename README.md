@@ -249,7 +249,7 @@ Live smoke exercises connect, capability snapshot, auth rejection, and every cap
 | Coverage floor on `src/lib/gateway` | 90.30% statements · 92.95% lines · 83.12% branches · 92.16% functions |
 | Coverage direction | ratcheted — `scripts/coverage-ratchet.mts` fails the build if it drops |
 | CI | `tsc`, lint, Jest, gate tests, and portal smoke on every push and PR |
-| Architecture decisions | 21 records in `docs/adr/` |
+| Architecture decisions | 22 records in `docs/adr/` |
 
 Coverage is scoped deliberately to `src/lib/gateway` — the transport, routing, and persistence layer where a regression is silent. UI is covered by behaviour tests rather than counted toward that gate. The ratchet exists so the number cannot quietly go backwards.
 
@@ -259,7 +259,7 @@ Coverage is scoped deliberately to `src/lib/gateway` — the transport, routing,
 
 Stated plainly, because a client that pretends otherwise will lie to its user:
 
-- **True push is implemented by the Versutus Gate relay** for replies, run results, approvals, and Routine results. The Gate also sends command button outcomes only to the device that ran the command. Delivery requires the Gate companion server to be running with access to the Expo Push Service, plus a registered device with notification permission and push enabled. This can deliver notices without an active app connection; delivery still depends on Expo and the device OS, not a guarantee from the app.
+- **True push is implemented by the Versutus Gate relay** for replies, run results, approvals, Routine results, and alerts when Hermes stops or a routine fails or misses its time ([ADR 0022](docs/adr/0022-alerts-from-the-gate.md)). The Gate also sends command button outcomes only to the device that ran the command. Delivery requires the Gate companion server to be running with access to the Expo Push Service, plus a registered device with notification permission and push enabled. This can deliver notices without an active app connection; delivery still depends on Expo and the device OS, not a guarantee from the app.
 - **Local notifications fire only while the app's Gateway connection is alive.** These app-fired notices are separate from true push and cannot announce new Gateway events after the connection is lost.
 - **Push does not keep the app alive or expose the Gateway to the public internet.** Background keepalive and public-internet access require separate infrastructure; enabling notifications provides neither.
 - **Hermes host-only administration** — config file, channel daemons, on-disk logs — is guidance surfaced in slash commands, not remote REST. The app does not pretend to reach them.
@@ -290,7 +290,7 @@ scripts/         smoke:live, smoke:portal, verification tooling
 
 - **[CONTEXT.md](CONTEXT.md)** — the domain glossary. Every term the codebase uses, what it means, and what not to call it. Read this before the code; the naming is load-bearing.
 - **[FUTURE-ITEMS.md](FUTURE-ITEMS.md)** — what comes next, in order. **[CHANGELOG.md](CHANGELOG.md)** — what has shipped.
-- **[docs/README.md](docs/README.md)** — which documents are current. **[docs/adr/](docs/adr/)** — 21 architecture decision records.
+- **[docs/README.md](docs/README.md)** — which documents are current. **[docs/adr/](docs/adr/)** — 22 architecture decision records.
 - [docs/portal-architecture.md](docs/portal-architecture.md) — the portal seam.
 - [docs/provider-setup.md](docs/provider-setup.md) · [docs/cli-environments.md](docs/cli-environments.md) — Gate operations.
 

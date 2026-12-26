@@ -23,7 +23,7 @@ House rules for every item:
 
 | | Item | What it gives the user | Size |
 |---|---|---|---|
-| 1 | [Alerts](#1-alerts) | Know when an agent stops, fails or finishes | Medium |
+| 1 | [Alerts](#1-alerts) | Know when an agent stops, fails or finishes | Built, phone check open |
 | 2 | [Keep the chat when the model changes](#2-keep-the-chat-when-the-model-changes) | Switch model without losing the conversation | Medium |
 | 3 | [Useful results](#3-useful-results) | See what a run found, not only that it ended | Medium |
 | 4 | [Pick up PC work from the phone](#4-pick-up-pc-work-from-the-phone) | Continue any project or open session | Large |
@@ -33,39 +33,18 @@ House rules for every item:
 
 ### 1. Alerts
 
-**Problem.** Hermes was down for twelve hours overnight in December and nothing
-said so. The phone still showed the Bots as ready, because that line is built
-from the saved roster. Routines that Hermes runs on its own schedule also end
-without a notice, whether they succeed, fail or never start.
-
-**What the user sees.**
-
-- "Hermes stopped" within a few minutes, then "Hermes is back". One notice each.
-- A notice when a routine fails, or misses its time. Finished runs are a choice
-  per routine.
-- The opening and Bots pages say the agent is down while it is down.
-
-**Where to build.**
-
-- The Gate watches each backend and keeps an up or down state. `/health` cannot
-  see a dead backend today (GATE-11 in the
-  [September audit](docs/archive/failure-audit-2026-09-30.md)).
-- Optional restart: the Gate may start Hermes again, with a limit on attempts
-  and a notice when it gives up. Off until the user allows it.
-- `gate/core/push-notifier.mjs`: `classifiedEvent` knows a routine only from a
-  `final-response` event whose session id parses as a cron run. Hermes' own
-  runs never pass through the Gate, so the Gate has to read run history and
-  compare it with the schedule.
-- `src/lib/routines/routine-list.ts` already works out failed, missed and
-  stopped routines for the Routines page. The Gate needs the same rules.
-- `src/lib/home/greeting.ts`: `gateLineFor` must take the backend's state.
-
-**Constraints.** Quiet hours and Bot filters still apply. No notice twice for
-the same run, including after a Gate restart. If the PC itself is off, the Gate
-cannot send anything; say that in Settings.
+**Built 2026-12-26** ([ADR 0022](docs/adr/0022-alerts-from-the-gate.md)): the
+Gate says when Hermes stops or comes back, and when a routine fails, misses its
+time or finishes. The opening, Bots, the drawer and Routines say when Hermes is
+down, and the opening can start it.
 
 **Done when.** On a phone with the app closed: stopping Hermes, starting it, a
-failing routine and a missed routine each produce exactly one correct notice.
+failing routine, a missed one and a finished one each produce exactly one
+correct notice, and a one-minute gap produces none. Use a stand-in Hermes and a
+test routine.
+
+**Left out:** a notice when the PC itself is off, alerts for a second PC, and
+answering an approval from the lock screen.
 
 ### 2. Keep the chat when the model changes
 
@@ -261,6 +240,7 @@ routine run by each, and Usage showing what each program itself reports.
   picture and PDF answered by Claude Code, Codex and an ACP agent. OpenCode has
   passed.
 - **Notifications:** answering a question or an approval from the notice.
+- **Alerts:** the five notices in item 1, with the app closed.
 - **Large text:** every page at 200% text size.
 
 ## Held or blocked
