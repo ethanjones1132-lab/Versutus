@@ -8,7 +8,7 @@ import { DockShade, RoundKey, WideKey } from '@/components/material/keys';
 import { Wash } from '@/components/material/wash';
 import { BACK, HeaderIcon } from '@/components/nav/header-icon';
 import { InputSheet } from '@/components/routines/input-sheet';
-import { Fold, OwnSteps, ResultBody, ResultHead, type EarlierResult, type ResultFact } from '@/components/routines/result-body';
+import { Fold, OwnSteps, ResultBody, ResultHead, saidLabel, type EarlierResult, type ResultFact } from '@/components/routines/result-body';
 import { AppHeader, Screen, Skeleton, Text } from '@/components/ui';
 import { useBotRosterIfAny } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
@@ -23,6 +23,7 @@ import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { deviceHour12, nextLook, resultWhen } from '@/lib/routines/day-words';
 import { ownResult } from '@/lib/routines/own-run';
 import { resultOccasion, resultTitle, spanWords, usualSpan } from '@/lib/routines/result-copy';
+import { resultWords, splitHeadline, type ResultRow } from '@/lib/routines/results';
 import { backendScope, homeBotId } from '@/lib/routines/routine-list';
 import { itemAsks } from '@/lib/routines/save-plan';
 import { nextCronRun } from '@/lib/routines/schedule';
@@ -43,14 +44,22 @@ export default function OwnRunPage() {
   const id = one(params.id);
   const roster = useBotRosterIfAny();
   const gateway = useGateway();
-  const { state, routines, runRoutine } = useRoutines();
+  const { state, routines, runRoutine, everyResult } = useRoutines();
   const item = routines.find((row) => row.key === id);
   const { detail } = useBackendRoutine(item, focused);
+  const storedRow = useMemo<ResultRow | undefined>(() => {
+    if (!Array.isArray(everyResult)) return undefined;
+    const matches = everyResult.filter((row) => !id || row.routine === id);
+    return matches.find((row) => row.open?.page === 'own' && row.open.id === runId)
+      ?? matches.find((row) => row.id === runId);
+  }, [everyResult, id, runId]);
+  const recordOnly = Boolean(storedRow && (!storedRow.open || storedRow.open.id === storedRow.id));
+  const hasChat = !recordOnly;
   const run = detail.runs.find((row) => row.id === runId);
   const verdict = run ? cronRunVerdict(run) : undefined;
-  const going = verdict?.tone === 'running';
+  const going = hasChat && verdict?.tone === 'running';
   const scope = useMemo(() => (item ? backendScope(item) : undefined), [item]);
-  const { turns, error } = useRunTranscript(runId, scope, focused, going);
+  const { turns, error } = useRunTranscript(hasChat ? runId : '', scope, focused && hasChat, going);
   const [now, setNow] = useState(() => Date.now());
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,16 +82,57 @@ export default function OwnRunPage() {
   const botName = roster?.bots.find((bot) => bot.id === botId)?.displayName ?? 'Bot';
   const { tone } = useBotCrest(botId, botName);
   const result = useMemo(() => ownResult(turns ?? [], going), [turns, going]);
-  const startedAt = run?.startedAt ?? 0;
-  const tookMs = run?.startedAt && run.finishedAt ? run.finishedAt - run.startedAt : undefined;
-  const failed = verdict?.tone === 'failed';
-  const heading = result.answer
+  const startedAt = storedRow?.startedAt ?? run?.startedAt ?? 0;
+  const tookMs = storedRow?.endedAt !== undefined && storedRow.endedAt >= storedRow.startedAt
+    ? storedRow.endedAt - storedRow.startedAt
+    : run?.startedAt && run.finishedAt ? run.finishedAt - run.startedAt : undefined;
+  const storedFailed = Boolean(storedRow && (storedRow.end !== 'finished' || storedRow.why?.text));
+  const failed = storedRow ? storedFailed : verdict?.tone === 'failed';
+  const legacyHeading = result.answer
     ? resultTitle({ name: item?.name ?? '', answer: result.answer })
     : { title: failed ? 'It did not finish.' : 'It left no answer.', body: '' };
+  const split = result.answer.trim() ? splitHeadline(result.answer) : null;
+  let heading = legacyHeading;
+  if (storedRow) {
+    if (storedRow.says === 'nothing') {
+      heading = { title: storedRow.headline ?? 'Nothing to report', body: split?.body ?? '' };
+    } else if (storedRow.headline) {
+      heading = { title: storedRow.headline, body: split?.body ?? '' };
+    } else if (split?.title) {
+      heading = { title: split.title, body: split.body };
+    }
+  }
   const named = heading.title === item?.name;
+  const note = storedRow?.says === 'could-not' ? 'It says it couldn’t do this.' : undefined;
+  const quiet = storedRow?.says === 'nothing';
+  const reason = storedRow
+    ? (failed
+      ? (storedRow.why?.text
+        ?? (storedRow.end === 'cut-off' ? 'Cut off before it finished'
+          : storedRow.end === 'stopped' ? 'Stopped'
+            : storedRow.end === 'failed' ? 'It failed.' : undefined))
+      : undefined)
+    : (failed ? (verdict?.detail ?? 'Failed') : undefined);
+  const raw = storedRow?.why?.raw;
+  const rawLabel = saidLabel(
+    storedRow?.backendId ?? item?.backendId,
+    gateway.activeManifest?.backends,
+  );
   const occasion = startedAt
     ? resultOccasion({ at: startedAt, now, hour12, ...(tookMs !== undefined && tookMs >= 0 ? { tookMs } : {}) })
     : '';
+
+  const lastGood = useMemo(() => {
+    if (!failed || !storedRow || !Array.isArray(everyResult)) return undefined;
+    return everyResult
+      .filter((row) => row.routine === (item?.key ?? id)
+        && row.id !== storedRow.id
+        && row.startedAt < storedRow.startedAt
+        && row.end === 'finished'
+        && row.says !== 'could-not'
+        && !row.why?.text)
+      .sort((a, b) => b.startedAt - a.startedAt)[0];
+  }, [everyResult, failed, id, item?.key, storedRow]);
 
   const facts = useMemo<ResultFact[]>(() => {
     const next = item && !item.paused && item.when.kind === 'cron' ? nextCronRun(item.when.cron, new Date(now)) : null;
@@ -91,28 +141,39 @@ export default function OwnRunPage() {
     );
     return [
       ...(result.toolsUsed > 0 ? [{ label: 'Tools used', value: result.toolsUsed === 1 ? 'Once' : `${result.toolsUsed} times` }] : []),
+      ...(failed && lastGood ? [{ label: 'Last worked', value: resultOccasion({ at: lastGood.startedAt, now, hour12 }) }] : []),
       ...(usual ? [{ label: 'Usually takes', value: usual }] : []),
-      ...(next ? [{ label: 'Next look', value: nextLook(next.getTime(), now, hour12) }] : []),
+      ...(next ? [{ label: storedRow && failed ? 'Next try' : 'Next look', value: nextLook(next.getTime(), now, hour12) }] : []),
     ];
-  }, [detail.runs, hour12, item, now, result.toolsUsed]);
+  }, [detail.runs, failed, hour12, item, lastGood, now, result.toolsUsed, storedRow]);
 
-  const earlier = useMemo<EarlierResult[]>(
-    () =>
-      detail.runs
-        .filter((row) => row.id !== runId && (row.startedAt ?? 0) <= startedAt && startedAt > 0)
-        .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))
+  const earlier = useMemo<EarlierResult[]>(() => {
+    if (Array.isArray(everyResult) && storedRow) {
+      return everyResult
+        .filter((row) => row.routine === (item?.key ?? id) && row.id !== storedRow.id && row.startedAt <= storedRow.startedAt)
+        .slice()
+        .sort((a, b) => b.startedAt - a.startedAt)
         .slice(0, 8)
-        .map((row) => {
-          const took = row.startedAt && row.finishedAt ? spanWords(row.finishedAt - row.startedAt) : '';
-          const ended = cronRunVerdict(row).tone === 'failed' ? 'Failed' : 'Finished';
-          return {
-            id: row.id,
-            title: took ? `${ended}${ended === 'Failed' ? ' after' : ' in'} ${took}` : ended,
-            when: row.startedAt ? resultWhen(row.startedAt, now, hour12) : '',
-          };
-        }),
-    [detail.runs, hour12, now, runId, startedAt],
-  );
+        .map((row) => ({
+          id: row.open?.id ?? row.id,
+          title: resultWords(row, now, hour12).title,
+          when: row.startedAt ? resultWhen(row.startedAt, now, hour12) : '',
+        }));
+    }
+    return detail.runs
+      .filter((row) => row.id !== runId && (row.startedAt ?? 0) <= startedAt && startedAt > 0)
+      .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))
+      .slice(0, 8)
+      .map((row) => {
+        const took = row.startedAt && row.finishedAt ? spanWords(row.finishedAt - row.startedAt) : '';
+        const ended = cronRunVerdict(row).tone === 'failed' ? 'Failed' : 'Finished';
+        return {
+          id: row.id,
+          title: took ? `${ended}${ended === 'Failed' ? ' after' : ' in'} ${took}` : ended,
+          when: row.startedAt ? resultWhen(row.startedAt, now, hour12) : '',
+        };
+      });
+  }, [detail.runs, everyResult, hour12, id, item?.key, now, runId, startedAt, storedRow]);
 
   const back = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -133,12 +194,21 @@ export default function OwnRunPage() {
       .finally(() => setBusy(false));
   };
   const onReply = () => {
-    const backendId = item?.backendId ?? gateway.selectedBackendId ?? gateway.backends[0]?.id;
+    const backendId = storedRow?.backendId ?? item?.backendId ?? gateway.selectedBackendId ?? gateway.backends[0]?.id;
+    const scopeBot = storedRow
+      ? (storedRow.scopeBotId !== undefined ? storedRow.scopeBotId : (item?.scopeBotId ?? null))
+      : (item?.scopeBotId !== undefined ? item.scopeBotId : (item ? homeBotId(item) : null));
+    const displayBot = storedRow?.botId ?? (item ? homeBotId(item) : botId);
     void (async () => {
       try {
-        // The Bot keeps each run as a chat of its own.
-        if (!backendId || !(await gateway.selectSession(runId, { backendId, botId }))) throw new Error('missing');
-        gateway.requestSurface({ kind: 'bot', botId });
+        // The Bot keeps each run as a chat of its own, in the home that ran it.
+        if (!backendId || !hasChat) throw new Error('missing');
+        const opened = await gateway.selectSession(runId, {
+          backendId,
+          ...(scopeBot ? { botId: scopeBot } : {}),
+        });
+        if (!opened) throw new Error('missing');
+        gateway.requestSurface({ kind: 'bot', botId: displayBot || scopeBot || botId });
         router.navigate('/chat');
       } catch {
         setNotice('Couldn’t open this conversation.');
@@ -152,7 +222,8 @@ export default function OwnRunPage() {
   };
 
   const canRun = Boolean(item?.can.run) && state !== 'offline' && state !== 'loading';
-  const reading = turns === null && !error;
+  const reading = !recordOnly && turns === null && !error;
+  const waiting = !storedRow && (reading || going || Boolean(error && !turns));
   const steps = result.steps.length;
   return (
     <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} ambient={false}>
@@ -177,7 +248,7 @@ export default function OwnRunPage() {
         ) : (
           <View style={styles.fill}>
             <ScrollView {...SCROLL_FADE} contentContainerStyle={styles.content}>
-              {reading || going || (error && !turns) ? (
+              {waiting ? (
                 <View>
                   <ResultHead
                     botId={botId}
@@ -205,7 +276,11 @@ export default function OwnRunPage() {
                   metaName={named ? botName : item.name}
                   metaLine={occasion}
                   body={heading.body}
-                  reason={failed ? (verdict?.detail ?? 'Failed') : undefined}
+                  reason={reason}
+                  note={note}
+                  quiet={quiet}
+                  raw={raw}
+                  rawLabel={rawLabel}
                   facts={facts}
                   earlier={earlier}
                   onEarlier={openEarlier}
@@ -223,18 +298,24 @@ export default function OwnRunPage() {
                 </ResultBody>
               )}
             </ScrollView>
-            <DockShade />
-            <View style={styles.dock}>
-              <WideKey label={`Reply to ${botName}`} icon={CHAT} ink={tone} disabled={going || reading} onPress={onReply} style={styles.grow} />
-              {item.can.run ? (
-                <RoundKey
-                  label="Run again"
-                  icon={PLAY}
-                  disabled={!canRun || busy || going}
-                  onPress={() => (itemAsks(item) ? setAsking(true) : again())}
-                />
-              ) : null}
-            </View>
+            {hasChat || item.can.run ? (
+              <>
+                <DockShade />
+                <View style={styles.dock}>
+                  {hasChat ? (
+                    <WideKey label={`Reply to ${botName}`} icon={CHAT} ink={tone} disabled={going || reading} onPress={onReply} style={styles.grow} />
+                  ) : null}
+                  {item.can.run ? (
+                    <RoundKey
+                      label="Run again"
+                      icon={PLAY}
+                      disabled={!canRun || busy || going}
+                      onPress={() => (itemAsks(item) ? setAsking(true) : again())}
+                    />
+                  ) : null}
+                </View>
+              </>
+            ) : null}
           </View>
         )}
         <InputSheet

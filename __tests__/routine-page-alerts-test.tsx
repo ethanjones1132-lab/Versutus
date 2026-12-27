@@ -1,10 +1,18 @@
 import { act, create } from 'react-test-renderer';
+import { routineHeadlineValue } from '@/components/routines/result-body';
 import { FinishSwitch, RoutineFailure } from '@/components/routines/finish-switch';
 import type { CronRun } from '@/lib/gateway/cron';
 import type { RoutineItem } from '@/lib/routines/routine-list';
 
-jest.mock('@/components/ui', () => ({ GlassSurface: 'GlassSurface', PressableScale: 'PressableScale', SwitchRow: 'SwitchRow', Text: 'Text' }));
-jest.mock('@/constants/tokens', () => ({ FontFamily: { sansSemiBold: 'bold' } }));
+jest.mock('@/components/ui', () => ({ BaseSheet: 'BaseSheet', Button: 'Button', GlassSurface: 'GlassSurface', PressableScale: 'PressableScale', SwitchRow: 'SwitchRow', Text: 'Text' }));
+jest.mock('@/constants/tokens', () => ({ FontFamily: { serif: 'serif', serifItalic: 'serif-italic', sans: 'sans', sansSemiBold: 'bold', mono: 'mono' } }));
+jest.mock('@/lib/storage/key-value', () => ({ keyValueStorage: {} }));
+jest.mock('@/components/avatar/live-gem', () => ({ LiveGem: 'LiveGem' }));
+jest.mock('@/components/chat/markdown/markdown-text', () => ({ MarkdownText: 'MarkdownText' }));
+jest.mock('@/components/material/ground', () => ({ litGround: () => ({}) }));
+jest.mock('@/components/material/standing-gem', () => ({ StandingGem: 'StandingGem' }));
+jest.mock('@/hooks/use-crest-fleet', () => ({ useBotCrest: () => ({ tone: { from: '#E278B3', to: '#68234E' } }) }));
+jest.mock('@/hooks/use-tokens', () => ({ useTokens: () => ({ textSecondary: '#9CA3AF', border: '#333333' }) }));
 const item: RoutineItem = { key: 'backend:h:job', source: 'backend', id: 'job', name: 'Evening maintenance', paused: false, can: { run: true, pause: true, edit: true, remove: true, addSteps: true }, when: { kind: 'tap' }, lastStatus: 'failed', lastRunAt: new Date(2026, 11, 25, 16, 54).toISOString() };
 const settings = { hermes: true, failed: true, missed: true, finished: [], autoStart: false };
 const tone = { from: '#E278B3', to: '#68234E' };
@@ -54,4 +62,11 @@ test('a failure with no run of its own never opens an older one', () => {
   const good: CronRun = { id: 'good', jobId: 'job', startedAt: at - 60_000, finishedAt: at - 30_000, status: 'completed', turnCount: 1 };
   expect(opened([good, failedRun('before', at - 200_000, at - 120_000)], at)).toEqual([]);
   expect(opened([failedRun('later', at + 60_000, at + 90_000)], at)).toEqual([]);
+});
+test('a routine offers the headline switch only where its source declares it', () => {
+  expect(routineHeadlineValue({ source: 'gate' })).toBe(true);
+  expect(routineHeadlineValue({ source: 'gate', headline: false })).toBe(false);
+  expect(routineHeadlineValue({ source: 'backend', asks: false })).toBe(false);
+  expect(routineHeadlineValue({ source: 'backend', asks: true })).toBe(true);
+  expect(routineHeadlineValue({ source: 'backend' })).toBeNull();
 });

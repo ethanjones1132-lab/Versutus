@@ -8,7 +8,7 @@ import { DockShade, RoundKey, WideKey } from '@/components/material/keys';
 import { Wash } from '@/components/material/wash';
 import { BACK, HeaderIcon } from '@/components/nav/header-icon';
 import { InputSheet } from '@/components/routines/input-sheet';
-import { Fold, ResultBody, ResultHead, type EarlierResult, type ResultFact } from '@/components/routines/result-body';
+import { Fold, ResultBody, ResultHead, saidLabel, type EarlierResult, type ResultFact } from '@/components/routines/result-body';
 import { StepChain, type ChainStep } from '@/components/routines/step-chain';
 import { AppHeader, Screen, Text } from '@/components/ui';
 import { useBotRosterIfAny } from '@/context/bot-roster-provider';
@@ -33,6 +33,7 @@ import {
   stepMark,
   usualSpan,
 } from '@/lib/routines/result-copy';
+import { resultWords, splitHeadline, type ResultRow } from '@/lib/routines/results';
 import { itemAsks } from '@/lib/routines/save-plan';
 import { nextCronRun } from '@/lib/routines/schedule';
 
@@ -113,6 +114,7 @@ export default function RoutineRunPage() {
   const {
     routines,
     results,
+    everyResult,
     running,
     readRun,
     pauseRun,
@@ -133,6 +135,14 @@ export default function RoutineRunPage() {
   const listedRef = useRef(running);
   const hour12 = deviceHour12();
   const open = run ? isOpenRun(run.status) : false;
+  const storedRow = useMemo<ResultRow | undefined>(() => {
+    if (!Array.isArray(everyResult)) return undefined;
+    const opened = everyResult.filter((row) => row.open?.page === 'run' && row.open.id === runId);
+    const routine = run?.routineId ? `gate:${run.routineId}` : '';
+    return opened.find((row) => !routine || row.routine === routine)
+      ?? opened[0]
+      ?? (routine ? everyResult.find((row) => row.routine === routine && row.id === runId) : undefined);
+  }, [everyResult, run, runId]);
 
   useEffect(() => {
     listedRef.current = running;
@@ -229,7 +239,18 @@ export default function RoutineRunPage() {
     [routines, run],
   );
   const answer = run ? finalAnswer(run) : '';
-  const heading = run ? resultTitle({ name: run.name, answer }) : { title: '', body: '' };
+  const legacyHeading = run ? resultTitle({ name: run.name, answer }) : { title: '', body: '' };
+  const split = answer.trim() ? splitHeadline(answer) : null;
+  let heading = legacyHeading;
+  if (storedRow) {
+    if (storedRow.says === 'nothing') {
+      heading = { title: storedRow.headline ?? 'Nothing to report', body: split?.body ?? '' };
+    } else if (storedRow.headline) {
+      heading = { title: storedRow.headline, body: split?.body ?? '' };
+    } else if (split?.title) {
+      heading = { title: split.title, body: split.body };
+    }
+  }
   const articleStepId = run && run.steps.length > 1
     ? [...run.steps].reverse().find((step) => step.text?.trim() === answer)?.id
     : undefined;
@@ -238,6 +259,24 @@ export default function RoutineRunPage() {
     [articleStepId, chain],
   );
   const earlier = useMemo<EarlierResult[]>(() => {
+    if (Array.isArray(everyResult)) {
+      const routine = storedRow?.routine ?? (run?.routineId ? `gate:${run.routineId}` : '');
+      if (!routine) return [];
+      const at = storedRow?.startedAt ?? (run ? startedMs(run) : 0);
+      return everyResult
+        .filter((row) => row.routine === routine
+          && row.id !== storedRow?.id
+          && !(row.open?.page === 'run' && row.open.id === runId)
+          && row.startedAt <= at)
+        .slice()
+        .sort((a, b) => b.startedAt - a.startedAt)
+        .slice(0, 12)
+        .map((row) => ({
+          id: row.open?.page === 'run' ? row.open.id : (row.open?.id ?? row.id),
+          title: resultWords(row, now, hour12).title,
+          when: row.startedAt ? resultWhen(row.startedAt, now, hour12) : '',
+        }));
+    }
     if (!run?.routineId) return [];
     // Opened from an old one, the newer results are not earlier.
     const at = startedMs(run);
@@ -251,14 +290,36 @@ export default function RoutineRunPage() {
         title: resultListTitle(row).text,
         when: startedMs(row) ? resultWhen(startedMs(row), now, hour12) : '',
       }));
-  }, [hour12, now, results, run]);
+  }, [everyResult, hour12, now, results, run, runId, storedRow]);
 
   const workingId = run?.steps.find((step) => step.status === 'running')?.botId
     ?? run?.steps.find((step) => step.botId)?.botId;
   const pc = gatewayName(gateway.activeGateway);
   const target = run ? replyTarget(run) : undefined;
   const replyName = target?.botId ? (names.get(target.botId) ?? 'Bot') : '';
-  const failed = run ? run.status === 'failed' || run.status === 'stopped' || run.status === 'interrupted' : false;
+  const storedFailed = Boolean(storedRow && (storedRow.end !== 'finished' || storedRow.why?.text));
+  const failed = storedRow
+    ? storedFailed
+    : run ? run.status === 'failed' || run.status === 'stopped' || run.status === 'interrupted' : false;
+  const note = storedRow?.says === 'could-not' ? 'It says it couldn’t do this.' : undefined;
+  const quiet = storedRow?.says === 'nothing';
+  const raw = storedRow?.why?.raw;
+  const saidBackend = storedRow?.backendId && storedRow.backendId !== 'gate'
+    ? storedRow.backendId
+    : (target?.backendId
+      ?? run?.steps.find((step) => step.backendId)?.backendId
+      ?? parent?.steps?.find((step) => step.backendId)?.backendId
+      ?? gateway.activeManifest?.backends?.find((backend) => backend.adapterId === 'hermes')?.id
+      ?? 'hermes');
+  const rawLabel = saidLabel(saidBackend, gateway.activeManifest?.backends);
+  const reason = storedRow
+    ? (failed
+      ? (storedRow.why?.text
+        ?? (storedRow.end === 'cut-off' ? 'Cut off before it finished'
+          : storedRow.end === 'stopped' ? 'Stopped'
+            : storedRow.end === 'failed' ? 'It failed.' : undefined))
+      : undefined)
+    : (run ? reasonFor(run) : undefined);
   const canAgain = Boolean(parent?.can.run);
 
   const back = useCallback(() => {
@@ -364,8 +425,10 @@ export default function RoutineRunPage() {
     })();
   }, [gateway, router, target]);
 
-  const startedAt = run ? startedMs(run) : 0;
-  const tookMs = run?.startedAt && run.endedAt ? Date.parse(run.endedAt) - Date.parse(run.startedAt) : undefined;
+  const startedAt = storedRow?.startedAt ?? (run ? startedMs(run) : 0);
+  const tookMs = storedRow?.endedAt !== undefined && storedRow.endedAt >= storedRow.startedAt
+    ? storedRow.endedAt - storedRow.startedAt
+    : run?.startedAt && run.endedAt ? Date.parse(run.endedAt) - Date.parse(run.startedAt) : undefined;
   const metaLine = startedAt > 0
     ? resultOccasion({
       at: startedAt,
@@ -376,19 +439,35 @@ export default function RoutineRunPage() {
     : '';
   const metaBot = target?.botId || workingId || run?.id || 'result';
   const { tone } = useBotCrest((open ? workingId : metaBot) || metaBot, open ? names.get(workingId ?? '') : replyName);
+  const routineKey = storedRow?.routine ?? (run?.routineId ? `gate:${run.routineId}` : '');
+  const lastGood = useMemo(() => {
+    if (!failed || !storedRow || !Array.isArray(everyResult) || !routineKey) return undefined;
+    return everyResult
+      .filter((row) => row.routine === routineKey
+        && row.id !== storedRow.id
+        && row.startedAt < storedRow.startedAt
+        && row.end === 'finished'
+        && row.says !== 'could-not'
+        && !row.why?.text)
+      .sort((a, b) => b.startedAt - a.startedAt)[0];
+  }, [everyResult, failed, routineKey, storedRow]);
   const facts = useMemo<ResultFact[]>(() => {
-    if (!parent) return [];
-    const next = !parent.paused && parent.when.kind === 'cron' ? nextCronRun(parent.when.cron, new Date(now)) : null;
-    const usual = usualSpan(
-      results
-        .filter((row) => row.routineId === parent.id)
-        .map((row) => ({ id: row.id, from: startedMs(row), to: row.endedAt ? Date.parse(row.endedAt) : 0, failed: false })),
-    );
+    const next = parent && !parent.paused && parent.when.kind === 'cron'
+      ? nextCronRun(parent.when.cron, new Date(now))
+      : null;
+    const usual = parent
+      ? usualSpan(
+        results
+          .filter((row) => row.routineId === parent.id)
+          .map((row) => ({ id: row.id, from: startedMs(row), to: row.endedAt ? Date.parse(row.endedAt) : 0, failed: false })),
+      )
+      : '';
     return [
+      ...(failed && lastGood ? [{ label: 'Last worked', value: resultOccasion({ at: lastGood.startedAt, now, hour12 }) }] : []),
       ...(usual ? [{ label: 'Usually takes', value: usual }] : []),
-      ...(next ? [{ label: 'Next look', value: nextLook(next.getTime(), now, hour12) }] : []),
+      ...(next ? [{ label: storedRow && failed ? 'Next try' : 'Next look', value: nextLook(next.getTime(), now, hour12) }] : []),
     ];
-  }, [hour12, now, parent, results]);
+  }, [failed, hour12, lastGood, now, parent, results, storedRow]);
   const asked = run?.steps.length === 1 ? run.steps[0].prompt?.trim() : '';
   const pauseLabel = run?.status === 'paused' ? 'Resume' : run?.status === 'pausing' ? 'Pausing' : 'Pause after this step';
   const stopLabel = run?.status === 'stopping' || pending === 'stop' ? 'Stopping' : 'Stop';
@@ -448,7 +527,11 @@ export default function RoutineRunPage() {
                   metaName={heading.title === run.name ? (replyName || 'Bot') : run.name}
                   metaLine={metaLine}
                   body={heading.body}
-                  reason={reasonFor(run)}
+                  reason={reason}
+                  note={note}
+                  quiet={quiet}
+                  raw={raw}
+                  rawLabel={rawLabel}
                   facts={facts}
                   earlier={earlier}
                   onEarlier={openOther}

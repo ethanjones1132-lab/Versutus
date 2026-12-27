@@ -9,9 +9,34 @@ import { Icon, PressableScale, Text } from '@/components/ui';
 import { FontFamily } from '@/constants/tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useTokens } from '@/hooks/use-tokens';
+import { backendName } from '@/lib/activity/backends';
 import type { OwnStep } from '@/lib/routines/own-run';
+import type { RoutineItem } from '@/lib/routines/routine-list';
 
 const GEM = 84;
+const AMBER = '#ECD08F';
+
+/** “What Hermes said”, or the name this PC gives that backend. */
+export function saidLabel(
+  backendId: string | undefined,
+  backends: readonly { id: string; label?: string }[] | undefined,
+): string {
+  const id = backendId && backendId !== 'gate' ? backendId : 'hermes';
+  const found = backends?.find((backend) => backend.id === id);
+  return `What ${backendName(found?.label, id)} said`;
+}
+
+/**
+ * Whether this routine's own page offers “Start with a headline”, and its value.
+ * Gate workflows are on unless turned off; a Bot's routine only when the Gate
+ * declared the backend's answer as a boolean.
+ */
+export function routineHeadlineValue(
+  item: Pick<RoutineItem, 'source' | 'headline' | 'asks'>,
+): boolean | null {
+  if (item.source === 'gate') return item.headline !== false;
+  return typeof item.asks === 'boolean' ? item.asks : null;
+}
 
 export type EarlierResult = {
   id: string;
@@ -31,6 +56,13 @@ type ResultBodyProps = {
   metaLine: string;
   body: string;
   reason?: string;
+  /** A run's own word that it could not do the job. */
+  note?: string;
+  /** Nothing to report is small and grey. */
+  quiet?: boolean;
+  /** The redacted host reason behind a failure. */
+  raw?: string;
+  rawLabel?: string;
   facts: readonly ResultFact[];
   earlier: readonly EarlierResult[];
   onEarlier: (id: string) => void;
@@ -143,6 +175,10 @@ export const ResultBody = memo(function ResultBody({
   metaLine,
   body,
   reason,
+  note,
+  quiet = false,
+  raw,
+  rawLabel = 'What Hermes said',
   facts,
   earlier,
   onEarlier,
@@ -156,14 +192,21 @@ export const ResultBody = memo(function ResultBody({
     <View>
       <ResultHead botId={botId} botName={botName} name={metaName} line={metaLine} active={active} />
       <View accessible accessibilityRole="header">
-        <Text style={[styles.title, titleSize(title.length)]}>
+        <Text style={[styles.title, titleSize(title.length), quiet && { color: tokens.textSecondary }]}>
           {start}
-          {last ? <Text style={[styles.lean, titleSize(title.length)]}>{last}</Text> : null}
+          {last ? <Text style={[styles.lean, titleSize(title.length), quiet && { color: tokens.textSecondary }]}>{last}</Text> : null}
         </Text>
       </View>
-      {reason ? <Text color="statusDisconnected" style={styles.reason}>{reason}</Text> : null}
+      {reason ? <Text style={styles.reason}>{reason}</Text> : null}
+      {note ? <Text style={styles.note}>{note}</Text> : null}
       {body ? <View style={styles.body}><MarkdownText text={body} /></View> : null}
-      {facts.length > 1 ? (
+      {raw ? (
+        <View style={[styles.said, { borderTopColor: tokens.border }]}>
+          <Text color="secondary" style={styles.saidLabel}>{rawLabel}</Text>
+          <Text selectable style={styles.saidRaw}>{raw}</Text>
+        </View>
+      ) : null}
+      {facts.length > 0 ? (
         <View style={[styles.facts, litGround(tone, 0.55)]}>
           {facts.map((fact, index) => (
             <View
@@ -200,8 +243,12 @@ const styles = StyleSheet.create({
   metaLine: { fontSize: 14.5, lineHeight: 20 },
   title: { fontFamily: FontFamily.serif, letterSpacing: -0.5 },
   lean: { fontFamily: FontFamily.serifItalic, letterSpacing: -0.5 },
-  reason: { fontSize: 16, lineHeight: 24, marginTop: 14 },
+  reason: { fontSize: 16, lineHeight: 24, marginTop: 14, color: AMBER },
+  note: { fontSize: 15, lineHeight: 22, marginTop: 10, color: AMBER },
   body: { marginTop: 18 },
+  said: { marginTop: 24, borderTopWidth: 1, paddingTop: 14, gap: 7 },
+  saidLabel: { fontSize: 14.5, lineHeight: 20 },
+  saidRaw: { fontFamily: FontFamily.mono, fontSize: 13.5, lineHeight: 20 },
   facts: { marginTop: 26, borderRadius: 26, paddingHorizontal: 18, paddingVertical: 6 },
   fact: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 16, borderTopWidth: 1 },
   factLabel: { flex: 1, fontSize: 15.5, lineHeight: 21 },

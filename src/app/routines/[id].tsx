@@ -9,10 +9,13 @@ import { Wash } from '@/components/material/wash';
 import { BACK, HeaderIcon } from '@/components/nav/header-icon';
 import { FinishSwitch, isLastFailure, RoutineFailure } from '@/components/routines/finish-switch';
 import { BotStrand } from '@/components/routines/bot-strand';
+import { DayLine } from '@/components/routines/day-line';
 import { InputSheet } from '@/components/routines/input-sheet';
+import { routineHeadlineValue } from '@/components/routines/result-body';
+import { resultRoute } from '@/components/routines/result-line';
 import { RunBars } from '@/components/routines/run-bars';
 import { StepChain, type ChainStep } from '@/components/routines/step-chain';
-import { AppHeader, ConfirmSheet, Icon, PressableScale, Screen, Text } from '@/components/ui';
+import { AppHeader, ConfirmSheet, Icon, PressableScale, Screen, SwitchRow, Text } from '@/components/ui';
 import { FontFamily, Palette } from '@/constants/tokens';
 import { useBotRosterIfAny } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
@@ -30,6 +33,7 @@ import type { AutomationRun } from '@/lib/routines/automation-types';
 import { deviceHour12, plainWords, relativeUntil, resultWhen, scheduleLine } from '@/lib/routines/day-words';
 import { lately, newestFirst, resultListTitle, spanWords, startedMs } from '@/lib/routines/result-copy';
 import { homeBotId, routineTrouble, type RoutineItem } from '@/lib/routines/routine-list';
+import { resultDays, type DayRow } from '@/lib/routines/results';
 import { itemAsks, OLD_GATE } from '@/lib/routines/save-plan';
 import { nextCronRun } from '@/lib/routines/schedule';
 
@@ -122,13 +126,15 @@ export default function RoutinePage() {
   const id = oneParam(params.id);
   const warning = oneParam(params.warning);
   const roster = useBotRosterIfAny();
-  const { activeGateway } = useGateway();
+  const { activeGateway, activeManifest } = useGateway();
   const {
     state,
     error,
     routines,
     results,
+    everyResult,
     refresh,
+    askHeadlines,
     remove,
     duplicate,
     runRoutine,
@@ -151,7 +157,49 @@ export default function RoutinePage() {
   const alerts = Boolean(pc.settings && item?.source === 'backend');
   const missedDue = item ? pc.now?.missed.get(item.key) : undefined;
   const [asking, setAsking] = useState(false);
+  const [headlineChoice, setHeadlineChoice] = useState<{ key: string; base: boolean; value: boolean } | null>(null);
+  const [headlineSaving, setHeadlineSaving] = useState(false);
   const trouble = item ? routineTrouble(item, now.getTime(), missedDue) : null;
+  const legacy = !Array.isArray(everyResult);
+  const storedResults = useMemo(
+    () => (Array.isArray(everyResult) && item ? everyResult.filter((row) => row.routine === item.key) : []),
+    [everyResult, item],
+  );
+  const storedDays = useMemo(() => resultDays(storedResults, now.getTime()), [storedResults, now]);
+  const serverHeadline = item ? routineHeadlineValue(item) : null;
+  const offersHeadline = Boolean(activeManifest?.endpoints?.results) && state !== 'old-gate';
+  const showHeadline = Boolean(item && offersHeadline && serverHeadline !== null);
+  const headlineOn = headlineChoice
+    && headlineChoice.key === item?.key
+    && headlineChoice.base === serverHeadline
+    ? headlineChoice.value
+    : (serverHeadline ?? false);
+
+  const onHeadline = useCallback((next: boolean) => {
+    if (!item || headlineSaving || locked || serverHeadline === null) return;
+    const previous = headlineOn;
+    setHeadlineChoice({ key: item.key, base: serverHeadline, value: next });
+    setHeadlineSaving(true);
+    setNotice(null);
+    void askHeadlines([item.key], next)
+      .then((outcome) => {
+        const refused = outcome.failed.some((failure) => failure.routine === item.key);
+        if (outcome.changed.includes(item.key) && !refused) {
+          setHeadlineChoice({ key: item.key, base: serverHeadline, value: next });
+          return;
+        }
+        setHeadlineChoice({ key: item.key, base: serverHeadline, value: previous });
+        setNotice(
+          outcome.failed.find((failure) => failure.routine === item.key)?.message
+          ?? 'The headline setting could not be changed.',
+        );
+      })
+      .catch((caught: unknown) => {
+        setHeadlineChoice({ key: item.key, base: serverHeadline, value: previous });
+        setNotice(said(caught, 'Couldn’t change the headline setting.'));
+      })
+      .finally(() => setHeadlineSaving(false));
+  }, [askHeadlines, headlineOn, headlineSaving, item, locked, serverHeadline]);
 
   const warned = useRef('');
   useEffect(() => {
@@ -224,6 +272,11 @@ export default function RoutinePage() {
 
   const openRun = useCallback((runId: string) => {
     router.push({ pathname: '/routines/run/[runId]', params: { runId } });
+  }, [router]);
+
+  const openStored = useCallback((row: DayRow) => {
+    const target = resultRoute(row);
+    if (target) router.push(target);
   }, [router]);
 
   const start = useCallback((input?: string) => {
@@ -398,6 +451,18 @@ export default function RoutinePage() {
                   <RoundKey style={alerts ? { width: 50, height: 50, borderRadius: 25 } : undefined} label="Edit" icon={EDIT} disabled={locked || busy !== null} onPress={onEdit} />
                 ) : null}
               </View>
+              {showHeadline ? (
+                <View style={[styles.headline, { borderTopColor: tokens.border }]}>
+                  <SwitchRow
+                    title="Start with a headline"
+                    body="Each answer opens with one plain line."
+                    value={headlineOn}
+                    disabled={locked || headlineSaving || busy !== null}
+                    accent={lead.tone.from}
+                    onValueChange={onHeadline}
+                  />
+                </View>
+              ) : null}
               {alerts ? (
                 <>
                   <RoutineFailure item={item} runs={own.runs} now={now.getTime()}
@@ -408,75 +473,91 @@ export default function RoutinePage() {
               ) : null}
               {state === 'old-gate' ? <Text color="secondary" style={styles.note}>{OLD_GATE}</Text> : null}
               {!alerts ? details : null}
-              {mine.length > 0 ? (
-                <View>
-                  <View style={styles.sectionRow}>
-                    <Text style={[styles.section, styles.sectionInRow]}>Results</Text>
-                    {mine.length > SHOWN && !allResults ? (
-                      <PressableScale
-                        accessibilityRole="button"
-                        accessibilityLabel={`See all ${mine.length} results`}
-                        onPress={() => setAllResults(true)}
-                        style={styles.seeAll}>
-                        <Text color="secondary" style={styles.seeAllText}>{`See all ${mine.length}`}</Text>
-                      </PressableScale>
-                    ) : null}
+              {!legacy ? (
+                storedResults.length > 0 ? (
+                  <View>
+                    <Text style={styles.section}>Results</Text>
+                    {storedDays.map((day) => (
+                      <View key={day.key}>
+                        <Text color="secondary" style={styles.dayTitle}>{day.title}</Text>
+                        <DayLine rows={day.rows} onOpen={openStored} active={focused} tone={lead.tone} />
+                      </View>
+                    ))}
                   </View>
-                  {shown.map((run, index) => {
-                    const line = resultListTitle(run);
-                    const when = startedMs(run) ? resultWhen(startedMs(run), now.getTime(), hour12) : '';
-                    const ink = line.tone === 'danger'
-                      ? Palette.statusDisconnected
-                      : line.tone === 'amber'
-                        ? Palette.statusConnecting
-                        : tokens.textSecondary;
-                    return (
-                      <PressableScale
-                        key={run.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={when ? `${line.text}. ${when}` : line.text}
-                        onPress={() => openRun(run.id)}
-                        style={[styles.result, index === 0 ? styles.resultFirst : { borderTopColor: tokens.border }]}>
-                        <View style={styles.resultCopy}>
-                          <Text numberOfLines={2} style={[styles.resultTitle, { color: tokens.textPrimary }]}>{line.text}</Text>
-                          {tookLine(run) ? <Text style={[styles.resultSub, { color: ink }]}>{tookLine(run)}</Text> : null}
-                        </View>
-                        <Text color="secondary" style={styles.resultWhen}>{when}</Text>
-                      </PressableScale>
-                    );
-                  })}
-                </View>
-              ) : null}
-              {own.runs.length > 0 ? (
-                <View>
-                  <Text style={styles.section}>Results</Text>
-                  {own.runs.slice(0, OWN_SHOWN).map((run, index) => {
-                    const line = ownRunLine(run, now.getTime());
-                    const at = run.startedAt ?? 0;
-                    const yesterday = new Date(now);
-                    yesterday.setDate(yesterday.getDate() - 1);
-                    const when = at ? alerts && new Date(at).toDateString() === yesterday.toDateString() ? 'Yesterday' : resultWhen(at, now.getTime(), hour12) : '';
-                    return (
-                      <PressableScale
-                        key={run.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={[line.text, line.took, when].filter(Boolean).join('. ')}
-                        onPress={() => router.push({ pathname: '/routines/own/[runId]', params: { runId: run.id, id } })}
-                        style={[styles.result, index === 0 ? styles.resultFirst : { borderTopColor: tokens.border }]}>
-                        <View style={styles.resultCopy}>
-                          <Text
-                            numberOfLines={2}
-                            style={[styles.resultTitle, { color: line.failed ? alerts ? '#ECD08F' : Palette.statusDisconnected : tokens.textPrimary }]}>
-                            {alerts && line.failed ? 'Failed' : line.text}
-                          </Text>
-                          {line.took && !alerts ? <Text color="secondary" style={styles.resultSub}>{line.took}</Text> : null}
-                        </View>
-                        <Text color="secondary" style={styles.resultWhen}>{when}</Text>
-                      </PressableScale>
-                    );
-                  })}
-                </View>
-              ) : null}
+                ) : null
+              ) : (
+                <>
+                  {mine.length > 0 ? (
+                    <View>
+                      <View style={styles.sectionRow}>
+                        <Text style={[styles.section, styles.sectionInRow]}>Results</Text>
+                        {mine.length > SHOWN && !allResults ? (
+                          <PressableScale
+                            accessibilityRole="button"
+                            accessibilityLabel={`See all ${mine.length} results`}
+                            onPress={() => setAllResults(true)}
+                            style={styles.seeAll}>
+                            <Text color="secondary" style={styles.seeAllText}>{`See all ${mine.length}`}</Text>
+                          </PressableScale>
+                        ) : null}
+                      </View>
+                      {shown.map((run, index) => {
+                        const line = resultListTitle(run);
+                        const when = startedMs(run) ? resultWhen(startedMs(run), now.getTime(), hour12) : '';
+                        const ink = line.tone === 'danger'
+                          ? Palette.statusDisconnected
+                          : line.tone === 'amber'
+                            ? Palette.statusConnecting
+                            : tokens.textSecondary;
+                        return (
+                          <PressableScale
+                            key={run.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={when ? `${line.text}. ${when}` : line.text}
+                            onPress={() => openRun(run.id)}
+                            style={[styles.result, index === 0 ? styles.resultFirst : { borderTopColor: tokens.border }]}>
+                            <View style={styles.resultCopy}>
+                              <Text numberOfLines={2} style={[styles.resultTitle, { color: tokens.textPrimary }]}>{line.text}</Text>
+                              {tookLine(run) ? <Text style={[styles.resultSub, { color: ink }]}>{tookLine(run)}</Text> : null}
+                            </View>
+                            <Text color="secondary" style={styles.resultWhen}>{when}</Text>
+                          </PressableScale>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                  {own.runs.length > 0 ? (
+                    <View>
+                      <Text style={styles.section}>Results</Text>
+                      {own.runs.slice(0, OWN_SHOWN).map((run, index) => {
+                        const line = ownRunLine(run, now.getTime());
+                        const at = run.startedAt ?? 0;
+                        const yesterday = new Date(now);
+                        yesterday.setDate(yesterday.getDate() - 1);
+                        const when = at ? alerts && new Date(at).toDateString() === yesterday.toDateString() ? 'Yesterday' : resultWhen(at, now.getTime(), hour12) : '';
+                        return (
+                          <PressableScale
+                            key={run.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={[line.text, line.took, when].filter(Boolean).join('. ')}
+                            onPress={() => router.push({ pathname: '/routines/own/[runId]', params: { runId: run.id, id } })}
+                            style={[styles.result, index === 0 ? styles.resultFirst : { borderTopColor: tokens.border }]}>
+                            <View style={styles.resultCopy}>
+                              <Text
+                                numberOfLines={2}
+                                style={[styles.resultTitle, { color: line.failed ? alerts ? '#ECD08F' : Palette.statusDisconnected : tokens.textPrimary }]}>
+                                {alerts && line.failed ? 'Failed' : line.text}
+                              </Text>
+                              {line.took && !alerts ? <Text color="secondary" style={styles.resultSub}>{line.took}</Text> : null}
+                            </View>
+                            <Text color="secondary" style={styles.resultWhen}>{when}</Text>
+                          </PressableScale>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                </>
+              )}
               {alerts ? details : null}
               {showEnd ? (
                 <View style={styles.end}>
@@ -600,6 +681,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 12,
     marginTop: 24,
+  },
+  headline: {
+    marginTop: 20,
+    borderTopWidth: 1,
+  },
+  dayTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    marginLeft: 4,
+    marginBottom: 2,
   },
   run: {
     flexGrow: 1,
