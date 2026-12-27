@@ -1,0 +1,238 @@
+[
+  {
+    "name": "asked headline",
+    "answer": "Headline: Two orders shipped.",
+    "want": {
+      "kind": "asked",
+      "text": "Two orders shipped."
+    }
+  },
+  {
+    "name": "asked unable",
+    "answer": "Could not do it: the store is closed.",
+    "want": {
+      "kind": "asked",
+      "text": "the store is closed.",
+      "couldNot": true
+    }
+  },
+  {
+    "name": "title headline",
+    "answer": "# Title\nHeadline: Two orders shipped.",
+    "want": {
+      "kind": "asked",
+      "text": "Two orders shipped."
+    }
+  },
+  {
+    "name": "title unable",
+    "answer": "# Title\nCould not do it: the store is closed.",
+    "want": {
+      "kind": "asked",
+      "text": "the store is closed.",
+      "couldNot": true
+    }
+  },
+  {
+    "name": "bold headline",
+    "answer": "**Headline:** Two orders shipped.",
+    "want": {
+      "kind": "asked",
+      "text": "Two orders shipped."
+    }
+  },
+  {
+    "name": "bold unable",
+    "answer": "**Could not do it:** the store is closed.",
+    "want": {
+      "kind": "asked",
+      "text": "the store is closed.",
+      "couldNot": true
+    }
+  },
+  {
+    "name": "silent",
+    "answer": "[SILENT]",
+    "want": {
+      "kind": "nothing"
+    }
+  },
+  {
+    "name": "no reply",
+    "answer": "NO_REPLY",
+    "want": {
+      "kind": "nothing"
+    }
+  },
+  {
+    "name": "empty",
+    "answer": "(empty)",
+    "want": {
+      "kind": "none"
+    }
+  },
+  {
+    "name": "blank",
+    "answer": " ",
+    "want": {
+      "kind": "none"
+    }
+  },
+  {
+    "name": "unprocessed",
+    "answer": "Your request was not processed. Send it again if you still want me to carry it out.",
+    "want": {
+      "kind": "failed"
+    }
+  },
+  {
+    "name": "incomplete turn",
+    "answer": "This turn did not complete. Some actions may already have run; verify their effects before resending.",
+    "want": {
+      "kind": "failed"
+    }
+  },
+  {
+    "name": "interrupted delivery",
+    "answer": "An automated delivery was interrupted and was not run again. Some actions may already have run; verify their effects.",
+    "want": {
+      "kind": "failed"
+    }
+  },
+  {
+    "name": "truncated response",
+    "answer": "Response truncated due to output length limit",
+    "want": {
+      "kind": "failed"
+    }
+  },
+  {
+    "name": "iteration limit",
+    "answer": "I reached the maximum iterations (80) but couldn't summarize. Error: x",
+    "want": {
+      "kind": "failed"
+    }
+  },
+  {
+    "name": "quoted notice",
+    "answer": "The logs included a prior notice: \"Response truncated due to output length limit\".",
+    "want": {
+      "kind": "read",
+      "text": "The logs included a prior notice: \"Response truncated due to output length limit\"."
+    }
+  },
+  {
+    "name": "quoted iteration limit",
+    "answer": "The logs included an old error: I reached the maximum iterations (80) but couldn't summarize. Error: x",
+    "want": {
+      "kind": "read",
+      "text": "The logs included an old error: I reached the maximum iterations (80) but couldn't summarize."
+    }
+  },
+  {
+    "name": "declared failure",
+    "answer": "[CRON_FAILURE]\nThe feed is down.",
+    "want": {
+      "kind": "read",
+      "text": "The feed is down.",
+      "couldNot": true
+    }
+  },
+  {
+    "name": "verdict",
+    "answer": "# Title\n**Branch:** main\n**Mode:** nightly\n| Shop | Status |\n| --- | --- |\n| A | Yes |\n## Bottom line\nThree shops replied.",
+    "want": {
+      "kind": "read",
+      "text": "Three shops replied."
+    }
+  },
+  {
+    "name": "list",
+    "answer": "# Title\n**Branch:** main\n**Mode:** nightly\n- A shipment arrived.\n- Two parcels were scanned.\n- A crate was packed.",
+    "want": {
+      "kind": "read",
+      "text": "A shipment arrived, Two parcels were scanned, A crate was packed"
+    }
+  },
+  {
+    "name": "list long first item",
+    "answer": "- The crates arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived today.\n- A crate was packed.",
+    "want": {
+      "kind": "read",
+      "text": "The crates arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived…"
+    }
+  },
+  {
+    "name": "thought then outcome",
+    "answer": "Now let me check the log.\nAll 12 pages load.",
+    "want": {
+      "kind": "read",
+      "text": "All 12 pages load."
+    }
+  },
+  {
+    "name": "self reported inability",
+    "answer": "I could not open the store, so nothing was checked.",
+    "want": {
+      "kind": "read",
+      "text": "I could not open the store, so nothing was checked.",
+      "couldNot": true
+    }
+  },
+  {
+    "name": "failure mentioned",
+    "answer": "12 pages checked. The old page failed to load.",
+    "want": {
+      "kind": "read",
+      "text": "12 pages checked."
+    }
+  },
+  {
+    "name": "long sentence",
+    "answer": "The shipments arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived today.",
+    "want": {
+      "kind": "read",
+      "text": "The shipments arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived…"
+    }
+  },
+  {
+    "name": "quoted unprocessed in a multiline report",
+    "answer": "The delivery was checked today.\n> Your request was not processed. Send it again if you still want me to carry it out.\nAll checks pass.",
+    "want": {
+      "kind": "read",
+      "text": "The delivery was checked today."
+    }
+  },
+  {
+    "name": "quoted incomplete turn in a multiline report",
+    "answer": "The delivery was checked today.\n> This turn did not complete. Some actions may already have run; verify their effects before resending.\nAll checks pass.",
+    "want": {
+      "kind": "read",
+      "text": "The delivery was checked today."
+    }
+  },
+  {
+    "name": "quoted interrupted delivery in a multiline report",
+    "answer": "The delivery was checked today.\n> An automated delivery was interrupted and was not run again. Some actions may already have run; verify their effects.\nAll checks pass.",
+    "want": {
+      "kind": "read",
+      "text": "The delivery was checked today."
+    }
+  },
+  {
+    "name": "quoted truncated response in a multiline report",
+    "answer": "The delivery was checked today.\n> Response truncated due to output length limit\nAll checks pass.",
+    "want": {
+      "kind": "read",
+      "text": "The delivery was checked today."
+    }
+  },
+  {
+    "name": "quoted iteration limit in a multiline report",
+    "answer": "The delivery was checked today.\n> I reached the maximum iterations (80) but couldn't summarize. Error: x\nAll checks pass.",
+    "want": {
+      "kind": "read",
+      "text": "The delivery was checked today."
+    }
+  }
+]
