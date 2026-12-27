@@ -18,6 +18,24 @@ describe('resultTitle', () => {
     const answer = 'word '.repeat(30).trim();
     expect(resultTitle({ name: 'Tidy', answer })).toEqual({ title: 'Tidy', body: answer });
   });
+
+  test('an asked headline is the title and the rest stays in the body without the headline line', () => {
+    expect(resultTitle({ name: 'Tidy', answer: 'Headline: Two orders shipped.\n\nThe rest of the report.' })).toEqual({
+      title: 'Two orders shipped.',
+      body: 'The rest of the report.',
+    });
+    expect(resultTitle({ name: 'Tidy', answer: '# Title\nHeadline: Two orders shipped.\nBody.' })).toEqual({
+      title: 'Two orders shipped.',
+      body: '# Title\nBody.',
+    });
+  });
+
+  test('a could-not headline is the title and the rest stays in the body', () => {
+    expect(resultTitle({ name: 'Tidy', answer: 'Could not do it: the store is closed.\nMore detail.' })).toEqual({
+      title: 'the store is closed.',
+      body: 'More detail.',
+    });
+  });
 });
 
 describe('lately', () => {

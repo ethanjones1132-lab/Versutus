@@ -7,7 +7,7 @@ export type OwnStep = { id: string; tool?: string; text: string };
 export type OwnResult = { asked: string; answer: string; steps: OwnStep[]; toolsUsed: number };
 
 /** A Bot told to stay silent when all is well answers with only this mark. */
-const SILENT = /^\W*silent\W*$/i;
+const SILENT = /^\W*(?:silent|no[_ ]reply)\W*$/i;
 
 const short = (text: string) => {
   const line = plainLine(text.split('\n').find((part) => part.trim()) ?? '');

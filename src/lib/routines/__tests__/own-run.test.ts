@@ -37,6 +37,7 @@ describe('ownResult', () => {
 
   test('a silent mark is said in words', () => {
     expect(ownResult([turn('1', 'user', 'Go'), turn('2', 'assistant', '[SILENT]')], false).answer).toBe('Nothing to report.');
+    expect(ownResult([turn('1', 'user', 'Go'), turn('2', 'assistant', 'NO_REPLY')], false).answer).toBe('Nothing to report.');
   });
 
   test('nothing recorded', () => {

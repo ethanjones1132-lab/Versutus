@@ -38,6 +38,8 @@ export type GateRoutine = {
   nextRunAt: string | null;
   lastRunId?: string;
   clientId?: string;
+  /** True when a new run is asked to open with a headline. Absent on an older Gate means true. */
+  headline?: boolean;
 };
 
 export type RunStep = {
@@ -180,6 +182,7 @@ export function parseGateRoutine(value: unknown): GateRoutine | null {
   if (updatedAt) routine.updatedAt = updatedAt;
   if (lastRunId) routine.lastRunId = lastRunId;
   if (clientId) routine.clientId = clientId;
+  routine.headline = typeof value.headline === 'boolean' ? value.headline : true;
   return routine;
 }
 

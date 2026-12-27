@@ -58,6 +58,8 @@ export type RoutineEntry = {
   /** Human schedule text returned by the scheduler, including its own timezone when known. */
   scheduleDisplay?: string;
   paused: boolean;
+  /** True when the Gate asks this routine to open with a headline. */
+  asks?: boolean;
   lastRunAt?: string;
   lastStatus?: string;
   nextRunAt?: string;
@@ -185,6 +187,7 @@ function parseRoutine(value: unknown): RoutineEntry | null {
   else if (scopeBotId) routine.scopeBotId = scopeBotId;
   if (schedule) routine.schedule = schedule;
   if (scheduleDisplay) routine.scheduleDisplay = scheduleDisplay;
+  if (typeof value.asks === 'boolean') routine.asks = value.asks;
   if (lastRunAt) routine.lastRunAt = lastRunAt;
   if (lastStatus) routine.lastStatus = lastStatus;
   if (nextRunAt) routine.nextRunAt = nextRunAt;

@@ -11,6 +11,7 @@ import {
 import { useGateway } from '@/context/gateway-provider';
 import { useAppForeground } from '@/hooks/use-app-foreground';
 import { gatewayName } from '@/lib/gateway/gateway-name';
+import { GatewayHttpError } from '@/lib/gateway/errors';
 import { cancelRoutineNotification, syncRoutineNotification } from '@/lib/notifications/routine-sync';
 import { loadWorkflows, workflowRevision, workflowStorage } from '@/lib/gateway/workflows';
 import {
@@ -36,6 +37,7 @@ import {
 } from '@/lib/routines/routine-list';
 import { OLD_GATE, saveRoutine, type Saved } from '@/lib/routines/save-plan';
 import { importChangedWorkflows, type ImportStamp } from '@/lib/routines/workflow-import';
+import type { HeadlineAsk, ResultPage, ResultRow } from '@/lib/routines/results';
 
 export type RoutinesValue = {
   state: HeldBoard['state'];
@@ -44,6 +46,11 @@ export type RoutinesValue = {
   running: AutomationRun[];
   results: AutomationRun[];
   unreadable: number;
+  /** Every saved result from the Gate's list. Null only when the Gate is too old to serve it. */
+  everyResult: ResultRow[] | null;
+  /** Read the next older page. False when there is none, or the PC changed. */
+  moreResults: () => Promise<boolean>;
+  askHeadlines: (keys: readonly string[], on: boolean) => Promise<HeadlineAsk>;
   /** Backends that are not answering. The routines they keep are the last ones known. */
   down?: HeldBoard['down'];
   /** Phone workflows the PC has already confirmed. The copy on the phone stays. */
@@ -72,6 +79,35 @@ export type RoutinesValue = {
 
 const RoutinesContext = createContext<RoutinesValue | null>(null);
 
+type EveryState = {
+  gatewayId: string | null;
+  rows: ResultRow[];
+  more: boolean;
+  unreadable: number;
+  legacy: boolean;
+  loaded: boolean;
+};
+
+const EMPTY_EVERY: EveryState = {
+  gatewayId: null,
+  rows: [],
+  more: false,
+  unreadable: 0,
+  legacy: false,
+  loaded: false,
+};
+
+function clearedEvery(gatewayId: string | null): EveryState {
+  return { gatewayId, rows: [], more: false, unreadable: 0, legacy: false, loaded: false };
+}
+
+type EveryOutcome =
+  | { kind: 'legacy' }
+  | { kind: 'ok'; page: ResultPage }
+  | { kind: 'error'; error: unknown };
+
+const RESULT_PAGE_LIMIT = 60;
+
 export function useRoutines(): RoutinesValue {
   const value = useContext(RoutinesContext);
   if (!value) throw new Error('useRoutines must be used within RoutinesProvider');
@@ -86,6 +122,10 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
   const { activeGateway, status, activeManifest, gatewayFetch, botJobs } = useGateway();
   const foreground = useAppForeground();
   const [board, setBoard] = useState<HeldBoard>(EMPTY_HELD);
+  const [every, setEvery] = useState<EveryState>(EMPTY_EVERY);
+  const everyRef = useRef<EveryState>(EMPTY_EVERY);
+  const everyGeneration = useRef(0);
+  const everyPaging = useRef(false);
   const [moved, setMoved] = useState<{ gatewayId: string | null; ids: readonly string[]; notMoved?: string }>({
     gatewayId: null,
     ids: [],
@@ -120,9 +160,22 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     live.current = { automations, connected, offline, client };
   });
 
+  const putEvery = useCallback((next: EveryState) => {
+    everyRef.current = next;
+    setEvery(next);
+  }, []);
+
+  const resetEvery = useCallback((id: string | null) => {
+    if (everyRef.current.gatewayId === id) return;
+    everyGeneration.current += 1;
+    everyPaging.current = false;
+    putEvery(clearedEvery(id));
+  }, [putEvery]);
+
   const refresh = useCallback(async () => {
     const id = gatewayIdRef.current;
     const line = live.current.offline;
+    resetEvery(id);
     if (!live.current.connected || !id) {
       importStamp.current = null;
       if (!mounted.current) return;
@@ -143,6 +196,14 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     const started = { gatewayId: id, token };
     const routes = transportFromFetch(gatewayFetch);
     const bound = live.current.client;
+    const generation = ++everyGeneration.current;
+    everyPaging.current = false;
+    const readEvery: Promise<EveryOutcome> = live.current.automations
+      ? bound.results({ limit: RESULT_PAGE_LIMIT }).then(
+          (page) => ({ kind: 'ok' as const, page }),
+          (error: unknown) => ({ kind: 'error' as const, error }),
+        )
+      : Promise.resolve({ kind: 'legacy' as const });
     let outcome: Parameters<typeof settleBoard>[3];
     try {
       const next = await readRoutineBoard({
@@ -158,6 +219,26 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     const current = { gatewayId: gatewayIdRef.current ?? '', token: tokenRef.current };
     if (!mounted.current || !sameRead(started, current)) return;
     setBoard((prev) => settleBoard(prev, started, current, outcome, line));
+    const everyOutcome = await readEvery;
+    const afterEvery = { gatewayId: gatewayIdRef.current ?? '', token: tokenRef.current };
+    if (mounted.current && sameRead(started, afterEvery) && generation === everyGeneration.current) {
+      if (everyOutcome.kind === 'legacy') {
+        putEvery({ gatewayId: id, rows: [], more: false, unreadable: 0, legacy: true, loaded: true });
+      } else if (everyOutcome.kind === 'ok') {
+        putEvery({
+          gatewayId: id,
+          rows: everyOutcome.page.results,
+          more: everyOutcome.page.more,
+          unreadable: everyOutcome.page.unreadable,
+          legacy: false,
+          loaded: true,
+        });
+      } else if (everyOutcome.error instanceof GatewayHttpError && everyOutcome.error.status === 404) {
+        putEvery({ gatewayId: id, rows: [], more: false, unreadable: 0, legacy: true, loaded: true });
+      } else if (everyRef.current.gatewayId !== id) {
+        putEvery(clearedEvery(id));
+      }
+    }
     if (!outcome.ok || outcome.board.state !== 'ready') return;
     try {
       const imported = await importChangedWorkflows({
@@ -174,7 +255,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     } catch {
       // The next read tries again. A workflow is marked only after the PC confirms it.
     }
-  }, [declarations, gatewayFetch]);
+  }, [declarations, gatewayFetch, putEvery, resetEvery]);
 
   useEffect(() => {
     mounted.current = true;
@@ -295,8 +376,54 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
   const stopRun = useCallback((id: string) => after(() => requireGate().stopRun(id)), [after, requireGate]);
   const retryRun = useCallback((id: string) => after(() => requireGate().retryRun(id)), [after, requireGate]);
 
+  const moreResults = useCallback(async (): Promise<boolean> => {
+    const id = gatewayIdRef.current;
+    if (!mounted.current || !id || !live.current.connected || everyPaging.current) return false;
+    const state = everyRef.current;
+    if (state.gatewayId !== id || state.legacy || !state.more || state.rows.length === 0) return false;
+    const last = state.rows[state.rows.length - 1];
+    if (!last) return false;
+    const generation = everyGeneration.current;
+    const bound = live.current.client;
+    everyPaging.current = true;
+    let page: ResultPage;
+    try {
+      page = await bound.results({ limit: RESULT_PAGE_LIMIT, before: last.startedAt });
+    } catch (error) {
+      if (mounted.current && gatewayIdRef.current === id && everyGeneration.current === generation
+        && error instanceof GatewayHttpError && error.status === 404) {
+        putEvery({ gatewayId: id, rows: [], more: false, unreadable: 0, legacy: true, loaded: true });
+      }
+      if (gatewayIdRef.current === id && everyGeneration.current === generation) everyPaging.current = false;
+      return false;
+    }
+    if (gatewayIdRef.current !== id || everyGeneration.current !== generation) return false;
+    everyPaging.current = false;
+    if (!mounted.current) return false;
+    const current = everyRef.current;
+    if (current.gatewayId !== id || current.legacy) return false;
+    const seen = new Set(current.rows.map((row) => row.id));
+    const added = page.results.filter((row) => !seen.has(row.id));
+    putEvery({
+      ...current,
+      rows: [...current.rows, ...added],
+      more: page.more && page.results.length > 0,
+      unreadable: current.unreadable + page.unreadable,
+      loaded: true,
+    });
+    return true;
+  }, [putEvery]);
+
+  const askHeadlines = useCallback((keys: readonly string[], on: boolean) => after(async () => {
+    requireReachable();
+    return live.current.client.askHeadlines(keys, on);
+  }), [after, requireReachable]);
+
   const value = useMemo<RoutinesValue>(() => {
     const shown = boardForGateway(board, gatewayId, offline, connected);
+    const shownEvery = every.gatewayId === gatewayId ? every : clearedEvery(gatewayId);
+    const everyResult = shownEvery.legacy ? null : shownEvery.rows;
+    const everyUnreadable = shownEvery.legacy ? 0 : shownEvery.unreadable;
     const movedIds = moved.gatewayId === gatewayId ? moved.ids : [];
     const notMoved = moved.gatewayId === gatewayId ? moved.notMoved : undefined;
     return {
@@ -305,7 +432,10 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       routines: shown.routines,
       running: shown.running,
       results: shown.results,
-      unreadable: shown.unreadable,
+      unreadable: shown.unreadable + everyUnreadable,
+      everyResult,
+      moreResults,
+      askHeadlines,
       ...(shown.down ? { down: shown.down } : {}),
       movedIds,
       ...(notMoved ? { notMoved } : {}),
@@ -327,6 +457,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
   }, [
     board,
     connected,
+    every,
     gatewayId,
     moved,
     offline,
@@ -344,6 +475,8 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     setRunningPage,
     stopRun,
     tryIt,
+    moreResults,
+    askHeadlines,
   ]);
 
   return <RoutinesContext.Provider value={value}>{children}</RoutinesContext.Provider>;

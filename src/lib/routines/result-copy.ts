@@ -1,9 +1,21 @@
 import { plainLine, resultSubtitle, resultWhen, type ResultTone } from '@/lib/routines/day-words';
+import { splitHeadline } from '@/lib/routines/results';
 
 export type ResultHeading = {
   title: string;
   body: string;
 };
+
+/** An answer that was asked to open with its headline, or a declared failure. */
+function hasAskedHeadline(answer: string): boolean {
+  const text = answer.replace(/\r\n/g, '\n').trim();
+  if (text.split('\n')[0]?.trim() === '[CRON_FAILURE]') return true;
+  return text
+    .split('\n')
+    .filter((line) => line.trim())
+    .slice(0, 3)
+    .some((line) => /^(?:headline|could not do it)\s*:/i.test(plainLine(line)));
+}
 
 function firstContent(answer: string): { line: string; rest: string } | null {
   const lines = answer.replace(/\r\n/g, '\n').split('\n');
@@ -30,6 +42,10 @@ function firstSentence(answer: string): { title: string; body: string } | null {
  */
 export function resultTitle(input: { name: string; answer?: string }): ResultHeading {
   const answer = input.answer?.trim() ?? '';
+  if (answer && hasAskedHeadline(answer)) {
+    const split = splitHeadline(answer);
+    if (split.title) return { title: split.title, body: split.body };
+  }
   const found = answer ? firstContent(answer) : null;
   if (!found?.line) return { title: input.name, body: answer };
   if (found.line.length >= 80) return firstSentence(answer) ?? { title: input.name, body: answer };

@@ -43,6 +43,10 @@ export type RoutineItem = {
   clientId?: string;
   /** The Bot's own words, when the read declared them. Never filled in. */
   prompt?: string;
+  /** True when the Gate asks this routine to open with a headline. */
+  asks?: boolean;
+  /** Gate routines: true unless the Gate turned the headline ask off. */
+  headline?: boolean;
 };
 
 export type BackendDeclaration = {
@@ -127,6 +131,7 @@ export function gateItem(routine: GateRoutine): RoutineItem {
     steps: routine.steps,
     notify: routine.notify,
     nextRunAt: routine.nextRunAt,
+    headline: routine.headline ?? true,
     ...(routine.clientId ? { clientId: routine.clientId } : {}),
   };
 }
@@ -155,6 +160,7 @@ export function backendItem(
     ...(routine.lastRunAt ? { lastRunAt: routine.lastRunAt } : {}),
     ...(routine.lastStatus ? { lastStatus: routine.lastStatus } : {}),
     ...(prompt ? { prompt } : {}),
+    ...(typeof routine.asks === 'boolean' ? { asks: routine.asks } : {}),
   };
 }
 
