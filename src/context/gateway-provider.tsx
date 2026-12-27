@@ -7175,9 +7175,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // outcome honest, which is what lets the composer keep the pictures and
         // say they did not travel.
         if ((options?.attachments?.length ?? 0) > 0) return 'offline';
-        if (waiting) return 'queued';
         if (/^\/workflow(?:\s|$)/i.test(trimmed)) return 'offline';
-        queueOfflineInput(trimmed, { botId: options?.botId, sessionId: options?.sessionId });
+        if (!waiting) queueOfflineInput(trimmed, { botId: options?.botId, sessionId: options?.sessionId });
         // Written for Direct chat while a Bot was still selected here.
         const row = offlineQueueRef.current[offlineQueueRef.current.length - 1];
         if (options?.direct && row) {
