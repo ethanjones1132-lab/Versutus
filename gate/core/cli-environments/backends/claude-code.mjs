@@ -202,6 +202,18 @@ export function createClaudeCodeBackend({
   // Claude's initialize answer. Absent means the alias list carries no efforts,
   // and listModels does not start a process to go and ask.
   readEffortLevels,
+  // Persistent store of copies waiting for their first turn. The Gate supplies
+  // one under <gate home>/work/copies.json so a restart still knows a copy.
+  copies: copyRecords = (() => {
+    const map = new Map();
+    return {
+      get: (id) => map.get(id) ?? null,
+      peek: (id) => map.get(id) ?? null,
+      list: () => Object.fromEntries(map),
+      register: (id, row) => map.set(id, row),
+      forget: (id) => map.delete(id),
+    };
+  })(),
 } = {}) {
   const dirFor = (targetCwd) => transcriptDirFor(claudeHome, targetCwd);
   let effortsKnown = true;
@@ -221,6 +233,38 @@ export function createClaudeCodeBackend({
    * losing them across a Gate restart costs nothing.
    */
   const reserved = new Map();
+
+  /** The session row shape the app parses, for a reservation or a pending copy. */
+  function emptySessionRow({ id, title = null, at = now() } = {}) {
+    return {
+      id,
+      source: 'claude-code',
+      user_id: null,
+      model: null,
+      title,
+      started_at: at,
+      ended_at: null,
+      end_reason: null,
+      message_count: 0,
+      tool_call_count: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      reasoning_tokens: 0,
+      estimated_cost_usd: null,
+      actual_cost_usd: null,
+      api_call_count: 0,
+      parent_session_id: null,
+      last_active: at,
+      preview: null,
+      has_system_prompt: false,
+      has_model_config: false,
+    };
+  }
+  const normalize = (path) => (process.platform === 'win32'
+    ? String(path).replace(/\//g, '\\').toLowerCase()
+    : String(path));
 
   /**
    * Whether a reserved id is still a live conversation, forgetting it when it is
@@ -282,7 +326,12 @@ export function createClaudeCodeBackend({
    * by anyone else.
    */
   async function sendTurn(sessionId, { text, model, effort, signal, agent, source, voicePermission, includesHandoff, images, files, cwd: targetCwd } = {}, onEvent) {
-    const dir = dirFor(targetCwd);
+    // Synchronous when the store has a hydrated peek: no await before spawn,
+    // so stream listeners attach on the same tick the child is created.
+    const copy = typeof copyRecords.peek === 'function'
+      ? copyRecords.peek(sessionId)
+      : await copyRecords.get(sessionId);
+    const dir = dirFor(copy?.cwd ?? targetCwd);
     // Claude Code has no attachment flag: it is handed paths, and told it may read them.
     const attachments = readAttachments({ images, files });
     const saved = attachments.length > 0 ? await saveAttachments(attachments, { root: attachmentRoot }) : null;
@@ -290,7 +339,12 @@ export function createClaudeCodeBackend({
     // An empty reservation still binds the UUID as before. Check synchronously
     // so all listeners attach with the launch, before the child can write.
     const validId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sessionId);
-    const transcript = validId ? statSync(join(dir, `${sessionId}.jsonl`), { throwIfNoEntry: false }) : null;
+    const transcript = validId
+      ? statSync(join(dir, `${copy?.from ?? sessionId}.jsonl`), { throwIfNoEntry: false })
+      : null;
+    if (copy && !transcript?.isFile()) {
+      throw Object.assign(new Error('The chat this was copied from is gone.'), { status: 409, code: 'copy_source_gone' });
+    }
     const resume = transcript?.isFile() && (transcript.size > 0 || includesHandoff);
     const args = [
       '--print',
@@ -300,7 +354,9 @@ export function createClaudeCodeBackend({
       // --add-dir takes several values, so it must be followed by another flag.
       ...(saved ? ['--add-dir', saved.directory] : []),
       '--permission-mode', permissionMode,
-      resume ? '--resume' : '--session-id', sessionId,
+      ...(copy
+        ? ['--resume', copy.from, '--fork-session', '--session-id', sessionId]
+        : [resume ? '--resume' : '--session-id', sessionId]),
     ];
     if (agent) args.push('--agent', agent);
     const chosen = model?.modelId ?? defaultModel;
@@ -325,7 +381,7 @@ export function createClaudeCodeBackend({
     args.push(saved ? withAttachmentNote(text, saved.files) : text ?? '');
 
     const { command, prefix } = spawnCommand(executablePath);
-    const child = spawnImpl(command, [...prefix, ...args], { cwd: targetCwd, windowsHide: true });
+    const child = spawnImpl(command, [...prefix, ...args], { cwd: copy?.cwd ?? targetCwd, windowsHide: true });
     const job = jobFactory();
     job.add(child);
     const turn = { sessionId, cancelled: false, stopped: null };
@@ -528,6 +584,7 @@ export function createClaudeCodeBackend({
       throw error;
     }
     if (!assembled) assembled = result.payload.text ?? '';
+    if (copy) await copyRecords.forget(sessionId);
     onEvent?.(result);
     return {
       message: assembled ? { id: sessionId, role: 'assistant', content: [{ type: 'text', text: assembled }] } : null,
@@ -664,6 +721,12 @@ export function createClaudeCodeBackend({
       for (const id of [...reserved.keys()]) {
         if (reservationLive(id, onDisk.has(id))) sessions.push(reserved.get(id));
       }
+      for (const [id, record] of Object.entries(await copyRecords.list())) {
+        if (onDisk.has(id) || !record?.cwd) continue;
+        if (normalize(record.cwd) !== normalize(targetCwd)) continue;
+        const at = record.at ?? now();
+        sessions.push(emptySessionRow({ id, title: record.title ?? null, at }));
+      }
       sessions.sort((a, b) => b.last_active - a.last_active);
       return sessions.slice(0, limit);
     },
@@ -673,40 +736,31 @@ export function createClaudeCodeBackend({
      * reserves an id — the same id `--session-id` will bind on first use.
      */
     async createSession({ title } = {}) {
-      const id = randomUUID();
-      const at = now();
-      const record = {
-        id,
-        source: 'claude-code',
-        user_id: null,
-        model: null,
-        title: title ?? null,
-        started_at: at,
-        ended_at: null,
-        end_reason: null,
-        message_count: 0,
-        tool_call_count: 0,
-        input_tokens: 0,
-        output_tokens: 0,
-        cache_read_tokens: 0,
-        cache_write_tokens: 0,
-        reasoning_tokens: 0,
-        estimated_cost_usd: null,
-        actual_cost_usd: null,
-        api_call_count: 0,
-        parent_session_id: null,
-        last_active: at,
-        preview: null,
-        has_system_prompt: false,
-        has_model_config: false,
-      };
-      reserved.set(id, record);
+      const record = emptySessionRow({ id: randomUUID(), title: title ?? null });
+      reserved.set(record.id, record);
       return record;
+    },
+
+    /**
+     * Offer a copy of an existing chat. Claude forks on the first message, so
+     * the copy id is remembered with its source until that turn succeeds.
+     */
+    async copySession(sessionId, { title } = {}) {
+      if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('invalid session id');
+      const source = await stat(join(dir, `${sessionId}.jsonl`)).catch(() => null);
+      if (!source?.isFile()) {
+        throw Object.assign(new Error('The chat this was copied from is gone.'), { status: 409, code: 'copy_source_gone' });
+      }
+      const id = randomUUID();
+      const finalTitle = title ?? null;
+      await copyRecords.register(id, { from: sessionId, cwd: targetCwd, title: finalTitle, at: now() });
+      return emptySessionRow({ id, title: finalTitle });
     },
 
     async deleteSession(sessionId) {
       if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('invalid session id');
       reserved.delete(sessionId);
+      await copyRecords.forget(sessionId);
       await rm(join(dir, `${sessionId}.jsonl`), { force: true });
     },
 
@@ -719,6 +773,16 @@ export function createClaudeCodeBackend({
     },
 
     async listMessages(sessionId, limit) {
+      const copy = await copyRecords.get(sessionId);
+      if (copy) {
+        // Until the first message forks the source, a copy reads as the source.
+        const entries = await readTranscript(copy.from, copy.cwd ?? targetCwd);
+        const mapped = entries
+          .filter((entry) => entry.message && (entry.type === 'user' || entry.type === 'assistant'))
+          .map(toGatewayMessage)
+          .filter((message) => message.content.length > 0 || message.tool_calls);
+        return typeof limit === 'number' ? mapped.slice(-limit) : mapped;
+      }
       // A reserved id with no transcript is an empty conversation, not a
       // missing one — answering [] is what lets a brand-new chat open. Once the
       // transcript is there the reservation is retired and the read is the

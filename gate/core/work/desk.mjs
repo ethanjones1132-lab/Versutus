@@ -169,11 +169,20 @@ export function createDesk({
   }
 
   return {
-    async look({ fresh = false, chats = [] } = {}) {
+    async look({ fresh = false, chats = [], probe = 'all' } = {}) {
       const at = typeof now === 'function' ? now() : now;
+      const needClaude = probe === 'all' || probe === 'claude';
+      const needOpenCode = probe === 'all' || probe === 'opencode';
       if (fresh || !cached || at - cached.at >= cacheMs) {
-        const [claude, openCode] = await Promise.all([run('claude'), run('opencode')]);
-        cached = { claude, openCode, at };
+        const [claude, openCode] = await Promise.all([
+          needClaude ? run('claude') : Promise.resolve(cached?.claude ?? null),
+          needOpenCode ? run('opencode') : Promise.resolve(cached?.openCode ?? null),
+        ]);
+        cached = {
+          claude: needClaude ? claude : cached?.claude ?? null,
+          openCode: needOpenCode ? openCode : cached?.openCode ?? null,
+          at,
+        };
       }
       compute(cached.claude, cached.openCode, chats, asSet(ownTurns));
       return { at: cached.at, states: Object.fromEntries(states) };

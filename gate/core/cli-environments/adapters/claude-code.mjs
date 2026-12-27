@@ -19,11 +19,12 @@ export const claudeCodeAdapter = {
    */
   server: { transport: 'per-turn' },
 
-  createBackend({ record, claudeHome = join(homedir(), '.claude'), permissionBridge } = {}) {
+  createBackend({ record, claudeHome = join(homedir(), '.claude'), permissionBridge, copies } = {}) {
     return createClaudeCodeBackend({
       executablePath: record.executable.path,
       cwd: record.workspacePolicy?.defaultRoot,
       claudeHome,
+      ...(copies ? { copies } : {}),
       // Only the manager builds one, and only for an environment with an
       // approval inbox behind it; absent here means the CLI's own prompt.
       permissionBridge,

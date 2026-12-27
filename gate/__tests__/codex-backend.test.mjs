@@ -183,6 +183,23 @@ test('inFolder sends cwd on thread/start, thread/list and turn/start', async () 
   ]);
 });
 
+test('copySession forks the thread with Codex thread/fork', async () => {
+  const calls = [];
+  const rpc = {
+    request: async (method, params) => {
+      calls.push([method, params]);
+      if (method === 'thread/fork') return { thread: { id: 'th_fork', cwd: 'C:\\ws' } };
+      return {};
+    },
+  };
+  const backend = createCodexBackend({ rpc, cwd: 'C:\\ws' });
+  const copy = await backend.copySession('th_1', { title: 'Chat (copy)' });
+  assert.equal(copy.id, 'th_fork');
+  assert.equal(copy.title, 'Chat (copy)');
+  assert.equal(calls[0][0], 'thread/fork');
+  assert.deepEqual(calls[0][1], { threadId: 'th_1' });
+});
+
 test('sending a turn passes input and workspace, and records the turn for interrupt', async () => {
   // This case used to build a backend with no `subscribe` at all and take the
   // reply for granted. That is the defect itself: with no bus to watch, the

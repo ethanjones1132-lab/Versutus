@@ -14,8 +14,9 @@ import { createTerminalSessions } from './cli-environments/terminal.mjs';
 import { createPtySessions, loadPtyRuntime } from './cli-environments/pty-terminal.mjs';
 import { createCommandRunner, CommandError } from './commands/runner.mjs';
 import { foldersFor } from './folders.mjs';
-import { createWorkHandler } from './routes/work.mjs';
+import { createWorkHandler, createSendGuard } from './routes/work.mjs';
 import { createDesk } from './work/desk.mjs';
+import { createCopies } from './work/copies.mjs';
 import { createWorkspaceFiles, FilesError } from './workspace-files.mjs';
 import { getSecret } from './capabilities/secrets.mjs';
 import { buildManifest } from './manifest.mjs';
@@ -897,6 +898,7 @@ const DEVICE_ACT_SCOPES = [
   { method: 'POST', path: /^\/v1\/environments\/[^/]+\/runs\/[^/]+\/cancel$/, scope: 'runs:start', action: 'cancel a run' },
   { method: 'POST', path: /^\/v1\/environments\/[^/]+\/runs\/[^/]+\/approve$/, scope: 'runs:start', action: 'decide a run approval' },
   { method: 'POST', path: /^\/v1\/sessions$/, scope: 'sessions:manage', action: 'create a session' },
+  { method: 'POST', path: /^\/v1\/sessions\/[^/]+\/copy$/, scope: 'sessions:manage', action: 'create a session' },
   { method: 'DELETE', path: /^\/v1\/sessions\/[^/]+$/, scope: 'sessions:manage', action: 'delete a session' },
   // Bots: provisioning, editing, a mention handoff, and every act on a room —
   // a room's creation, rename, disband, membership and the message that makes
@@ -2134,11 +2136,14 @@ export async function createGate(config = {}) {
   // Environments that expose a native server become chat backends: they own
   // their own sessions, models and tools, and the Gate proxies to them rather
   // than reimplementing any of it.
+  const copies = createCopies({ file: join(gateHome, 'work', 'copies.json') });
+  await copies.list();
   const backendManager = createBackendManager({
     store: environmentStore,
     registry: environmentRegistry,
     approvals: environmentService.approvals,
     questions,
+    copies,
     vault,
     environmentState: environmentService.environmentState,
     buildEnvironment: async ({ record, credentials }) =>
@@ -2349,8 +2354,17 @@ export async function createGate(config = {}) {
   const terminalSessions = injectedTerminalSessions ?? createTerminalSessions();
   const commands = createCommandRunner({ file: join(gateHome, 'command-runs.json'), onFinished: notifyPush });
   const filesFor = (owner) => createWorkspaceFiles({ folders: foldersFor(gateHome, owner), listEnvironments: () => environmentStore.list() });
+  const phoneCreated = new Set();
   const desk = createDesk({
-    ownTurns: () => new Set([...inFlightTurns.values()].map((turn) => turn.sessionId).filter(Boolean)),
+    ...(config.deskRun ? { run: config.deskRun } : {}),
+    ownTurns: () => new Set([
+      ...phoneCreated,
+      ...[...inFlightTurns.values()].map((turn) => turn.sessionId).filter(Boolean),
+    ]),
+  });
+  const guardSend = createSendGuard({
+    desk,
+    isOwn: (id) => phoneCreated.has(id),
   });
   const handleWork = createWorkHandler({
     backendManager,
@@ -3399,6 +3413,7 @@ export async function createGate(config = {}) {
         (pathname === '/v1/sessions' && (method === 'GET' || method === 'POST')) ||
         (method === 'DELETE' && /^\/v1\/sessions\/[^/]+$/.test(pathname)) ||
         /^\/v1\/sessions\/[^/]+\/messages$/.test(pathname) ||
+        (method === 'POST' && /^\/v1\/sessions\/[^/]+\/copy$/.test(pathname)) ||
         (method === 'GET' && /^\/v1\/sessions\/[^/]+\/changes$/.test(pathname)) ||
         (pathname === '/v1/environments' && method === 'GET') ||
         /^\/v1\/environments\/[^/]+\/runs$/.test(pathname) ||
@@ -5302,6 +5317,46 @@ export async function createGate(config = {}) {
         if (indexesSessions(backend)) {
           await sessionListIndex.upsert(sessionIndexKey(environmentId, botId), created);
         }
+        phoneCreated.add(created.id);
+        res.writeHead(200);
+        res.end(JSON.stringify(created));
+        return;
+      }
+
+      const copyMatch = pathname.match(/^\/v1\/sessions\/([^/]+)\/copy$/);
+      if (copyMatch && method === 'POST') {
+        const body = (await readJsonBody(req, { maxBytes: AUTH_MAX_BODY_BYTES })) ?? {};
+        const botId = readBotId(url, body);
+        const folderId = body.folderId ?? url.searchParams.get('folderId');
+        const scope = await resolveConversationScope(body.backendId, botId, folderId);
+        if (!scope?.backend) return;
+        const { backend, environmentId } = scope;
+        if (typeof backend.copySession !== 'function') {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'This backend cannot make a copy of a chat.', code: 'copy_unsupported' } }));
+          return;
+        }
+        const sourceId = decodeURIComponent(copyMatch[1]);
+        const title = body.title ? `${body.title} (copy)` : 'Chat (copy)';
+        let created;
+        try {
+          created = await backend.copySession(sourceId, { title });
+        } catch (error) {
+          const status = Number(error?.status) >= 400 && Number(error?.status) < 600 ? Number(error.status) : 502;
+          res.writeHead(status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            error: { message: error?.message ?? 'Could not copy this chat', code: error?.code ?? 'copy_failed' },
+          }));
+          return;
+        }
+        await copies.register(created.id, {
+          from: sourceId,
+          backendId: environmentId,
+          cwd: folderId ? await foldersFor(gateHome, callerId).chatPathFor(folderId) : backend.workFolder ?? null,
+          title: created.title ?? title,
+          at: Date.now(),
+        });
+        phoneCreated.add(created.id);
         res.writeHead(200);
         res.end(JSON.stringify(created));
         return;
@@ -5681,6 +5736,21 @@ export async function createGate(config = {}) {
               res.end(JSON.stringify({ error: { message: 'This chat carries no message content.', code: 'invalid_request' } }));
               return;
             }
+            // Ask the desk freshly before writing to an existing chat. A chat
+            // opened at the desk since the phone last looked is never written to.
+            if (body.sessionId) {
+              const refusal = await guardSend({
+                backendId: environmentId,
+                sessionId: body.sessionId,
+                chat: { id: body.sessionId, backendId: environmentId, last_active: Math.round(Date.now() / 1000) },
+                evenIfOpen: body.evenIfOpen === true,
+              });
+              if (refusal) {
+                res.writeHead(refusal.status, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: { message: refusal.message, code: refusal.code } }));
+                return;
+              }
+            }
             if ((images || files) && (body.stream !== true || backend.supportsContentParts !== true)) {
               res.writeHead(422, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({
@@ -5699,6 +5769,7 @@ export async function createGate(config = {}) {
             // route, so a thread can carry on with another model.
             const opened = body.sessionId ? null : await backend.createSession({ title: newThreadTitle(), model });
             const sessionId = body.sessionId ?? opened.id;
+            if (opened) phoneCreated.add(opened.id);
             // The turn just touched this session, so it is the newest row of the
             // Gate's own copy of the list — so the next list shows the thread at
             // the top without waiting on the query that costs 3-38 s. A turn is

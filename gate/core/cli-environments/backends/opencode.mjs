@@ -1667,6 +1667,30 @@ export function createOpenCodeBackend({
       return toGatewaySession(await call('/session', { method: 'POST', body: JSON.stringify(body) }));
     },
 
+    async copySession(sessionId, { title } = {}) {
+      const { major } = await serverProfile();
+      const payload = major >= 2
+        ? await call(`/api/session/${encodeURIComponent(sessionId)}/fork${locationQuery()}`, { method: 'POST', body: '{}' }, readTimeoutMs, 2)
+        : await call(`/session/${encodeURIComponent(sessionId)}/fork`, { method: 'POST' });
+      const session = major >= 2 ? payload?.data ?? payload : payload;
+      const id = session?.id;
+      if (!id) throw new Error('OpenCode did not return a forked session.');
+      if (title) {
+        if (major >= 2) {
+          await call(`/api/session/${encodeURIComponent(id)}${locationQuery()}`, {
+            method: 'PATCH', body: JSON.stringify({ title }),
+          }, readTimeoutMs, 2).catch(() => undefined);
+        } else {
+          await call(`/session/${encodeURIComponent(id)}`, {
+            method: 'POST', body: JSON.stringify({ title }),
+          }).catch(() => undefined);
+        }
+      }
+      return major >= 2
+        ? toGatewaySessionV2({ ...session, title: title ?? session.title })
+        : toGatewaySession({ ...session, title: title ?? session.title });
+    },
+
     async deleteSession(sessionId) {
       const { major } = await serverProfile();
       if (major >= 2) {

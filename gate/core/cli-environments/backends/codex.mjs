@@ -417,6 +417,21 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
       return toGatewaySession({ ...(result?.thread ?? {}), id: threadId, name: title });
     },
 
+    /**
+     * Fork a thread so the phone can carry it on without writing into the
+     * chat still open at the desk.
+     */
+    async copySession(sessionId, { title } = {}) {
+      const result = await rpc.request('thread/fork', { threadId: sessionId });
+      const id = result?.threadId ?? result?.thread?.id ?? result?.id;
+      if (!id) throw new Error('Codex did not return a forked thread.');
+      const finalTitle = title ?? null;
+      if (finalTitle) {
+        await rpc.request('thread/name/set', { threadId: id, name: finalTitle }).catch(() => undefined);
+      }
+      return toGatewaySession({ ...(result?.thread ?? {}), id, name: finalTitle, cwd: result?.thread?.cwd ?? targetCwd });
+    },
+
     async deleteSession(sessionId) {
       await rpc.request('thread/delete', { threadId: sessionId });
     },

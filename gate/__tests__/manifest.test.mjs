@@ -140,6 +140,7 @@ test('advertises design-spec transport, endpoints, and capabilities', () => {
     terminalSessions: '/v1/terminal/sessions',
     commandRuns: '/v1/commands/runs',
     folders: '/v1/folders',
+    work: '/v1/work',
   });
   // One entry per endpoint above. Claiming only chat+models made the Gate
   // render as featureless in the app despite serving all of these.

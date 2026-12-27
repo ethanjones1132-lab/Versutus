@@ -29,6 +29,8 @@ export function createBackendManager({
   environmentState,
   approvals,
   questions,
+  // Persistent pending-copy store, passed to Claude Code's per-turn backend.
+  copies,
   approvalTimeoutMs = 120_000,
   buildEnvironment,
   onDiagnostic,
@@ -251,6 +253,7 @@ export function createBackendManager({
       const backend = adapter.createBackend({
         record,
         ...(permissionBridge ? { permissionBridge } : {}),
+        ...(copies ? { copies } : {}),
       });
       backends.set(environmentId, { key: 'per-turn', backend });
       return backend;

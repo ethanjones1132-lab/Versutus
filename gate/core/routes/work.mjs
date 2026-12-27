@@ -142,3 +142,35 @@ export function createWorkHandler({
     return result;
   };
 }
+
+/**
+ * Ask the desk freshly before a send. A chat that was opened at the desk since
+ * the phone last looked is refused before any process starts, and the phone
+ * gets the copy card with its typed words intact.
+ */
+export function createSendGuard({ desk, isOwn = () => false }) {
+  return async function guardSend({ backendId, sessionId, chat = null, evenIfOpen = false }) {
+    if (!sessionId || isOwn(sessionId)) return null;
+    const row = chat ?? { id: sessionId, backendId, last_active: Math.round(Date.now() / 1000) };
+    const probe = String(backendId ?? '').includes('claude') ? 'claude'
+      : String(backendId ?? '').includes('opencode') ? 'opencode'
+        : 'none';
+    await desk.look({ fresh: true, chats: [row], probe });
+    const state = desk.stateOf(backendId, sessionId);
+    if (state === 'open' || state === 'working') {
+      return {
+        status: 409,
+        code: 'open_at_desk',
+        message: 'This chat is open at your desk. Carry on in a copy instead.',
+      };
+    }
+    if (state === 'maybe' && !evenIfOpen) {
+      return {
+        status: 409,
+        code: 'maybe_at_desk',
+        message: 'The Gate can’t tell if this is open at your desk. Carry on in a copy, or continue anyway.',
+      };
+    }
+    return null;
+  };
+}

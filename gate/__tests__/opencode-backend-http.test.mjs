@@ -326,3 +326,28 @@ test('inFolder sends location on create and directory on list (v2)', async () =>
   assert.equal(seen.find((entry) => entry.method === 'POST').body.location, undefined);
   assert.equal(new URLSearchParams(seen.find((entry) => entry.method === 'GET').query).get('directory'), null);
 });
+
+test('copySession forks a v2 session through /fork', async () => {
+  const seen = [];
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    let body = null;
+    for await (const chunk of req) body = (body ?? '') + chunk;
+    seen.push({ method: req.method, path: url.pathname, body });
+    res.setHeader('Content-Type', 'application/json');
+    if (url.pathname === '/api/info') return res.end(JSON.stringify({ version: '2.6.7' }));
+    if (url.pathname === '/api/session/ses_1/fork') {
+      return res.end(JSON.stringify({ data: { id: 'ses_copy', time: { created: 1, updated: 1 } } }));
+    }
+    if (url.pathname === '/api/session/ses_copy') return res.end(JSON.stringify({ data: { id: 'ses_copy' } }));
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  servers.push(server);
+  const backend = createOpenCodeBackend({ baseUrl: `http://127.0.0.1:${server.address().port}`, directory: 'C:\\ws' });
+  const copy = await backend.copySession('ses_1', { title: 'Chat (copy)' });
+  assert.equal(copy.id, 'ses_copy');
+  assert.ok(seen.some((entry) => entry.method === 'POST' && entry.path === '/api/session/ses_1/fork'));
+  assert.ok(seen.some((entry) => entry.method === 'PATCH' && entry.path === '/api/session/ses_copy'));
+});

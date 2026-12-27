@@ -1,11 +1,13 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createClaudeCodeBackend, transcriptDirFor } from '../core/cli-environments/backends/claude-code.mjs';
+import { createCopies } from '../core/work/copies.mjs';
 
 const roots = [];
 afterEach(async () => {
@@ -268,4 +270,61 @@ test('a Bot’s agent file applies inside a folder through forBot then inFolder'
   assert.equal(spawns.length, 1);
   assert.equal(spawns[0].cwd, folder);
   assert.ok(spawns[0].argv.includes('gardener'));
+});
+
+test('a Claude Code copy forks on its first message and knows its source after a restart', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'claude-copy-'));
+  roots.push(root);
+  const home = join(root, 'home');
+  const cwd = join(root, 'ws');
+  const dir = transcriptDirFor(home, cwd);
+  await mkdir(dir, { recursive: true });
+  const source = sessionId(1);
+  const before = JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'original question' }] } }) + '\n';
+  await writeFile(join(dir, `${source}.jsonl`), before);
+  const copies = createCopies({ file: join(root, 'copies.json') });
+  const spawns = [];
+  const spawnImpl = (_command, argv) => {
+    spawns.push(argv);
+    if (argv.includes('--fork-session')) {
+      const id = argv[argv.indexOf('--session-id') + 1];
+      writeFileSync(join(dir, `${id}.jsonl`), before);
+    }
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setTimeout(() => {
+      child.stdout.emit('data', `${JSON.stringify({ type: 'result', subtype: 'success', result: 'ok' })}\n`);
+      child.emit('close', 0);
+    }, 5);
+    return child;
+  };
+  const backend = createClaudeCodeBackend({
+    claudeHome: home, cwd, executablePath: 'claude.exe', spawnImpl, copies,
+  });
+  const copy = await backend.copySession(source, { title: 'Fix the checkout total (copy)' });
+  assert.match(copy.title, /\(copy\)$/);
+  assert.notEqual(copy.id, source);
+  assert.equal((await backend.listMessages(copy.id))[0].content[0].text, 'original question');
+  // A new Gate on the same home still knows the waiting copy.
+  const restartedCopies = createCopies({ file: join(root, 'copies.json') });
+  await restartedCopies.list();
+  const restarted = createClaudeCodeBackend({
+    claudeHome: home, cwd, executablePath: 'claude.exe', spawnImpl,
+    copies: restartedCopies,
+  });
+  await restarted.sendMessage(copy.id, { text: 'carry on' });
+  assert.ok(spawns[0].includes('--resume'));
+  assert.equal(spawns[0][spawns[0].indexOf('--resume') + 1], source);
+  assert.ok(spawns[0].includes('--fork-session'));
+  assert.equal(spawns[0][spawns[0].indexOf('--session-id') + 1], copy.id);
+  await restarted.sendMessage(copy.id, { text: 'next turn' });
+  assert.equal(spawns[1][spawns[1].indexOf('--resume') + 1], copy.id);
+  assert.equal(spawns[1].includes('--fork-session'), false);
+  assert.equal(await readFile(join(dir, `${source}.jsonl`), 'utf8'), before, 'the first chat is untouched');
+  // If the source is gone before the first message, the copy says so plainly.
+  const waiting = await backend.copySession(source, { title: 'Another (copy)' });
+  await rm(join(dir, `${source}.jsonl`));
+  await assert.rejects(backend.sendMessage(waiting.id, { text: 'hello' }), /The chat this was copied from is gone/);
+  await assert.rejects(backend.copySession(source, { title: 'Third (copy)' }), /The chat this was copied from is gone/);
 });
