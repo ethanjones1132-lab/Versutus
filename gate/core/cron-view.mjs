@@ -39,7 +39,7 @@ const TITLE_TAIL = /^ · \S+ \d{2} \d{2}:\d{2}(?: #\d+)?$/;
  * Hermes writes "<job name> · Dec 24 12:18", or "cron <job id>" when that
  * fails. Two jobs sharing a name leave it unanswered rather than guessed.
  */
-function jobIdFromTitle(session, jobs) {
+export function jobIdFromTitle(session, jobs) {
   if (session?.source !== 'cron' || !isLocalSessionId(session.id) || typeof session.title !== 'string') return null;
   const { title } = session;
   const byId = /^cron ([0-9a-zA-Z]+)(?: \S+)?$/.exec(title);
@@ -84,7 +84,13 @@ export function toCronRunView(session, jobs = []) {
   // `end_reason: 'error'` for a failed run, so reporting "completed" here
   // would hand history, widgets and the phone a false success. A session with
   // no end is still going, whatever reason it is carrying.
-  const failed = Boolean(finishedAt) && session.end_reason === 'error';
+  const endErrors = {
+    error: ERROR_MARKER,
+    cron_incomplete_no_output: 'It ended without an answer.',
+    startup_orphan_reap: 'Cut off before it finished',
+    ws_orphan_reap: 'Cut off before it finished',
+  };
+  const failed = Boolean(finishedAt) && Object.hasOwn(endErrors, session.end_reason);
   const detail = typeof session.error === 'string' && session.error.trim() ? session.error : null;
   return {
     id: session.id,
@@ -97,7 +103,7 @@ export function toCronRunView(session, jobs = []) {
     // history rows honest without a second lookup.
     status: failed ? 'failed' : finishedAt ? 'completed' : 'running',
     turnCount: session.message_count ?? 0,
-    error: failed ? (detail ?? ERROR_MARKER) : null,
+    error: failed ? (session.end_reason === 'error' ? detail ?? ERROR_MARKER : endErrors[session.end_reason]) : null,
   };
 }
 

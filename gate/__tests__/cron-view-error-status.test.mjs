@@ -37,3 +37,14 @@ test('a run that has not ended is still running', () => {
   });
   assert.equal(run.status, 'running');
 });
+
+for (const [end_reason, status, error] of [
+  ['cron_incomplete_no_output', 'failed', 'It ended without an answer.'],
+  ['startup_orphan_reap', 'failed', 'Cut off before it finished'],
+  ['ws_orphan_reap', 'failed', 'Cut off before it finished'],
+  ['cron_complete', 'completed', null],
+]) test(`ended with ${end_reason}`, () => {
+  const run = toCronRunView({ id: 'cron_aaa_20260824_180021', started_at: 100, ended_at: 200, end_reason });
+  assert.equal(run.status, status);
+  assert.equal(run.error, error);
+});

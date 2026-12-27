@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { rowsFrom, mergeRows } from '../core/results/rows.mjs';
+
+const start = Date.parse('2026-12-24T12:17:00Z');
+const end = start + 60_000;
+const job = { id: 'aaa', name: '[bot:reader] Check build' };
+const other = { id: 'bbb', name: 'Check weather' };
+const execution = { status: 'completed', started_at: start / 1000, finished_at: end / 1000 };
+const chat = { id: 'local-abc', source: 'cron', title: `${job.name} · Dec 24 12:18`, started_at: start - 4000, ended_at: end + 4000, end_reason: 'cron_complete' };
+const from = (options = {}) => rowsFrom({ backendId: 'hermes', job, execution, sessions: [chat], jobs: [job, other], ...options });
+
+test('a record and its chat are one row', () => {
+  const [row, extra] = from();
+  assert.equal(extra, undefined);
+  assert.equal(row.routine, 'backend:hermes:aaa');
+  assert.equal(row.botId, 'reader');
+  assert.equal(row.startedAt, start);
+  assert.equal(row.endedAt, end);
+  assert.deepEqual(row.open, { page: 'run', id: chat.id });
+  assert.equal(row.end, 'finished');
+});
+
+test('two jobs in one minute: titles decide and no title leaves no open', () => {
+  const second = { ...chat, id: 'local-def', title: `${other.name} · Dec 24 12:18` };
+  assert.equal(from({ sessions: [second, chat] })[0].open.id, chat.id);
+  assert.equal(from({ job: other, sessions: [second, chat] })[0].open.id, second.id);
+  const [row] = from({ sessions: [{ ...chat, title: null }] });
+  assert.equal(row.open, undefined);
+  assert.equal(row.headline, undefined);
+});
+
+test('failed with no chat is a row, but claims, ongoing and missed runs are not', () => {
+  const [row] = from({ execution: { ...execution, status: 'failed', error: 'empty response' }, sessions: [] });
+  assert.equal(row.end, 'failed');
+  assert.equal(row.why.text, 'It ended without an answer.');
+  assert.ok(row.open.id);
+  for (const status of ['claimed', 'running', 'missed']) assert.deepEqual(from({ execution: { ...execution, status }, sessions: [] }), []);
+  assert.deepEqual(from({ execution: { ...execution, status: 'failed', error: 'Fire claim lost' }, sessions: [] }), []);
+});
+
+test('a chat with title but no record is a row, one with neither is dropped', () => {
+  assert.equal(from({ execution: null })[0].open.id, chat.id);
+  assert.deepEqual(from({ execution: null, sessions: [{ ...chat, title: null }] }), []);
+});
+
+test('a record arriving after its chat replaces it, keeping the headline', () => {
+  const saved = [{ ...from({ execution: null })[0], headline: 'The build is ready', from: 'read' }];
+  const [row, extra] = mergeRows(saved, from());
+  assert.equal(extra, undefined);
+  assert.equal(row.id, from()[0].id);
+  assert.equal(row.startedAt, start);
+  assert.equal(row.headline, saved[0].headline);
+  assert.deepEqual(mergeRows([row], from({ execution: null })), [row]);
+});
+
+test('unknown status is finished only if the chat ended cron_complete', () => {
+  const unknown = { ...execution, status: 'mystery' };
+  assert.equal(from({ execution: unknown })[0].end, 'finished');
+  assert.equal(from({ execution: unknown, sessions: [{ ...chat, end_reason: null }] })[0].end, 'cut-off');
+});
+
+test('compressed chats are skipped and row identity distinguishes homes', () => {
+  assert.deepEqual(from({ execution: null, sessions: [{ ...chat, parent_session_id: 'local-parent' }] }), []);
+  assert.notEqual(from()[0].id, from({ scopeBotId: 'other' })[0].id);
+  assert.equal(from({ scopeBotId: 'other' })[0].routine, 'backend:hermes:other:aaa');
+});
+
+test('a record retains its known chat when an older transcript leaves the session list', () => {
+  const [saved] = from();
+  assert.deepEqual(mergeRows([saved], from({ sessions: [] })), [saved]);
+});
+
+test('a record can absorb a chat even if both were already saved independently', () => {
+  const oldRecord = from({ sessions: [] })[0];
+  const oldChat = { ...from({ execution: null })[0], headline: 'The build is ready', from: 'read' };
+  const [row, extra] = mergeRows([oldRecord, oldChat], from());
+  assert.equal(extra, undefined);
+  assert.equal(row.headline, oldChat.headline);
+  assert.equal(row.open.id, chat.id);
+});
