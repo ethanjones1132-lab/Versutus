@@ -162,8 +162,15 @@ export async function collectRoutines({ backendId, backends = [], now = Date.now
   };
 }
 
-/** The same listing sources serve both the route and the watcher. */
-export async function routineBackends({ entries, manager, routineRegistry, only, scheduled = true }) {
+/**
+ * The same listing sources serve both the route and the watcher.
+ *
+ * `onJobs?: (backendId, jobs) => void` is notified with the raw scoped rows
+ * from each good Hermes read (including each job's `scopeBotId`), so the
+ * results service can keep its list in the background. A throw inside the hook
+ * is swallowed: it must never turn a healthy routine read into a failure.
+ */
+export async function routineBackends({ entries, manager, routineRegistry, only, scheduled = true, onJobs }) {
   const reads = await Promise.all(entries.map(async (entry) => {
     const base = { id: entry.id, label: entry.label };
     if (await routineRegistry.isScheduled(entry.id)) {
@@ -187,9 +194,14 @@ export async function routineBackends({ entries, manager, routineRegistry, only,
         const backend = only ? await manager.getIfAnswering(entry.id) : await manager.get(entry.id);
         if (!backend) throw new Error('Backend is not answering');
         if (typeof backend.listJobs !== 'function') throw unsupportedRoutineRead(entry.label);
-        return entry.adapterId === 'hermes'
-          ? readBotScopedRows({ backend, method: 'listJobs' })
-          : backend.listJobs();
+        if (entry.adapterId !== 'hermes') return backend.listJobs();
+        const result = await readBotScopedRows({ backend, method: 'listJobs' });
+        try {
+          onJobs?.(entry.id, result.rows);
+        } catch {
+          // The routine listing succeeded; the results service is a bystander.
+        }
+        return result;
       },
     };
   }));

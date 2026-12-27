@@ -379,8 +379,17 @@ export function createHermesBackend({
       await writeCall(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }, 'delete a session');
     },
 
-    async listMessages(sessionId, limit) {
-      const body = await readCall(`/api/sessions/${encodeURIComponent(sessionId)}/messages`, 'list messages');
+    /**
+     * Hermes answers a bare `limit` with the OLDEST rows, so a call asking for
+     * a run's last messages must pass `{ latest: true }` to send
+     * `?limit=<n>&order=latest`. Callers that pass no options keep the existing
+     * URL and slice, unchanged.
+     */
+    async listMessages(sessionId, limit, { latest = false } = {}) {
+      const query = latest
+        ? `?${new URLSearchParams({ limit: String(limit), order: 'latest' })}`
+        : '';
+      const body = await readCall(`/api/sessions/${encodeURIComponent(sessionId)}/messages${query}`, 'list messages');
       const mapped = (body.data ?? [])
         .map(toGatewayMessage)
         .filter((message) => message.content.length > 0 || message.tool_calls);

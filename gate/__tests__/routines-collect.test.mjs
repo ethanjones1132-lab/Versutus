@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { collectRoutines, unsupportedRoutineRead } from '../core/routines.mjs';
+import { collectRoutines, routineBackends, unsupportedRoutineRead } from '../core/routines.mjs';
 
 /** One Hermes job record, in the snake_case shape /api/jobs answers. */
 function job(id, name) {
@@ -55,4 +55,35 @@ test('a backend with no listJobs is unavailable and never asked for a read', asy
 
   assert.deepEqual(result.backends, [{ id: 'plain', label: 'Plain', status: 'unavailable' }]);
   assert.deepEqual(result.routines, []);
+});
+
+test('onJobs receives the raw scoped Hermes rows and a throw inside it is swallowed', async () => {
+  const raw = [{ id: 'aaa', name: '[bot:planner] Check inventory' }];
+  const seen = [];
+  const backends = await routineBackends({
+    entries: [{ id: 'hermes', label: 'Hermes', adapterId: 'hermes' }],
+    manager: {
+      methodsOf: async () => new Set(['listJobs', 'listBots', 'forBot']),
+      get: async () => ({
+        listJobs: async () => ({ jobs: [] }),
+        listBots: async () => ({ data: [{ id: 'scout', routable: true }] }),
+        forBot: async () => ({ listJobs: async () => ({ jobs: raw }) }),
+      }),
+      getIfAnswering: async () => ({
+        listJobs: async () => ({ jobs: [] }),
+        listBots: async () => ({ data: [{ id: 'scout', routable: true }] }),
+        forBot: async () => ({ listJobs: async () => ({ jobs: raw }) }),
+      }),
+    },
+    routineRegistry: { isScheduled: async () => false },
+    onJobs: (backendId, jobs) => {
+      seen.push([backendId, jobs]);
+      throw new Error('hook failed');
+    },
+  });
+
+  const result = await collectRoutines({ backends });
+  assert.deepEqual(seen, [['hermes', [{ ...raw[0], scopeBotId: 'scout', botId: 'scout' }]]]);
+  assert.deepEqual(result.routines.map((routine) => routine.id), ['aaa']);
+  assert.equal(result.backends[0].status, 'complete');
 });
