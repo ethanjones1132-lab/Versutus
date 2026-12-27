@@ -17,7 +17,7 @@ test('a record and its chat are one row', () => {
   assert.equal(row.botId, 'reader');
   assert.equal(row.startedAt, start);
   assert.equal(row.endedAt, end);
-  assert.deepEqual(row.open, { page: 'run', id: chat.id });
+  assert.deepEqual(row.open, { page: 'own', id: chat.id });
   assert.equal(row.end, 'finished');
 });
 
@@ -78,4 +78,112 @@ test('a record can absorb a chat even if both were already saved independently',
   assert.equal(extra, undefined);
   assert.equal(row.headline, oldChat.headline);
   assert.equal(row.open.id, chat.id);
+});
+
+test('a prior chat is merged once its uniquely matching record arrives after rollover', () => {
+  const savedChat = { ...from({ execution: null })[0], headline: 'The build is ready', from: 'read' };
+  const rolled = from({ sessions: [] });
+  assert.equal(rolled.length, 1);
+  assert.equal(rolled[0].open.id, rolled[0].id);
+  const merged = mergeRows([savedChat], rolled);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].id, rolled[0].id);
+  assert.deepEqual(merged[0].open, { page: 'own', id: chat.id });
+  assert.equal(merged[0].headline, 'The build is ready');
+  assert.equal(merged[0].from, 'read');
+});
+
+test('merge needs the same routine and both time windows within five seconds', () => {
+  const savedChat = { ...from({ execution: null })[0], headline: 'Keep me', from: 'read' };
+  const rolled = from({ sessions: [] });
+  assert.equal(mergeRows([{ ...savedChat, startedAt: start - 5001 }], rolled).length, 2);
+  assert.equal(mergeRows([{ ...savedChat, endedAt: end + 5001 }], rolled).length, 2);
+  assert.equal(mergeRows([{ ...savedChat, startedAt: start - 5000, endedAt: end + 5000 }], rolled).length, 1);
+  assert.equal(mergeRows([{ ...savedChat, routine: 'backend:hermes:bbb' }], rolled).length, 2);
+});
+
+test('merge does not guess when a time is missing or several chats match', () => {
+  const savedChat = { ...from({ execution: null })[0], headline: 'The build is ready', from: 'read' };
+  const openEndedRecord = from({ execution: { ...execution, finished_at: null, ended_at: null }, sessions: [] })[0];
+  assert.equal(openEndedRecord.endedAt, undefined);
+  assert.equal(mergeRows([savedChat], [openEndedRecord]).length, 2);
+  const secondChat = { ...savedChat, id: 'backend:hermes:aaa:chat:local-other', open: { page: 'own', id: 'local-other' } };
+  const ambiguous = mergeRows([savedChat, secondChat], from({ sessions: [] }));
+  assert.equal(ambiguous.length, 3);
+  const record = ambiguous.find((row) => row.id.includes(':record:'));
+  assert.equal(record.headline, undefined);
+  assert.equal(record.from, undefined);
+});
+
+test('an ambiguous record update clears transcript fields from its saved row', () => {
+  const saved = mergeRows([{ ...from({ execution: null })[0], headline: 'The build is ready', from: 'read' }], from());
+  assert.equal(saved[0].headline, 'The build is ready');
+  const [ambiguousRecord] = from({ execution, sessions: [chat, { ...chat, id: 'local-def' }] });
+  assert.equal(ambiguousRecord.open, undefined);
+  const merged = mergeRows(saved, [ambiguousRecord]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].open, undefined);
+  assert.equal(merged[0].headline, undefined);
+  assert.equal(merged[0].from, undefined);
+});
+
+test('merge deterministically keeps the actual chat target and content over record-only rows', () => {
+  const recordOnly = from({ sessions: [] })[0];
+  const chatRow = { ...from({ execution: null })[0], headline: 'The build is ready', from: 'read' };
+  const chatUpdate = { ...chatRow, headline: 'The build finished', from: 'read' };
+  for (const saved of [[chatRow, recordOnly], [recordOnly, chatRow]]) {
+    const once = mergeRows(saved, [chatUpdate]);
+    assert.equal(once.length, 1);
+    assert.equal(once[0].id, recordOnly.id);
+    assert.deepEqual(once[0].open, { page: 'own', id: chat.id });
+    assert.equal(once[0].headline, 'The build finished');
+    assert.equal(once[0].from, 'read');
+  }
+});
+
+test('a failed record still absorbs its uniquely matching chat and keeps its content', () => {
+  const failedRecord = from({
+    execution: { ...execution, status: 'failed', error: 'empty response' },
+    sessions: [],
+  })[0];
+  assert.equal(failedRecord.end, 'failed');
+  assert.equal(failedRecord.open.id, failedRecord.id);
+  const chatRow = { ...from({ execution: null })[0], headline: 'The build is ready', from: 'read' };
+  const merged = mergeRows([failedRecord], [chatRow]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].id, failedRecord.id);
+  assert.equal(merged[0].end, 'failed');
+  assert.equal(merged[0].why.text, 'It ended without an answer.');
+  assert.deepEqual(merged[0].open, { page: 'own', id: chat.id });
+  assert.equal(merged[0].headline, 'The build is ready');
+});
+
+test('numeric-string timestamps resolve like their numeric forms', () => {
+  const [row, extra] = rowsFrom({
+    backendId: 'hermes',
+    job,
+    jobs: [job, other],
+    execution: { status: 'completed', started_at: String(start / 1000), finished_at: String(end / 1000) },
+    sessions: [{ ...chat, started_at: String(chat.started_at), ended_at: String(chat.ended_at) }],
+  });
+  assert.equal(extra, undefined);
+  assert.equal(row.startedAt, start);
+  assert.equal(row.endedAt, end);
+  assert.deepEqual(row.open, { page: 'own', id: chat.id });
+  const [millis] = rowsFrom({
+    backendId: 'hermes',
+    job,
+    execution: { status: 'completed', started_at: String(start), finished_at: String(end) },
+    sessions: [],
+  });
+  assert.equal(millis.startedAt, start);
+  assert.equal(millis.endedAt, end);
+});
+
+test('Hermes rows open the own routine page while other backends use the run page', () => {
+  assert.deepEqual(from({ execution: null })[0].open, { page: 'own', id: chat.id });
+  const [recordOnly] = from({ sessions: [] });
+  assert.deepEqual(recordOnly.open, { page: 'own', id: recordOnly.id });
+  const [gateRow] = rowsFrom({ backendId: 'gate', job, execution, sessions: [], jobs: [job] });
+  assert.deepEqual(gateRow.open, { page: 'run', id: gateRow.id });
 });

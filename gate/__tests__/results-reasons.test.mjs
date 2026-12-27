@@ -29,3 +29,9 @@ test('raw reason strips markers, redacts before shortening, and caps length', ()
   assert.equal(reasonFor('RuntimeError: oops').raw, 'oops');
   assert.equal(reasonFor(null).raw, undefined);
 });
+
+test('raw reason trims leading whitespace before stripping markers', () => {
+  assert.equal(reasonFor('  \n[blocked_config:silent]   RuntimeError: oops  ').raw, 'oops');
+  assert.equal(reasonFor('\tRuntimeError: oops').raw, 'oops');
+  assert.equal(reasonFor('  [blocked_config:silent]  plain  ').raw, 'plain');
+});

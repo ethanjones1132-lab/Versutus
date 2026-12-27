@@ -1,7 +1,9 @@
 import { redactSensitiveText } from '../credentials/redaction.mjs';
 
 export function reasonFor(error) {
-  const reason = String(error ?? '').replace(/^(?:(?:\[blocked_config:silent\]|RuntimeError:)\s*)+/i, '').trim();
+  const reason = String(error ?? '').trim()
+    .replace(/^(?:(?:\[blocked_config:silent\]|RuntimeError:)\s*)+/i, '')
+    .trim();
   const raw = redactSensitiveText(reason).slice(0, 300);
   const platform = /delivery platform '([a-z][a-z0-9 _-]*)' has no gateway credentials/i.exec(reason);
   let text = 'It failed.';
