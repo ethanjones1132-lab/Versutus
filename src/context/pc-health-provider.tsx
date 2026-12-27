@@ -34,7 +34,6 @@ type Connection = {
   identity: Identity;
   client: Partial<AlertClient>;
   reading: Reading;
-  unsupported: boolean;
   inFlight: boolean;
   starting: boolean;
   readAfter: number;
@@ -43,6 +42,9 @@ type Connection = {
   settingsAt: number;
   alive: boolean;
 };
+
+/** How long before a Gate without these routes is asked again. */
+const OLD_GATE_WAIT = 60_000;
 
 function refused(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -75,7 +77,7 @@ export function PcHealthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!identity.id || !identity.client?.readPcNow) return undefined;
     const connection: Connection = {
-      identity, client: identity.client, reading: EMPTY, unsupported: false, inFlight: false,
+      identity, client: identity.client, reading: EMPTY, inFlight: false,
       starting: false, readAfter: 0, revision: 0, settingsRevision: 0, settingsAt: 0, alive: true,
     };
     current.current = connection;
@@ -86,7 +88,7 @@ export function PcHealthProvider({ children }: { children: ReactNode }) {
   }, [identity]);
 
   const read = useCallback(async (connection: Connection) => {
-    if (!connection.alive || connection.unsupported || connection.inFlight || connection.starting || Date.now() < connection.readAfter) return;
+    if (!connection.alive || connection.inFlight || connection.starting || Date.now() < connection.readAfter) return;
     connection.inFlight = true;
     const revision = connection.revision;
     try {
@@ -105,7 +107,8 @@ export function PcHealthProvider({ children }: { children: ReactNode }) {
       }
     } catch (error) {
       if (missing(error)) {
-        connection.unsupported = true;
+        // An older Gate. It can be updated while this app is open.
+        connection.readAfter = Date.now() + OLD_GATE_WAIT;
         publish(connection, { ...EMPTY, error: undefined, startError: undefined });
       }
     } finally {
@@ -125,7 +128,7 @@ export function PcHealthProvider({ children }: { children: ReactNode }) {
     async function poll() {
       if (!connection || stopped) return;
       await read(connection);
-      if (!stopped && !connection.unsupported) {
+      if (!stopped) {
         timer = setTimeout(poll, connection.reading.now?.hermes.some(h => h.state === 'starting') ? 3000 : 20000);
       }
     }

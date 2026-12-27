@@ -19,11 +19,19 @@ const down = { hermes: [{ id: 'h', label: 'Hermes', state: 'down' as const, due:
 beforeEach(() => { jest.useFakeTimers(); mockGateway.activeGateway = { id: 'a' }; });
 afterEach(() => { act(() => tree?.unmount()); jest.useRealTimers(); });
 async function mount() { await act(async () => { tree = create(element()); }); }
-test('an old Gate gives null and is asked once', async () => {
+test('a PC updated while the app is open shows its alerts without reopening the app', async () => {
+  const readPcNow = jest.fn().mockRejectedValueOnce(new GatewayHttpError('Not Found', 404)).mockResolvedValue(down);
+  mockGateway.pcAlerts = { readPcNow, readAlertSettings: async () => settings };
+  await mount();
+  expect(seen.now).toBeNull();
+  await act(async () => { await jest.advanceTimersByTimeAsync(61_000); });
+  expect(seen.settings).toEqual(settings);
+});
+test('an old Gate gives null and is asked at most once a minute', async () => {
   const readPcNow = jest.fn().mockRejectedValue(new GatewayHttpError('Not Found', 404));
   mockGateway.pcAlerts = { readPcNow };
   await mount();
-  await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+  await act(async () => { await jest.advanceTimersByTimeAsync(59_000); });
   expect(seen.now).toBeNull();
   expect(readPcNow).toHaveBeenCalledTimes(1);
 });
