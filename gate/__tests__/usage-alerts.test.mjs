@@ -124,6 +124,27 @@ test('a bell that is on reads every 15 minutes and fires once per limit and rese
   }
 });
 
+test('grok and antigravity fire nearlyOut at the same level as the other plans', async () => {
+  const body = {
+    readAt: '2026-12-24T18:00:00.000Z',
+    plans: [
+      plan([{ ...WEEK, percent: 92, id: 'grok-week' }], 'grok'),
+      plan([{ ...WEEK, percent: 90, id: '3p-5h', group: 'Claude and GPT models' }], 'antigravity'),
+    ],
+  };
+  const { alerts, sent, cleanup } = await harness(body);
+  try {
+    await alerts.put('phone-1', { nearlyOut: true, runsOutEarly: false, refilled: false, newWeek: false });
+    await alerts.tick();
+    assert.deepEqual(sent.map((event) => [event.planId, event.kind]), [
+      ['grok', 'nearlyOut'],
+      ['antigravity', 'nearlyOut'],
+    ]);
+  } finally {
+    await cleanup();
+  }
+});
+
 test('runsOutEarly fires at most once a day per plan, and never about a reset already past', async () => {
   const early = {
     ...WEEK,

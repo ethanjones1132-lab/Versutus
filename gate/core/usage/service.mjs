@@ -1,4 +1,4 @@
-const ORDER = ['chatgpt', 'claude', 'opencode-go'];
+const ORDER = ['chatgpt', 'claude', 'opencode-go', 'grok', 'antigravity'];
 
 function clampPercent(value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
@@ -19,6 +19,7 @@ function publicLimit(raw) {
   if (typeof raw.minutes === 'number' && Number.isFinite(raw.minutes)) limit.minutes = raw.minutes;
   if (typeof raw.startsAt === 'string') limit.startsAt = raw.startsAt;
   if (typeof raw.resetsAt === 'string') limit.resetsAt = raw.resetsAt;
+  if (typeof raw.group === 'string' && raw.group.trim()) limit.group = raw.group.trim();
   return limit;
 }
 

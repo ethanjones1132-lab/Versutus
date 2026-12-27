@@ -145,7 +145,11 @@ export function createStdioJsonRpc({ child, onNotification, onServerRequest, onD
     },
 
     close() {
+      if (closed) return;
       closed = true;
+      // A caller that closes the peer while a request is in flight (an aborted
+      // usage read, say) must not sit until the request's own long deadline.
+      for (const { reject } of pending.values()) reject(new Error('app-server is not running'));
       pending.clear();
     },
   };

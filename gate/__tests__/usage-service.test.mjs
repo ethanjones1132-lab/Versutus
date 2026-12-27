@@ -127,3 +127,24 @@ test('one plan is read once even when two callers ask together', async () => {
   assert.equal(left.plans.length, 3);
   assert.equal(right.plans[0].limits[0].percent, 10);
 });
+
+test('five plans keep a fixed order and a limit carries its group', async () => {
+  const readers = {
+    antigravity: async () => ({
+      id: 'antigravity', state: 'ok',
+      limits: [
+        { id: '3p-5h', name: '5 hours', percent: 90, group: 'Claude and GPT models' },
+        { id: 'gemini-5h', name: '5 hours', percent: 100, group: 'Gemini models' },
+      ],
+    }),
+    grok: async () => ok('grok', 86, { plan: 'SuperGrok' }),
+    'opencode-go': async () => ok('opencode-go', 27),
+    claude: async () => ok('claude', 62),
+    chatgpt: async () => ok('chatgpt', 32),
+  };
+  const { service } = harness({ readers });
+  const body = await service.read();
+  assert.deepEqual(body.plans.map((plan) => plan.id), ['chatgpt', 'claude', 'opencode-go', 'grok', 'antigravity']);
+  assert.equal(body.plans[3].plan, 'SuperGrok');
+  assert.deepEqual(body.plans[4].limits.map((limit) => limit.group), ['Claude and GPT models', 'Gemini models']);
+});

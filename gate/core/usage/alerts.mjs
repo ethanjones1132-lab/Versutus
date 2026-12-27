@@ -24,8 +24,8 @@ export function alertsDeviceId(deviceGrant, supplied) {
 
 export const ALERT_INTERVAL_MS = 15 * 60 * 1000;
 
-const PLAN_IDS = new Set(['chatgpt', 'claude', 'opencode-go']);
-const PLAN_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude', 'opencode-go': 'OpenCode Go' };
+const PLAN_IDS = new Set(['chatgpt', 'claude', 'opencode-go', 'grok', 'antigravity']);
+const PLAN_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude', 'opencode-go': 'OpenCode Go', grok: 'Grok', antigravity: 'Antigravity' };
 const DEFAULTS = { nearlyOut: true, runsOutEarly: true, refilled: true, newWeek: false };
 const KEYS = ['nearlyOut', 'runsOutEarly', 'refilled', 'newWeek'];
 

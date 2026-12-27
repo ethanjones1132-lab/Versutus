@@ -355,6 +355,12 @@ test('a spent plan keeps backend_quota and gains planId and resetsAt when known'
   assert.equal(named.code, 'backend_quota');
   assert.equal(named.planId, 'opencode-go');
 
+  for (const [environment, plan] of [['grok-local', 'grok'], ['antigravity-local', 'antigravity']]) {
+    const failure = describeTurnFailure(new Error('usage limit reached'), { backend: environment });
+    assert.equal(failure.code, 'backend_quota');
+    assert.equal(failure.planId, plan);
+  }
+
   const slow = describeTurnFailure(Object.assign(new Error('slow down'), { status: 429 }), { backend: 'codex' });
   assert.deepEqual(slow, { code: 'backend_rate_limited', message: 'Codex is rate limited right now.' });
 });

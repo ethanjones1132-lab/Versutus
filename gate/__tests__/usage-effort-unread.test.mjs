@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEffortReader, effortForTurn } from '../core/usage/effort.mjs';
+import { createEffortReader, effortForTurn, knownPlanId } from '../core/usage/effort.mjs';
 
 const model = { modelId: 'sonnet' };
 
@@ -34,4 +34,15 @@ test('a message goes without its effort when the list cannot be read', async () 
   assert.equal(await effortForTurn({ listModels: async () => { throw new Error('down'); } }, model, 'high'), undefined);
   await assert.rejects(() => effortForTurn({ listModels }, model, 'high'), (error) => error.status === 400);
   assert.equal(await effortForTurn({ listModels: async () => [{ modelId: 'sonnet', efforts: ['high'] }] }, model, 'high'), 'high');
+});
+
+test('effort leaves grok and antigravity out when they report no figures', async () => {
+  assert.equal(knownPlanId('grok'), '');
+  assert.equal(knownPlanId('antigravity'), '');
+  assert.equal(knownPlanId('made-up'), '');
+  const backend = { listModels: async () => [{ modelId: 'grok-4.7' }] };
+  await assert.rejects(
+    () => effortForTurn(backend, { modelId: 'grok-4.7' }, 'high'),
+    (error) => error.status === 400 && /does not take an effort/.test(error.message),
+  );
 });

@@ -2,6 +2,8 @@ import { readClaudePlan } from './claude-plan.mjs';
 import { openShortLivedCodex, readCodexPlan } from './codex-plan.mjs';
 import { createUsageHistory } from './history.mjs';
 import { readOpenCodePlan } from './opencode-plan.mjs';
+import { readGrokPlan } from './grok-plan.mjs';
+import { readAntigravityPlan } from './antigravity-plan.mjs';
 import { createUsageService } from './service.mjs';
 
 function ownKey(env) {
@@ -80,6 +82,26 @@ export function createGateUsageService({
       }
       if (!apiKey) return null;
       return readOpenCodePlan({ apiKey, fetchImpl, signal });
+    },
+    async grok({ signal } = {}) {
+      return readGrokPlan({
+        signal,
+        listEnvironments,
+        spawnImpl,
+        parentEnv,
+        platform,
+        ...(jobFactory ? { jobFactory } : {}),
+      });
+    },
+    async antigravity({ signal } = {}) {
+      return readAntigravityPlan({
+        signal,
+        listEnvironments,
+        spawnImpl,
+        parentEnv,
+        platform,
+        ...(jobFactory ? { jobFactory } : {}),
+      });
     },
   };
 
