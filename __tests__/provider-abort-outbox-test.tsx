@@ -549,6 +549,56 @@ test('a provider abort is not released by the flush: it is retried with the same
   expect(await loadOfflineQueue()).toEqual([]);
 });
 
+describe('Retry on a line that is still waiting to be sent', () => {
+  const refuse: StreamScript = async () => { throw new Error('Hermes cannot be started'); };
+
+  async function failTheFirstSend(): Promise<void> {
+    mockState.gateways = [profile('alpha')];
+    mockState.activeId = 'alpha';
+    await saveOfflineQueue([queuedRow()]);
+    streamScripts = [refuse];
+    await mountAndStartQueuedFlush();
+    await settle(8, 20);
+    expect(await loadOfflineQueue()).toEqual([queuedRow()]);
+  }
+
+  test('it goes out as the same turn, and the next connection does not send it again', async () => {
+    await failTheFirstSend();
+    await act(async () => {
+      await gatewayApi().sendChatInput('on my way', { messageId: 'queued-1' });
+    });
+    await settle(8, 20);
+    expect(streamsForTurn(TURN_ID)).toHaveLength(2);
+    expect(await loadOfflineQueue()).toEqual([]);
+
+    await act(async () => { await gatewayApi().connectGateway(profile('alpha')); });
+    await settle(8, 20);
+    expect(allStreams()).toHaveLength(2);
+  });
+
+  test('a second refusal keeps the one row', async () => {
+    await failTheFirstSend();
+    streamScripts = [refuse];
+    await act(async () => {
+      await gatewayApi().sendChatInput('on my way', { messageId: 'queued-1' });
+    });
+    await settle(8, 20);
+    expect(await loadOfflineQueue()).toEqual([queuedRow()]);
+  });
+
+  test('offline, it does not queue the words a second time', async () => {
+    await failTheFirstSend();
+    await act(async () => { gatewayApi().disconnectGateway(); });
+    let outcome: SendChatInputOutcome | undefined;
+    await act(async () => {
+      outcome = await gatewayApi().sendChatInput('on my way', { messageId: 'queued-1' });
+    });
+    await settle();
+    expect(outcome).toBe('queued');
+    expect(await loadOfflineQueue()).toEqual([queuedRow()]);
+  });
+});
+
 describe("Stop keeps today's behaviour exactly", () => {
   beforeEach(() => {
     mockState.gateways = [profile('alpha')];

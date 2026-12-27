@@ -7129,6 +7129,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       const fromQueue = options?.fromQueue === true;
       const source = options?.source;
       const client = clientRef.current;
+      // Retry on a line that is still waiting to be sent. The row owns the
+      // words and their turn id: this send is that row's, never a second one.
+      const waiting = !fromQueue && options?.messageId
+        ? [...offlineQueueRef.current, ...(flushingOwedRef.current ?? [])].find(
+            (item) => item.id === options.messageId && !isRunQueuedRow(item),
+          )
+        : undefined;
 
       if (isHandsfreeCallSource(source)) {
         // A call send is connected-only and never queued: the recovery layer
@@ -7168,6 +7175,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // outcome honest, which is what lets the composer keep the pictures and
         // say they did not travel.
         if ((options?.attachments?.length ?? 0) > 0) return 'offline';
+        if (waiting) return 'queued';
         if (/^\/workflow(?:\s|$)/i.test(trimmed)) return 'offline';
         queueOfflineInput(trimmed, { botId: options?.botId, sessionId: options?.sessionId });
         // Written for Direct chat while a Bot was still selected here.
@@ -7185,8 +7193,19 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // `sendChatInput` used to resolve 'sent' whatever happened, which is how
         // the outbox dropped a line whose send had not reached the Gate at all.
         const outcome = await sendMessage(trimmed, options?.messageId, undefined, options?.attachments, {
-          turnId: options?.turnId,
+          turnId: options?.turnId ?? waiting?.turnId,
         });
+        if (waiting) {
+          if (outcome === 'busy') return 'queued';
+          if (queuedRowIsSent(outcome)) {
+            offlineQueueRef.current = offlineQueueRef.current.filter((item) => item.id !== waiting.id);
+            persistOfflineQueue();
+          } else {
+            setMessages((prev) =>
+              prev.map((message) => (message.id === waiting.id ? { ...message, queued: true } : message)),
+            );
+          }
+        }
         const scopedGatewayId = (activeGateway?.id ?? '').trim();
         const scopedBotId = (options?.botId ?? selectedBotIdRef.current ?? '').trim();
         if (scopedGatewayId && scopedBotId) {
