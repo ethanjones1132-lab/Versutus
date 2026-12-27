@@ -225,11 +225,18 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       if (everyOutcome.kind === 'legacy') {
         putEvery({ gatewayId: id, rows: [], more: false, unreadable: 0, legacy: true, loaded: true });
       } else if (everyOutcome.kind === 'ok') {
+        const page = everyOutcome.page;
+        const previous = everyRef.current;
+        const last = page.results[page.results.length - 1];
+        const freshIds = new Set(page.results.map((row) => row.id));
+        const overlap = previous.gatewayId === id && previous.rows.some((row) => freshIds.has(row.id));
+        const older = page.more && overlap && last ? previous.rows.filter((row) => !freshIds.has(row.id)
+          && (row.startedAt < last.startedAt || (row.startedAt === last.startedAt && row.id > last.id))) : [];
         putEvery({
           gatewayId: id,
-          rows: everyOutcome.page.results,
-          more: everyOutcome.page.more,
-          unreadable: everyOutcome.page.unreadable,
+          rows: [...page.results, ...older].slice(0, 500),
+          more: page.more && (!older.length || previous.more),
+          unreadable: page.unreadable,
           legacy: false,
           loaded: true,
         });
@@ -388,7 +395,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     everyPaging.current = true;
     let page: ResultPage;
     try {
-      page = await bound.results({ limit: RESULT_PAGE_LIMIT, before: last.startedAt });
+      page = await bound.results({ limit: RESULT_PAGE_LIMIT, before: last.startedAt, beforeId: last.id });
     } catch (error) {
       if (mounted.current && gatewayIdRef.current === id && everyGeneration.current === generation
         && error instanceof GatewayHttpError && error.status === 404) {
@@ -407,11 +414,11 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     putEvery({
       ...current,
       rows: [...current.rows, ...added],
-      more: page.more && page.results.length > 0,
-      unreadable: current.unreadable + page.unreadable,
+      more: page.more && added.length > 0,
+      unreadable: Math.max(current.unreadable, page.unreadable),
       loaded: true,
     });
-    return true;
+    return added.length > 0;
   }, [putEvery]);
 
   const askHeadlines = useCallback((keys: readonly string[], on: boolean) => after(async () => {

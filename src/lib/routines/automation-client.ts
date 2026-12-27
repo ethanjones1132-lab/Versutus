@@ -158,10 +158,11 @@ export function createAutomationClient(transport: AutomationTransport) {
       const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`;
       return parseRunList(await transport.request('GET', `/v1/automation-runs${query}`));
     },
-    async results(input: { limit?: number; before?: number | string; routine?: string } = {}): Promise<ResultPage> {
+    async results(input: { limit?: number; before?: number; beforeId?: string; routine?: string } = {}): Promise<ResultPage> {
       const query: string[] = [];
       if (input.limit !== undefined) query.push(`limit=${encodeURIComponent(String(input.limit))}`);
       if (input.before !== undefined) query.push(`before=${encodeURIComponent(String(input.before))}`);
+      if (input.beforeId !== undefined) query.push(`beforeId=${encodeURIComponent(input.beforeId)}`);
       if (input.routine !== undefined) query.push(`routine=${encodeURIComponent(input.routine)}`);
       const suffix = query.length ? `?${query.join('&')}` : '';
       return parseResults(await transport.request('GET', `/v1/results${suffix}`));

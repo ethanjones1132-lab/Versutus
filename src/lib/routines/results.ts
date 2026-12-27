@@ -19,16 +19,16 @@ export type ResultRow = {
   id: string;
   routine: string;
   name: string;
-  backendId: string;
+  backendId?: string;
   botId?: string;
-  scopeBotId?: string;
+  scopeBotId?: string | null;
   startedAt: number;
   endedAt?: number;
   end: ResultEnd;
   why?: ResultWhy;
   headline?: string;
   from?: 'asked' | 'read';
-  says?: string;
+  says?: 'could-not' | 'nothing';
   open?: ResultOpen;
 };
 
@@ -95,15 +95,16 @@ function parseResultRow(value: unknown): ResultRow | null {
   const startedAt = typeof value.startedAt === 'number' && Number.isFinite(value.startedAt)
     ? value.startedAt
     : null;
-  if (!id || !routine || !name || !backendId || startedAt === null || !isResultEnd(value.end)) return null;
-  const row: ResultRow = { id, routine, name, backendId, startedAt, end: value.end };
+  if (!id || !routine || !name || startedAt === null || !isResultEnd(value.end)) return null;
+  const row: ResultRow = { id, routine, name, startedAt, end: value.end };
+  if (backendId) row.backendId = backendId;
   const botId = nonEmpty(value.botId);
   const scopeBotId = nonEmpty(value.scopeBotId);
   const endedAt = typeof value.endedAt === 'number' && Number.isFinite(value.endedAt) ? value.endedAt : undefined;
   const headline = nonEmpty(value.headline);
-  const says = nonEmpty(value.says);
   if (botId) row.botId = botId;
   if (scopeBotId) row.scopeBotId = scopeBotId;
+  else if (value.scopeBotId === null) row.scopeBotId = null;
   if (endedAt !== undefined) row.endedAt = endedAt;
   if (isRecord(value.why)) {
     const text = nonEmpty(value.why.text);
@@ -112,7 +113,7 @@ function parseResultRow(value: unknown): ResultRow | null {
   }
   if (headline) row.headline = headline;
   if (value.from === 'asked' || value.from === 'read') row.from = value.from;
-  if (says) row.says = says;
+  if (value.says === 'could-not' || value.says === 'nothing') row.says = value.says;
   if (isRecord(value.open)) {
     const page = value.open.page === 'own' || value.open.page === 'run' ? value.open.page : null;
     const target = nonEmpty(value.open.id);
@@ -188,7 +189,7 @@ function dayTitle(date: Date, now: number): string {
 }
 
 function wentWrong(row: ResultRow): boolean {
-  return row.end !== 'finished' || Boolean(row.says);
+  return row.end !== 'finished' || row.says === 'could-not' || Boolean(row.why?.text);
 }
 
 function dayLine(total: number, badRoutines: number): string {
@@ -201,7 +202,7 @@ function dayLine(total: number, badRoutines: number): string {
 }
 
 function failureKey(row: ResultRow): string | null {
-  if (row.end !== 'failed') return null;
+  if (row.end !== 'failed' && row.end !== 'cut-off') return null;
   return `${row.routine}\u0000${row.why?.text ?? ''}`;
 }
 
@@ -252,10 +253,11 @@ export function resultDays(rows: readonly ResultRow[], now: number): ResultDay[]
     }
     const finishedByBot = new Set<string>();
     for (const row of collapsed) {
-      if (row.end !== 'finished' || !row.botId) continue;
-      if (finishedByBot.has(row.botId)) continue;
-      finishedByBot.add(row.botId);
-      if (!row.says) row.gem = true;
+      if (row.end !== 'finished' || row.says === 'could-not' || !row.botId) continue;
+      const bot = JSON.stringify([row.backendId, row.scopeBotId, row.botId]);
+      if (finishedByBot.has(bot)) continue;
+      finishedByBot.add(bot);
+      row.gem = true;
     }
     const total = collapsed.reduce((sum, row) => sum + row.times, 0);
     const bad = new Set(collapsed.filter(wentWrong).map((row) => row.routine));
@@ -297,24 +299,24 @@ export function resultWords(
   const line = rowTime(row, now, hour12);
   if (row.end === 'failed' || row.end === 'cut-off' || row.why?.text) {
     return {
-      title: row.why?.text ?? (row.end === 'stopped' ? 'Stopped' : 'It failed.'),
+      title: row.why?.text ?? (row.end === 'cut-off' ? 'Cut off before it finished' : row.end === 'stopped' ? 'Stopped' : 'It failed.'),
       tone: 'amber',
       line,
     };
   }
-  if (row.says) {
+  if (row.says === 'could-not') {
     return {
       title: row.headline ?? 'Finished',
       tone: 'plain',
-      note: row.says,
+      note: 'It says it couldn’t do this.',
       line,
     };
   }
-  if (row.end === 'stopped' && !row.headline) {
+  if (row.end === 'stopped') {
     return { title: 'Stopped', tone: 'amber', line };
   }
-  if (row.headline === 'Nothing to report') {
-    return { title: row.headline, tone: 'quiet', line };
+  if (row.says === 'nothing' || row.headline === 'Nothing to report') {
+    return { title: 'Nothing to report', tone: 'quiet', line };
   }
   if (!row.headline) {
     const took = row.endedAt !== undefined && row.endedAt >= row.startedAt
@@ -365,6 +367,15 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** A labelled line can have more detail after the sentence used as its title. */
+function removeLabelledTitle(drop: Set<number>, edits: Map<number, string>, idx: number, words: string, title: string) {
+  const normalized = words.replace(/\s+/g, ' ').trim();
+  const prefix = title.endsWith('…') ? title.slice(0, -1) : title;
+  const rest = normalized.startsWith(prefix) ? normalized.slice(prefix.length).trim() : '';
+  if (rest) edits.set(idx, rest);
+  else drop.add(idx);
+}
+
 function removeTitle(
   drop: Set<number>,
   edits: Map<number, string>,
@@ -373,7 +384,7 @@ function removeTitle(
 ): void {
   if (!title) return;
   if (title.endsWith('…')) {
-    drop.add(entry.idx);
+    removeLabelledTitle(drop, edits, entry.idx, entry.words, title);
     return;
   }
   const collapsed = entry.words.replace(/\s+/g, ' ').trim();
@@ -457,9 +468,10 @@ export function splitHeadline(answer: string): HeadlineSplit {
   for (const line of real.slice(0, 3)) {
     const match = ASKED.exec(plainLine(line.raw));
     if (!match) continue;
-    drop.add(line.idx);
+    const title = sentence(match[2]!);
+    removeLabelledTitle(drop, edits, line.idx, match[2]!, title);
     return {
-      title: sentence(match[2]!),
+      title,
       ...(declared || /^could/i.test(match[1]!) ? { couldNot: true } : {}),
       body: bodyAfter(allLines, drop, edits),
     };
@@ -485,18 +497,20 @@ export function splitHeadline(answer: string): HeadlineSplit {
     if (!VERDICT.test(bare)) continue;
     const after = bare.replace(VERDICT, '').replace(/^[^A-Za-z0-9“"'`]*[:—–-]?\s*/, '');
     if (!line.head && after.length > 12) {
-      drop.add(line.idx);
+      const title = sentence(after);
+      removeLabelledTitle(drop, edits, line.idx, after, title);
       return {
-        title: sentence(after),
+        title,
         ...(couldBe(after) ? { couldNot: true } : {}),
         body: bodyAfter(allLines, drop, edits),
       };
     }
     const next = usable[k + 1];
     if (line.head && after.length > 24) {
-      drop.add(line.idx);
+      const title = sentence(after);
+      removeLabelledTitle(drop, edits, line.idx, after, title);
       return {
-        title: sentence(after),
+        title,
         ...(couldBe(after) ? { couldNot: true } : {}),
         body: bodyAfter(allLines, drop, edits),
       };

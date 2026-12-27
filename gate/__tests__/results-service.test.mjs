@@ -366,6 +366,11 @@ test('rows older than 30 days, and past 500, go. A damaged file is left alone an
     assert.equal(saved.rows.some((entry) => entry.id === 'old-row'), false);
     assert.equal((await results.list({ limit: 10 })).results.length, 10);
     assert.equal((await results.list({ limit: 10 })).more, true);
+    const tie = NOW - 100;
+    const ties = [row('tie-a', tie), row('tie-b', tie), row('tie-c', tie)];
+    await writeFile(path, JSON.stringify({ version: 1, homes: {}, rows: ties }));
+    assert.deepEqual((await results.list({ limit: 1 })).results.map((entry) => entry.id), ['tie-a']);
+    assert.deepEqual((await results.list({ before: tie, beforeId: 'tie-a' })).results.map((entry) => entry.id), ['tie-b', 'tie-c']);
     results.stop();
 
     const broken = '{damaged file';

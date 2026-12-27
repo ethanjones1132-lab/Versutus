@@ -463,7 +463,7 @@ export function createResults({ gateHome, manager, automationStore, schedulers, 
       pendingNotes.set(id, { jobs: rows, signature });
       kick();
     },
-    async list({ limit, before, routine } = {}) {
+    async list({ limit, before, beforeId, routine } = {}) {
       // Gate-owned runs are read fresh even before the first Hermes note.
       if (schedulers || automationStore?.listRuns) {
         const at = clock();
@@ -481,7 +481,8 @@ export function createResults({ gateHome, manager, automationStore, schedulers, 
         const cursor = String(before);
         if (/^\d+$/.test(cursor)) {
           const cutoff = Number(cursor);
-          rows = rows.filter((row) => row.startedAt < cutoff);
+          rows = rows.filter((row) => row.startedAt < cutoff
+            || (row.startedAt === cutoff && typeof beforeId === 'string' && row.id > beforeId));
         } else {
           const index = rows.findIndex((row) => row.id === cursor);
           rows = index < 0 ? [] : rows.slice(index + 1);

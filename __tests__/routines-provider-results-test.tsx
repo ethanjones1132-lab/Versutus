@@ -236,7 +236,7 @@ describe('routines provider results', () => {
     await flush();
     expect(loaded).toBe(true);
     expect(seen.everyResult?.map((row) => row.id)).toEqual(['1', '2']);
-    expect(requests[1]).toBe('/v1/results?limit=60&before=1000');
+    expect(requests[1]).toBe('/v1/results?limit=60&before=1000&beforeId=1');
 
     const count = requests.length;
     let again = true;
@@ -245,6 +245,23 @@ describe('routines provider results', () => {
     });
     expect(again).toBe(false);
     expect(requests).toHaveLength(count);
+  });
+
+  it('keeps loaded older rows when the same PC refreshes its first page', async () => {
+    let latest = [resultRow('a', 2000), resultRow('b', 1000)];
+    handler = (path, init) => {
+      if (path.startsWith('/v1/results')) {
+        if (path.includes('before=')) return json({ results: [resultRow('c', 500)], more: false, unreadable: 0 });
+        return json({ results: latest, more: true, unreadable: 0 });
+      }
+      return board(path, init) ?? json({ results: [], more: false, unreadable: 0 });
+    };
+    await mount();
+    await act(async () => { await seen.moreResults(); });
+    expect(seen.everyResult?.map((row) => row.id)).toEqual(['a', 'b', 'c']);
+    latest = [resultRow('new', 3000), resultRow('a', 2000)];
+    await act(async () => { await seen.refresh(); });
+    expect(seen.everyResult?.map((row) => row.id)).toEqual(['new', 'a', 'b', 'c']);
   });
 
   it('drops a pagination answer from the PC the rows moved away from', async () => {

@@ -39,9 +39,10 @@ describe('parseResults', () => {
       results: [
         row({ why: { text: 'It ended without an answer.', raw: 'empty response' }, end: 'failed' }),
         row({
-          id: 'backend:gate:r1:run:run-1',
-          routine: 'backend:gate:r1',
-          backendId: 'gate',
+          id: 'gate:r1:run:run-1',
+          routine: 'gate:r1',
+          backendId: undefined,
+          scopeBotId: null,
           end: 'finished',
           open: { page: 'run', id: 'run-1' },
         }),
@@ -58,7 +59,8 @@ describe('parseResults', () => {
       why: { text: 'It ended without an answer.', raw: 'empty response' },
     });
     expect(page.results[1]?.open).toEqual({ page: 'run', id: 'run-1' });
-    expect(page.results[1]?.routine).toBe('backend:gate:r1');
+    expect(page.results[1]?.routine).toBe('gate:r1');
+    expect(page.results[1]?.scopeBotId).toBeNull();
   });
 
   it('defaults more and unreadable, and refuses a body that is not a result list', () => {
@@ -164,7 +166,7 @@ describe('result days follow the phone clock', () => {
     expect(resultDays([good(1), good(2), good(3), good(4)], NOW)[0]?.line).toBe('4 results. All worked.');
 
     const couldNot = resultDays([
-      row({ id: 'said', routine: 'backend:hermes:store', botId: 'store', headline: 'The store didn’t open.', says: 'It says it couldn’t do this.', startedAt: local(26, 10) }),
+      row({ id: 'said', routine: 'backend:hermes:store', botId: 'store', headline: 'The store didn’t open.', says: 'could-not', startedAt: local(26, 10) }),
       row({ id: 'ok', routine: 'backend:hermes:other', botId: 'other', startedAt: local(26, 9) }),
     ], NOW);
     expect(couldNot[0]?.line).toBe('2 results. 1 routine didn’t work.');
@@ -173,17 +175,23 @@ describe('result days follow the phone clock', () => {
   it('places a gem only on each Bot’s newest finished row of the day', () => {
     const rows = [
       row({ id: 'a-failed', routine: 'backend:hermes:a', botId: 'a', end: 'failed', why: { text: 'It failed.' }, startedAt: local(26, 11) }),
+      row({ id: 'a-said', routine: 'backend:hermes:a', botId: 'a', says: 'could-not', startedAt: local(26, 11, 30) }),
       row({ id: 'a-new', routine: 'backend:hermes:a', botId: 'a', startedAt: local(26, 10) }),
       row({ id: 'a-old', routine: 'backend:hermes:a', botId: 'a', startedAt: local(26, 9) }),
       row({ id: 'b-new', routine: 'backend:hermes:b', botId: 'b', startedAt: local(26, 10) }),
-      row({ id: 'b-said', routine: 'backend:hermes:b', botId: 'b', says: 'It says it couldn’t do this.', startedAt: local(26, 8) }),
+      row({ id: 'b-said', routine: 'backend:hermes:b', botId: 'b', says: 'could-not', startedAt: local(26, 8) }),
       row({ id: 'c-old-day', routine: 'backend:hermes:c', botId: 'c', startedAt: local(25, 10) }),
-      row({ id: 'no-bot', routine: 'backend:gate:r1', backendId: 'gate', botId: undefined, startedAt: local(26, 10) }),
+      row({ id: 'no-bot', routine: 'gate:r1', backendId: 'gate', botId: undefined, startedAt: local(26, 10) }),
     ];
     const [today] = resultDays(rows, NOW);
     expect(today?.rows.filter((item) => item.gem).map((item) => item.id)).toEqual(['a-new', 'b-new']);
     const yesterday = resultDays(rows, NOW)[1];
     expect(yesterday?.rows.find((item) => item.id === 'c-old-day')?.gem).toBe(true);
+  });
+
+  it('does not count a silent run as failed', () => {
+    const [day] = resultDays([row({ says: 'nothing' }), row({ id: 'another', routine: 'backend:hermes:other' })], NOW);
+    expect(day?.line).toBe('2 results. All worked.');
   });
 });
 
@@ -205,7 +213,7 @@ describe('result words', () => {
   it('says what a run could not do in plain words with its note', () => {
     const said = row({
       headline: 'The store didn’t open, so nothing was checked.',
-      says: 'It says it couldn’t do this.',
+      says: 'could-not',
       startedAt: local(26, 14),
     });
     expect(resultWords(said, NOW, true)).toEqual({
@@ -217,7 +225,7 @@ describe('result words', () => {
   });
 
   it('keeps nothing to report quiet, and says a finished run without a headline in time words', () => {
-    expect(resultWords(row({ headline: 'Nothing to report', startedAt: local(26, 3, 30) }), NOW, true)).toEqual({
+    expect(resultWords(row({ headline: undefined, says: 'nothing', startedAt: local(26, 3, 30) }), NOW, true)).toEqual({
       title: 'Nothing to report',
       tone: 'quiet',
       line: '3:30 AM',
@@ -270,6 +278,12 @@ describe('splitHeadline', () => {
       couldNot: true,
       body: 'More detail.',
     });
+    expect(splitHeadline('Headline: Two orders shipped. More detail follows.')).toEqual({
+      title: 'Two orders shipped.', body: 'More detail follows.',
+    });
+    expect(splitHeadline('Summary: Two orders shipped. More detail follows.')).toEqual({
+      title: 'Two orders shipped.', body: 'More detail follows.',
+    });
   });
 
   it('keeps the rest of a report line and later list items', () => {
@@ -304,10 +318,10 @@ describe('splitHeadline', () => {
     });
   });
 
-  it('drops a long truncated source line rather than leaving its tail', () => {
+  it('retains the rest of a long truncated source line', () => {
     const long = splitHeadline('The shipments arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived arrived today.');
     expect(long.title?.endsWith('…')).toBe(true);
-    expect(long.body).toBe('');
+    expect(long.body).toMatch(/^arrived.*today\.$/);
   });
 });
 
