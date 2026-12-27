@@ -15,6 +15,7 @@ import { createPtySessions, loadPtyRuntime } from './cli-environments/pty-termin
 import { createCommandRunner, CommandError } from './commands/runner.mjs';
 import { foldersFor } from './folders.mjs';
 import { createWorkHandler } from './routes/work.mjs';
+import { createDesk } from './work/desk.mjs';
 import { createWorkspaceFiles, FilesError } from './workspace-files.mjs';
 import { getSecret } from './capabilities/secrets.mjs';
 import { buildManifest } from './manifest.mjs';
@@ -2348,10 +2349,14 @@ export async function createGate(config = {}) {
   const terminalSessions = injectedTerminalSessions ?? createTerminalSessions();
   const commands = createCommandRunner({ file: join(gateHome, 'command-runs.json'), onFinished: notifyPush });
   const filesFor = (owner) => createWorkspaceFiles({ folders: foldersFor(gateHome, owner), listEnvironments: () => environmentStore.list() });
+  const desk = createDesk({
+    ownTurns: () => new Set([...inFlightTurns.values()].map((turn) => turn.sessionId).filter(Boolean)),
+  });
   const handleWork = createWorkHandler({
     backendManager,
     foldersFor: (owner) => foldersFor(gateHome, owner),
     claudeHome: config.claudeHome ?? join(homedir(), '.claude'),
+    desk,
   });
   // A real terminal when the phone asks for one and the optional packages are
   // installed; null otherwise, and the Shell tab stays in line mode.

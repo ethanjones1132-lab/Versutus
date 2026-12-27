@@ -109,6 +109,25 @@ test('a folder without the switch is not listed, and a stopped tool is named in 
   assert.equal(result.chats[0].folder.id, null);
 });
 
+test('desk state is added to the rows of /v1/work', async (t) => {
+  const { usual, claudeHome, folderStore } = await setup(t);
+  const handle = createWorkHandler({
+    backendManager: {
+      describe: async () => [{ id: 'claude-local', label: 'Claude Code', adapterId: 'claude-code', workspaceRoot: usual }],
+      getIfAnswering: async () => null,
+    },
+    foldersFor: () => folderStore,
+    claudeHome,
+    desk: {
+      async look() {},
+      stateOf: () => 'open',
+    },
+  });
+  const result = await handle('phone');
+  assert.equal(result.chats.length, 1);
+  assert.equal(result.chats[0].desk, 'open');
+});
+
 test('the manifest advertises the work endpoint and the Gate serves it', async (t) => {
   const manifest = buildManifest({ name: 'test' });
   assert.equal(manifest.endpoints.work, '/v1/work');

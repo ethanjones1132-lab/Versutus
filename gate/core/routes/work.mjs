@@ -131,6 +131,14 @@ export function createWorkHandler({
       };
     });
 
-    return listWork({ backends, folders, desk, limit: PER_TOOL });
+    const result = await listWork({ backends, folders, limit: PER_TOOL });
+    if (desk) {
+      await desk.look({ chats: result.chats });
+      for (const chat of result.chats) {
+        const state = desk.stateOf(chat.backendId, chat);
+        if (state) chat.desk = state;
+      }
+    }
+    return result;
   };
 }
