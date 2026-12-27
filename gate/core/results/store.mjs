@@ -2,6 +2,12 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJsonFile, writeFileAtomic } from '../atomic-file.mjs';
 
+function validRow(row) {
+  return row && typeof row.id === 'string' && typeof row.routine === 'string'
+    && typeof row.name === 'string' && Number.isFinite(row.startedAt)
+    && ['finished', 'failed', 'cut-off', 'stopped'].includes(row.end);
+}
+
 /**
  * The durable list of routine results: `<gateHome>/results/index.json`.
  *
@@ -20,7 +26,7 @@ export function createResultsStore({ gateHome }) {
     if (result.state === 'missing') return { version: 1, homes: {}, rows: [] };
     if (result.state !== 'ok' || result.value?.version !== 1
       || !result.value.homes || typeof result.value.homes !== 'object' || Array.isArray(result.value.homes)
-      || !Array.isArray(result.value.rows)) return null;
+      || !Array.isArray(result.value.rows) || !result.value.rows.every(validRow)) return null;
     return result.value;
   }
 

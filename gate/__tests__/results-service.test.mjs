@@ -376,6 +376,15 @@ test('rows older than 30 days, and past 500, go. A damaged file is left alone an
     await afterDamage.settle();
     assert.equal(await readFile(path, 'utf8'), broken, 'a malformed file is never overwritten');
     afterDamage.stop();
+
+    const malformed = JSON.stringify({ version: 1, homes: {}, rows: [null] });
+    await writeFile(path, malformed);
+    const malformedResults = createResults({ gateHome: home.path, manager: managerFor(standIn()), now: () => NOW });
+    assert.deepEqual(await malformedResults.list(), { results: [], more: false, unreadable: 1 });
+    malformedResults.note('hermes', []);
+    await malformedResults.settle();
+    assert.equal(await readFile(path, 'utf8'), malformed);
+    await malformedResults.stop();
   } finally {
     await home.done();
   }
@@ -445,11 +454,78 @@ test('fixed host notices and known no-output mark failed; user-reported could-no
     const reported = byTarget('local-couldnot');
     assert.notEqual(reported.end, 'failed');
     assert.equal(reported.headline, 'the store is closed.');
-    assert.equal(reported.says, 'It says it couldn’t do this.');
+    assert.equal(reported.says, 'could-not');
     results.stop();
   } finally {
     await home.done();
   }
+});
+
+test('a titled chat with no execution record is retained and a silent answer is marked', async () => {
+  const home = await tempHome();
+  try {
+    const job = makeJob('silentjob', NOW - 60_000);
+    const session = makeSession(job, 'local-silent');
+    delete job.latest_execution;
+    const backend = standIn({ sessions: [session], messages: { [session.id]: answer('[SILENT]') } });
+    const results = createResults({ gateHome: home.path, manager: managerFor(backend), now: () => NOW });
+    results.note('hermes', [job]);
+    await results.settle();
+    const [row] = (await results.list()).results;
+    assert.equal(row.says, 'nothing');
+    assert.equal(row.end, 'finished');
+    assert.equal(row.open.id, session.id);
+    await results.stop();
+  } finally { await home.done(); }
+});
+
+test('a failed session list is retried and never reads the root home for a named scope', async () => {
+  const home = await tempHome();
+  try {
+    const job = makeJob('job', NOW - 60_000);
+    const session = makeSession(job, 'local-retry');
+    let sessionReads = 0;
+    const backend = standIn({ onSessions: () => {
+      if (++sessionReads === 1) throw new Error('offline');
+      return [session];
+    }, messages: { [session.id]: answer('Headline: Recovered.') } });
+    delete backend.forBot;
+    const results = createResults({ gateHome: home.path, manager: managerFor(backend), now: () => NOW });
+    results.note('hermes', [job, { ...job, scopeBotId: 'scout' }]);
+    await results.settle();
+    assert.equal(sessionReads, 1);
+    assert.equal((await results.list()).results.filter((row) => row.headline).length, 0);
+    results.note('hermes', [job]);
+    await results.settle();
+    const found = (await results.list()).results.filter((row) => row.headline);
+    assert.equal(found.length, 1);
+    assert.equal(found[0].routine, 'backend:hermes:job');
+    await results.stop();
+  } finally { await home.done(); }
+});
+
+test('a successful read without a usable line or an exhausted read is never repeated on another job change', async () => {
+  const home = await tempHome();
+  try {
+    const job = makeJob('job', NOW - 60_000);
+    const session = makeSession(job, 'local-noline');
+    const failed = makeJob('failjob', NOW - 120_000);
+    const failedSession = makeSession(failed, 'local-readfail');
+    const backend = standIn({ sessions: [session, failedSession], onMessages: (id) => {
+      if (id === failedSession.id) throw new Error('unavailable');
+      return answer('# A title');
+    } });
+    const results = createResults({ gateHome: home.path, manager: managerFor(backend), now: () => NOW });
+    for (let i = 0; i < 3; i += 1) {
+      results.note('hermes', [job, failed]);
+      await results.settle();
+    }
+    results.note('hermes', [job, failed, makeJob('newjob', NOW, { status: 'failed', error: 'empty response' })]);
+    await results.settle();
+    assert.equal(backend.calls.messages.filter((call) => call.sessionId === session.id).length, 1);
+    assert.equal(backend.calls.messages.filter((call) => call.sessionId === failedSession.id).length, 3);
+    await results.stop();
+  } finally { await home.done(); }
 });
 
 test('scoped jobs stay in their own home and use getIfAnswering only for new reads', async () => {

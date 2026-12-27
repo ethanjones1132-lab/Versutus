@@ -14,7 +14,6 @@ const SESSION_TIMEOUT_MS = 20_000;
 const MESSAGE_LIMIT = 40;
 const MAX_READS_PER_HOME = 3;
 const MAX_TRIES = 3;
-const CANNOT_SAYS = 'It says it couldn’t do this.';
 
 const NUMERIC = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
 
@@ -50,6 +49,7 @@ function retain(state, at) {
     .sort(newest)
     .slice(0, MAX_ROWS);
   const live = new Set(rows.map((row) => row.id));
+  const targets = new Set(rows.filter((row) => row.open?.id !== row.id).map((row) => row.open?.id).filter(Boolean));
   const homes = {};
   for (const [key, home] of Object.entries(state.homes)) {
     if (!record(home)) continue;
@@ -57,6 +57,7 @@ function retain(state, at) {
       ...home,
       pending: (Array.isArray(home.pending) ? home.pending : [])
         .filter((entry) => entry && live.has(entry.rowId)),
+      done: (Array.isArray(home.done) ? home.done : []).filter((target) => targets.has(target)),
     };
   }
   return { ...state, homes, rows };
@@ -70,20 +71,21 @@ function applyAnswer(row, text) {
   delete next.from;
   delete next.says;
   delete next.why;
-  if (answer.kind === 'none') return null;
+  if (answer.kind === 'none') return next;
   if (answer.kind === 'failed') {
     next.end = 'failed';
-    next.why = reasonFor('');
+    next.why = reasonFor(text);
     return next;
   }
   if (answer.kind === 'nothing') {
     next.headline = 'Nothing to report';
     next.from = 'read';
+    next.says = 'nothing';
     return next;
   }
   next.headline = answer.text;
   next.from = answer.kind;
-  if (answer.couldNot) next.says = CANNOT_SAYS;
+  if (answer.couldNot) next.says = 'could-not';
   return next;
 }
 
@@ -120,11 +122,11 @@ function endOfStatus(status) {
 function automationRows(runs, at) {
   const rows = [];
   for (const run of Array.isArray(runs) ? runs : []) {
-    if (!record(run) || !run.id || !/^(?:done|failed|error|stopped|cancell?ed|interrupted)$/i.test(run.status ?? '')) continue;
+    if (!record(run) || !run.id || !/^(?:done|completed|complete|finished|success|succeeded|ok|failed|error|stopped|cancell?ed|interrupted)$/i.test(run.status ?? '')) continue;
     const startedAt = time(run.startedAt);
     const endedAt = time(run.endedAt);
     if (startedAt == null || startedAt < at - RETENTION_MS) continue;
-    const routine = routineKey({ backendId: 'gate', id: String(run.routineId ?? run.name ?? run.id) });
+    const routine = `gate:${String(run.routineId ?? run.id)}`;
     const row = {
       routine,
       name: String(run.name ?? run.routineId ?? 'Routine'),
@@ -215,9 +217,11 @@ export function createResults({ gateHome, manager, automationStore, schedulers, 
 
   function queuePending(home, rowId, target) {
     home.pending = Array.isArray(home.pending) ? home.pending : [];
-    const existing = home.pending.find((entry) => entry.rowId === rowId);
+    if (home.done?.includes(target)) return;
+    const existing = home.pending.find((entry) => entry.rowId === rowId || entry.target === target);
     if (existing) {
       if (existing.target !== target) home.pending[home.pending.indexOf(existing)] = { rowId, target, tries: 0 };
+      else existing.rowId = rowId;
       return;
     }
     home.pending.push({ rowId, target, tries: 0 });
@@ -228,7 +232,7 @@ export function createResults({ gateHome, manager, automationStore, schedulers, 
     if (!cache.has(key)) {
       if (!cache.has(backendId)) cache.set(backendId, await manager?.getIfAnswering(backendId) ?? null);
       const root = cache.get(backendId);
-      let scoped = root ?? null;
+      let scoped = scopeBotId ? null : root ?? null;
       if (root && scopeBotId && typeof root.forBot === 'function') {
         try {
           scoped = await root.forBot(scopeBotId);
@@ -246,41 +250,44 @@ export function createResults({ gateHome, manager, automationStore, schedulers, 
     if (!execution || /^(?:claimed|running|missed)$/i.test(execution.status ?? '')
       || /fire claim lost/i.test(execution.error ?? '')) return { recordId: null, status: String(execution?.status ?? '') };
     const started = time(execution.started_at);
-    return { recordId: started == null ? null : `${key}:record:${started}`, status: String(execution.status ?? '') };
+    return { recordId: started == null ? null : String(execution.id ?? execution.execution_id ?? `${key}:record:${started}`), status: String(execution.status ?? '') };
   }
 
   async function readOne(backendId, scopeBotId, entry, backendCache, at) {
     const key = homeKey(backendId, scopeBotId);
     const scoped = await resolveBackend(backendCache, backendId, scopeBotId);
     if (!scoped || typeof scoped.listMessages !== 'function') return false;
-    let text = null;
+    let messages;
     try {
-      const messages = await scoped.listMessages(entry.target, MESSAGE_LIMIT, { latest: true });
-      text = lastAssistantText(Array.isArray(messages) ? messages : []);
+      messages = await scoped.listMessages(entry.target, MESSAGE_LIMIT, { latest: true });
     } catch {
-      text = null;
+      messages = null;
     }
-    const updated = text != null ? (await store.read())?.rows.find((row) => row.id === entry.rowId) : null;
-    const nextRow = updated ? applyAnswer(updated, text) : null;
     await store.update((state) => {
       const homes = { ...state.homes };
       const home = homes[key];
       if (!home) return state;
       const pending = (home.pending ?? []).filter((item) => !(item.rowId === entry.rowId && item.target === entry.target));
-      if (nextRow === null) {
-        const tries = (entry.tries ?? 0) + 1;
-        if (tries < MAX_TRIES) pending.push({ ...entry, tries });
-      }
-      homes[key] = { ...home, pending };
-      const current = state.rows.find((row) => row.id === entry.rowId);
-      return retain({ ...state, homes, rows: nextRow && current ? mergeRows(state.rows, [nextRow]) : state.rows }, at);
+      const current = state.rows.find((row) => row.id === entry.rowId && row.open?.id === entry.target);
+      const read = Array.isArray(messages);
+      const tries = (entry.tries ?? 0) + 1;
+      const done = new Set(home.done ?? []);
+      if (read || tries >= MAX_TRIES) done.add(entry.target);
+      else if (current) pending.push({ ...entry, tries });
+      homes[key] = { ...home, pending, done: [...done] };
+      const text = read ? lastAssistantText(messages) : null;
+      const nextRow = current && read ? (text == null
+        ? { ...current, end: 'failed', why: reasonFor('empty response') }
+        : applyAnswer(current, text)) : null;
+      const rows = nextRow ? state.rows.map((row) => row.id === nextRow.id ? nextRow : row) : state.rows;
+      return retain({ ...state, homes, rows }, at);
     });
-    return nextRow !== null;
+    return Array.isArray(messages);
   }
 
   /** The Gate's own stores, read fresh; never cached and never starting Hermes. */
   async function gateSourceRows(at) {
-    const schedulerPart = schedulerRows ? await schedulerRows(schedulers, at).catch(() => []) : [];
+    const schedulerPart = schedulers ? await schedulerRows(schedulers, at).catch(() => []) : [];
     const automationPart = automationStore?.listRuns
       ? automationRows(await automationStore.listRuns().catch(() => []), at) : [];
     return [...schedulerPart, ...automationPart];
@@ -316,35 +323,34 @@ export function createResults({ gateHome, manager, automationStore, schedulers, 
         nextJobs[id] = identity;
       }
       savedJobs[key] = nextJobs;
-      if (different || (home?.pending?.length ?? 0) > 0) changed.add(key);
+      if (different || home?.scanPending || (home?.pending?.length ?? 0) > 0) changed.add(key);
     }
 
     const gateRows = await gateSourceRows(at);
 
     const backendCache = new Map();
     const produced = [];
+    const scans = new Map();
     for (const [key, group] of groups) {
       if (!changed.has(key)) continue;
       const home = initial.homes[key];
-      const firstSight = !record(home);
-      const lookback = firstSight ? at - FIRST_LOOKBACK_MS : null;
+      const lookback = (home?.seenAt ?? at) - FIRST_LOOKBACK_MS;
       const scoped = await resolveBackend(backendCache, backendId, group.scopeBotId);
       const sessions = scoped && typeof scoped.listSessions === 'function'
-        ? await scoped.listSessions(SESSION_LIMIT, { source: 'cron', timeoutMs: SESSION_TIMEOUT_MS }).catch(() => [])
-        : [];
+        ? await scoped.listSessions(SESSION_LIMIT, { source: 'cron', timeoutMs: SESSION_TIMEOUT_MS }).catch(() => null)
+        : null;
+      scans.set(key, !Array.isArray(sessions));
       const usableSessions = (Array.isArray(sessions) ? sessions : []).filter((session) => {
         const started = time(session?.started_at);
         const ended = time(session?.ended_at);
         return !session?.parent_session_id && started != null && ended != null
-          && (lookback === null || started >= lookback);
+          && started >= lookback;
       });
       const chatsById = new Map(usableSessions.map((session) => [session.id, session]));
       for (const job of group.jobs) {
-        const execution = job.latest_execution;
-        if (!record(execution) || /^(?:claimed|running|missed)$/i.test(execution.status ?? '')
-          || /fire claim lost/i.test(execution.error ?? '')) continue;
-        const started = time(execution.started_at);
-        if (started == null || (lookback !== null && started < lookback)) continue;
+        const latest = job.latest_execution;
+        const started = time(latest?.started_at);
+        const execution = record(latest) && started != null && started >= lookback ? latest : null;
         for (const row of rowsFrom({
           backendId,
           scopeBotId: group.scopeBotId,
@@ -359,6 +365,11 @@ export function createResults({ gateHome, manager, automationStore, schedulers, 
           if (chat?.end_reason === 'cron_incomplete_no_output') {
             row.end = 'failed';
             row.why = reasonFor('empty response');
+          }
+          const previous = initial.rows.find((saved) => saved.id === row.id && saved.open?.id === row.open?.id);
+          if (row.end === 'finished' && previous?.end === 'failed' && home?.done?.includes(row.open?.id)) {
+            row.end = 'failed';
+            row.why = previous.why;
           }
           produced.push({ key, row });
         }
@@ -376,12 +387,15 @@ export function createResults({ gateHome, manager, automationStore, schedulers, 
           seenAt: previous?.seenAt ?? at,
           jobs: savedJobs[key],
           pending: Array.isArray(previous?.pending) ? previous.pending.slice() : [],
+          done: Array.isArray(previous?.done) ? previous.done.slice() : [],
+          scanPending: scans.get(key) ?? previous?.scanPending ?? false,
         };
       }
       const rows = mergeRows(state.rows, [...produced.map((item) => item.row), ...gateRows]);
       const byRow = new Map(rows.map((row) => [row.id, row]));
       for (const { key, row } of produced) {
-        const current = byRow.get(row.id) ?? row;
+        const current = byRow.get(row.id) ?? rows.find((saved) => saved.routine === row.routine && saved.open?.id === row.open?.id);
+        if (!current) continue;
         if (current.end === 'failed' || current.headline !== undefined || current.why) continue;
         const target = current.open && current.open.id !== current.id ? current.open.id : null;
         if (!target) continue; // a record-only target (open.id === row.id) is never message-read
@@ -451,7 +465,7 @@ export function createResults({ gateHome, manager, automationStore, schedulers, 
     },
     async list({ limit, before, routine } = {}) {
       // Gate-owned runs are read fresh even before the first Hermes note.
-      if (schedulerRows || automationStore?.listRuns) {
+      if (schedulers || automationStore?.listRuns) {
         const at = clock();
         const gateRows = await gateSourceRows(at);
         await store.update((state) => state && retain({
