@@ -61,6 +61,16 @@ function rank(limit: UsageLimit): number {
   return out + limit.percent * 1_000_000 + (limit.minutes ?? 0);
 }
 
+/** The limit with the least room left: the one that will run out first. */
+export function tightest(plan: { limits?: readonly UsageLimit[] }): UsageLimit | undefined {
+  let best: UsageLimit | undefined;
+  for (const limit of plan.limits ?? []) {
+    if (!best || wholeLeft(limit) < wholeLeft(best)
+      || (wholeLeft(limit) === wholeLeft(best) && (limit.minutes ?? 0) < (best.minutes ?? 0))) best = limit;
+  }
+  return best;
+}
+
 /**
  * A whole percent. Rounding must not say 100 while any of the limit is left:
  * 100 is only for a limit that is out, or one whose number really is 100.

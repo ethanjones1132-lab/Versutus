@@ -3,7 +3,7 @@
  * Percents, times, and plan names. Nothing that could name an account.
  */
 
-export type PlanId = 'chatgpt' | 'claude' | 'opencode-go';
+export type PlanId = 'chatgpt' | 'claude' | 'opencode-go' | 'grok' | 'antigravity';
 export type PlanState = 'ok' | 'signed-out' | 'unavailable';
 
 export type UsageLimit = {
@@ -13,6 +13,7 @@ export type UsageLimit = {
   minutes?: number;
   startsAt?: string;
   resetsAt?: string;
+  group?: string;
   out: boolean;
 };
 
@@ -35,7 +36,7 @@ export type UsageReading = {
   plans: UsagePlan[];
 };
 
-const PLAN_IDS: readonly PlanId[] = ['chatgpt', 'claude', 'opencode-go'];
+const PLAN_IDS: readonly PlanId[] = ['chatgpt', 'claude', 'opencode-go', 'grok', 'antigravity'];
 const PLAN_STATES: readonly PlanState[] = ['ok', 'signed-out', 'unavailable'];
 
 export function isPlanId(value: unknown): value is PlanId {
@@ -75,6 +76,7 @@ function parseLimit(value: unknown): UsageLimit | null {
     : undefined;
   const startsAt = iso(value.startsAt);
   const resetsAt = iso(value.resetsAt);
+  const group = text(value.group, 80);
   return {
     id,
     name,
@@ -82,6 +84,7 @@ function parseLimit(value: unknown): UsageLimit | null {
     ...(minutes !== undefined ? { minutes } : {}),
     ...(startsAt ? { startsAt } : {}),
     ...(resetsAt ? { resetsAt } : {}),
+    ...(group ? { group } : {}),
     out: value.out === true || percent >= 100,
   };
 }

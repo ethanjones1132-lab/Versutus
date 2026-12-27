@@ -21,10 +21,10 @@ import { GatewayHttpError } from '@/lib/gateway/errors';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import type { UsageAlerts } from '@/lib/usage/alerts';
-import { evenLeft, fullest, leftByDay, outlook, paceSentence, wholeLeft } from '@/lib/usage/forecast';
+import { evenLeft, leftByDay, leftWords, outlook, paceSentence, tightest, wholeLeft } from '@/lib/usage/forecast';
 import { planDisplayName, planOfModel } from '@/lib/usage/plans';
 import { planRgb } from '@/lib/usage/plan-look';
-import { isPlanId, type PlanId } from '@/lib/usage/types';
+import { isPlanId, type PlanId, type UsageLimit } from '@/lib/usage/types';
 
 type BotSlot = { gatewayId?: string; bots: PublicBot[] | null; failed: boolean };
 
@@ -118,10 +118,15 @@ export default function UsagePlanScreen() {
     );
   }
 
-  const limit = plan && plan.state === 'ok' ? fullest(plan) : undefined;
+  const limit = plan && plan.state === 'ok' ? tightest(plan) : undefined;
   const left = limit ? wholeLeft(limit) : null;
   const even = limit ? evenLeft(limit, now) : null;
   const line = limit ? outlook(limit, now) : null;
+  const pace = limit
+    ? limit.group
+      ? `${leftWords(limit)} on ${limit.group}, the tightest of its limits.`
+      : paceSentence(limit, now)
+    : '';
   const days = plan ? dayGlasses(leftByDay(plan, now), now) : [];
   const onPlan = (bots ?? []).filter((bot) => planOfModel(
     { providerId: bot.model?.provider ?? '', modelId: bot.model?.default ?? '' },
@@ -148,8 +153,8 @@ export default function UsagePlanScreen() {
                 <Text maxFontSizeMultiplier={1.1} style={styles.unit}>%</Text>
               </Text>
               <Text style={styles.pace}>
-                {paceSentence(limit, now)}
-                {even != null ? (
+                {pace}
+                {even != null && !limit.group ? (
                   <>
                     {' Even use would have left '}
                     <Text style={[styles.pace, styles.even]}>{`${even}%`}</Text>
@@ -171,7 +176,12 @@ export default function UsagePlanScreen() {
         ) : null}
         {plan && plan.state === 'ok' && plan.limits.length > 0 ? (
           <View style={styles.limits}>
-            <LimitTubes planId={plan.id} limits={plan.limits} now={now} inset={INSET} />
+            {limitGroups(plan.limits).map((entry, index) => (
+              <View key={entry.group ?? `plain-${index}`} style={index > 0 ? styles.groupBlock : null}>
+                {entry.group ? <Text style={styles.group}>{entry.group}</Text> : null}
+                <LimitTubes planId={plan.id} limits={entry.limits} now={now} inset={INSET} />
+              </View>
+            ))}
           </View>
         ) : null}
         {botsFailed ? <Text color="secondary" style={styles.unread}>The Bots on this plan could not be read</Text> : null}
@@ -195,6 +205,21 @@ export default function UsagePlanScreen() {
       <AlertsSheet visible={bell} onClose={() => setBell(false)} load={loadAlerts} save={saveAlerts} />
     </Screen>
   );
+}
+
+/** Ungrouped limits first with no heading, then each group under its own name. */
+function limitGroups(limits: readonly UsageLimit[]): { group?: string; limits: UsageLimit[] }[] {
+  const plain = limits.filter((limit) => !limit.group);
+  const out: { group?: string; limits: UsageLimit[] }[] = plain.length > 0 ? [{ limits: plain }] : [];
+  const groups = new Map<string, UsageLimit[]>();
+  for (const limit of limits) {
+    if (!limit.group) continue;
+    const rows = groups.get(limit.group) ?? [];
+    rows.push(limit);
+    groups.set(limit.group, rows);
+  }
+  for (const [group, rows] of groups) out.push({ group, limits: rows });
+  return out;
 }
 
 function dayGlasses(days: { date: string; left: number }[], now: Date): DayGlass[] {
@@ -233,6 +258,8 @@ const styles = StyleSheet.create({
   even: { fontFamily: FontFamily.sansSemiBold, color: '#ffffff' },
   days: { marginTop: 22 },
   limits: { marginTop: 22 },
+  groupBlock: { marginTop: 24 },
+  group: { fontSize: 16, lineHeight: 22, fontFamily: FontFamily.sansSemiBold },
   unread: { marginTop: 26 },
   bots: { marginTop: 26 },
   bot: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 14 },

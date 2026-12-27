@@ -5,6 +5,7 @@ import { PlanBlock } from '@/components/usage/plan-block';
 import { PlanShelf } from '@/components/usage/plan-shelf';
 import { Said } from '@/components/usage/said';
 import { evenMark, fullest, plansOutlook } from '@/lib/usage/forecast';
+import { PLAN_ORDER } from '@/lib/usage/plans';
 import type { PlanId, UsagePlan, UsageReading } from '@/lib/usage/types';
 
 export type UsagePlansStatus = 'idle' | 'reading' | 'ready' | 'unsupported' | 'unauthorized' | 'offline' | 'failed';
@@ -81,8 +82,16 @@ export function UsagePlans({
   );
 }
 
-/** Fullest first. Signed out and unread stay at the end, in the order they were read. */
+/**
+ * With up to three plans the fullest stands first. With four or five the order
+ * never moves as plans fill or drain, so each glass keeps its place on its shelf.
+ */
 function ordered(plans: UsagePlan[]): UsagePlan[] {
+  if (plans.length > 3) {
+    return PLAN_ORDER
+      .map((id) => plans.find((plan) => plan.id === id))
+      .filter((plan): plan is UsagePlan => Boolean(plan));
+  }
   return plans
     .map((plan, index) => ({ plan, index, rank: planRank(plan) }))
     .sort((a, b) => b.rank - a.rank || a.index - b.index)

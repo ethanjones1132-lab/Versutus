@@ -8,6 +8,8 @@ const LOOK: Record<PlanId, PlanInk> = {
   chatgpt: { lit: '143 155 255', deep: '43 50 168' },
   claude: { lit: '238 142 108', deep: '142 54 24' },
   'opencode-go': { lit: '241 235 220', deep: '107 99 80' },
+  grok: { lit: '150 206 232', deep: '26 66 92' },
+  antigravity: { lit: '126 214 164', deep: '18 82 56' },
 };
 
 export function planLook(id: PlanId): PlanInk {
@@ -72,6 +74,10 @@ export function signInCommand(id: PlanId): string {
       return 'claude auth login';
     case 'opencode-go':
       return 'opencode auth login';
+    case 'grok':
+      return 'grok login';
+    case 'antigravity':
+      return 'agy login';
     default: {
       const neverId: never = id;
       return neverId;

@@ -6,6 +6,7 @@ import { PlanShelf } from '@/components/usage/plan-shelf';
 import { UsagePlans } from '@/components/usage/usage-plans';
 import { resetUsageStore } from '@/lib/usage/reading-store';
 import { effortLabel, effortStops, planLook, planRgb, signInCommand } from '@/lib/usage/plan-look';
+import { parseUsageReading } from '@/lib/usage/types';
 import { dryWords, evenLeft, leftByDay, limitNote, outlook, paceSentence, planSentence, plansOutlook } from '@/lib/usage/forecast';
 import type { UsagePlan } from '@/lib/usage/types';
 
@@ -76,6 +77,10 @@ describe('plan colours and effort names', () => {
     expect(signInCommand('chatgpt')).toBe('codex login');
     expect(signInCommand('claude')).toBe('claude auth login');
     expect(signInCommand('opencode-go')).toBe('opencode auth login');
+    expect(signInCommand('grok')).toBe('grok login');
+    expect(signInCommand('antigravity')).toBe('agy login');
+    expect(planLook('grok').lit).toBe('150 206 232');
+    expect(planLook('antigravity').lit).toBe('126 214 164');
   });
 });
 
@@ -303,5 +308,54 @@ describe('the pages', () => {
     const page = readSource('src', 'app', 'usage', 'index.tsx');
     expect(page).toContain('{...SCROLL_FADE}');
     expect(page).toContain('title="Usage"');
+  });
+});
+
+describe('five plans and grouped limits', () => {
+  const now = new Date(2026, 11, 27, 12);
+  const five: UsagePlan[] = [
+    { id: 'antigravity', state: 'ok', limits: [{ id: '3p-5h', name: '5 hours', percent: 29, minutes: 300, group: 'Claude and GPT models', out: false }] },
+    { id: 'grok', state: 'ok', limits: [{ id: 'grok-week', name: 'Week', percent: 86, minutes: 10080, out: false }] },
+    { id: 'opencode-go', state: 'ok', limits: [{ id: 'month', name: 'Month', percent: 73, minutes: 43200, out: false }] },
+    { id: 'claude', state: 'ok', limits: [{ id: 'week', name: 'Week', percent: 38, minutes: 10080, out: false }] },
+    WEEK,
+  ];
+  const draw = (plans: UsagePlan[]) => {
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(createElement(UsagePlans, {
+        status: 'ready', reading: { readAt: now.toISOString(), plans }, stale: false, label: 'Read just now',
+        now, locale: 'en-US', pcName: 'Ethanspc', onOpenPlan: () => undefined,
+      }));
+    });
+    return JSON.stringify(renderer.toJSON());
+  };
+
+  test('the order holds whatever is left, and an id the app does not know is dropped', () => {
+    const tree = draw(five);
+    const names = ['ChatGPT', 'Claude', 'OpenCode Go', 'Grok', 'Antigravity'].map((name) => tree.indexOf(name));
+    for (let i = 1; i < names.length; i += 1) expect(names[i]).toBeGreaterThan(names[i - 1]);
+    const reading = parseUsageReading({
+      readAt: now.toISOString(),
+      plans: [...five, { id: 'made-up', state: 'ok', limits: [] }],
+    });
+    expect(reading.plans.map((plan) => plan.id)).toEqual(five.map((plan) => plan.id));
+  });
+
+  test('a grouped limit keeps its group and the page headings follow the groups', () => {
+    const reading = parseUsageReading({
+      readAt: now.toISOString(),
+      plans: [{ id: 'antigravity', state: 'ok', limits: [
+        { id: '3p-5h', name: '5 hours', percent: 29, minutes: 300, group: 'Claude and GPT models', out: false },
+        { id: 'gemini-weekly', name: 'Week', percent: 12, minutes: 10080, group: 'Gemini models', out: false },
+      ] }],
+    });
+    expect(reading.plans[0].limits.map((limit) => limit.group)).toEqual(['Claude and GPT models', 'Gemini models']);
+    const tree = draw(reading.plans);
+    expect(tree).toContain('Antigravity');
+    const page = readSource('src', 'app', 'usage', '[plan].tsx');
+    expect(page).toContain('tightest(plan)');
+    expect(page).toContain('the tightest of its limits.');
+    expect(page).toContain('entry.group ? <Text style={styles.group}>{entry.group}</Text> : null');
   });
 });

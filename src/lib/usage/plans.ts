@@ -1,4 +1,4 @@
-import type { PlanId } from '@/lib/usage/types';
+import type { PlanId, UsagePlan } from '@/lib/usage/types';
 
 export type UsageModel = {
   providerId?: string;
@@ -15,6 +15,10 @@ export function planDisplayName(id: PlanId): string {
       return 'Claude';
     case 'opencode-go':
       return 'OpenCode Go';
+    case 'grok':
+      return 'Grok';
+    case 'antigravity':
+      return 'Antigravity';
     default: {
       const neverId: never = id;
       return neverId;
@@ -49,4 +53,20 @@ export function planOfModel(model: UsageModel | string | null | undefined, backe
   if (backend.includes('codex')) return 'chatgpt';
   if (backend.includes('opencode') && provider === 'openai') return 'chatgpt';
   return null;
+}
+
+/** The order the glasses always stand in: the order plans were added. */
+export const PLAN_ORDER: readonly PlanId[] = ['chatgpt', 'claude', 'opencode-go', 'grok', 'antigravity'];
+
+/**
+ * Two shelves when four or five plans are linked, so every glass keeps its
+ * size: up to three on one, 4 as 2 and 2, 5 as 3 and 2.
+ */
+export function shelves(plans: readonly UsagePlan[]): UsagePlan[][] {
+  if (plans.length <= 3) return plans.length > 0 ? [[...plans]] : [];
+  const ordered = PLAN_ORDER
+    .map((id) => plans.find((plan) => plan.id === id))
+    .filter((plan): plan is UsagePlan => Boolean(plan));
+  const first = Math.min(3, ordered.length - 2);
+  return [ordered.slice(0, first), ordered.slice(first)];
 }

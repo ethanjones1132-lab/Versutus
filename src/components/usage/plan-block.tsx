@@ -10,6 +10,8 @@ const MARK: Record<PlanId, string> = {
   chatgpt: 'codex',
   claude: 'claude-code',
   'opencode-go': 'opencode',
+  grok: 'grok',
+  antigravity: 'antigravity',
 };
 
 /** One plan's name, its plan title, and every limit. */

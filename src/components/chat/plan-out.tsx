@@ -44,7 +44,9 @@ export type PlanOutProps = {
   locale?: string;
 };
 
-const PLAN_MARK: Record<PlanId, string> = { chatgpt: 'codex', claude: 'claude', 'opencode-go': 'opencode' };
+const PLAN_MARK: Record<PlanId, string> = {
+  chatgpt: 'codex', claude: 'claude', 'opencode-go': 'opencode', grok: 'grok', antigravity: 'antigravity',
+};
 
 /** The effort a row would run with: the wished one, else its own default. */
 function effortOn(row: CarryRow | undefined, wished: string | undefined): string | undefined {
