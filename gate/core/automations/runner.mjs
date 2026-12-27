@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { withAsk } from '../results/ask.mjs';
 
 const COULD_NOT_STOP = 'Couldn\u2019t stop it. Try again.';
 const ACTIVE = new Set(['running', 'pausing', 'stopping']);
@@ -71,10 +72,11 @@ export function createAutomationRunner({
     ));
   }
 
-  function stepText(prompt, input, previous) {
+  function stepText(prompt, input, previous, ask = false) {
     const value = typeof input === 'string' ? input.trim() : '';
     const text = value ? String(prompt).split('{{input}}').join(value) : String(prompt);
-    return previous === undefined ? text : `${text}\n\nThe step before this one answered:\n${previous}`;
+    const asked = previous === undefined ? text : `${text}\n\nThe step before this one answered:\n${previous}`;
+    return ask ? withAsk(asked) : asked;
   }
 
   function firstLine(value) {
@@ -183,13 +185,14 @@ export function createAutomationRunner({
   async function kick(run) {
     const step = run.steps[run.at];
     const previous = run.at === 0 ? undefined : run.steps[run.at - 1].text;
+    const last = run.at === run.steps.length - 1;
     armClock(run.id);
     try {
       const started = await turns.start({
         ...(step.botId ? { botId: step.botId } : {}),
         ...(step.backendId ? { backendId: step.backendId } : {}),
         title: `${run.name} \u00b7 Step ${run.at + 1}`,
-        text: stepText(step.prompt, run.input, previous),
+        text: stepText(step.prompt, run.input, previous, last && run.headline !== false),
         turnId: step.turnId,
       });
       if (started?.sessionId) step.sessionId = started.sessionId;
@@ -228,6 +231,7 @@ export function createAutomationRunner({
       id: newId(),
       routineId: routine.id ?? null,
       name: routine.name,
+      headline: routine.headline !== false,
       status: 'running',
       startedAt: iso(),
       endedAt: null,
@@ -575,7 +579,7 @@ export function createAutomationRunner({
     });
     await store.remove(created.id);
     return beginUnlocked(
-      { id: null, name: created.name, steps: created.steps },
+      { id: null, name: created.name, steps: created.steps, headline: created.headline },
       { input },
     );
   }

@@ -106,7 +106,7 @@ import { collectRoutines, routineBackends } from './routines.mjs';
 import { createAlerts } from './alerts/service.mjs';
 import { ALERT_WRITE_SCOPES, createAlertHandler, isAlertRoute } from './routes/alerts.mjs';
 import { createResults } from './results/service.mjs';
-import { createResultsHandler, isResultsRoute } from './routes/results.mjs';
+import { createResultsHandler, isResultsRoute, RESULTS_WRITE_SCOPES } from './routes/results.mjs';
 import { readBotScopedRows } from './bot-scoped-read.mjs';
 import { curateModels } from './model-curation.mjs';
 import { backendUpstreamRefusal } from './upstream-refusal.mjs';
@@ -915,6 +915,7 @@ const DEVICE_ACT_SCOPES = [
   { method: 'DELETE', path: /^\/v1\/jobs\/[^/]+$/, scope: 'routines:manage', action: 'delete a routine' },
   { method: 'PATCH', path: /^\/v1\/jobs\/[^/]+$/, scope: 'routines:manage', action: 'edit a routine' },
   ...AUTOMATION_WRITE_SCOPES,
+  ...RESULTS_WRITE_SCOPES,
   ...ALERT_WRITE_SCOPES,
 ];
 
@@ -3618,7 +3619,13 @@ export async function createGate(config = {}) {
       }
 
       if (isResultsRoute(method, pathname)) {
-        const handle = createResultsHandler({ results });
+        const handle = createResultsHandler({
+          results,
+          manager: backendManager,
+          environmentStore,
+          automationStore,
+          readBody: (request) => readJsonBody(request, { maxBytes: AUTH_MAX_BODY_BYTES }),
+        });
         if (await handle({ req, res, method, pathname, url })) return;
       }
 

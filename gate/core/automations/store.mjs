@@ -77,7 +77,11 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
       throw failList(new Error('routines.json has no routine list'));
     }
     state = {
-      routines: value.routines,
+      routines: value.routines.map((routine) => (
+        routine && typeof routine === 'object' && !Array.isArray(routine)
+          ? { ...routine, headline: typeof routine.headline === 'boolean' ? routine.headline : true }
+          : routine
+      )),
       removedClientIds: Array.isArray(value.removedClientIds)
         ? value.removedClientIds.filter((id) => typeof id === 'string' && id)
         : [],
@@ -216,6 +220,7 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
       steps: normalizeSteps(input?.steps),
       when,
       notify: input?.notify === undefined ? true : requireBoolean(input.notify, 'Say whether to tell you when it finishes.'),
+      headline: input?.headline === undefined ? true : requireBoolean(input.headline, 'Say whether to ask for a headline.'),
       paused,
       createdAt: at,
       updatedAt: at,
@@ -232,6 +237,7 @@ export function createAutomationStore({ directory, now = () => Date.now() } = {}
     if (patch.steps !== undefined) routine.steps = normalizeSteps(patch.steps);
     if (patch.when !== undefined) routine.when = normalizeWhen(patch.when);
     if (patch.notify !== undefined) routine.notify = requireBoolean(patch.notify, 'Say whether to tell you when it finishes.');
+    if (patch.headline !== undefined) routine.headline = requireBoolean(patch.headline, 'Say whether to ask for a headline.');
     if (patch.paused !== undefined) routine.paused = requireBoolean(patch.paused, 'Say whether the routine is paused.');
     if (patch.when !== undefined || patch.paused !== undefined) routine.nextRunAt = nextTime(routine.when, routine.paused);
     routine.updatedAt = stamp();

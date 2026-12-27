@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createAutomationStore } from '../core/automations/store.mjs';
 import { createAutomationRunner } from '../core/automations/runner.mjs';
+import { ASK } from '../core/results/ask.mjs';
 
 test.before(() => {
   process.env.TZ = 'UTC';
@@ -96,7 +97,7 @@ test('a step is saved with its turn id before anything is sent', async (t) => {
   assert.equal(starts, 1);
   assert.equal(run.steps[0].status, 'running');
   assert.equal(run.steps[0].sessionId, `session-${run.steps[0].turnId}`);
-  assert.equal(turns.calls[0].text, 'File what arrived');
+  assert.equal(turns.calls[0].text, `File what arrived\n\n${ASK}`);
   assert.equal(turns.calls[0].title, 'Sort the invoices \u00b7 Step 1');
   const saved = await store.getRun(run.id);
   assert.equal(saved.steps[0].turnId, run.steps[0].turnId);
@@ -146,7 +147,7 @@ test('a restart marks an unfinished run Interrupted and does not send it again',
   assert.equal(second.calls.length, 1);
   assert.equal(
     second.calls[0].text,
-    'Summarise it\n\nThe step before this one answered:\nFiled.',
+    `Summarise it\n\nThe step before this one answered:\nFiled.\n\n${ASK}`,
   );
   await restarted.retryRun(run.id);
   assert.equal(second.calls.length, 1);
@@ -267,7 +268,7 @@ test('pause finishes the current step and resume continues at the next one', asy
   await runner.resumeRun(run.id);
   assert.equal(
     turns.calls.at(-1).text,
-    'Next Ada\n\nThe step before this one answered:\nHello back',
+    `Next Ada\n\nThe step before this one answered:\nHello back\n\n${ASK}`,
   );
 });
 
@@ -417,7 +418,7 @@ test('try it runs without a saved routine and only speaks when it fails', async 
   });
   assert.equal(run.routineId, null);
   assert.equal((await store.list()).length, 0);
-  assert.equal(turns.calls[0].text, 'Say hello');
+  assert.equal(turns.calls[0].text, `Say hello\n\n${ASK}`);
   answer(turns, run.steps[0].turnId, 'hello');
   await runner.check();
   assert.equal(notices.length, 0);

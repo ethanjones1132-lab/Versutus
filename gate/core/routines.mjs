@@ -1,5 +1,6 @@
 import { toCronJobView } from './cron-view.mjs';
 import { readBotScopedRows } from './bot-scoped-read.mjs';
+import { asks } from './results/ask.mjs';
 
 /**
  * Routines across every backend, for the Activity tab's Routines view.
@@ -78,6 +79,7 @@ export function routineRow(backend, job) {
     ...(view.lastRunAt ? { lastRunAt: view.lastRunAt } : {}),
     ...(view.lastStatus ? { lastStatus: view.lastStatus } : {}),
     ...(view.nextRunAt ? { nextRunAt: view.nextRunAt } : {}),
+    ...(backend?.adapterId === 'hermes' ? { asks: asks(view.prompt) } : {}),
   };
 }
 
@@ -190,6 +192,9 @@ export async function routineBackends({ entries, manager, routineRegistry, only,
     if (methods && !methods.has('listJobs')) return base;
     return {
       ...base,
+      // Only Hermes routines carry the headline ask; the backend id itself is
+      // whatever the environment was configured with.
+      ...(entry.adapterId === 'hermes' ? { adapterId: 'hermes' } : {}),
       listJobs: async () => {
         const backend = only ? await manager.getIfAnswering(entry.id) : await manager.get(entry.id);
         if (!backend) throw new Error('Backend is not answering');
