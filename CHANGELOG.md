@@ -21,6 +21,9 @@ Entries are written for the person using the app. The commit history holds the r
   again, by itself if you allow it (ADR 0022).
 - Change the model without losing the chat. A thin line marks where the new model took over, and the
   app says so when a different model had to answer (ADR 0023).
+- Results puts the findings from every routine on one line through the day, with the reason a run
+  failed and repeated failures grouped together. Choose which Hermes routines to ask for a short
+  headline at the start of their answers (ADR 0024).
 - Usage: how much is left on your ChatGPT, Claude and OpenCode Go plans and when each refills. When
   a plan runs out in a chat, carry on with another plan, model and effort.
 - Chat: replies show tables and pictures, an agent's work folds into one line, the next message can

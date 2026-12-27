@@ -24,8 +24,8 @@ House rules for every item:
 | | Item | What it gives the user | Size |
 |---|---|---|---|
 | 1 | [Alerts](#1-alerts) | Know when an agent stops, fails or finishes | Built, phone check open |
-| 2 | [Keep the chat when the model changes](#2-keep-the-chat-when-the-model-changes) | Switch model without losing the conversation | Medium |
-| 3 | [Useful results](#3-useful-results) | See what a run found, not only that it ended | Medium |
+| 2 | [Keep the chat when the model changes](#2-keep-the-chat-when-the-model-changes) | Switch model without losing the conversation | Built, phone check open |
+| 3 | [Useful results](#3-useful-results) | See what a run found, not only that it ended | Built, phone check open |
 | 4 | [Pick up PC work from the phone](#4-pick-up-pc-work-from-the-phone) | Continue any project or open session | Large |
 | 5 | [Review code changes](#5-review-code-changes) | Comment on, discard and set limits on an agent's work | Large |
 | 6 | [Reach](#6-reach) | A morning brief, a usage widget, app stores, iPhone | Large |
@@ -58,24 +58,14 @@ reconnecting still work. Not checked yet.
 
 ### 3. Useful results
 
-**Problem.** Most results read "Finished, took 4 min", even when the run's own
-text says it could not do the job. Runs that Hermes schedules itself do not
-appear in the Results list.
-
-**What the user sees.** One list for every routine and Bot. Each row has a
-headline taken from the run, and a run that says it failed is marked as such.
-
-**Where to build.** `src/lib/routines/result-copy.ts`,
-`src/components/routines/result-row.tsx`, the Gate's `gate/core/automations/`
-store and `gate/core/cron-view.mjs`.
-
-**Constraints.** Keep two facts apart: "the run ended" is measured, "the run
-says it failed" is read from its text. Prefer a short headline the run is asked
-to write; otherwise use the first meaningful line. No extra paid model call
-without the user's choice.
+**Built 2026-12-27** ([ADR 0024](docs/adr/0024-useful-results.md)):
+Results combines the Gate's routines and Hermes runs on a line through the day.
+It shows a short headline or failure reason, groups repeated failures, and lets
+the user ask routines to start their answers with a headline.
 
 **Done when.** A day with Gate and Hermes routines shows every run once, in time
-order, with a headline a person can act on.
+order, with a headline a person can act on. Check on the phone after installing
+the app and restarting the Gate.
 
 ### 4. Pick up PC work from the phone
 
@@ -188,6 +178,8 @@ routine run by each, and Usage showing what each program itself reports.
 - Files still has the older look, and long routine names are cut short.
 - The Bots card shows the configured model, not the one last chosen.
 - The model picker shows some technical provider names, and search order is poor.
+- A typed bare model name reads the live catalogue on each send (about four seconds).
+- `/model <bare name>` can say a model is absent from the live catalogue when it is there.
 - The terminal opens without the keyboard.
 - The plan sheet offers only plans that the current tool's models reach.
 - The last usage reading is kept in memory only, so the drawer shows a plain
