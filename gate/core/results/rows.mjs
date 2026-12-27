@@ -58,7 +58,6 @@ export function rowsFrom({ backendId, scopeBotId, job, execution, sessions = [],
     backendId,
     ...(scopeBotId || botId ? { botId: scopeBotId || botId } : {}),
   };
-  const page = backendId === 'hermes' ? 'own' : 'run';
   const chats = sessions.filter((s) => !s.parent_session_id && sessionTime(s.started_at) != null && sessionTime(s.ended_at) != null);
   const ownChats = chats.filter((s) => ownerOf(s, jobs) === jobId);
   const rows = [];
@@ -73,13 +72,13 @@ export function rowsFrom({ backendId, scopeBotId, job, execution, sessions = [],
     const chat = matches.length === 1 ? matches[0] : null;
     const id = `${common.routine}:record:${startedAt}`;
     rows.push({ ...common, id, startedAt, ...(endedAt != null ? { endedAt } : {}), ...recordOutcome(execution, chat),
-      ...(ambiguous ? {} : { open: { page, id: chat?.id ?? id } }) });
+      ...(ambiguous ? {} : { open: { page: 'own', id: chat?.id ?? id } }) });
     // Multiple matching transcripts cannot safely be assigned to this execution.
     for (const match of matches) ownChats.splice(ownChats.indexOf(match), 1);
   }
   for (const chat of ownChats) {
     rows.push({ ...common, id: `${common.routine}:chat:${chat.id}`, startedAt: sessionTime(chat.started_at),
-      endedAt: sessionTime(chat.ended_at), ...chatOutcome(chat), open: { page, id: chat.id } });
+      endedAt: sessionTime(chat.ended_at), ...chatOutcome(chat), open: { page: 'own', id: chat.id } });
   }
   return rows;
 }

@@ -180,10 +180,10 @@ test('numeric-string timestamps resolve like their numeric forms', () => {
   assert.equal(millis.endedAt, end);
 });
 
-test('Hermes rows open the own routine page while other backends use the run page', () => {
+test('backend routine rows open the own page regardless of configured backend ID', () => {
   assert.deepEqual(from({ execution: null })[0].open, { page: 'own', id: chat.id });
   const [recordOnly] = from({ sessions: [] });
   assert.deepEqual(recordOnly.open, { page: 'own', id: recordOnly.id });
-  const [gateRow] = rowsFrom({ backendId: 'gate', job, execution, sessions: [], jobs: [job] });
-  assert.deepEqual(gateRow.open, { page: 'run', id: gateRow.id });
+  const [gateRow] = rowsFrom({ backendId: 'my-hermes-home', job, execution, sessions: [], jobs: [job] });
+  assert.deepEqual(gateRow.open, { page: 'own', id: gateRow.id });
 });
