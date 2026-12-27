@@ -53,12 +53,17 @@ export default function OwnRunPage() {
     return matches.find((row) => row.open?.page === 'own' && row.open.id === runId)
       ?? matches.find((row) => row.id === runId);
   }, [everyResult, id, runId]);
-  const recordOnly = Boolean(storedRow && (!storedRow.open || storedRow.open.id === storedRow.id));
-  const hasChat = !recordOnly;
+  const recordOnly = storedRow
+    ? !storedRow.open || storedRow.open.id === storedRow.id
+    : runId.startsWith(`${id}:record:`);
+  const name = storedRow?.name ?? item?.name;
+  const scope = storedRow?.backendId
+    ? { backendId: storedRow.backendId, botId: storedRow.scopeBotId ?? null }
+    : item ? backendScope(item) : undefined;
+  const hasChat = !recordOnly && Boolean(runId && scope);
   const run = detail.runs.find((row) => row.id === runId);
   const verdict = run ? cronRunVerdict(run) : undefined;
   const going = hasChat && verdict?.tone === 'running';
-  const scope = useMemo(() => (item ? backendScope(item) : undefined), [item]);
   const { turns, error } = useRunTranscript(hasChat ? runId : '', scope, focused && hasChat, going);
   const [now, setNow] = useState(() => Date.now());
   const [notice, setNotice] = useState<string | null>(null);
@@ -78,10 +83,10 @@ export default function OwnRunPage() {
     return () => clearTimeout(timer);
   }, [copied]);
 
-  const botId = item ? homeBotId(item) : '';
+  const botId = storedRow?.botId ?? (item ? homeBotId(item) : '');
   const botName = roster?.bots.find((bot) => bot.id === botId)?.displayName ?? 'Bot';
   const { tone } = useBotCrest(botId, botName);
-  const result = useMemo(() => ownResult(turns ?? [], going), [turns, going]);
+  const result = useMemo(() => ownResult(hasChat ? turns ?? [] : [], going), [going, hasChat, turns]);
   const startedAt = storedRow?.startedAt ?? run?.startedAt ?? 0;
   const tookMs = storedRow?.endedAt !== undefined && storedRow.endedAt >= storedRow.startedAt
     ? storedRow.endedAt - storedRow.startedAt
@@ -89,8 +94,8 @@ export default function OwnRunPage() {
   const storedFailed = Boolean(storedRow && (storedRow.end !== 'finished' || storedRow.why?.text));
   const failed = storedRow ? storedFailed : verdict?.tone === 'failed';
   const legacyHeading = result.answer
-    ? resultTitle({ name: item?.name ?? '', answer: result.answer })
-    : { title: failed ? 'It did not finish.' : 'It left no answer.', body: '' };
+    ? resultTitle({ name: name ?? '', answer: result.answer })
+    : { title: failed ? 'It did not finish.' : error ? 'Result' : 'It left no answer.', body: '' };
   const split = result.answer.trim() ? splitHeadline(result.answer) : null;
   let heading = legacyHeading;
   if (storedRow) {
@@ -102,7 +107,7 @@ export default function OwnRunPage() {
       heading = { title: split.title, body: split.body };
     }
   }
-  const named = heading.title === item?.name;
+  const named = heading.title === name;
   const note = storedRow?.says === 'could-not' ? 'It says it couldn’t do this.' : undefined;
   const quiet = storedRow?.says === 'nothing';
   const reason = storedRow
@@ -125,14 +130,14 @@ export default function OwnRunPage() {
   const lastGood = useMemo(() => {
     if (!failed || !storedRow || !Array.isArray(everyResult)) return undefined;
     return everyResult
-      .filter((row) => row.routine === (item?.key ?? id)
+      .filter((row) => row.routine === storedRow.routine
         && row.id !== storedRow.id
         && row.startedAt < storedRow.startedAt
         && row.end === 'finished'
         && row.says !== 'could-not'
         && !row.why?.text)
       .sort((a, b) => b.startedAt - a.startedAt)[0];
-  }, [everyResult, failed, id, item?.key, storedRow]);
+  }, [everyResult, failed, storedRow]);
 
   const facts = useMemo<ResultFact[]>(() => {
     const next = item && !item.paused && item.when.kind === 'cron' ? nextCronRun(item.when.cron, new Date(now)) : null;
@@ -150,7 +155,8 @@ export default function OwnRunPage() {
   const earlier = useMemo<EarlierResult[]>(() => {
     if (Array.isArray(everyResult) && storedRow) {
       return everyResult
-        .filter((row) => row.routine === (item?.key ?? id) && row.id !== storedRow.id && row.startedAt <= storedRow.startedAt)
+        .filter((row) => row.routine === storedRow.routine && row.open?.page === 'own'
+          && row.id !== storedRow.id && row.startedAt <= storedRow.startedAt)
         .slice()
         .sort((a, b) => b.startedAt - a.startedAt)
         .slice(0, 8)
@@ -173,15 +179,15 @@ export default function OwnRunPage() {
           when: row.startedAt ? resultWhen(row.startedAt, now, hour12) : '',
         };
       });
-  }, [detail.runs, everyResult, hour12, id, item?.key, now, runId, startedAt, storedRow]);
+  }, [detail.runs, everyResult, hour12, now, runId, startedAt, storedRow]);
 
   const back = useCallback(() => {
     if (router.canGoBack()) router.back();
     else router.replace('/routines');
   }, [router]);
   const openEarlier = useCallback(
-    (other: string) => router.replace({ pathname: '/routines/own/[runId]', params: { runId: other, id } }),
-    [id, router],
+    (other: string) => router.replace({ pathname: '/routines/own/[runId]', params: { runId: other, id: storedRow?.routine ?? id } }),
+    [id, router, storedRow?.routine],
   );
   const again = (input?: string) => {
     if (!item || busy) return;
@@ -194,11 +200,8 @@ export default function OwnRunPage() {
       .finally(() => setBusy(false));
   };
   const onReply = () => {
-    const backendId = storedRow?.backendId ?? item?.backendId ?? gateway.selectedBackendId ?? gateway.backends[0]?.id;
-    const scopeBot = storedRow
-      ? (storedRow.scopeBotId !== undefined ? storedRow.scopeBotId : (item?.scopeBotId ?? null))
-      : (item?.scopeBotId !== undefined ? item.scopeBotId : (item ? homeBotId(item) : null));
-    const displayBot = storedRow?.botId ?? (item ? homeBotId(item) : botId);
+    const backendId = scope?.backendId ?? gateway.selectedBackendId ?? gateway.backends[0]?.id;
+    const scopeBot = storedRow ? scope?.botId : item?.scopeBotId === undefined ? botId : item.scopeBotId;
     void (async () => {
       try {
         // The Bot keeps each run as a chat of its own, in the home that ran it.
@@ -208,7 +211,7 @@ export default function OwnRunPage() {
           ...(scopeBot ? { botId: scopeBot } : {}),
         });
         if (!opened) throw new Error('missing');
-        gateway.requestSurface({ kind: 'bot', botId: displayBot || scopeBot || botId });
+        gateway.requestSurface({ kind: 'bot', botId: botId || scopeBot || '' });
         router.navigate('/chat');
       } catch {
         setNotice('Couldn’t open this conversation.');
@@ -222,12 +225,12 @@ export default function OwnRunPage() {
   };
 
   const canRun = Boolean(item?.can.run) && state !== 'offline' && state !== 'loading';
-  const reading = !recordOnly && turns === null && !error;
+  const reading = hasChat && turns === null && !error;
   const waiting = !storedRow && (reading || going || Boolean(error && !turns));
   const steps = result.steps.length;
   return (
     <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} ambient={false}>
-      {item ? <Wash ink={tone} at="22% 18%" reach="120% 46%" strength={0.62} /> : null}
+      {name ? <Wash ink={tone} at="22% 18%" reach="120% 46%" strength={0.62} /> : null}
       <BotFigureAnimationProvider active={focused}>
         <AppHeader
           variant="page"
@@ -241,9 +244,9 @@ export default function OwnRunPage() {
           }
           status={notice ? <Text color="secondary" style={styles.status}>{notice}</Text> : undefined}
         />
-        {!item ? (
+        {!name || (recordOnly && !storedRow) ? (
           <Text color="secondary" style={[styles.status, styles.missing]}>
-            {state === 'loading' ? 'Loading this result' : 'This routine is not on this PC.'}
+            {state === 'loading' ? 'Loading this result' : recordOnly ? 'This result is not on this PC.' : 'This routine is not on this PC.'}
           </Text>
         ) : (
           <View style={styles.fill}>
@@ -253,7 +256,7 @@ export default function OwnRunPage() {
                   <ResultHead
                     botId={botId}
                     botName={botName}
-                    name={item.name}
+                    name={name}
                     line={going ? 'Working on it now' : occasion}
                     mood={going ? 'thinking' : 'idle'}
                     active={focused}
@@ -273,7 +276,7 @@ export default function OwnRunPage() {
                   named={named}
                   botId={botId}
                   botName={botName}
-                  metaName={named ? botName : item.name}
+                   metaName={named ? botName : name}
                   metaLine={occasion}
                   body={heading.body}
                   reason={reason}
@@ -284,7 +287,8 @@ export default function OwnRunPage() {
                   facts={facts}
                   earlier={earlier}
                   onEarlier={openEarlier}
-                  active={focused}>
+                   active={focused}>
+                   {hasChat && error && !turns ? <Text color="secondary" style={styles.status}>{error}</Text> : null}
                   {steps > 0 ? (
                     <Fold label="How it got there" note={steps === 1 ? '1 step' : `${steps} steps`}>
                       <OwnSteps steps={result.steps} />
@@ -298,14 +302,14 @@ export default function OwnRunPage() {
                 </ResultBody>
               )}
             </ScrollView>
-            {hasChat || item.can.run ? (
+            {hasChat || item?.can.run ? (
               <>
                 <DockShade />
                 <View style={styles.dock}>
                   {hasChat ? (
                     <WideKey label={`Reply to ${botName}`} icon={CHAT} ink={tone} disabled={going || reading} onPress={onReply} style={styles.grow} />
                   ) : null}
-                  {item.can.run ? (
+                  {item?.can.run ? (
                     <RoundKey
                       label="Run again"
                       icon={PLAY}

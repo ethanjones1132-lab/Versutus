@@ -49,153 +49,99 @@ export type AskHeadlinesCardProps = {
  * a routine that was not dismissed becomes eligible.
  */
 export function AskHeadlinesCard({ active = true }: AskHeadlinesCardProps) {
+  const { activeGateway, activeManifest } = useGateway();
+  if (!active || !activeGateway || !activeManifest?.endpoints?.results) return null;
+  return <HeadlineOffer key={activeGateway.id} gatewayId={activeGateway.id} />;
+}
+
+function HeadlineOffer({ gatewayId }: { gatewayId: string }) {
   const tokens = useTokens();
   const { routines, askHeadlines } = useRoutines();
-  const { activeGateway, activeManifest } = useGateway();
-  const gatewayId = activeGateway?.id ?? null;
-  const enabled = Boolean(activeManifest?.endpoints?.results);
-  const [dismissed, setDismissed] = useState<{ gatewayId: string | null; keys: string[]; loaded: boolean }>({
-    gatewayId: null,
-    keys: [],
-    loaded: false,
-  });
-  const [local, setLocal] = useState<{
-    gatewayId: string | null;
-    changed: readonly string[];
-    open: boolean;
-    problem: string | null;
-  }>({ gatewayId: null, changed: [], open: false, problem: null });
+  const [dismissed, setDismissed] = useState<string[] | null>(null);
+  const [changed, setChanged] = useState<string[]>([]);
+  const [open, setOpen] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!active || !gatewayId) return undefined;
     let alive = true;
     void readNotNow(gatewayId).then((keys) => {
-      if (alive) setDismissed({ gatewayId, keys, loaded: true });
+      if (alive) setDismissed(keys);
     });
     return () => {
       alive = false;
     };
-  }, [active, gatewayId]);
+  }, [gatewayId]);
 
-  const changed = useMemo(
-    () => (local.gatewayId === gatewayId ? local.changed : []),
-    [gatewayId, local.changed, local.gatewayId],
-  );
-  const open = local.gatewayId === gatewayId && local.open;
-  const problem = local.gatewayId === gatewayId ? local.problem : null;
   const eligible = useMemo(
     () => (routines ?? []).filter((item) =>
       item.source === 'backend' && !item.paused && item.asks === false && !changed.includes(item.key)),
     [changed, routines],
   );
-  const ready = active && gatewayId !== null && dismissed.gatewayId === gatewayId && dismissed.loaded;
-  const dismissedKeys = useMemo(
-    () => (dismissed.gatewayId === gatewayId ? dismissed.keys : []),
-    [dismissed.gatewayId, dismissed.keys, gatewayId],
-  );
-  const show = active
-    && enabled
-    && gatewayId !== null
-    && ready
-    && eligible.length > 0
-    && eligible.some((item) => !dismissedKeys.includes(item.key));
+  const show = dismissed !== null && eligible.some((item) => !dismissed.includes(item.key));
 
   const closeSheet = useCallback(() => {
     if (busy) return;
-    setLocal((previous) => ({
-      ...(previous.gatewayId === gatewayId
-        ? previous
-        : { gatewayId, changed: [], open: false, problem: null }),
-      open: false,
-      problem: null,
-    }));
-  }, [busy, gatewayId]);
+    setOpen(false);
+    setProblem(null);
+  }, [busy]);
 
   const onNotNow = useCallback(() => {
-    if (!gatewayId) return;
-    const keys = [...new Set([...dismissedKeys, ...eligible.map((item) => item.key)])];
-    setDismissed({ gatewayId, keys, loaded: true });
-    setLocal((previous) => ({
-      ...(previous.gatewayId === gatewayId
-        ? previous
-        : { gatewayId, changed: [], open: false, problem: null }),
-      open: false,
-      problem: null,
-    }));
+    const keys = [...new Set([...(dismissed ?? []), ...eligible.map((item) => item.key)])];
+    setDismissed(keys);
+    setOpen(false);
+    setProblem(null);
     void keyValueStorage.setItem(askNotNowKey(gatewayId), JSON.stringify(keys)).catch(() => undefined);
-  }, [dismissedKeys, eligible, gatewayId]);
+  }, [dismissed, eligible, gatewayId]);
 
   const onAdd = useCallback(async () => {
-    if (busy || eligible.length === 0 || !gatewayId) return;
-    const fromGateway = gatewayId;
+    if (busy || eligible.length === 0) return;
     const keys = eligible.map((item) => item.key);
     setBusy(true);
-    setLocal((previous) => ({
-      ...(previous.gatewayId === fromGateway
-        ? previous
-        : { gatewayId: fromGateway, changed: [], open: false, problem: null }),
-      problem: null,
-    }));
+    setProblem(null);
     try {
       const outcome = await askHeadlines(keys, true);
       const made = new Set(outcome.changed);
-      const failedByKey = new Map(outcome.failed.map((failure) => [failure.routine, failure]));
-      const problems = [...new Set([
-        ...keys.filter((key) => !made.has(key)),
-        ...outcome.failed.map((failure) => failure.routine).filter((key) => !keys.includes(key)),
-      ])];
-      const named = problems.map((key) => {
-        const name = (routines ?? []).find((item) => item.key === key)?.name ?? key;
-        const message = failedByKey.get(key)?.message;
-        return message ? `${name}: ${message}` : name;
-      });
-      setLocal((previous) => {
-        if (previous.gatewayId !== fromGateway) return previous;
-        return {
-          ...previous,
-          changed: [...new Set([...previous.changed, ...outcome.changed])],
-          open: problems.length === 0 ? false : previous.open,
-          problem: problems.length === 0 ? null : `Couldn’t change ${named.join('; ')}.`,
-        };
-      });
+      const failures = new Map(outcome.failed.map(({ routine, message }) => [routine, message]));
+      const refused = eligible.filter(({ key }) => !made.has(key) || failures.has(key));
+      setChanged((previous) => [...previous, ...outcome.changed.filter((key) => !failures.has(key))]);
+      if (refused.length > 0) {
+        const names = refused.map(({ key, name }) => {
+          const message = failures.get(key);
+          return message ? `${name}: ${message}` : name;
+        });
+        setProblem(`Couldn’t change: ${names.join('; ')}`);
+      } else {
+        setOpen(false);
+      }
     } catch (caught) {
-      const message = caught instanceof Error && caught.message
+      setProblem(caught instanceof Error && caught.message
         ? caught.message
-        : 'Couldn’t change the headline setting.';
-      setLocal((previous) => (previous.gatewayId !== fromGateway ? previous : {
-        ...previous,
-        problem: message,
-      }));
+        : 'Couldn’t change the headline setting.');
     } finally {
       setBusy(false);
     }
-  }, [askHeadlines, busy, eligible, gatewayId, routines]);
+  }, [askHeadlines, busy, eligible]);
 
-  if (!show) return null;
+  if (!show && !open) return null;
   const count = eligible.length;
   const countLine = count === 1
-    ? '1 routine can open with a headline.'
-    : `${count} routines can open with a headline.`;
+    ? '1 routine doesn’t start with a headline.'
+    : `${count} routines don’t start with a headline.`;
 
   return (
     <>
-      <PressableScale
+      {show ? <PressableScale
         accessibilityRole="button"
         accessibilityLabel={`Start with a headline, ${count} ${count === 1 ? 'routine' : 'routines'}`}
         onPress={() => {
-          setLocal((previous) => ({
-            ...(previous.gatewayId === gatewayId
-              ? previous
-              : { gatewayId, changed: [], open: false, problem: null }),
-            open: true,
-            problem: null,
-          }));
+          setProblem(null);
+          setOpen(true);
         }}
         style={[styles.card, { backgroundColor: tokens.backgroundElevated, borderColor: tokens.border }]}>
-        <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>Start with a headline</Text>
-        <Text style={[styles.cardBody, { color: tokens.textSecondary }]}>{countLine}</Text>
-      </PressableScale>
+        <Text style={[styles.cardBody, { color: tokens.textPrimary }]}>{countLine}</Text>
+        <Text style={[styles.cardAction, { color: tokens.textPrimary, borderColor: tokens.border }]}>Ask them to</Text>
+      </PressableScale> : null}
       <BaseSheet
         visible={open}
         title="Start with a headline"
@@ -252,15 +198,23 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 18,
     paddingVertical: 15,
-    justifyContent: 'center',
-    gap: 3,
+    marginBottom: 22,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
-  cardTitle: {
+  cardAction: {
     fontFamily: FontFamily.sansSemiBold,
-    fontSize: 17,
-    lineHeight: 23,
+    fontSize: 14,
+    lineHeight: 20,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    maxWidth: '47%',
   },
   cardBody: {
+    flex: 1,
     fontSize: 14.5,
     lineHeight: 20,
   },

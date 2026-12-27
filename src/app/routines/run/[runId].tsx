@@ -194,7 +194,7 @@ export default function RoutineRunPage() {
       if (timer) clearTimeout(timer);
       setRunningPage(false);
     };
-  }, [focused, readRun, runId, setRunningPage, watch]);
+  }, [focused, gateId, readRun, runId, setRunningPage, watch]);
 
   useEffect(() => {
     if (!focused || !open) return undefined;

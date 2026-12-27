@@ -431,6 +431,27 @@ describe('Task 8 — one result', () => {
     act(() => tree.unmount());
   });
 
+  test('a cold record-only link never tries to read a chat and opens after its routine has been deleted', () => {
+    const recordId = `${ROUTINE_KEY}:record:${NOW - HOUR}`;
+    mockParams = { runId: recordId, id: ROUTINE_KEY };
+    mockRoutinesValue = baseRoutines({ routines: [backendItem()], state: 'loading' });
+    const tree = mount(<OwnRunPage />);
+    expect(mockTranscript.mock.calls.every(([called]) => called !== recordId)).toBe(true);
+    expect(tree.root.findAllByType('WideKey' as never)).toHaveLength(0);
+
+    const stored = resultRow(recordId, {
+      headline: undefined,
+      end: 'failed',
+      why: { text: 'It stopped responding.' },
+      open: { page: 'own', id: recordId },
+    });
+    mockRoutinesValue = baseRoutines({ everyResult: [stored] });
+    act(() => tree.update(<OwnRunPage />));
+    expect(hasText(tree, 'It stopped responding.')).toBe(true);
+    expect(tree.root.findAllByType('WideKey' as never)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
   test('run page uses the stored headline and real earlier headlines', async () => {
     const current = resultRow('gate:r1:run:run-7', {
       routine: 'gate:r1',

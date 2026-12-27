@@ -12,8 +12,8 @@ const WAITS = [3_000, 6_000, 12_000, 30_000] as const;
  * it is still going; a read that fails leaves the last good one standing.
  */
 export function useRunTranscript(runId: string, scope: RoutineScope | undefined, active: boolean, going: boolean) {
-  const { cron } = useGateway();
-  const key = `${scope?.backendId ?? ''}:${scope?.botId ?? ''}:${runId}`;
+  const { activeGateway, cron } = useGateway();
+  const key = JSON.stringify([activeGateway?.id, scope?.backendId, scope?.botId, runId]);
   const [held, setHeld] = useState<{ key: string; turns: CronTurn[] | null; error: string | null }>({ key, turns: null, error: null });
   const wanted = useRef(scope);
   useEffect(() => {

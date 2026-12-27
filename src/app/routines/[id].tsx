@@ -159,6 +159,8 @@ export default function RoutinePage() {
   const [asking, setAsking] = useState(false);
   const [headlineChoice, setHeadlineChoice] = useState<{ key: string; base: boolean; value: boolean } | null>(null);
   const [headlineSaving, setHeadlineSaving] = useState(false);
+  const headlineAttempt = useRef(0);
+  const pageKey = JSON.stringify([activeGateway?.id, id]);
   const trouble = item ? routineTrouble(item, now.getTime(), missedDue) : null;
   const legacy = !Array.isArray(everyResult);
   const storedResults = useMemo(
@@ -177,12 +179,14 @@ export default function RoutinePage() {
 
   const onHeadline = useCallback((next: boolean) => {
     if (!item || headlineSaving || locked || serverHeadline === null) return;
+    const attempt = ++headlineAttempt.current;
     const previous = headlineOn;
     setHeadlineChoice({ key: item.key, base: serverHeadline, value: next });
     setHeadlineSaving(true);
     setNotice(null);
     void askHeadlines([item.key], next)
       .then((outcome) => {
+        if (headlineAttempt.current !== attempt) return;
         const refused = outcome.failed.some((failure) => failure.routine === item.key);
         if (outcome.changed.includes(item.key) && !refused) {
           setHeadlineChoice({ key: item.key, base: serverHeadline, value: next });
@@ -195,11 +199,18 @@ export default function RoutinePage() {
         );
       })
       .catch((caught: unknown) => {
+        if (headlineAttempt.current !== attempt) return;
         setHeadlineChoice({ key: item.key, base: serverHeadline, value: previous });
         setNotice(said(caught, 'Couldn’t change the headline setting.'));
       })
-      .finally(() => setHeadlineSaving(false));
+      .finally(() => {
+        if (headlineAttempt.current === attempt) setHeadlineSaving(false);
+      });
   }, [askHeadlines, headlineOn, headlineSaving, item, locked, serverHeadline]);
+
+  useEffect(() => () => {
+    headlineAttempt.current += 1;
+  }, [pageKey]);
 
   const warned = useRef('');
   useEffect(() => {
@@ -224,14 +235,15 @@ export default function RoutinePage() {
     void refresh();
   }, [refresh]));
 
-  const gateId = activeGateway?.id;
-  const [seenGate, setSeenGate] = useState(gateId);
-  if (seenGate !== gateId) {
-    setSeenGate(gateId);
+  const [seenPage, setSeenPage] = useState(pageKey);
+  if (seenPage !== pageKey) {
+    setSeenPage(pageKey);
     setNotice(null);
     setAskDelete(false);
     setAllResults(false);
     setAsking(false);
+    setHeadlineChoice(null);
+    setHeadlineSaving(false);
   }
 
   const names = useMemo(() => {
@@ -335,7 +347,7 @@ export default function RoutinePage() {
       .finally(() => setBusy(null));
   }, [busy, duplicate, item, locked, router]);
 
-  const onDelete = useCallback(() => {
+  const onDelete = () => {
     if (!item || locked || deleting) return;
     setDeleting(true);
     setNotice(null);
@@ -346,7 +358,7 @@ export default function RoutinePage() {
         setDeleting(false);
         setAskDelete(false);
       });
-  }, [back, deleting, item, locked, remove]);
+  };
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -477,10 +489,10 @@ export default function RoutinePage() {
                 storedResults.length > 0 ? (
                   <View>
                     <Text style={styles.section}>Results</Text>
-                    {storedDays.map((day) => (
+                    {storedDays.map((day, index) => (
                       <View key={day.key}>
                         <Text color="secondary" style={styles.dayTitle}>{day.title}</Text>
-                        <DayLine rows={day.rows} onOpen={openStored} active={focused} tone={lead.tone} />
+                        <DayLine rows={day.rows} onOpen={openStored} active={focused && index === 0} now={now.getTime()} tone={lead.tone} />
                       </View>
                     ))}
                   </View>
