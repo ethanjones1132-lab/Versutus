@@ -131,6 +131,7 @@ test('advertises design-spec transport, endpoints, and capabilities', () => {
     turns: '/v1/turns',
     turnEvents: '/v1/turns/{turnId}/events',
     automations: '/v1/automations',
+    results: '/v1/results',
     providers: '/v1/providers',
     environments: '/v1/environments',
     capabilitiesRpc: '/v1/capabilities/rpc',

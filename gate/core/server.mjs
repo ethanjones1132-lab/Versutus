@@ -105,6 +105,8 @@ import { collectActivity, parseActivitySince, readActivitySessions } from './act
 import { collectRoutines, routineBackends } from './routines.mjs';
 import { createAlerts } from './alerts/service.mjs';
 import { ALERT_WRITE_SCOPES, createAlertHandler, isAlertRoute } from './routes/alerts.mjs';
+import { createResults } from './results/service.mjs';
+import { createResultsHandler, isResultsRoute } from './routes/results.mjs';
 import { readBotScopedRows } from './bot-scoped-read.mjs';
 import { curateModels } from './model-curation.mjs';
 import { backendUpstreamRefusal } from './upstream-refusal.mjs';
@@ -2174,12 +2176,27 @@ export async function createGate(config = {}) {
     },
   });
 
+  const automationStore = createAutomationStore({ directory: join(gateHome, 'automations') });
+  const results = createResults({
+    gateHome, manager: backendManager, automationStore,
+    schedulers: async () => {
+      const sources = [];
+      for (const entry of await environmentStore.list()) {
+        if (!await routineRegistry.isScheduled(entry.id)) continue;
+        try {
+          const scheduler = await routineRegistry.forEnvironment(entry.id, null, { start: false });
+          if (scheduler) sources.push({ backendId: entry.id, jobs: (await scheduler.listJobs()).jobs });
+        } catch { /* the other histories still answer */ }
+      }
+      return sources;
+    },
+  });
   const alerts = injectedAlerts ?? createAlerts({
     gateHome,
     listEnvironments: () => environmentStore.list(),
     manager: backendManager,
     readRoutines: async ({ only, scheduled }) => collectRoutines({
-      backends: await routineBackends({ entries: await backendManager.list(), manager: backendManager, routineRegistry, only, scheduled }),
+      backends: await routineBackends({ entries: await backendManager.list(), manager: backendManager, routineRegistry, only, scheduled, onJobs: results.note }),
     }),
     phones: pushTokens,
     notify: (event) => pushNotifier.notify(event),
@@ -3209,7 +3226,6 @@ export async function createGate(config = {}) {
   // Routines this Gate runs itself. The turns are the same journaled path a
   // chat uses, under a Gate-owned caller, so a step's approval or question
   // reaches the phone the way a chat's does.
-  const automationStore = createAutomationStore({ directory: join(gateHome, 'automations') });
   const automationTurns = createAutomationTurns({
     journal: turnJournal,
     approvals: environmentService.approvals,
@@ -3321,6 +3337,7 @@ export async function createGate(config = {}) {
         (pathname === '/v1/gate' && method === 'GET') ||
         (pathname === '/v1/activity' && method === 'GET') ||
         (pathname === '/v1/routines' && method === 'GET') ||
+        isResultsRoute(method, pathname) ||
         isAlertRoute(method, pathname) ||
         (pathname === '/v1/usage' && method === 'GET') ||
         (pathname === '/v1/usage/alerts' && (method === 'GET' || method === 'PUT')) ||
@@ -3511,7 +3528,7 @@ export async function createGate(config = {}) {
           res.end(JSON.stringify({ error: { message: error?.message ?? 'Could not list backends', code: 'routines_read_failed' } }));
           return;
         }
-        const backends = await routineBackends({ entries, manager: backendManager, routineRegistry });
+        const backends = await routineBackends({ entries, manager: backendManager, routineRegistry, onJobs: results.note });
         try {
           const result = await collectRoutines({ backendId: requestedBackendId, backends });
           res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -3598,6 +3615,11 @@ export async function createGate(config = {}) {
       if (isAlertRoute(method, pathname)) {
         const handle = createAlertHandler({ alerts, readBody: (request) => readJsonBody(request, { maxBytes: AUTH_MAX_BODY_BYTES }) });
         if (await handle({ req, res, method, pathname, url, deviceGrant })) return;
+      }
+
+      if (isResultsRoute(method, pathname)) {
+        const handle = createResultsHandler({ results });
+        if (await handle({ req, res, method, pathname, url })) return;
       }
 
       if (isAutomationRoute(method, pathname)) {
@@ -6217,6 +6239,7 @@ export async function createGate(config = {}) {
       environmentService.approvals.close();
       questions.close();
       await alerts.stop();
+      await results.stop();
       await routineRegistry.stopAll();
       usageAlerts.stop?.();
       // The health table coalesces its write on a timer, so shutdown lands it

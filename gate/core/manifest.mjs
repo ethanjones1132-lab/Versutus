@@ -135,6 +135,7 @@ export function buildManifest({
       // Routines the Gate runs itself, on this PC. Unconditional: they do not
       // belong to a backend, and an old phone that ignores the name is unchanged.
       automations: '/v1/automations',
+      results: '/v1/results',
       providers: '/v1/providers',
       environments: '/v1/environments',
       capabilitiesRpc: '/v1/capabilities/rpc',
