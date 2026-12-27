@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { withAsk } from '../results/ask.mjs';
+import { readAnswer } from '../results/headline.mjs';
 
 const COULD_NOT_STOP = 'Couldn\u2019t stop it. Try again.';
 const ACTIVE = new Set(['running', 'pausing', 'stopping']);
@@ -158,7 +159,9 @@ export function createAutomationRunner({
     const bad = run.status === 'failed' || run.status === 'interrupted';
     if (!bad && !tell) return;
     const answered = [...run.steps].reverse().find((step) => typeof step.text === 'string' && step.text.trim());
-    const text = firstLine(run.status === 'done' ? (answered?.text ?? run.error ?? '') : (run.error ?? answered?.text ?? ''));
+    const first = firstLine(run.status === 'done' ? (answered?.text ?? run.error ?? '') : (run.error ?? answered?.text ?? ''));
+    const said = run.status === 'done' && answered ? readAnswer(answered.text) : null;
+    const text = said?.kind === 'asked' && !said.couldNot ? said.text : first;
     run.notified = true;
     await store.saveRun(run);
     try {

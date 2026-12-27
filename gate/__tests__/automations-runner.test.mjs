@@ -325,6 +325,20 @@ test('a routine that asked not to be told stays quiet unless it failed or was in
   assert.equal(notices[0].state, 'failed');
 });
 
+test('a notice carries the headline without its label, and a could-not keeps its words', async (t) => {
+  const store = await tempStore(t);
+  const created = await routine(store, ['Count the boxes'], { notify: true });
+  const turns = fakeTurns();
+  const notices = [];
+  const runner = createAutomationRunner({ store, turns, notify: async (event) => { notices.push(event.text); } });
+  for (const said of ['Headline: 40 boxes are left\n\nThe rest went out.', 'Could not do it: the shed was locked', 'Forty boxes.\nMore.']) {
+    const run = await runner.run(created.id);
+    answer(turns, run.steps[0].turnId, said);
+    await runner.check();
+  }
+  assert.deepEqual(notices, ['40 boxes are left', 'Could not do it: the shed was locked', 'Forty boxes.']);
+});
+
 test('an empty answer is a failure and a cancelled turn nobody asked for is a failure', async (t) => {
   const store = await tempStore(t);
   const created = await routine(store, ['File what arrived', 'Summarise it']);
