@@ -29,8 +29,12 @@ export function useAllChats(open: boolean): AllChatsState & {
   hasOlder(botId: string): boolean;
   loadingOlder(botId: string): boolean;
   showOlder(botId: string): void;
+  /** Carry on in a copy when the chat is open at the desk. */
+  copy(chat: AllChat): Promise<AllChat>;
+  /** Turn "Chats can work here" on or off for one folder. */
+  allowChats(folderId: string, on: boolean): Promise<void>;
 } {
-  const { activeGateway, backends, status, readScopedSessions, rememberedSessions, deleteSessionById, readWork } =
+  const { activeGateway, backends, status, readScopedSessions, rememberedSessions, deleteSessionById, readWork, copyChat, setFolderChats } =
     useGateway();
   const roster = useBotRoster();
   const { labels, update } = useSessionLabels();
@@ -107,6 +111,8 @@ export function useAllChats(open: boolean): AllChatsState & {
         allChatsStore.widen(gatewayId, scope, (of, limit) => readScopedSessions(gatewayId, of, limit));
       }
     },
+    copy: copyChat,
+    allowChats: setFolderChats,
     chats,
     loaded: mine && snapshot.loaded,
     reading: mine && snapshot.reading,

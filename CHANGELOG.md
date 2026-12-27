@@ -24,6 +24,9 @@ Entries are written for the person using the app. The commit history holds the r
 - Results puts the findings from every routine on one line through the day, with the reason a run
   failed and repeated failures grouped together. Choose which Hermes routines to ask for a short
   headline at the start of their answers (ADR 0024).
+- PC work: the Gate lists chats from every folder you switch on for chats, across Claude Code,
+  Codex and OpenCode, and checks what is open at the desk before every send. A chat open at the
+  desk is offered as a copy so two programs never write over each other (ADR 0025).
 - Usage: how much is left on your ChatGPT, Claude and OpenCode Go plans and when each refills. When
   a plan runs out in a chat, carry on with another plan, model and effort.
 - Chat: replies show tables and pictures, an agent's work folds into one line, the next message can

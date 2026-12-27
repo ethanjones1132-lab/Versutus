@@ -26,7 +26,7 @@ House rules for every item:
 | 1 | [Alerts](#1-alerts) | Know when an agent stops, fails or finishes | Built, phone check open |
 | 2 | [Keep the chat when the model changes](#2-keep-the-chat-when-the-model-changes) | Switch model without losing the conversation | Built, phone check open |
 | 3 | [Useful results](#3-useful-results) | See what a run found, not only that it ended | Built, phone check open |
-| 4 | [Pick up PC work from the phone](#4-pick-up-pc-work-from-the-phone) | Continue any project or open session | Large |
+| 4 | [Pick up PC work from the phone](#4-pick-up-pc-work-from-the-phone) | Continue any project or open session | Built, UI wiring and phone check open |
 | 5 | [Review code changes](#5-review-code-changes) | Comment on, discard and set limits on an agent's work | Large |
 | 6 | [Reach](#6-reach) | A morning brief, a usage widget, app stores, iPhone | Large |
 | 7 | [Antigravity and Grok Build](#7-antigravity-and-grok-build) | Two more agents to chat with, and how much of each plan is left | Medium |
@@ -86,8 +86,23 @@ sessions from every allowed folder, and open one that is live on the PC.
 **Constraints.** Nothing outside the allowed folders. Two writers in one session
 must not lose messages; if a backend cannot share, offer a copy and say so.
 
-**Done when.** From mobile data, a session started at the desk continues on the
-phone and is still usable at the desk.
+**Built 2026-12-27** ([ADR 0025](docs/adr/0025-work-in-folders.md)): the Gate
+carries a per-phone "Chats can work here" switch on My folders, scopes every chat
+route to that folder, serves one `/v1/work` list across all allowed folders and
+the three CLI tools, detects what is open at the desk, refuses a send into an
+open or uncertain chat, and offers a durable copy. The app parses and merges
+`/v1/work` every 15 s, carries `folderId` on chat reads and sends, and has the
+folder sheet, desk card, held card and desk-return components with their tests.
+
+**Left to wire on screen:** place the desk card on the opening, the live section
+in All chats and the held card and desk-return in the chat screen; put the
+folder switch and folder sheet into My folders and the composer; remember the
+last folder per Bot and PC. Not yet proven on mobile data, and Codex/Claude Code
+chats open at the desk cannot be joined live (a trial is still open).
+
+**Done when.** From mobile data, a chat started at the desk with each of the
+three tools is found on the phone, carried on, and is still usable at the desk;
+and a message sent into a chat open at the desk is never lost.
 
 ### 5. Review code changes
 
