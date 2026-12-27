@@ -1,0 +1,150 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { collectAcpTranscript, normalizeAcpEvent } from '../core/cli-environments/backends/acp.mjs';
+import { connectStandIn } from './fixtures/acp-stand-in-harness.mjs';
+import { keepEventLoopAlive } from './fixtures/keep-event-loop-alive.mjs';
+
+const CWD = process.cwd();
+
+const LISTING = {
+  agentCapabilities: {
+    loadSession: true,
+    sessionCapabilities: { list: true },
+    promptCapabilities: { image: false },
+  },
+  sessions: [
+    {
+      sessionId: 'old-1',
+      cwd: CWD,
+      title: 'From the desk',
+      createdAt: 1_700_000_000_000,
+      messages: [
+        { role: 'user', text: 'Check ' },
+        { role: 'user', text: 'the garden' },
+        { role: 'assistant', text: 'It is ' },
+        { role: 'assistant', text: 'fine.' },
+      ],
+    },
+  ],
+};
+
+test('a new backend on the same agent lists its chats from session/list', async () => {
+  // A restarted Gate has no memory of these chats, but the agent process still does.
+  const standIn = await connectStandIn(LISTING);
+  try {
+    const first = standIn.backend;
+    await first.createSession({ title: 'Hello' });
+    await first.sendMessage('stand-in-1', { text: 'hi' });
+    const second = standIn.makeBackend();
+    const rows = await second.listSessions();
+    assert.deepEqual(rows.map((row) => [row.id, row.title]).sort(), [
+      ['old-1', 'From the desk'],
+      ['stand-in-1', 'hi'],
+    ]);
+    assert.deepEqual((await second.listMessages('stand-in-1')).map((m) => [m.role, m.content[0].text]),
+      [['user', 'hi'], ['assistant', 'Hello from stand-in']]);
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('a chat in both the agent list and memory is one row', async () => {
+  const standIn = await connectStandIn(LISTING);
+  try {
+    await standIn.backend.createSession({ title: 'Hello' });
+    await standIn.backend.sendMessage('stand-in-1', { text: 'hi' });
+    const rows = await standIn.backend.listSessions();
+    assert.equal(rows.filter((row) => row.id === 'stand-in-1').length, 1);
+    assert.equal(rows.find((row) => row.id === 'stand-in-1').message_count, 2);
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('a chat loaded from the agent joins replayed chunks into whole messages, quietly', async () => {
+  const standIn = await connectStandIn(LISTING);
+  try {
+    const messages = await standIn.backend.listMessages('old-1');
+    assert.deepEqual(messages.map((message) => [message.role, message.content[0].text]), [
+      ['user', 'Check the garden'],
+      ['assistant', 'It is fine.'],
+    ]);
+    // Nothing was streamed as a new reply and no notification was sent to the phone.
+    const events = [];
+    const controller = new AbortController();
+    const feed = standIn.backend.streamEvents('old-1', (event) => events.push(event), controller.signal);
+    controller.abort();
+    await feed;
+    assert.deepEqual(events, []);
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('a chat that cannot be loaded says so in one sentence', async () => {
+  const standIn = await connectStandIn(LISTING);
+  try {
+    await assert.rejects(
+      standIn.backend.listMessages('missing-chat'),
+      /This chat can’t be opened from here\./,
+    );
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('an agent without session/list behaves as before', async () => {
+  const standIn = await connectStandIn({
+    agentCapabilities: { loadSession: false, sessionCapabilities: { list: false } },
+  });
+  try {
+    const session = await standIn.backend.createSession({ title: 'Local only' });
+    assert.deepEqual((await standIn.backend.listSessions()).map((row) => row.id), [session.id]);
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('_x.ai notifications make no chat line and no phone diagnostic', async (t) => {
+  keepEventLoopAlive(t);
+  const standIn = await connectStandIn({
+    agentCapabilities: { loadSession: false, sessionCapabilities: { list: false } },
+    notifications: [
+      { jsonrpc: '2.0', method: '_x.ai/billing', params: { creditUsagePercent: 86 } },
+      { jsonrpc: '2.0', method: '_x.ai/heartbeat', params: {} },
+    ],
+  });
+  try {
+    const events = [];
+    const controller = new AbortController();
+    const feed = standIn.backend.streamEvents('any', (event) => events.push(event), controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    controller.abort();
+    await feed;
+    assert.deepEqual(events, []);
+    assert.equal(normalizeAcpEvent({ method: '_x.ai/billing', params: {} }), null);
+    assert.equal(normalizeAcpEvent({ method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'hi' } } } }), null);
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('replayed transcript assembly joins adjacent chunks of the same role only', () => {
+  const at = (sessionUpdate, text) => ({
+    method: 'session/update',
+    params: { sessionId: 's', update: { sessionUpdate, content: { type: 'text', text } } },
+  });
+  assert.deepEqual(collectAcpTranscript([
+    at('agent_thought_chunk', 'ignored'),
+    at('user_message_chunk', 'Hello '),
+    at('user_message_chunk', 'there'),
+    at('agent_message_chunk', 'Hi'),
+    at('agent_message_chunk', '!'),
+    at('user_message_chunk', 'Again'),
+  ]), [
+    { role: 'user', text: 'Hello there' },
+    { role: 'assistant', text: 'Hi!' },
+    { role: 'user', text: 'Again' },
+  ]);
+});
