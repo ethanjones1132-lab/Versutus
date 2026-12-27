@@ -37,9 +37,28 @@ export type LiquidTubeProps = {
   active?: boolean;
 };
 
+/** One colour stop along a day line, at a position from 0 at the top to 1 at the bottom. */
+export type LiquidLineStop = {
+  at: number;
+  ink: InkHex;
+};
+
+export type LiquidLineProps = {
+  /** The line's measured height, in dp. */
+  height: number;
+  /** The hour's own colour at each row's bead, newest first. */
+  stops: readonly LiquidLineStop[];
+  /** The liquid drifts only while focused and motion is allowed. */
+  active?: boolean;
+};
+
 /** A tube's thickness, and the room its light needs on every side. */
 export const TUBE_THICK = 17;
 export const TUBE_BLEED = 8;
+
+/** The day line's thickness, matching the ring's rounded glass. */
+export const LINE_THICK = 14;
+export const LINE_BLEED = 6;
 
 export type DayRingProps = {
   /** The box the ring's light may use, and the ring's place in it. */

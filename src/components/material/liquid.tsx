@@ -2,10 +2,18 @@ import { Component, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { DAY_HOURS, hourTone } from '@/lib/material/day-hours';
+import { mixHex } from '@/lib/material/ink';
 import { glow } from '@/lib/motion/glow';
 import { hexAlpha } from '@/lib/stage/composer-light';
 
-import { TUBE_THICK, type DayRingProps, type LiquidShelfProps, type LiquidTubeProps } from './liquid-props';
+import {
+  LINE_THICK,
+  TUBE_THICK,
+  type DayRingProps,
+  type LiquidLineProps,
+  type LiquidShelfProps,
+  type LiquidTubeProps,
+} from './liquid-props';
 import { liveLiquid } from './live';
 
 /** A picture that will not draw costs its finish, never the page. */
@@ -50,6 +58,17 @@ export function DayRing(props: DayRingProps) {
   return (
     <View {...HIDDEN} testID="day-ring" pointerEvents="none">
       {live ? <PictureBoundary fallback={plain}><live.LiveRing {...props} /></PictureBoundary> : plain}
+    </View>
+  );
+}
+
+/** The day's ring unrolled into a vertical line of the same liquid. */
+export function LiquidLine(props: LiquidLineProps) {
+  const live = liveLiquid();
+  const plain = <PlainLine {...props} />;
+  return (
+    <View {...HIDDEN} testID="liquid-line" pointerEvents="none" style={{ width: LINE_THICK, height: props.height }}>
+      {live ? <PictureBoundary fallback={plain}><live.LiveLine {...props} /></PictureBoundary> : plain}
     </View>
   );
 }
@@ -139,9 +158,31 @@ function PlainRing({ width, height, x, y, radius, thick, now }: DayRingProps) {
   );
 }
 
+/** The still version: the hour's colours down a rounded glass rail, with its specular edge. */
+function PlainLine({ height, stops }: LiquidLineProps) {
+  const gradient = stops.length > 1
+    ? `linear-gradient(180deg, ${stops.map(({ at, ink }) => `${mixHex(ink.from, ink.to, 0.12)} ${at * 100}%`).join(', ')})`
+    : `linear-gradient(90deg, ${(stops[0]?.ink ?? hourTone(12)).from}, ${(stops[0]?.ink ?? hourTone(12)).to})`;
+  return (
+    <View style={[styles.line, { height }]}>
+      <View style={[StyleSheet.absoluteFill, glow(gradient)]} />
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, glow(LINE_SHEEN)]} />
+    </View>
+  );
+}
+
+const LINE_SHEEN = 'linear-gradient(90deg, rgba(255, 255, 255, 0.30), transparent 34%, transparent 66%, rgba(0, 0, 0, 0.40))';
+
 const styles = StyleSheet.create({
   glass: { position: 'absolute', borderWidth: 1, borderTopLeftRadius: 3, borderTopRightRadius: 3, justifyContent: 'flex-end', overflow: 'hidden' },
   tube: { height: TUBE_THICK, borderRadius: TUBE_THICK / 2, borderWidth: 1, padding: 1, justifyContent: 'center', overflow: 'hidden' },
   vein: { height: TUBE_THICK - 4, borderRadius: TUBE_THICK / 2 },
   dot: { position: 'absolute' },
+  line: {
+    width: LINE_THICK,
+    borderRadius: LINE_THICK / 2,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    overflow: 'hidden',
+  },
 });

@@ -4,6 +4,8 @@ import { Platform, RefreshControl, ScrollView, StyleSheet, View } from 'react-na
 
 import { Wash } from '@/components/material/wash';
 import { DayHero } from '@/components/routines/day-hero';
+import { DayLine } from '@/components/routines/day-line';
+import { resultRoute } from '@/components/routines/result-line';
 import { InputSheet } from '@/components/routines/input-sheet';
 import { ResultRow } from '@/components/routines/result-row';
 import { RoutineCard } from '@/components/routines/routine-card';
@@ -28,6 +30,7 @@ import { dayRing, type RingItem, type RingResult } from '@/lib/routines/day-ring
 import { cadenceLine, clockFace, deviceHour12, resultSubtitle, resultWhen, scheduleLine } from '@/lib/routines/day-words';
 import { newestFirst, startedMs } from '@/lib/routines/result-copy';
 import { homeBotId, routineTrouble, type RoutineItem } from '@/lib/routines/routine-list';
+import { resultDays, type ResultRow as EveryRow } from '@/lib/routines/results';
 import { itemAsks } from '@/lib/routines/save-plan';
 
 const PLUS = { ios: 'plus', android: 'add', web: 'add' } as const;
@@ -38,6 +41,7 @@ const TEMPLATE_BOT: Record<string, string> = {
   'weekly-code-review': 'forge',
 };
 const SHOWN_RESULTS = 6;
+const HOME_SHOWN = 5;
 const DAY_MS = 86_400_000;
 const INSET = 24;
 const OLD_GATE = 'Update the Gate to build routines with steps.';
@@ -134,6 +138,7 @@ export default function RoutinesHome() {
     routines,
     running,
     results,
+    everyResult,
     unreadable,
     down,
     notMoved,
@@ -198,6 +203,9 @@ export default function RoutinesHome() {
     [hour12, now, results, routines, running, missed],
   );
   const newest = useMemo(() => newestFirst(results), [results]);
+  const everyDays = useMemo(() => (everyResult ? resultDays(everyResult, now.getTime()) : []), [everyResult, now]);
+  const homeDay = everyDays[0];
+  const homeRows = homeDay ? homeDay.rows.slice(0, HOME_SHOWN) : [];
   const going = useMemo(() => new Set(running.map((run) => run.routineId)), [running]);
   const [timed, onTap, stalled, paused] = useMemo(() => {
     const word = (item: RoutineItem) =>
@@ -236,6 +244,13 @@ export default function RoutinesHome() {
   }, [router]);
   const openRun = useCallback((runId: string) => {
     router.push({ pathname: '/routines/run/[runId]', params: { runId } });
+  }, [router]);
+  const openEvery = useCallback((row: EveryRow) => {
+    const target = resultRoute(row);
+    if (target) router.push(target);
+  }, [router]);
+  const openResults = useCallback(() => {
+    router.push('/routines/results');
   }, [router]);
   const openEdit = useCallback((template?: string) => {
     if (template) router.push({ pathname: '/routines/edit', params: { template } });
@@ -417,7 +432,18 @@ export default function RoutinesHome() {
                   ))}
                 </>
               )}
-              {newest.length > 0 ? (
+              {everyResult != null ? (
+                <>
+                  <Section title="Results" trailing="See all" onTrailing={openResults} />
+                  {homeDay ? (
+                    <>
+                      <Text color="secondary" style={styles.summary}>{`${homeDay.title} · ${homeDay.line}`}</Text>
+                      <DayLine rows={homeRows} onOpen={openEvery} active={focused} now={now.getTime()} />
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+              {everyResult == null && newest.length > 0 ? (
                 <>
                   <Section
                     title="Results"
@@ -442,14 +468,14 @@ export default function RoutinesHome() {
                       />
                     );
                   })}
-                  {unreadable > 0 ? (
-                    <Text color="secondary" style={styles.note}>
-                      {unreadable === 1
-                        ? '1 result on this PC could not be read.'
-                        : `${unreadable} results on this PC could not be read.`}
-                    </Text>
-                  ) : null}
                 </>
+              ) : null}
+              {unreadable > 0 ? (
+                <Text color="secondary" style={styles.note}>
+                  {unreadable === 1
+                    ? '1 result on this PC could not be read.'
+                    : `${unreadable} results on this PC could not be read.`}
+                </Text>
               ) : null}
               </View>
             </ScrollView>
@@ -519,6 +545,11 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     lineHeight: 20,
     marginTop: 14,
+  },
+  summary: {
+    fontSize: 15,
+    lineHeight: 20,
+    marginLeft: 4,
   },
   section: {
     marginTop: 24,
