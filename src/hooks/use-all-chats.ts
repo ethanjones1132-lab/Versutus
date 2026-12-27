@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
 import { useSessionLabels } from '@/hooks/use-session-labels';
-import { chatScopes, mergeChats, type AllChat } from '@/lib/gateway/all-chats';
+import { chatScopes, mergeChats, mergeWorkChats, type AllChat } from '@/lib/gateway/all-chats';
+import type { Work } from '@/lib/work/work';
 import { allChatsStore, scopeKey } from '@/lib/gateway/all-chats-store';
 import { sessionLabelKey } from '@/lib/gateway/session-labels';
 
@@ -29,7 +30,7 @@ export function useAllChats(open: boolean): AllChatsState & {
   loadingOlder(botId: string): boolean;
   showOlder(botId: string): void;
 } {
-  const { activeGateway, backends, status, readScopedSessions, rememberedSessions, deleteSessionById } =
+  const { activeGateway, backends, status, readScopedSessions, rememberedSessions, deleteSessionById, readWork } =
     useGateway();
   const roster = useBotRoster();
   const { labels, update } = useSessionLabels();
@@ -60,12 +61,28 @@ export function useAllChats(open: boolean): AllChatsState & {
     if (open) load(false);
   }, [open, load]);
 
+  const [work, setWork] = useState<{ gatewayId: string; value: Work } | null>(null);
+  // Read `/v1/work` every 15 s while the opening or All chats is on screen.
+  useEffect(() => {
+    if (!open || !gatewayId || status !== 'connected' || typeof readWork !== 'function') return;
+    let alive = true;
+    const refresh = () => {
+      void readWork(gatewayId)
+        .then((value) => { if (alive && value) setWork({ gatewayId, value }); })
+        .catch(() => undefined);
+    };
+    refresh();
+    const timer = setInterval(refresh, 15_000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [open, gatewayId, status, readWork]);
+
   const chats = useMemo(() => {
     if (!gatewayId || !mine) return NONE;
     const merged = mergeChats(snapshot.reads, labels, gatewayId);
-    for (const chat of merged) owners.set(chat, gatewayId);
-    return merged;
-  }, [gatewayId, mine, snapshot.reads, labels]);
+    const withWork = mergeWorkChats(merged, work?.gatewayId === gatewayId ? work.value.chats : [], labels, gatewayId);
+    for (const chat of withWork) owners.set(chat, gatewayId);
+    return withWork;
+  }, [gatewayId, mine, snapshot.reads, labels, work]);
 
   const label = useCallback(
     (chat: AllChat, patch: { label?: string; pinned?: boolean }) => {

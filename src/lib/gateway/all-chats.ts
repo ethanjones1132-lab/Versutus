@@ -5,9 +5,10 @@
 import { sessionLabelKey, sessionLabelTitle, type SessionLabel } from '@/lib/gateway/session-labels';
 import type { HermesSession } from '@/lib/gateway/types';
 import type { GatewayBackend } from '@/lib/portal/manifest';
+import type { Desk, WorkChat } from '@/lib/work/work';
 
 /** `backendId` is '' where the gateway names none (a direct Hermes, an old Gate). */
-export type ChatScope = { backendId: string; botId?: string };
+export type ChatScope = { backendId: string; botId?: string; folderId?: string };
 
 export type AllChat = {
   id: string;
@@ -17,7 +18,14 @@ export type AllChat = {
   lastActive: number;
   messageCount?: number;
   pinned: boolean;
+  folder?: { id: string | null; name: string };
+  desk?: Desk;
 };
+
+/** One chat, whatever list or folder it came from. */
+export function chatIdentity(chat: { id: string; scope: { backendId: string } }): string {
+  return `${chat.scope.backendId}:${chat.id}`;
+}
 
 export type ChatGroupTitle = 'Today' | 'Yesterday' | 'This week' | 'Earlier';
 
@@ -92,6 +100,51 @@ export function mergeChats(
       }),
     )
     .sort((a, b) => b.lastActive - a.lastActive);
+}
+
+/**
+ * Merge `/v1/work` into the Bot lists as one list. One chat keeps one row,
+ * keyed by backend and id, with its label and pin; the folder travels with it.
+ */
+export function mergeWorkChats(
+  chats: AllChat[],
+  work: WorkChat[],
+  labels: Record<string, SessionLabel>,
+  gatewayId: string,
+): AllChat[] {
+  const merged = new Map<string, AllChat>();
+  for (const chat of chats) {
+    const key = chatIdentity(chat);
+    if (!merged.has(key)) merged.set(key, chat);
+  }
+  for (const row of work) {
+    const key = `${row.backendId}:${row.id}`;
+    const label = labels[sessionLabelKey(gatewayId, row.id)];
+    const previous = merged.get(key);
+    const folder = { id: row.folder.id, name: row.folder.name };
+    if (previous) {
+      merged.set(key, {
+        ...previous,
+        scope: { ...previous.scope, folderId: row.folder.id ?? undefined },
+        title: sessionLabelTitle(row.title ?? previous.title, label),
+        lastActive: row.last_active > 1_000_000_000_000 ? row.last_active : row.last_active * 1000 || previous.lastActive,
+        folder,
+        ...(row.desk ? { desk: row.desk } : { desk: undefined }),
+      });
+    } else {
+      merged.set(key, {
+        id: row.id,
+        scope: { backendId: row.backendId, botId: row.botId ?? undefined, folderId: row.folder.id ?? undefined },
+        title: sessionLabelTitle(row.title, label),
+        lastActive: row.last_active > 1_000_000_000_000 ? row.last_active : row.last_active * 1000,
+        ...(typeof row.message_count === 'number' ? { messageCount: row.message_count } : {}),
+        pinned: label?.pinned === true,
+        folder,
+        ...(row.desk ? { desk: row.desk } : {}),
+      });
+    }
+  }
+  return [...merged.values()].sort((a, b) => b.lastActive - a.lastActive);
 }
 
 /** By local calendar day; "This week" is the five days before yesterday. */

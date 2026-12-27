@@ -512,6 +512,9 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       createNewSession: settle,
       deleteSessionById: async () => ({ ok: true }),
       readScopedSessions: async () => [],
+      readWork: async () => null,
+      copyChat: async (chat) => ({ ...chat, pinned: false, desk: undefined }),
+      setFolderChats: async () => undefined,
       rememberedSessions: async () => undefined,
       deleteLocalMessage: (id) =>
         setTranscripts((all) => ({

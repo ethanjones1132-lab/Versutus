@@ -37,7 +37,7 @@ export type AllChatsLoad = {
 };
 
 export function scopeKey(scope: ChatScope): string {
-  return JSON.stringify([scope.backendId, scope.botId ?? '']);
+  return JSON.stringify([scope.backendId, scope.botId ?? '', scope.folderId ?? '']);
 }
 
 type Entry = ScopeRead & {

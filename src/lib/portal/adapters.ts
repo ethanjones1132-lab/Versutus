@@ -217,13 +217,22 @@ export interface PortalClient {
   setBackendId?(id: string | undefined): void;
   readonly botId?: string;
   /** `scope` names the Bot or backend a chat lives in, on gateways that have them. */
-  deleteSession?(sessionId: string, scope?: { backendId?: string; botId?: string }): Promise<void>;
+  deleteSession?(sessionId: string, scope?: { backendId?: string; botId?: string; folderId?: string }): Promise<void>;
   /** One scope's newest chats, without moving the scope the app is on. */
   listScopedSessions?(
-    scope: { backendId?: string; botId?: string },
+    scope: { backendId?: string; botId?: string; folderId?: string },
     limit: number,
     timeoutMs: number,
   ): Promise<HermesSession[]>;
+  /** Chats across every allowed folder; 404 on an old Gate. */
+  readWork?(): Promise<unknown>;
+  /** Copy a chat so the phone never writes into the desk's chat. */
+  copySession?(
+    sessionId: string,
+    body: { backendId: string; botId?: string; folderId?: string | null; title?: string },
+  ): Promise<HermesSession>;
+  /** Turn "Chats can work here" on or off for one folder. */
+  setFolderChats?(id: string, on: boolean): Promise<unknown>;
   getSessionMessages(sessionId: string, limit?: number): Promise<SessionMessage[]>;
   /**
    * One page of history ending just before `before`. Optional: adapters for

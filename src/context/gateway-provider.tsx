@@ -211,6 +211,8 @@ import {
   type RunTranscriptPage,
 } from '@/lib/gateway/runs';
 import { ALL_CHATS_READ_TIMEOUT_MS, allChatsStore } from '@/lib/gateway/all-chats-store';
+import { parseWork, type Work } from '@/lib/work/work';
+import type { AllChat } from '@/lib/gateway/all-chats';
 import type { ApprovalDetail } from '@/lib/gateway/approval-detail';
 import { routineJobsFromList } from '@/lib/gateway/routines';
 import type { ActivityFeed, RoutineFeed, RoutineScope } from '@/lib/gateway/activity-feed';
@@ -910,7 +912,13 @@ type GatewayContextValue = {
     scope?: { backendId: string; botId?: string; gatewayId: string },
   ) => Promise<{ ok: boolean; reason?: string }>;
   /** One Bot's or backend's newest chats; the app's scope does not move. */
-  readScopedSessions: (gatewayId: string, scope: { backendId: string; botId?: string }, limit?: number) => Promise<HermesSession[]>;
+  readScopedSessions: (gatewayId: string, scope: { backendId: string; botId?: string; folderId?: string }, limit?: number) => Promise<HermesSession[]>;
+  /** `/v1/work`, or null when the Gate is too old to have it. */
+  readWork: (gatewayId: string) => Promise<Work | null>;
+  /** A copy of a chat open at the desk, so neither side writes over the other. */
+  copyChat: (chat: AllChat) => Promise<AllChat>;
+  /** Turn "Chats can work here" on or off for one folder. */
+  setFolderChats: (id: string, on: boolean) => Promise<void>;
   /** The page this device remembers for that scope. */
   rememberedSessions: (
     gatewayId: string,
@@ -10400,6 +10408,50 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const readWork = useCallback(async (gatewayId: string): Promise<Work | null> => {
+    const client = clientRef.current;
+    const gateway = activeGatewayRef.current;
+    if (!client || gateway?.id !== gatewayId || typeof client.readWork !== 'function') return null;
+    try {
+      const parsed = parseWork(await client.readWork());
+      if (clientRef.current !== client || activeGatewayRef.current?.id !== gatewayId) return null;
+      return parsed;
+    } catch (error) {
+      // An old Gate answers 404: today's list stays exactly as it is.
+      if (error instanceof GatewayHttpError && error.status === 404) return null;
+      throw error;
+    }
+  }, []);
+
+  const copyChat = useCallback(async (chat: AllChat): Promise<AllChat> => {
+    const client = clientRef.current;
+    if (!client?.copySession || !chat.scope.backendId) {
+      throw new Error('That chat cannot be copied on this PC.');
+    }
+    const created = await client.copySession(chat.id, {
+      backendId: chat.scope.backendId,
+      ...(chat.scope.botId ? { botId: chat.scope.botId } : {}),
+      ...(chat.scope.folderId ? { folderId: chat.scope.folderId } : {}),
+      title: chat.title,
+    });
+    return {
+      ...chat,
+      id: created.id,
+      title: created.title ?? `${chat.title} (copy)`,
+      lastActive: typeof created.last_active === 'number'
+        ? (created.last_active > 1_000_000_000_000 ? created.last_active : created.last_active * 1000)
+        : Date.now(),
+      pinned: false,
+      desk: undefined,
+    };
+  }, []);
+
+  const setFolderChats = useCallback(async (id: string, on: boolean) => {
+    const client = clientRef.current;
+    if (!client?.setFolderChats) throw new Error('This PC does not allow folder chats.');
+    await client.setFolderChats(id, on);
+  }, []);
+
   const deleteSessionById = useCallback(
     async (sessionId: string, scope?: { backendId: string; botId?: string; gatewayId: string }) => {
       const client = clientRef.current;
@@ -10652,6 +10704,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       resumeThreadSession,
       createNewSession,
       readScopedSessions,
+      readWork,
+      copyChat,
+      setFolderChats,
       rememberedSessions,
       deleteSessionById,
       deleteLocalMessage,
@@ -10678,6 +10733,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       openSessionSelector, closeSessionSelector, selectSession, sessionListState, currentSessionId,
       sessionListHasOlder, loadingOlderSessions, loadOlderSessions,
       historyLoading, createNewSession, deleteSessionById, readScopedSessions, rememberedSessions, deleteLocalMessage,
+      readWork, copyChat, setFolderChats,
       prepareCallSession, adoptThreadSession, resumeThreadSession,
       tlsFingerprintChange,
       dynamicCommands,
