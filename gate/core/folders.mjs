@@ -36,11 +36,17 @@ export function createFolderStore({ file }) {
     const { state, value } = await readJsonFile(file);
     if (state === 'missing') return [];
     if (state !== 'ok' || !Array.isArray(value) || value.length > 30 || value.some((row) =>
-      typeof row?.path !== 'string' || !isAbsolute(row.path) || row.id !== idFor(row.path) || row.name !== basename(row.path))) {
+      typeof row?.path !== 'string' || !isAbsolute(row.path) || row.id !== idFor(row.path) || row.name !== basename(row.path)
+      || (row.chats !== undefined && row.chats !== true))) {
       throw new FilesError('folders_unreadable', 'The Gate could not read My folders.', 500);
     }
     return value;
   }
+  const samePath = (a, b) => (process.platform === 'win32'
+    ? String(a).replace(/\//g, '\\').toLowerCase()
+    : String(a)) === (process.platform === 'win32'
+      ? String(b).replace(/\//g, '\\').toLowerCase()
+      : String(b));
   return {
     list,
     async replace(paths) {
@@ -60,6 +66,25 @@ export function createFolderStore({ file }) {
     },
     async pathFor(id) {
       return (await list()).find((row) => row.id === id)?.path ?? null;
+    },
+    async setChats(id, on) {
+      const rows = await list();
+      const index = rows.findIndex((row) => row.id === id);
+      if (index === -1) throw new FilesError('not_found', 'That folder is not in My folders.', 404);
+      const { chats, ...rest } = rows[index];
+      const next = on === true ? { ...rest, chats: true } : rest;
+      const updated = [...rows.slice(0, index), next, ...rows.slice(index + 1)];
+      await writeFileAtomic(file, JSON.stringify(updated), { mode: 0o600 });
+      return updated;
+    },
+    async chatPathFor(id) {
+      const row = (await list()).find((entry) => entry.id === id);
+      if (!row || row.chats !== true) return null;
+      // A saved folder may have been replaced by a junction to somewhere else
+      // since it was added; realpath is compared again on every use.
+      const resolved = await realpath(row.path).catch(() => null);
+      if (!resolved || !samePath(resolved, row.path)) return null;
+      return resolved;
     },
   };
 }

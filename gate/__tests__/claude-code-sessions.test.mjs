@@ -1,5 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -195,4 +196,76 @@ test('the row shape is unchanged', async () => {
   ]);
   assert.equal(session.source, 'claude-code');
   assert.equal(session.title, session.preview);
+});
+
+test('inFolder binds cwd and transcripts while sharing reservations and running turns', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'claude-folder-'));
+  roots.push(root);
+  const home = join(root, 'home');
+  const usual = join(root, 'usual');
+  const folder = join(root, 'orchard');
+  const folderDir = transcriptDirFor(home, folder);
+  await mkdir(folderDir, { recursive: true });
+  await writeTranscript(folderDir, 7, new Date(Date.now() - 30_000), 'folder question');
+  const spawns = [];
+  const backend = createClaudeCodeBackend({
+    claudeHome: home, cwd: usual, executablePath: 'claude.exe',
+    spawnImpl: (_command, argv, opts) => {
+      spawns.push({ argv, cwd: opts.cwd });
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      setTimeout(() => {
+        child.stdout.emit('data', `${JSON.stringify({ type: 'result', subtype: 'success', result: 'ok' })}\n`);
+        child.emit('close', 0);
+      }, 5);
+      return child;
+    },
+  });
+  const scoped = backend.inFolder(folder);
+  assert.equal(scoped.workFolder, folder);
+  assert.equal(backend.workFolder, usual);
+  const rows = await scoped.listSessions(10);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].preview, 'folder question');
+  assert.equal((await backend.listSessions(10)).length, 0);
+  const created = await scoped.createSession({ title: 'new in folder' });
+  assert.deepEqual(await backend.listMessages(created.id), []);
+  assert.deepEqual(await scoped.listMessages(created.id), []);
+  await scoped.sendMessage(created.id, { text: 'hello folder' });
+  assert.equal(spawns.length, 1);
+  assert.equal(spawns[0].cwd, folder);
+  assert.ok(spawns[0].argv.includes(created.id));
+});
+
+test('a Bot’s agent file applies inside a folder through forBot then inFolder', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'claude-folder-bot-'));
+  roots.push(root);
+  const home = join(root, 'home');
+  const folder = join(root, 'orchard');
+  const agentsDir = join(home, 'agents');
+  await mkdir(agentsDir, { recursive: true });
+  await writeFile(join(agentsDir, 'gardener.md'),
+    '---\nname: gardener\ndescription: Tends the orchard.\n---\nStanding instructions.\n');
+  const spawns = [];
+  const backend = createClaudeCodeBackend({
+    claudeHome: home, cwd: join(root, 'usual'), executablePath: 'claude.exe',
+    spawnImpl: (_command, argv, opts) => {
+      spawns.push({ argv, cwd: opts.cwd });
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      setTimeout(() => {
+        child.stdout.emit('data', `${JSON.stringify({ type: 'result', subtype: 'success', result: 'ok' })}\n`);
+        child.emit('close', 0);
+      }, 5);
+      return child;
+    },
+  });
+  const bot = await backend.forBot('claude-code:gardener');
+  const scoped = bot.inFolder(folder);
+  await scoped.sendMessage(sessionId(1), { text: 'hello' });
+  assert.equal(spawns.length, 1);
+  assert.equal(spawns[0].cwd, folder);
+  assert.ok(spawns[0].argv.includes('gardener'));
 });

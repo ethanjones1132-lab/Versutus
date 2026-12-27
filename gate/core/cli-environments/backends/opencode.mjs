@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdir, readFile, stat, unlink } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'node:path';
 
@@ -814,6 +815,11 @@ export function createOpenCodeBackend({
   const root = String(baseUrl).replace(/\/+$/, '');
   const workspace = typeof directory === 'string' && directory ? directory : null;
   const backendId = record?.id ?? null;
+  // A folder travels with a chat without mutating the backend: methods of an
+  // `inFolder(path)` view run inside this scope, so nested calls inherit the
+  // folder while concurrent turns on other folders keep their own.
+  const folderScope = new AsyncLocalStorage();
+  const scopeDirectory = () => folderScope.getStore() ?? workspace;
 
   /**
    * The detected server major, cached for the backend's lifetime. A server
@@ -838,11 +844,15 @@ export function createOpenCodeBackend({
   }
 
   /** The v2 location scope, or '' when no workspace directory is configured. */
-  const locationQuery = () => (workspace ? `?location[directory]=${encodeURIComponent(workspace)}` : '');
+  const locationQuery = () => {
+    const dir = scopeDirectory();
+    return dir ? `?location[directory]=${encodeURIComponent(dir)}` : '';
+  };
   /** The v2 location scope plus a message query, joining with ? or & correctly. */
   const cancelQuery = (message) => {
     const parts = [];
-    if (workspace) parts.push(`location[directory]=${encodeURIComponent(workspace)}`);
+    const dir = scopeDirectory();
+    if (dir) parts.push(`location[directory]=${encodeURIComponent(dir)}`);
     parts.push(`message=${encodeURIComponent(message ?? '')}`);
     return `?${parts.join('&')}`;
   };
@@ -1625,7 +1635,11 @@ export function createOpenCodeBackend({
     async listSessions() {
       const { major } = await serverProfile();
       if (major >= 2) {
-        const payload = await call(`/api/session${locationQuery()}`, {}, readTimeoutMs, 2);
+        const folder = folderScope.getStore();
+        const query = folder
+          ? v2Query(`directory=${encodeURIComponent(folder)}`)
+          : locationQuery();
+        const payload = await call(`/api/session${query}`, {}, readTimeoutMs, 2);
         return (Array.isArray(payload) ? payload : []).map(toGatewaySessionV2);
       }
       const sessions = await call('/session');
@@ -1634,12 +1648,14 @@ export function createOpenCodeBackend({
 
     async createSession({ title, model, agent } = {}) {
       const { major } = await serverProfile();
+      const folder = folderScope.getStore();
       if (major >= 2) {
         const body = {};
         if (title) body.title = title;
         // session.create takes the agent, so a Bot's new session starts as it.
         if (agent) body.agent = agent;
         if (model?.providerId) body.model = { providerID: model.providerId, id: model.modelId };
+        if (folder) body.location = { directory: folder };
         const payload = await call(`/api/session${locationQuery()}`, { method: 'POST', body: JSON.stringify(body) }, readTimeoutMs, 2);
         return toGatewaySessionV2(payload);
       }
@@ -1647,6 +1663,7 @@ export function createOpenCodeBackend({
       if (title) body.title = title;
       if (agent) body.agent = agent;
       if (model?.providerId) body.model = { providerID: model.providerId, id: model.modelId };
+      if (folder) body.directory = folder;
       return toGatewaySession(await call('/session', { method: 'POST', body: JSON.stringify(body) }));
     },
 
@@ -2654,6 +2671,27 @@ export function createOpenCodeBackend({
       return done;
     },
   };
+
+  /**
+   * A view of this backend bound to a folder. Every method of the view runs
+   * inside the AsyncLocalStorage scope, so location-scoped routes (create,
+   * prompt, events, approvals) see the folder without shared mutable state or
+   * a second copy of the server handle.
+   */
+  function scopeToFolder(target, path) {
+    const view = { ...target, workFolder: path };
+    for (const key of Object.keys(target)) {
+      if (typeof target[key] === 'function' && key !== 'inFolder' && key !== 'forBot') {
+        view[key] = (...args) => folderScope.run(path, () => target[key](...args));
+      }
+    }
+    view.inFolder = (other) => scopeToFolder(target, other);
+    view.forBot = async (botId) => scopeToFolder(await target.forBot(botId), path);
+    return view;
+  }
+
+  backend.workFolder = workspace;
+  backend.inFolder = (path) => scopeToFolder(backend, path);
 
   permissionBridge?.setReplyApproval?.((sessionId, requestId, reply) =>
     backend.replyApproval(sessionId, requestId, reply));

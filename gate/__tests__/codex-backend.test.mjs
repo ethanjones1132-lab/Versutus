@@ -149,6 +149,40 @@ test('sessions are listed and created scoped to the workspace', async () => {
   assert.equal(calls[2].method, 'thread/name/set');
 });
 
+test('inFolder sends cwd on thread/start, thread/list and turn/start', async () => {
+  const handlers = new Set();
+  const calls = [];
+  const rpc = {
+    request: async (method, params) => {
+      calls.push({ method, params });
+      if (method === 'thread/list') return { threads: [{ id: 'th_1', name: 'In folder' }] };
+      if (method === 'thread/start') {
+        setTimeout(() => {
+          for (const handler of handlers) handler({ method: 'turn/completed', params: { threadId: 'th_1' } });
+        }, 1);
+        return { threadId: 'th_1' };
+      }
+      return {};
+    },
+    subscribe: (handler) => { handlers.add(handler); return () => handlers.delete(handler); },
+  };
+  const backend = createCodexBackend({ rpc, cwd: 'C:\\ws', subscribe: rpc.subscribe });
+  const folder = 'C:\\ws\\orchard';
+  const scoped = backend.inFolder(folder);
+  assert.equal(scoped.workFolder, folder);
+  assert.equal(backend.workFolder, 'C:\\ws');
+  await scoped.listSessions();
+  await scoped.createSession();
+  await scoped.sendMessage('th_1', { text: 'hello folder' });
+  assert.deepEqual(calls
+    .filter((call) => ['thread/list', 'thread/start', 'turn/start'].includes(call.method))
+    .map((call) => [call.method, call.params.cwd]), [
+    ['thread/list', folder],
+    ['thread/start', folder],
+    ['turn/start', folder],
+  ]);
+});
+
 test('sending a turn passes input and workspace, and records the turn for interrupt', async () => {
   // This case used to build a backend with no `subscribe` at all and take the
   // reply for granted. That is the defect itself: with no bus to watch, the

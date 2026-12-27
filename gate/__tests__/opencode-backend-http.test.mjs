@@ -287,3 +287,42 @@ test('the routes that do answer with JSON still parse over real HTTP', async () 
   assert.equal(messages.length, 1);
   assert.deepEqual(messages[0].content, [{ type: 'text', text: 'the answer' }]);
 });
+
+test('inFolder sends location on create and directory on list (v2)', async () => {
+  const seen = [];
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    let body = null;
+    for await (const chunk of req) body = (body ?? '') + chunk;
+    seen.push({ method: req.method, path: url.pathname, query: url.search, body: body ? JSON.parse(body) : null });
+    res.setHeader('Content-Type', 'application/json');
+    if (url.pathname === '/api/info') return res.end(JSON.stringify({ version: '2.6.7' }));
+    if (req.method === 'GET' && url.pathname === '/api/session') return res.end(JSON.stringify({ data: [] }));
+    if (req.method === 'POST' && url.pathname === '/api/session') {
+      return res.end(JSON.stringify({ data: { id: SESSION_ID, title: 'In folder', time: { created: 1, updated: 1 } } }));
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  servers.push(server);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const backend = createOpenCodeBackend({ baseUrl, directory: 'C:\\ws' });
+  const folder = 'C:\\ws\\orchard';
+  const scoped = backend.inFolder(folder);
+  assert.equal(scoped.workFolder, folder);
+  assert.equal(backend.workFolder, 'C:\\ws');
+  await scoped.createSession({ title: 'In folder' });
+  await scoped.listSessions();
+  const create = seen.find((entry) => entry.method === 'POST' && entry.path === '/api/session');
+  const list = seen.find((entry) => entry.method === 'GET' && entry.path === '/api/session');
+  assert.deepEqual(create.body.location, { directory: folder });
+  assert.equal(new URLSearchParams(list.query).get('directory'), folder);
+  assert.equal(new URLSearchParams(list.query).get('location[directory]'), folder);
+  // The unscoped backend keeps its own location and sends neither folder field.
+  seen.length = 0;
+  await backend.createSession({ title: 'Usual' });
+  await backend.listSessions();
+  assert.equal(seen.find((entry) => entry.method === 'POST').body.location, undefined);
+  assert.equal(new URLSearchParams(seen.find((entry) => entry.method === 'GET').query).get('directory'), null);
+});

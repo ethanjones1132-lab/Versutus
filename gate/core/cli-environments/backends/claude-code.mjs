@@ -203,7 +203,7 @@ export function createClaudeCodeBackend({
   // and listModels does not start a process to go and ask.
   readEffortLevels,
 } = {}) {
-  const dir = transcriptDirFor(claudeHome, cwd);
+  const dirFor = (targetCwd) => transcriptDirFor(claudeHome, targetCwd);
   let effortsKnown = true;
 
   /**
@@ -252,18 +252,18 @@ export function createClaudeCodeBackend({
     return error;
   }
 
-  async function transcripts() {
+  async function transcripts(targetCwd) {
     try {
-      const names = await readdir(dir);
+      const names = await readdir(dirFor(targetCwd));
       return names.filter((name) => name.endsWith('.jsonl'));
     } catch {
       return [];
     }
   }
 
-  async function readTranscript(sessionId) {
+  async function readTranscript(sessionId, targetCwd) {
     if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('invalid session id');
-    const raw = await readFile(join(dir, `${sessionId}.jsonl`), 'utf8').catch(() => null);
+    const raw = await readFile(join(dirFor(targetCwd), `${sessionId}.jsonl`), 'utf8').catch(() => null);
     if (raw === null) throw new Error(`session "${sessionId}" not found`);
     return raw
       .split('\n')
@@ -281,7 +281,8 @@ export function createClaudeCodeBackend({
    * view that mutated shared state would silently change the next turn taken
    * by anyone else.
    */
-  async function sendTurn(sessionId, { text, model, effort, signal, agent, source, voicePermission, includesHandoff, images, files } = {}, onEvent) {
+  async function sendTurn(sessionId, { text, model, effort, signal, agent, source, voicePermission, includesHandoff, images, files, cwd: targetCwd } = {}, onEvent) {
+    const dir = dirFor(targetCwd);
     // Claude Code has no attachment flag: it is handed paths, and told it may read them.
     const attachments = readAttachments({ images, files });
     const saved = attachments.length > 0 ? await saveAttachments(attachments, { root: attachmentRoot }) : null;
@@ -324,7 +325,7 @@ export function createClaudeCodeBackend({
     args.push(saved ? withAttachmentNote(text, saved.files) : text ?? '');
 
     const { command, prefix } = spawnCommand(executablePath);
-    const child = spawnImpl(command, [...prefix, ...args], { cwd, windowsHide: true });
+    const child = spawnImpl(command, [...prefix, ...args], { cwd: targetCwd, windowsHide: true });
     const job = jobFactory();
     job.add(child);
     const turn = { sessionId, cancelled: false, stopped: null };
@@ -549,9 +550,9 @@ export function createClaudeCodeBackend({
   }
 
   /** The agent files this environment can serve; a failed scan is simply none. */
-  async function agentFiles() {
+  async function agentFiles(targetCwd) {
     try {
-      return await scanAgentDirs({ claudeHome, cwd });
+      return await scanAgentDirs({ claudeHome, cwd: targetCwd });
     } catch {
       // A scan that throws (a refused read, say) must not cost the roster its
       // built-in Bot: it is the same roster, with no agent files on it.
@@ -582,18 +583,27 @@ export function createClaudeCodeBackend({
    * deleted or renamed since the roster was read, and a turn must never run as
    * a name the CLI would reject.
    */
-  async function namedAgent(botId) {
+  async function namedAgent(botId, targetCwd) {
     if (typeof botId !== 'string' || !botId.startsWith(AGENT_BOT_PREFIX)) return null;
     const name = botId.slice(AGENT_BOT_PREFIX.length);
-    return (await agentFiles()).find((agent) => agent.name === name) ?? null;
+    return (await agentFiles(targetCwd)).find((agent) => agent.name === name) ?? null;
   }
 
-  const backend = {
+  /**
+   * One view of this environment, bound to a working directory and sharing one
+   * `reserved` map and one set of running turns with every other view. A folder
+   * travels with a chat by asking `inFolder(path)` for a view at that path.
+   */
+  function makeView(targetCwd, { bot, agent } = {}) {
+    const dir = dirFor(targetCwd);
+    return {
     kind: 'claude-code',
     supportsContentParts: true,
+    workFolder: targetCwd,
+    ...(bot ? { bot } : {}),
 
     async listSessions(limit = 50) {
-      const files = await transcripts();
+      const files = await transcripts(targetCwd);
       // `stat` is cheap; reading a transcript is not. A project grows one file
       // per conversation and nothing prunes them, so the files are ranked on
       // their mtime first and only the rows the caller asked for are opened —
@@ -607,7 +617,7 @@ export function createClaudeCodeBackend({
         .slice(0, limit);
       const previews = await mapConcurrently(newest, READ_CONCURRENCY, async ({ file }) => {
         try {
-          const entries = await readTranscript(file.slice(0, -'.jsonl'.length));
+          const entries = await readTranscript(file.slice(0, -'.jsonl'.length), targetCwd);
           const firstUser = entries.find((e) => e.type === 'user' && e.message);
           return toGatewayMessage(firstUser ?? {}).content[0]?.text?.slice(0, 80) ?? null;
         } catch {
@@ -705,7 +715,7 @@ export function createClaudeCodeBackend({
      * uncommitted changes from git (git-changes.mjs), labelled as the folder's.
      */
     async getSessionChanges() {
-      return readGitChanges({ cwd });
+      return readGitChanges({ cwd: targetCwd });
     },
 
     async listMessages(sessionId, limit) {
@@ -713,8 +723,8 @@ export function createClaudeCodeBackend({
       // missing one — answering [] is what lets a brand-new chat open. Once the
       // transcript is there the reservation is retired and the read is the
       // transcript, as it is for any other session.
-      if (reservationLive(sessionId, (await transcripts()).includes(`${sessionId}.jsonl`))) return [];
-      const entries = await readTranscript(sessionId);
+      if (reservationLive(sessionId, (await transcripts(targetCwd)).includes(`${sessionId}.jsonl`))) return [];
+      const entries = await readTranscript(sessionId, targetCwd);
       const mapped = entries
         .filter((entry) => entry.message && (entry.type === 'user' || entry.type === 'assistant'))
         .map(toGatewayMessage)
@@ -728,7 +738,11 @@ export function createClaudeCodeBackend({
      * passed here — a named agent is the scoped view's turn.
      */
     async sendMessage(sessionId, opts = {}, onEvent) {
-      return sendWithApprovals(sessionId, opts, onEvent);
+      return sendWithApprovals(sessionId, {
+        ...opts,
+        cwd: targetCwd,
+        ...(agent ? { agent, botId: bot } : {}),
+      }, onEvent);
     },
 
     /**
@@ -781,7 +795,7 @@ export function createClaudeCodeBackend({
     async listBots() {
       return {
         object: 'list',
-        data: [{ ...CLAUDE_CODE_BOT }, ...(await agentFiles()).map(toAgentBot)],
+        data: [{ ...CLAUDE_CODE_BOT }, ...(await agentFiles(targetCwd)).map(toAgentBot)],
       };
     },
 
@@ -796,7 +810,7 @@ export function createClaudeCodeBackend({
      */
     async getBot({ id } = {}) {
       if (id === CLAUDE_CODE_BOT.id) return { ...CLAUDE_CODE_BOT, soul: null };
-      const agent = await namedAgent(id);
+      const agent = await namedAgent(id, targetCwd);
       if (!agent) throw unknownBot(id);
       return { ...toAgentBot(agent), soul: null };
     },
@@ -807,20 +821,20 @@ export function createClaudeCodeBackend({
      * them by — but every turn taken through the view names the agent.
      */
     async forBot(botId) {
-      if (botId === CLAUDE_CODE_BOT.id) return { ...backend, bot: botId };
-      const agent = await namedAgent(botId);
-      if (!agent) throw unknownBot(botId);
-      return {
-        ...backend,
-        bot: botId,
-        async sendMessage(sessionId, opts = {}, onEvent) {
-          return sendWithApprovals(sessionId, { ...opts, agent: agent.name, botId }, onEvent);
-        },
-      };
+      if (botId === CLAUDE_CODE_BOT.id) return makeView(targetCwd, { bot: botId, agent });
+      const found = await namedAgent(botId, targetCwd);
+      if (!found) throw unknownBot(botId);
+      return makeView(targetCwd, { bot: botId, agent: found.name });
     },
-  };
 
-  return backend;
+    /** The same shared turns and reservations, with a different working folder. */
+    inFolder(path) {
+      return makeView(path, { bot, agent });
+    },
+    };
+  }
+
+  return makeView(cwd);
 }
 
 /** `Promise.all` over a long list, with at most `limit` in flight. */

@@ -882,6 +882,7 @@ const DEVICE_ACT_SCOPES = [
   // read and write them, so the same grant covers it (workspace-files.mjs).
   { method: 'GET', path: /^\/v1\/folders$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'PUT', path: /^\/v1\/folders$/, scope: 'terminal:use', action: 'open a shell' },
+  { method: 'PUT', path: /^\/v1\/folders\/[^/]+$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'GET', path: /^\/v1\/files\/(?:roots|list|read)$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'PUT', path: /^\/v1\/files\/write$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'POST', path: /^\/v1\/chat\/completions$/, scope: 'chat:send', action: 'send a chat turn' },
@@ -3361,6 +3362,7 @@ export async function createGate(config = {}) {
         (pathname === '/v1/terminal/close' && method === 'POST') ||
         (/^\/v1\/files\/(?:roots|list|read)$/.test(pathname) && method === 'GET') ||
         (pathname === '/v1/folders' && (method === 'GET' || method === 'PUT')) ||
+        (method === 'PUT' && /^\/v1\/folders\/[^/]+$/.test(pathname)) ||
         (pathname === '/v1/files/write' && method === 'PUT') ||
         (pathname === '/v1/terminal/history' && method === 'GET') ||
         (pathname === '/v1/skills' && method === 'GET') ||
@@ -3728,9 +3730,26 @@ export async function createGate(config = {}) {
        * The REST half of `resolveConversationScopeOrThrow`: same resolution,
        * this one's refusals answered here because a route owns its response.
        */
-      async function resolveConversationScope(backendId, botId) {
+      async function resolveConversationScope(backendId, botId, folderId) {
         try {
-          return await resolveConversationScopeOrThrow(backendId, botId);
+          const scope = await resolveConversationScopeOrThrow(backendId, botId);
+          if (!scope?.backend || !folderId) return scope;
+          // A folder id travels with a chat and is checked on every read and
+          // every message, not only when the chat starts. The switch belongs
+          // to the calling phone, just like the folders in My folders.
+          const store = foldersFor(gateHome, callerId);
+          const row = (await store.list()).find((entry) => entry.id === folderId);
+          if (!row || row.chats !== true) {
+            throw namedRefusal('Chats can’t work in that folder. You can allow it in My folders.', 'folder_not_allowed', 403);
+          }
+          const path = await store.chatPathFor(folderId);
+          if (!path) {
+            throw namedRefusal('That folder isn’t on this PC any more.', 'folder_missing', 409);
+          }
+          if (typeof scope.backend.inFolder !== 'function') {
+            throw namedRefusal('Chats can’t work in that folder on this backend', 'folder_not_supported', 400);
+          }
+          return { ...scope, backend: scope.backend.inFolder(path) };
         } catch (error) {
           res.writeHead(error.status ?? 404, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: error.message, code: error.code ?? 'unknown_backend' } }));
@@ -3738,8 +3757,8 @@ export async function createGate(config = {}) {
         }
       }
 
-      async function resolveConversationBackend(backendId, botId) {
-        const scope = await resolveConversationScope(backendId, botId);
+      async function resolveConversationBackend(backendId, botId, folderId) {
+        const scope = await resolveConversationScope(backendId, botId, folderId);
         return scope?.backend ?? null;
       }
 
@@ -4634,6 +4653,7 @@ export async function createGate(config = {}) {
       }
 
       if ((pathname === '/v1/folders' && (method === 'GET' || method === 'PUT')) ||
+        (method === 'PUT' && /^\/v1\/folders\/[^/]+$/.test(pathname)) ||
         (pathname.startsWith('/v1/files/') && (
         (method === 'GET' && /^\/v1\/files\/(?:roots|list|read)$/.test(pathname))
         || (method === 'PUT' && pathname === '/v1/files/write')))) {
@@ -4643,6 +4663,10 @@ export async function createGate(config = {}) {
           if (pathname === '/v1/folders') {
             const store = foldersFor(gateHome, callerId);
             result = { folders: method === 'GET' ? await store.list() : await store.replace((await readJsonBody(req, { maxBytes: 256 * 1024 }))?.paths) };
+          } else if (method === 'PUT' && /^\/v1\/folders\/[^/]+$/.test(pathname)) {
+            const body = (await readJsonBody(req, { maxBytes: 256 * 1024 })) ?? {};
+            const store = foldersFor(gateHome, callerId);
+            result = { folders: await store.setChats(decodeURIComponent(pathname.slice('/v1/folders/'.length)), body.chats === true) };
           } else if (pathname === '/v1/files/roots') {
             result = { environments: await workspaceFiles.roots() };
           } else if (method === 'GET') {
@@ -5193,7 +5217,7 @@ export async function createGate(config = {}) {
           return;
         }
         const botId = readBotId(url);
-        const scope = await resolveConversationScope(url.searchParams.get('backendId'), botId);
+        const scope = await resolveConversationScope(url.searchParams.get('backendId'), botId, url.searchParams.get('folderId'));
         // `scope?.backend`, not `scope`: a Bot that cannot be resolved leaves a
         // scope whose backend is null AND has already written the refusal. Using
         // the scope alone fell through to `backend.listSessions`, threw, and the
@@ -5229,7 +5253,7 @@ export async function createGate(config = {}) {
       if (pathname === '/v1/sessions' && method === 'POST') {
         const body = (await readJsonBody(req, { maxBytes: AUTH_MAX_BODY_BYTES })) ?? {};
         const botId = readBotId(url, body);
-        const scope = await resolveConversationScope(body.backendId, botId);
+        const scope = await resolveConversationScope(body.backendId, botId, body.folderId ?? url.searchParams.get('folderId'));
         if (!scope?.backend) return;
         const { backend, environmentId } = scope;
         let created;
@@ -5268,7 +5292,7 @@ export async function createGate(config = {}) {
           writeInvalidLimit(res, parsedLimit.error);
           return;
         }
-        const backend = await resolveConversationBackend(url.searchParams.get('backendId'), readBotId(url));
+        const backend = await resolveConversationBackend(url.searchParams.get('backendId'), readBotId(url), url.searchParams.get('folderId'));
         if (!backend) return;
         const limit = parsedLimit.limit ?? undefined;
         const before = url.searchParams.get('before') || undefined;
@@ -5318,7 +5342,7 @@ export async function createGate(config = {}) {
 
       const sessionChangesMatch = pathname.match(/^\/v1\/sessions\/([^/]+)\/changes$/);
       if (sessionChangesMatch && method === 'GET') {
-        const scope = await resolveConversationScope(url.searchParams.get('backendId'), readBotId(url));
+        const scope = await resolveConversationScope(url.searchParams.get('backendId'), readBotId(url), url.searchParams.get('folderId'));
         if (!scope?.backend) return;
         const backend = scope.backend;
         if (typeof backend.getSessionChanges !== 'function') {
@@ -5584,7 +5608,7 @@ export async function createGate(config = {}) {
           ? undefined
           : await modelRouter.backendFor(body.model, body.providerId);
         if (body.backendId || botForTurn || routedBackendId) {
-          const scope = await resolveConversationScope(body.backendId || routedBackendId, botForTurn);
+          const scope = await resolveConversationScope(body.backendId || routedBackendId, botForTurn, body.folderId ?? url.searchParams.get('folderId'));
           if (!scope?.backend) return;
           const { backend, environmentId } = scope;
           // The qualifier this turn's model is judged under: the environment

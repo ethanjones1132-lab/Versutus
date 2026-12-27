@@ -78,3 +78,34 @@ test('a saved folder that has gone missing does not block the list', async (t) =
   // A new path is still checked.
   await assert.rejects(store.replace([b.path, one]), /missing/);
 });
+
+test('the chats switch is off for saved folders, separate per phone, and survives replace', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'folders-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'folders.json');
+  const store = createFolderStore({ file });
+  const [one, two, three] = ['one', 'two', 'three'].map((name) => join(root, name));
+  for (const path of [one, two, three]) await mkdir(path);
+  // A file written by today's app has no chats flags at all.
+  const initial = await store.replace([one]);
+  assert.equal(initial.length, 1);
+  assert.equal(initial[0].chats, undefined);
+  assert.equal(await store.chatPathFor(initial[0].id), null);
+  assert.deepEqual(await store.setChats(initial[0].id, true), [{ ...initial[0], chats: true }]);
+  assert.equal(await store.chatPathFor(initial[0].id), one);
+  // Another phone using the same home has its own switch.
+  const other = createFolderStore({ file: join(root, 'other.json') });
+  const otherRows = await other.replace([one]);
+  assert.equal(await other.chatPathFor(otherRows[0].id), null);
+  await assert.rejects(other.setChats('unknown', true), { code: 'not_found' });
+  const replaced = await store.replace([one, two]);
+  assert.equal(replaced.find((row) => row.path === one).chats, true);
+  assert.equal(replaced.find((row) => row.path === two).chats, undefined);
+  assert.equal((await store.setChats(initial[0].id, false)).find((row) => row.id === initial[0].id).chats, undefined);
+  assert.equal(await store.chatPathFor(initial[0].id), null);
+  // A folder replaced by a link elsewhere is no longer the saved folder.
+  await store.setChats(replaced[1].id, true);
+  await rm(two, { recursive: true });
+  await symlink(three, two, 'junction');
+  assert.equal(await store.chatPathFor(replaced[1].id), null);
+});

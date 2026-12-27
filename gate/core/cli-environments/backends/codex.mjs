@@ -354,8 +354,11 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
     };
   }
 
+  /** One view of this app-server bound to a working directory. */
+  function makeView(targetCwd) {
   const backend = {
     kind: 'codex',
+    workFolder: targetCwd,
     supportsContentParts: true,
     // Preload while the call opens, without changing any thread settings.
     // A fresh app-server doesn't have conversations that predate its pipe.
@@ -385,12 +388,12 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
     },
 
     async listSessions(limit = 50) {
-      const result = await rpc.request('thread/list', { limit, cwd });
+      const result = await rpc.request('thread/list', { limit, cwd: targetCwd });
       return unwrap(result, 'threads').map(toGatewaySession);
     },
 
     async createSession({ title } = {}) {
-      const result = await rpc.request('thread/start', { cwd });
+      const result = await rpc.request('thread/start', { cwd: targetCwd });
       const threadId = result?.threadId ?? result?.thread?.id ?? result?.id;
       if (title && threadId) {
         await rpc.request('thread/name/set', { threadId, name: title }).catch(() => undefined);
@@ -407,7 +410,7 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
      * uncommitted changes from git (git-changes.mjs), labelled as the folder's.
      */
     async getSessionChanges() {
-      return readGitChanges({ cwd });
+      return readGitChanges({ cwd: targetCwd });
     },
 
     async listMessages(sessionId, limit) {
@@ -434,7 +437,7 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
       }
       const params = {
         threadId: sessionId,
-        cwd,
+        cwd: targetCwd,
         input: [{ type: 'text', text }],
       };
       const attachments = readAttachments({ images, files });
@@ -600,9 +603,15 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
       if (botId !== CODEX_BOT.id) throw unknownBot(botId);
       return { ...backend, bot: botId };
     },
-  };
 
+    inFolder(path) {
+      return { ...makeView(path), ...(backend.bot ? { bot: backend.bot } : {}) };
+    },
+  };
   return backend;
+  }
+
+  return makeView(cwd);
 }
 
 /**
