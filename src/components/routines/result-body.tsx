@@ -60,6 +60,8 @@ type ResultBodyProps = {
   note?: string;
   /** Nothing to report is small and grey. */
   quiet?: boolean;
+  /** The title is why it did not work. */
+  amber?: boolean;
   /** The redacted host reason behind a failure. */
   raw?: string;
   rawLabel?: string;
@@ -177,6 +179,7 @@ export const ResultBody = memo(function ResultBody({
   reason,
   note,
   quiet = false,
+  amber = false,
   raw,
   rawLabel = 'What Hermes said',
   facts,
@@ -187,14 +190,15 @@ export const ResultBody = memo(function ResultBody({
 }: ResultBodyProps) {
   const tokens = useTokens();
   const { tone } = useBotCrest(botId, botName);
-  const [start, last] = named ? [title, ''] : leaning(title);
+  const [start, last] = named || amber ? [title, ''] : leaning(title);
+  const shade = amber ? { color: AMBER } : quiet ? { color: tokens.textSecondary } : undefined;
   return (
     <View>
       <ResultHead botId={botId} botName={botName} name={metaName} line={metaLine} active={active} />
       <View accessible accessibilityRole="header">
-        <Text style={[styles.title, titleSize(title.length), quiet && { color: tokens.textSecondary }]}>
+        <Text style={[styles.title, titleSize(title.length), shade]}>
           {start}
-          {last ? <Text style={[styles.lean, titleSize(title.length), quiet && { color: tokens.textSecondary }]}>{last}</Text> : null}
+          {last ? <Text style={[styles.lean, titleSize(title.length), shade]}>{last}</Text> : null}
         </Text>
       </View>
       {reason ? <Text style={styles.reason}>{reason}</Text> : null}

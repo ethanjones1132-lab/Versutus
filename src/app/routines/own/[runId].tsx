@@ -31,6 +31,7 @@ import { nextCronRun } from '@/lib/routines/schedule';
 const COPY = { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' } as const;
 const COPIED = { ios: 'checkmark', android: 'check', web: 'check' } as const;
 const PLAY = { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' } as const;
+const EDIT = { ios: 'pencil', android: 'edit', web: 'edit' } as const;
 const CHAT = { ios: 'bubble.left', android: 'chat_bubble', web: 'chat_bubble' } as const;
 
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? '';
@@ -107,7 +108,6 @@ export default function OwnRunPage() {
       heading = { title: split.title, body: split.body };
     }
   }
-  const named = heading.title === name;
   const note = storedRow?.says === 'could-not' ? 'It says it couldn’t do this.' : undefined;
   const quiet = storedRow?.says === 'nothing';
   const reason = storedRow
@@ -118,6 +118,10 @@ export default function OwnRunPage() {
             : storedRow.end === 'failed' ? 'It failed.' : undefined))
       : undefined)
     : (failed ? (verdict?.detail ?? 'Failed') : undefined);
+  // With no words of its own to lead with, a run that did not work leads with why.
+  const why = storedRow && !storedRow.headline && !result.answer ? reason : undefined;
+  if (why) heading = { title: why, body: '' };
+  const named = heading.title === name;
   const raw = storedRow?.why?.raw;
   const rawLabel = saidLabel(
     storedRow?.backendId ?? item?.backendId,
@@ -199,6 +203,10 @@ export default function OwnRunPage() {
       .catch((caught: unknown) => setNotice(caught instanceof Error && caught.message ? caught.message : 'Couldn’t run it.'))
       .finally(() => setBusy(false));
   };
+  const runAgain = () => {
+    if (item && itemAsks(item)) setAsking(true);
+    else again();
+  };
   const onReply = () => {
     const backendId = scope?.backendId ?? gateway.selectedBackendId ?? gateway.backends[0]?.id;
     const scopeBot = storedRow ? scope?.botId : item?.scopeBotId === undefined ? botId : item.scopeBotId;
@@ -279,7 +287,8 @@ export default function OwnRunPage() {
                    metaName={named ? botName : name}
                   metaLine={occasion}
                   body={heading.body}
-                  reason={reason}
+                  reason={why ? undefined : reason}
+                  amber={Boolean(why)}
                   note={note}
                   quiet={quiet}
                   raw={raw}
@@ -308,13 +317,30 @@ export default function OwnRunPage() {
                 <View style={styles.dock}>
                   {hasChat ? (
                     <WideKey label={`Reply to ${botName}`} icon={CHAT} ink={tone} disabled={going || reading} onPress={onReply} style={styles.grow} />
+                  ) : item?.can.run ? (
+                    <WideKey
+                      label="Run it again"
+                      icon={PLAY}
+                      pale
+                      disabled={!canRun || busy}
+                      onPress={runAgain}
+                      style={styles.grow}
+                    />
                   ) : null}
-                  {item?.can.run ? (
+                  {!hasChat && item?.can.edit ? (
+                    <RoundKey
+                      label="Edit"
+                      icon={EDIT}
+                      disabled={!canRun || busy}
+                      onPress={() => router.push({ pathname: '/routines/edit', params: { id: item.key } })}
+                    />
+                  ) : null}
+                  {hasChat && item?.can.run ? (
                     <RoundKey
                       label="Run again"
                       icon={PLAY}
                       disabled={!canRun || busy || going}
-                      onPress={() => (itemAsks(item) ? setAsking(true) : again())}
+                      onPress={runAgain}
                     />
                   ) : null}
                 </View>

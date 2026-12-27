@@ -379,7 +379,13 @@ describe('Task 8 — one result', () => {
     expect(hasText(tree, 'Next try')).toBe(true);
     expect(mockTranscript.mock.calls.every(([called]) => called !== recordId)).toBe(true);
     const wide = tree.root.findAllByType('WideKey' as never).map((node) => String(node.props.label));
-    expect(wide.some((label) => /Reply/.test(label))).toBe(false);
+    expect(wide).toEqual(['Run it again']);
+    // The reason is the title, in amber, and is said once.
+    expect(hasText(tree, 'It did not finish.')).toBe(false);
+    expect(textStyle(tree, 'The delivery channel isn’t signed in, so it couldn’t start.')).toMatchObject({ fontFamily: 'serif', color: '#ECD08F' });
+    const edit = tree.root.findAllByType('RoundKey' as never).find((node) => node.props.label === 'Edit');
+    act(() => edit!.props.onPress());
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/routines/edit', params: { id: ROUTINE_KEY } });
     act(() => tree.unmount());
   });
 

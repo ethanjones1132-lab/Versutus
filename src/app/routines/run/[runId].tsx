@@ -320,6 +320,9 @@ export default function RoutineRunPage() {
             : storedRow.end === 'failed' ? 'It failed.' : undefined))
       : undefined)
     : (run ? reasonFor(run) : undefined);
+  // With no words of its own to lead with, a run that did not work leads with why.
+  const why = storedRow && !storedRow.headline && !answer.trim() ? reason : undefined;
+  if (why) heading = { title: why, body: '' };
   const canAgain = Boolean(parent?.can.run);
 
   const back = useCallback(() => {
@@ -527,7 +530,8 @@ export default function RoutineRunPage() {
                   metaName={heading.title === run.name ? (replyName || 'Bot') : run.name}
                   metaLine={metaLine}
                   body={heading.body}
-                  reason={reason}
+                  reason={why ? undefined : reason}
+                  amber={Boolean(why)}
                   note={note}
                   quiet={quiet}
                   raw={raw}
