@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -531,6 +531,27 @@ test('a successful read without a usable line or an exhausted read is never repe
     assert.equal(backend.calls.messages.filter((call) => call.sessionId === failedSession.id).length, 3);
     await results.stop();
   } finally { await home.done(); }
+});
+
+test('reading the list when nothing is new does not write the file again', async () => {
+  const home = await tempHome();
+  try {
+    const automationStore = { listRuns: async () => [{
+      id: 'run-1', routineId: 'one', name: 'Check boxes', status: 'done',
+      startedAt: new Date(NOW - 60_000).toISOString(), endedAt: new Date(NOW).toISOString(),
+      steps: [{ text: 'All boxes are full today.' }],
+    }] };
+    const results = createResults({ gateHome: home.path, automationStore, now: () => NOW });
+    assert.equal((await results.list()).results.length, 1);
+    const path = join(home.path, 'results', 'index.json');
+    const first = (await stat(path)).mtimeMs;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal((await results.list()).results.length, 1);
+    assert.equal((await stat(path)).mtimeMs, first);
+    await results.stop();
+  } finally {
+    await home.done();
+  }
 });
 
 test('scoped jobs stay in their own home and use getIfAnswering only for new reads', async () => {

@@ -34,9 +34,13 @@ export function createResultsStore({ gateHome }) {
     const run = tail.then(async () => {
       const state = await read();
       if (!state) return null;
+      const before = JSON.stringify(state);
       const next = (await fn(state)) ?? state;
+      const after = JSON.stringify(next);
+      // The list is read on every look at Routines, and most looks change nothing.
+      if (after === before) return next;
       await mkdir(dir, { recursive: true });
-      await writeFileAtomic(path, JSON.stringify(next), { encoding: 'utf8', mode: 0o600 });
+      await writeFileAtomic(path, after, { encoding: 'utf8', mode: 0o600 });
       return next;
     });
     tail = run.then(() => undefined, () => undefined);

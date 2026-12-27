@@ -93,7 +93,21 @@ test('a prior chat is merged once its uniquely matching record arrives after rol
   assert.equal(merged[0].from, 'read');
 });
 
-test('merge needs the same routine and both time windows within five seconds', () => {
+// A run can wait on a lock or on a model before its chat opens, and a delivery
+// that fails keeps the record open long after the chat has ended.
+test('a chat that opens late, or ends well before its record, is still one row', () => {
+  const late = { ...chat, started_at: start + 28_000, ended_at: end - 200 };
+  const early = { ...chat, started_at: start + 2_000, ended_at: end - 25_600 };
+  for (const session of [late, early]) {
+    const rows = mergeRows([], from({ sessions: [session] }));
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].open.id, chat.id);
+    const saved = from({ execution: null, sessions: [session] });
+    assert.equal(mergeRows(saved, from({ sessions: [] })).length, 1);
+  }
+});
+
+test('merge needs the same routine and a chat inside its record, give or take five seconds', () => {
   const savedChat = { ...from({ execution: null })[0], headline: 'Keep me', from: 'read' };
   const rolled = from({ sessions: [] });
   assert.equal(mergeRows([{ ...savedChat, startedAt: start - 5001 }], rolled).length, 2);

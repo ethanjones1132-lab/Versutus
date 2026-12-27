@@ -28,7 +28,13 @@ const sessionTime = (value) => {
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : null;
 };
-const close = (a, b) => a != null && b != null && Math.abs(a - b) <= MATCH_MS;
+/**
+ * A run's chat happens inside its record. It can open long after the record
+ * starts (a lock, a slow model) and end long before it (a delivery that fails),
+ * so only running over either end, by more than the clocks differ, rules it out.
+ */
+const inside = (chatStart, chatEnd, start, end) => chatStart != null && chatEnd != null && start != null && end != null
+  && chatStart >= start - MATCH_MS && chatStart <= end + MATCH_MS && chatEnd <= end + MATCH_MS;
 const stopped = (status) => /^(?:cancell?ed|stopped)$/i.test(status ?? '');
 const finished = (status) => /^(?:completed|complete|finished|success|succeeded|ok)$/i.test(status ?? '');
 const ownerOf = (session, jobs) => parseCronSessionId(session.id)?.jobId ?? jobIdFromTitle(session, jobs);
@@ -66,7 +72,7 @@ export function rowsFrom({ backendId, scopeBotId, job, execution, sessions = [],
   const validRecord = execution && startedAt != null && !/^(?:claimed|running|missed)$/i.test(execution.status ?? '')
     && !/fire claim lost/i.test(execution.error ?? '');
   if (validRecord) {
-    const inWindow = (s) => close(sessionTime(s.started_at), startedAt) && close(sessionTime(s.ended_at), endedAt);
+    const inWindow = (s) => inside(sessionTime(s.started_at), sessionTime(s.ended_at), startedAt, endedAt);
     const matches = ownChats.filter(inWindow);
     const ambiguous = matches.length > 1 || (!matches.length && chats.some((s) => inWindow(s) && !ownerOf(s, jobs)));
     const chat = matches.length === 1 ? matches[0] : null;
@@ -86,8 +92,8 @@ export function rowsFrom({ backendId, scopeBotId, job, execution, sessions = [],
 const isRecord = (row) => typeof row?.id === 'string' && row.id.includes(':record:');
 const isChat = (row) => typeof row?.id === 'string' && row.id.includes(':chat:');
 const hasWindows = (row) => Number.isFinite(row?.startedAt) && Number.isFinite(row?.endedAt);
-const withinWindows = (a, b) => hasWindows(a) && hasWindows(b)
-  && close(a.startedAt, b.startedAt) && close(a.endedAt, b.endedAt);
+const withinWindows = (record, chat) => hasWindows(record) && hasWindows(chat)
+  && inside(chat.startedAt, chat.endedAt, record.startedAt, record.endedAt);
 const chatTarget = (row) => row?.open && row.open.id !== row.id ? row.open : null;
 
 function applySame(previous, row) {
