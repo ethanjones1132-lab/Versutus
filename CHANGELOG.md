@@ -27,8 +27,14 @@ Entries are written for the person using the app. The commit history holds the r
 - PC work: the Gate lists chats from every folder you switch on for chats, across Claude Code,
   Codex and OpenCode, and checks what is open at the desk before every send. A chat open at the
   desk is offered as a copy so two programs never write over each other (ADR 0025).
-- Usage: how much is left on your ChatGPT, Claude and OpenCode Go plans and when each refills. When
-  a plan runs out in a chat, carry on with another plan, model and effort.
+- Usage: how much is left on your ChatGPT, Claude, OpenCode Go, Grok and Antigravity plans and when
+  each refills. Five plans stand on two shelves in a fixed order, and Antigravity's groups each show
+  their five-hour and weekly limits. When a plan runs out in a chat, carry on with another plan,
+  model and effort.
+- Coding tools: Grok Build and Antigravity connect from one button on the Gateway setup page, with
+  their own marks, chats, approvals, routines and plans. Both always ask before they act — a tool
+  that changes something without asking stops the turn and waits for Connect again (ADR 0026). The
+  live asking trials and Antigravity's `agy` install are still open.
 - Chat: replies show tables and pictures, an agent's work folds into one line, the next message can
   be lined up while a reply is running, and effort can be set where the model supports it.
 - Attach photos and files in chats with Claude Code, Codex, OpenCode and ACP agents.

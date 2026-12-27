@@ -29,7 +29,7 @@ House rules for every item:
 | 4 | [Pick up PC work from the phone](#4-pick-up-pc-work-from-the-phone) | Continue any project or open session | Built, UI wiring and phone check open |
 | 5 | [Review code changes](#5-review-code-changes) | Comment on, discard and set limits on an agent's work | Large |
 | 6 | [Reach](#6-reach) | A morning brief, a usage widget, app stores, iPhone | Large |
-| 7 | [Antigravity and Grok Build](#7-antigravity-and-grok-build) | Two more agents to chat with, and how much of each plan is left | Medium |
+| 7 | [Antigravity and Grok Build](#7-antigravity-and-grok-build) | Two more agents to chat with, and how much of each plan is left | Built, live trials and `agy` open |
 
 ### 1. Alerts
 
@@ -145,7 +145,22 @@ Four pieces that can ship separately:
 
 ### 7. Antigravity and Grok Build
 
-Added 2026-12-26 at the user's request.
+**Built 2026-12-27** ([ADR 0026](docs/adr/0026-grok-and-antigravity.md)): one
+profile per tool on the ACP adapter starts Grok Build with
+`--permission-mode default agent --no-leader stdio` and Antigravity with
+`agy acp`, in asking mode on every new and loaded chat. Both have their own
+logo, Bot, chat, approvals, routines and plan on Usage. A watcher stops any turn
+that edits, deletes or moves without an allowed request, and refuses further
+messages until Connect is tapped again. Usage reads `_x.ai/billing` and
+`agy usage --json`; a new shape reads as "Could not be read", never a guess.
+Five plans stand on two shelves in a fixed order.
+
+**Open:** the live asking trial on Ethan's Grok plan (Task 1), the same trial
+plus a real `agy usage --json` answer once Ethan installs `agy` 1.5.22 or later
+and signs in, and the phone check of a chat, an approval, a routine and the
+Usage numbers against each program on the PC. Until those pass, the app does
+not offer Connect for a tool it has not proved, and Antigravity's plan stays
+off Usage.
 
 **Problem.** Versutus reaches Hermes, Claude Code, Codex and OpenCode, but not
 Google's Antigravity or xAI's Grok Build. The Usage page covers ChatGPT, Claude
