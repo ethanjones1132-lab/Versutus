@@ -3,15 +3,20 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { type Href, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, BackHandler, FlatList, Platform, RefreshControl, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
 
 import { PlanOutHost } from '@/components/chat/plan-out-host';
+import { SignedOutDock } from '@/components/chat/signed-out-dock';
 import { usePlansRead } from '@/hooks/use-plans-read';
 import { latestOutage } from '@/lib/usage/carry';
 import { planOfModel } from '@/lib/usage/plans';
+import { fullest, leftWords, wholeLeft } from '@/lib/usage/forecast';
+import { effortLabel, signInCommand } from '@/lib/usage/plan-look';
+import { subscribeUsage, usageSlot } from '@/lib/usage/reading-store';
+import type { PlanId } from '@/lib/usage/types';
 import { ApprovalSheet } from '@/components/chat/approval-sheet';
 import { BotChrome } from '@/components/chat/bot-chrome';
 import { BotPanelSheet } from '@/components/chat/bot-panel-sheet';
@@ -1482,6 +1487,33 @@ export function ChatScreen() {
   // the reason the UI could not be trusted about what a send would hit.
   const activeBackend = backends.find((backend) => backend.id === selectedBackendId);
   const backendLabel = activeBackend?.label;
+  // Runs-on details come from the Gate's own lists and its last Usage reading;
+  // absent means the sheet shows no model, effort or plan line at all.
+  const usageReading = useSyncExternalStore(
+    subscribeUsage,
+    () => usageSlot(activeGateway?.id).reading,
+    () => null,
+  );
+  const runsOnRow = modelRows.find((row) => row.id === threadModel || row.modelId === threadModel);
+  const runsOnModel = runsOnRow ? modelLabel : undefined;
+  const runsOnEffort = chatModel?.effort && runsOnRow?.efforts?.includes(chatModel.effort)
+    ? effortLabel(chatModel.effort)
+    : undefined;
+  const runsOnPlanId: PlanId | null = activeBackend?.tool === 'grok' ? 'grok'
+    : activeBackend?.tool === 'antigravity' ? 'antigravity'
+      : planOfModel(threadModel, activeBackend?.id);
+  const runsOnPlanRow = runsOnPlanId
+    ? usageReading?.plans.find((plan) => plan.id === runsOnPlanId && plan.state === 'ok')
+    : undefined;
+  const runsOnPlanLimit = runsOnPlanRow ? fullest(runsOnPlanRow) : undefined;
+  const runsOnPlan = runsOnPlanLimit
+    ? `${wholeLeft(runsOnPlanLimit)}% left ${leftWords(runsOnPlanLimit)}`
+    : undefined;
+  const signedOutTool = activeBackend?.tool === 'grok' || activeBackend?.tool === 'antigravity'
+    ? activeBackend.tool
+    : null;
+  const signedOutForTool = signedOutTool && lastError
+    && /\bis signed out\b/i.test(humanizeGatewayError(lastError).cause);
 
   // One consolidated thread-config sheet (roadmap 2.2): sessions, models and
     // backends share a single host. Visibility stays owned where it always was —
@@ -3202,6 +3234,7 @@ export function ChatScreen() {
               ? backendLabel
               : undefined
         }
+        backendTool={surface.kind === 'configurable' ? activeBackend?.tool : undefined}
         groupName={surface.kind === 'group' ? activeGroup?.name : undefined}
         groupMemberIds={surface.kind === 'group' ? activeGroup?.memberIds : undefined}
         botId={surface.kind === 'bot' ? surface.botId : undefined}
@@ -3252,7 +3285,16 @@ export function ChatScreen() {
         <PairingRequiredBanner onShow={() => setDismissedPairingKey(null)} />
       ) : null}
 
-      {lastError && !saidOnReply ? (
+      {signedOutForTool && signedOutTool && !saidOnReply ? (
+        <SignedOutDock
+          label={activeBackend?.label ?? (signedOutTool === 'grok' ? 'Grok Build' : 'Antigravity')}
+          command={signInCommand(signedOutTool === 'grok' ? 'grok' : 'antigravity')}
+          onTryAgain={() => {
+            clearLastError();
+            void handleSend();
+          }}
+        />
+      ) : lastError && !saidOnReply ? (
         <LastErrorBanner
           // Each error is its own banner, and its own countdown. The 12 s
           // dismissal belongs to the error that armed it: a replacement that
@@ -3869,6 +3911,9 @@ export function ChatScreen() {
         backends={backends}
         selectedBackendId={activeBackend?.id}
         onSelectBackend={selectBackend}
+        runsOnModel={runsOnModel}
+        runsOnEffort={runsOnEffort}
+        runsOnPlan={runsOnPlan}
       />
       {surface.kind === 'opening' ? <TabBar active="chat" botId={opening.isDefault ? undefined : openingBotId} onReselect={opening.goHome} /> : null}
       <SwitchBotSheet

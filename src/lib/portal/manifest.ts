@@ -130,6 +130,7 @@ export type GatewayBackend = {
   label: string;
   kind: 'environment';
   adapterId?: string;
+  tool?: string;
   capabilities?: string[];
   workspaceRoot?: string;
   /** Lifecycle state from the Gate's last probe — not a live guarantee. */

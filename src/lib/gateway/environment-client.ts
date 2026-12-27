@@ -6,6 +6,57 @@ import type {
 } from '@/lib/gateway/environment-types';
 import { messageFromHttpErrorBody } from '@/lib/gateway/http-error-body';
 
+export type CodingToolState = 'connected' | 'found' | 'missing' | 'old' | 'signed-out';
+
+export type CodingTool = {
+  tool: 'grok' | 'antigravity';
+  label: string;
+  state: CodingToolState;
+  installCommand?: string;
+  signInCommand?: string;
+  approvesAll?: boolean;
+};
+
+function isCodingTool(value: unknown): value is CodingTool {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return (row.tool === 'grok' || row.tool === 'antigravity')
+    && typeof row.label === 'string'
+    && ['connected', 'found', 'missing', 'old', 'signed-out'].includes(String(row.state));
+}
+
+/** The two coding tools the Gate can connect without a path/arguments form. `null` for an old Gate. */
+export async function readCodingTools(f: GatewayFetch): Promise<CodingTool[] | null> {
+  const response = await f('/v1/environments/tools');
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(messageFromHttpErrorBody(await response.text().catch(() => ''), response.status));
+  }
+  const body = (await response.json()) as { tools?: unknown };
+  return Array.isArray(body.tools) ? body.tools.filter(isCodingTool) : [];
+}
+
+/** Connect one coding tool. A refusal carries the Gate's `code` and command. */
+export async function connectCodingTool(f: GatewayFetch, tool: string): Promise<{ ok?: boolean; id?: string }> {
+  const response = await f(`/v1/environments/tools/${encodeURIComponent(tool)}`, { method: 'POST' });
+  const text = await response.text().catch(() => '');
+  if (!response.ok) {
+    const error = new Error(messageFromHttpErrorBody(text, response.status)) as Error & {
+      code?: string;
+      signInCommand?: string;
+      installCommand?: string;
+    };
+    try {
+      const body = JSON.parse(text) as { error?: Record<string, unknown> };
+      error.code = typeof body?.error?.code === 'string' ? body.error.code : undefined;
+      error.signInCommand = typeof body?.error?.signInCommand === 'string' ? body.error.signInCommand : undefined;
+      error.installCommand = typeof body?.error?.installCommand === 'string' ? body.error.installCommand : undefined;
+    } catch { /* the status text stands on its own */ }
+    throw error;
+  }
+  return text ? JSON.parse(text) as { ok?: boolean; id?: string } : {};
+}
+
 export type Rpc = <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
 
 /** Authenticated fetch against the gateway origin, for the non-RPC run routes. */
@@ -62,6 +113,7 @@ export type EnvironmentRecord = {
   id: string;
   label: string;
   adapterId: string;
+  tool?: string;
   executable: { path: string; args?: string[] };
   protocolPreference: string[];
   versionPolicy: { supported: string; adapterRevision: string };
@@ -318,6 +370,8 @@ export function createEnvironmentClient(
 
   return {
     listRuns,
+    readCodingTools: async () => readCodingTools(requireFetcher()),
+    connectCodingTool: async (tool: string) => connectCodingTool(requireFetcher(), tool),
 
     /** Begin a run. Resolves once the Gate has accepted it and assigned an id. */
     startRun: async (environmentId: string, input: StartRunInput): Promise<{ runId: string }> => {

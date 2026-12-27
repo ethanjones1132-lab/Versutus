@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
 
 import { BackendLogo } from '@/components/brand/backend-logo';
+import { RunsOnTiles } from '@/components/chat/runs-on-tiles';
 import { BaseSheet, EmptyState, Icon, PressableScale, Text, TextField } from '@/components/ui';
 import { EffortStops } from '@/components/usage/effort-stops';
 import { Radius, Spacing } from '@/constants/tokens';
@@ -150,6 +151,10 @@ export type ThreadConfigSheetProps = {
   selectedBackendId?: string;
   /** Selecting a backend also closes the sheet — switching restarts the session. */
   onSelectBackend?: (backendId: string) => void;
+  /** Runs-on details, shown only when the Gate listed them and read the plan. */
+  runsOnModel?: string;
+  runsOnEffort?: string;
+  runsOnPlan?: string;
 };
 
 /** Formerly model-picker-sheet: searchable, provider-grouped catalog. */
@@ -481,11 +486,17 @@ function BackendsSection({
   selectedBackendId,
   tone,
   onSelect,
+  runsOnModel,
+  runsOnEffort,
+  runsOnPlan,
 }: {
   backends?: GatewayBackend[];
   selectedBackendId?: string;
   tone: string;
   onSelect?: (backendId: string) => void;
+  runsOnModel?: string;
+  runsOnEffort?: string;
+  runsOnPlan?: string;
 }) {
   const tokens = useTokens();
   const { height: windowHeight } = useWindowDimensions();
@@ -551,7 +562,20 @@ function BackendsSection({
           description="Attach a CLI environment on the Gate — OpenCode, Codex or Claude Code — to converse through it."
         />
       ) : (
-        <FlatList data={backends} keyExtractor={(item) => item.id} style={[styles.list, { maxHeight: listMaxHeight }]} renderItem={renderItem} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" removeClippedSubviews />
+        <>
+          {runsOnModel || runsOnEffort || runsOnPlan ? (
+            <RunsOnTiles
+              backends={backends}
+              selectedBackendId={selectedBackendId}
+              tone={tone}
+              runsOnModel={runsOnModel}
+              runsOnEffort={runsOnEffort}
+              runsOnPlan={runsOnPlan}
+              onSelect={onSelect}
+            />
+          ) : null}
+          <FlatList data={backends} keyExtractor={(item) => item.id} style={[styles.list, { maxHeight: listMaxHeight }]} renderItem={renderItem} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" removeClippedSubviews />
+        </>
       )}
     </>
   );
@@ -579,6 +603,9 @@ export function ThreadConfigSheet({
   backends,
   selectedBackendId,
   onSelectBackend,
+  runsOnModel,
+  runsOnEffort,
+  runsOnPlan,
 }: ThreadConfigSheetProps) {
   const tokens = useTokens();
   const crest = useBotCrest(bot?.id ?? '', bot?.name);
@@ -644,6 +671,9 @@ export function ThreadConfigSheet({
           backends={backends}
           selectedBackendId={selectedBackendId}
           tone={tone?.from ?? tokens.accent}
+          runsOnModel={runsOnModel}
+          runsOnEffort={runsOnEffort}
+          runsOnPlan={runsOnPlan}
           onSelect={(backendId) => {
             if (picked.current) return;
             picked.current = true;

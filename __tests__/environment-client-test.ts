@@ -1,7 +1,9 @@
 import {
   buildEnvironmentRecord,
   buildEnvironmentUpdatePatch,
+  connectCodingTool,
   createEnvironmentClient,
+  readCodingTools,
   snapshotToEditInput,
 } from '@/lib/gateway/environment-client';
 import type { EnvironmentSnapshot } from '@/lib/gateway/environment-types';
@@ -21,6 +23,33 @@ describe('environment client', () => {
     expect(commands.status.machineReadable).toBe(true);
     const checked = await client.check('codex-local');
     expect(checked.state).toBe('ready');
+  });
+
+  it('reads coding tools and connects one, keeping an old Gate’s 404 as null', async () => {
+    const responses = new Map<string, { status: number; body: unknown }>([
+      ['/v1/environments/tools', { status: 200, body: { tools: [
+        { tool: 'grok', label: 'Grok Build', state: 'found' },
+        { tool: 'made-up', label: 'Nope', state: 'found' },
+      ] } }],
+      ['/v1/environments/tools/grok', { status: 200, body: { ok: true, id: 'grok-local' } }],
+    ]);
+    const f = jest.fn(async (path: string, init?: RequestInit) => {
+      const entry = responses.get(path);
+      return { ok: (entry?.status ?? 404) < 300, status: entry?.status ?? 404, json: async () => entry?.body, text: async () => JSON.stringify(entry?.body ?? {}) } as Response;
+    });
+    expect(await readCodingTools(f)).toEqual([{ tool: 'grok', label: 'Grok Build', state: 'found' }]);
+    expect(await connectCodingTool(f, 'grok')).toEqual({ ok: true, id: 'grok-local' });
+    expect(f).toHaveBeenCalledWith('/v1/environments/tools/grok', { method: 'POST' });
+
+    responses.clear();
+    expect(await readCodingTools(f)).toBeNull();
+    responses.set('/v1/environments/tools/antigravity', {
+      status: 409,
+      body: { error: { message: 'Antigravity is signed out', code: 'signed-out', signInCommand: 'agy login' } },
+    });
+    await expect(connectCodingTool(f, 'antigravity')).rejects.toMatchObject({
+      code: 'signed-out', signInCommand: 'agy login',
+    });
   });
 });
 

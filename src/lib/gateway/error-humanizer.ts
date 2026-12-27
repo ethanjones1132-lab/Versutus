@@ -9,7 +9,7 @@ import {
 import { HostLookupError, isHostLookupFailure } from '@/lib/gateway/host-lookup';
 import { describeRunFailure } from '@/lib/gateway/run-failures';
 
-export type HumanizedErrorAction = 'reconnect' | 'setup' | 'copy' | 'dismiss';
+export type HumanizedErrorAction = 'reconnect' | 'setup' | 'copy' | 'dismiss' | 'coding-tools';
 
 export type HumanizedError = {
   title: string;
@@ -138,6 +138,17 @@ function describeBackendState(
       affected: 'this backend',
       next: 'Open a terminal on the computer that runs this backend and sign in, then retry.',
       action: 'copy',
+    };
+  }
+  if (code === 'acted_without_asking' || /changed something without asking, so I stopped it/i.test(message)) {
+    return {
+      title: /changed something without asking, so I stopped it/i.test(message)
+        ? message
+        : 'Stopped before it could act',
+      cause: message,
+      affected: 'this coding tool',
+      next: 'Tap Coding tools to connect again.',
+      action: 'coding-tools',
     };
   }
   const quota = code === 'backend_quota' || (!code && looksSpentBackendPlan(message));
@@ -398,6 +409,8 @@ export function errorBannerButton(action: HumanizedErrorAction): ErrorBannerButt
   switch (action) {
     case 'setup':
       return { kind: 'setup', label: 'Open gateway setup' };
+    case 'coding-tools':
+      return { kind: 'setup', label: 'Coding tools' };
     case 'reconnect':
       return { kind: 'reconnect', label: 'Reconnect gateway' };
     case 'copy':

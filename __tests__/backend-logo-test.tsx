@@ -22,6 +22,11 @@ test.each([
   [{ adapterId: 'acp', id: 'my-codex-notes' }, undefined],
   [{ adapterId: 'acp', id: 'x' }, undefined],
   [{ adapterId: 'claude', id: 'x' }, undefined],
+  // The Gate's tool field chooses the mark, never a label or an adapter id.
+  [{ adapterId: 'acp', id: 'grok-local', tool: 'grok' }, 'grok'],
+  [{ adapterId: 'acp', id: 'antigravity-local', tool: 'antigravity' }, 'antigravity'],
+  [{ adapterId: 'acp', id: 'grok-local', tool: 'antigravity' }, 'antigravity'],
+  [{ adapterId: 'opencode', id: 'x', tool: 'antigravity' }, 'antigravity'],
   [{ id: '' }, undefined],
 ] as const)('%j is %s', (backend, brand) => {
   expect(backendBrand(backend)).toBe(brand);
@@ -53,6 +58,21 @@ test('Claude keeps its own colour and the others are drawn in the text colour', 
   }
 });
 
+test('Grok and Antigravity draw their own marks in the text colour', async () => {
+  await act(async () => {
+    view = create(createElement(BackendLogo, { backend: { adapterId: 'acp', id: 'grok-local', tool: 'grok' } }));
+  });
+  expect(all('Path')).toHaveLength(1);
+  expect(all('Path')[0].props.fill).toBe(Palette.textPrimary);
+  expect(all('Path')[0].props.d).toContain('9.27 15.29');
+  act(() => view.unmount());
+  await act(async () => {
+    view = create(createElement(BackendLogo, { backend: { adapterId: 'acp', id: 'antigravity-local', tool: 'antigravity' } }));
+  });
+  expect(all('Path')).toHaveLength(1);
+  expect(all('Path')[0].props.d).toContain('21.751 22.607');
+});
+
 test('the tile is 46 dp, and an unknown tool draws the terminal glyph', async () => {
   await draw('acp');
   expect(all('Svg')).toHaveLength(0);
@@ -67,5 +87,6 @@ test('the source and licence of the marks are recorded', () => {
   expect(note).toContain('@lobehub/icons-static-svg 1.107.0');
   expect(note).toContain('MIT');
   expect(note).toContain('belong to their owners');
+  expect(note).toContain('Grok and Antigravity');
 });
 declare const __dirname: string;

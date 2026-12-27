@@ -1,6 +1,6 @@
 # Brand marks
 
-The Claude, Codex, OpenCode and Hermes Agent marks drawn by
+The Claude, Codex, OpenCode, Hermes Agent, Grok and Antigravity marks drawn by
 `src/components/brand/backend-logo.tsx` are path data from
 [@lobehub/icons-static-svg 1.107.0](https://github.com/lobehub/lobe-icons), under the MIT licence below.
 

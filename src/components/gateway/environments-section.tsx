@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { CodingTools } from '@/components/gateway/coding-tools';
 import { EnvironmentCard } from '@/components/gateway/environment-card';
 import { EnvironmentRegistrationForm } from '@/components/gateway/environment-registration-form';
 import { EnvironmentRunLauncher } from '@/components/gateway/environment-run-launcher';
 import { EmptyState, ErrorCard, RowGroup, RowGroupRow, Skeleton } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
-import { createEnvironmentClient, buildEnvironmentUpdatePatch, snapshotToEditInput, type CreateEnvironmentInput } from '@/lib/gateway/environment-client';
+import { connectCodingTool, createEnvironmentClient, readCodingTools, buildEnvironmentUpdatePatch, snapshotToEditInput, type CodingTool, type CreateEnvironmentInput } from '@/lib/gateway/environment-client';
 import { createProviderClient } from '@/lib/gateway/provider-client';
 import type { EnvironmentAdapter, EnvironmentSnapshot } from '@/lib/gateway/environment-types';
 import type { ProviderSnapshot } from '@/lib/gateway/provider-types';
@@ -17,6 +18,8 @@ export function EnvironmentsSection() {
   const client = useMemo(() => createEnvironmentClient(gatewayRequest, gatewayFetch), [gatewayRequest, gatewayFetch]);
   const providerClient = useMemo(() => createProviderClient(gatewayRequest), [gatewayRequest]);
   const [environments, setEnvironments] = useState<EnvironmentSnapshot[]>([]);
+  const [codingTools, setCodingTools] = useState<CodingTool[] | null>(null);
+  const [busyTool, setBusyTool] = useState<string | null>(null);
   const [adapters, setAdapters] = useState<EnvironmentAdapter[]>([]);
   const [providers, setProviders] = useState<ProviderSnapshot[]>([]);
   const [registering, setRegistering] = useState(false);
@@ -42,6 +45,16 @@ export function EnvironmentsSection() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
+    // An old Gate has no tools route, so CodingTools shows only "Something else".
+    if (gatewayFetch) {
+      try {
+        setCodingTools(await readCodingTools(gatewayFetch));
+      } catch {
+        setCodingTools(null);
+      }
+    } else {
+      setCodingTools(null);
+    }
     // Registration extras — an older Gate lists environments without them.
     try {
       setAdapters(await client.listAdapters());
@@ -55,7 +68,7 @@ export function EnvironmentsSection() {
     } finally {
       setLoaded(true);
     }
-  }, [client, providerClient, status]);
+  }, [client, gatewayFetch, providerClient, status]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void load(); }, 0);
@@ -133,6 +146,21 @@ export function EnvironmentsSection() {
     }
   }
 
+  async function connectTool(tool: 'grok' | 'antigravity') {
+    if (!gatewayFetch || busyTool) return;
+    setBusyTool(tool);
+    setError(null);
+    try {
+      await connectCodingTool(gatewayFetch, tool);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+      await load().catch(() => undefined);
+    } finally {
+      setBusyTool(null);
+    }
+  }
+
   // A closed sheet takes its refusal with it.
   if (formFailure && !registering && !editing) setFormFailure(null);
 
@@ -189,6 +217,18 @@ export function EnvironmentsSection() {
             />
           ) : null}
         </RowGroup>
+      ) : null}
+
+      {loaded && status === 'connected' ? (
+        <CodingTools
+          tools={codingTools}
+          busyTool={busyTool}
+          onConnect={(tool) => void connectTool(tool)}
+          onSomethingElse={() => {
+            setEditing(null);
+            setRegistering(true);
+          }}
+        />
       ) : null}
 
       {registering || editing ? (

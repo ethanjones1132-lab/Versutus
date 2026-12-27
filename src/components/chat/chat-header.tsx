@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 
+import { BackendLogo } from '@/components/brand/backend-logo';
 import { BotAvatar, GroupAvatar } from '@/components/chat/bot-avatar';
 import { Icon, PressableScale, Text } from '@/components/ui';
 import { FontFamily, Radius, Spacing } from '@/constants/tokens';
@@ -23,6 +24,8 @@ export type ChatHeaderProps = {
   onOverflowPress?: () => void;
   /** Present only when the gateway advertises chat backends. */
   backendLabel?: string;
+  /** The Gate's tool id for Grok Build or Antigravity, choosing their mark. */
+  backendTool?: string;
   /** Group room name. Titles the header; rooms have no model subtitle. */
   groupName?: string;
   /** The room's members, for the header crest. */
@@ -82,6 +85,7 @@ function ChatHeaderImpl({
   onModelPress,
   onOverflowPress,
   backendLabel,
+  backendTool,
   groupName,
   groupMemberIds,
   onBackendPress,
@@ -174,6 +178,8 @@ function ChatHeaderImpl({
 
   const crest = groupName && groupMemberIds?.length ? (
     <GroupAvatar memberIds={groupMemberIds} size={30} />
+  ) : backendTool === 'grok' || backendTool === 'antigravity' ? (
+    <BackendLogo backend={{ id: `acp:${backendTool}`, tool: backendTool }} size={38} />
   ) : botId ? (
     <BotAvatar botId={botId} name={backendLabel} size={38} mood={botThinking ? 'thinking' : 'idle'} />
   ) : null;

@@ -12,6 +12,8 @@ export type EnvironmentSnapshot = {
   id: string;
   label: string;
   adapterId: string;
+  /** Set for Grok Build and Antigravity; chooses the brand, never the label. */
+  tool?: string;
   enabled: boolean;
   providerRefs: string[];
   state: string;

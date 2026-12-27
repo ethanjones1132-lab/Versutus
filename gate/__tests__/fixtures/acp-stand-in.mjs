@@ -266,7 +266,7 @@ lines.on('line', (line) => {
       break;
     }
     case '_x.ai/billing':
-      if (config.usageError) error(id, -32601, config.usageError);
+      if (config.usageError) error(id, config.usageErrorCode ?? -32601, config.usageError);
       else send({ id, result: config.usageAnswer ?? {} });
       break;
     case 'session/prompt':
