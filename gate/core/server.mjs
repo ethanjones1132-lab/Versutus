@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { webCors } from './cors.mjs';
@@ -13,6 +14,7 @@ import { createTerminalSessions } from './cli-environments/terminal.mjs';
 import { createPtySessions, loadPtyRuntime } from './cli-environments/pty-terminal.mjs';
 import { createCommandRunner, CommandError } from './commands/runner.mjs';
 import { foldersFor } from './folders.mjs';
+import { createWorkHandler } from './routes/work.mjs';
 import { createWorkspaceFiles, FilesError } from './workspace-files.mjs';
 import { getSecret } from './capabilities/secrets.mjs';
 import { buildManifest } from './manifest.mjs';
@@ -2346,6 +2348,11 @@ export async function createGate(config = {}) {
   const terminalSessions = injectedTerminalSessions ?? createTerminalSessions();
   const commands = createCommandRunner({ file: join(gateHome, 'command-runs.json'), onFinished: notifyPush });
   const filesFor = (owner) => createWorkspaceFiles({ folders: foldersFor(gateHome, owner), listEnvironments: () => environmentStore.list() });
+  const handleWork = createWorkHandler({
+    backendManager,
+    foldersFor: (owner) => foldersFor(gateHome, owner),
+    claudeHome: config.claudeHome ?? join(homedir(), '.claude'),
+  });
   // A real terminal when the phone asks for one and the optional packages are
   // installed; null otherwise, and the Shell tab stays in line mode.
   let ptySessionsPromise = injectedPtySessions !== undefined ? Promise.resolve(injectedPtySessions) : null;
@@ -3363,6 +3370,7 @@ export async function createGate(config = {}) {
         (/^\/v1\/files\/(?:roots|list|read)$/.test(pathname) && method === 'GET') ||
         (pathname === '/v1/folders' && (method === 'GET' || method === 'PUT')) ||
         (method === 'PUT' && /^\/v1\/folders\/[^/]+$/.test(pathname)) ||
+        (pathname === '/v1/work' && method === 'GET') ||
         (pathname === '/v1/files/write' && method === 'PUT') ||
         (pathname === '/v1/terminal/history' && method === 'GET') ||
         (pathname === '/v1/skills' && method === 'GET') ||
@@ -4648,6 +4656,18 @@ export async function createGate(config = {}) {
           if (!(error instanceof CommandError || error instanceof FilesError)) throw error;
           res.writeHead(error.status, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: error.message, code: error.code } }));
+        }
+        return;
+      }
+
+      if (pathname === '/v1/work' && method === 'GET') {
+        try {
+          const result = await handleWork(callerId);
+          res.writeHead(200);
+          res.end(JSON.stringify(result));
+        } catch (error) {
+          res.writeHead(error.status ?? 500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: error?.message ?? 'Could not read PC work', code: error?.code ?? 'work_read_failed' } }));
         }
         return;
       }

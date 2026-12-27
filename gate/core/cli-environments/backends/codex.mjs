@@ -392,6 +392,22 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
       return unwrap(result, 'threads').map(toGatewaySession);
     },
 
+    /**
+     * One `thread/list` for every folder the phone may read, preferring the
+     * state DB so a cold app-server does not scan threads on disk. An older
+     * Codex that rejects `useStateDbOnly` with -32603 is asked once without it.
+     */
+    async listWorkSessions(paths, { limit = 30 } = {}) {
+      let result;
+      try {
+        result = await rpc.request('thread/list', { limit, cwd: paths, useStateDbOnly: true }, { timeoutMs: 10_000 });
+      } catch (error) {
+        if (!String(error?.message).includes('-32603')) throw error;
+        result = await rpc.request('thread/list', { limit, cwd: paths }, { timeoutMs: 10_000 });
+      }
+      return unwrap(result, 'threads').map(toGatewaySession);
+    },
+
     async createSession({ title } = {}) {
       const result = await rpc.request('thread/start', { cwd: targetCwd });
       const threadId = result?.threadId ?? result?.thread?.id ?? result?.id;
