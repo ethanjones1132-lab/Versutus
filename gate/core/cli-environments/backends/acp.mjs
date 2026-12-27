@@ -188,6 +188,14 @@ function actedWithoutAsking(label) {
   return error;
 }
 
+function signedOutFailure(label, profile, cause) {
+  const error = new Error(`${label} is signed out. Open a terminal on the PC, run \`${profile.signInCommand}\`, and sign in.`);
+  error.code = 'backend_signed_out';
+  error.status = 401;
+  error.cause = cause;
+  return error;
+}
+
 /**
  * The Bot id for an ACP environment. The environment id is already unique and
  * path-safe, and the `acp:` prefix keeps it apart from a Hermes profile or an
@@ -370,6 +378,7 @@ export function createAcpBackend({
       result = await rpc.request('session/load', sessionParams(sessionId), { timeoutMs: 30_000 });
     } catch (error) {
       if (error?.rpcCode === -32002) throw unavailableSession();
+      if (profile?.signedOut?.(error)) throw signedOutFailure(label, profile, error);
       throw error;
     } finally {
       unsubscribe();
@@ -427,7 +436,13 @@ export function createAcpBackend({
   async function ensureOptions() {
     if (options.length > 0) return;
     if (spareSessionId && sessions.has(spareSessionId)) return;
-    const result = await rpc.request('session/new', sessionParams());
+    let result;
+    try {
+      result = await rpc.request('session/new', sessionParams());
+    } catch (error) {
+      if (profile?.signedOut?.(error)) throw signedOutFailure(label, profile, error);
+      throw error;
+    }
     const sessionId = result?.sessionId;
     if (typeof sessionId !== 'string' || !sessionId) {
       throw new Error(`${label} did not return a session id`);
@@ -549,7 +564,11 @@ export function createAcpBackend({
     try {
       arm();
       const content = await promptContent(text, attachments);
-      const promptRequest = rpc.request('session/prompt', { sessionId, prompt: content }, { timeoutMs: PROMPT_REQUEST_MS });
+      const promptRequest = rpc.request('session/prompt', { sessionId, prompt: content }, { timeoutMs: PROMPT_REQUEST_MS })
+        .catch((error) => {
+          if (profile?.signedOut?.(error)) throw signedOutFailure(label, profile, error);
+          throw error;
+        });
       const result = await new Promise((resolve, reject) => {
         breachReject = reject;
         promptRequest.then(resolve, reject);
@@ -628,7 +647,13 @@ export function createAcpBackend({
         session.lastActive = now();
         return sessionRow(session);
       }
-      const result = await rpc.request('session/new', sessionParams());
+      let result;
+      try {
+        result = await rpc.request('session/new', sessionParams());
+      } catch (error) {
+        if (profile?.signedOut?.(error)) throw signedOutFailure(label, profile, error);
+        throw error;
+      }
       const sessionId = result?.sessionId;
       if (typeof sessionId !== 'string' || !sessionId) {
         throw new Error(`${label} did not return a session id`);

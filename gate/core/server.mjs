@@ -3272,6 +3272,8 @@ export async function createGate(config = {}) {
   const automationRunner = createAutomationRunner({
     store: automationStore,
     turns: automationTurns,
+    // A routine waiting on an approval cannot hang past its own ten-minute limit.
+    waitingLimitMs: 10 * 60 * 1000,
     notify: (event) => notifyPush(event),
   });
   const automationSchedule = createAutomationSchedule({

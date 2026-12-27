@@ -19,6 +19,8 @@ const BACKEND_LABELS = Object.freeze({
   codex: 'Codex',
   hermes: 'Hermes',
   opencode: 'OpenCode',
+  grok: 'Grok Build',
+  antigravity: 'Antigravity',
 });
 
 /**
@@ -45,6 +47,14 @@ const SIGN_IN = Object.freeze({
   hermes: {
     where: 'Hermes',
     fix: 'Open Hermes on the PC and sign in again.',
+  },
+  grok: {
+    where: 'Grok Build',
+    fix: 'Open a terminal on the PC, run `grok login`, and sign in.',
+  },
+  antigravity: {
+    where: 'Antigravity',
+    fix: 'Open a terminal on the PC, run `agy login`, and sign in.',
   },
 });
 
@@ -174,8 +184,8 @@ function looksSignedOut(text, status = 0) {
   return !status && SIGNED_OUT_STATUS_TEXT.some((pattern) => pattern.test(text));
 }
 
-const PLAN_BY_KIND = { codex: 'chatgpt', 'claude-code': 'claude' };
-const PLAN_IDS = new Set(['chatgpt', 'claude', 'opencode-go']);
+const PLAN_BY_KIND = { codex: 'chatgpt', 'claude-code': 'claude', grok: 'grok', antigravity: 'antigravity' };
+const PLAN_IDS = new Set(['chatgpt', 'claude', 'opencode-go', 'grok', 'antigravity']);
 
 /** planId and resetsAt only when the failure already knows them. Nothing else is guessed. */
 function quotaFacts(error, backend) {
@@ -228,6 +238,9 @@ export function describeTurnFailure(error, { backend } = {}) {
   }
   // A caller that already named one of the actionable endings still gets the
   // same sentence; the code is the authority there, not the wording.
+  if (code === 'acted_without_asking') {
+    return { code, message: 'It changed something without asking, so it was stopped.', ...(text ? { details: text } : {}) };
+  }
   if (code === 'backend_signed_out') {
     return { code, message: signedOutMessage(backend), ...(text ? { details: text } : {}) };
   }

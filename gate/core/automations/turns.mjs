@@ -1,4 +1,5 @@
 import { runBackendTurn } from '../voice/turn-runner.mjs';
+import { describeTurnFailure } from '../voice/turn-failure.mjs';
 
 /** Turns a routine starts belong to the Gate, not to a phone. */
 export const AUTOMATION_CALLER_ID = 'gate:automations';
@@ -124,9 +125,13 @@ export function createAutomationTurns({
       .catch((error) => {
         if (controller.signal.aborted) handle.finish('cancelled');
         else {
+          // The Results line names the actionable failure in its own words,
+          // whether the turn was signed out or stopped for acting unasked.
+          const failure = describeTurnFailure(error, { backend: resolved.backendId ?? backendId ?? undefined });
+          const actionable = failure.code === 'backend_signed_out' || failure.code === 'acted_without_asking';
           handle.finish('failed', {
             error: {
-              message: error?.message || 'Failed',
+              message: actionable ? failure.message : (error?.message || 'Failed'),
               code: typeof error?.code === 'string' ? error.code : 'backend_error',
             },
           });

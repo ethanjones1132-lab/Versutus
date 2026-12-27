@@ -29,6 +29,10 @@ export function createAutomationRunner({
   clearTimer = clearTimeout,
   notify = async () => {},
   stepTimeoutMs = DEFAULT_STEP_MS,
+  // How long a step may stay unanswered while waiting on the operator. The
+  // Gate sets this to the routine's own step limit; an unanswered approval then
+  // ends with "It was waiting for your answer" instead of hanging forever.
+  waitingLimitMs = null,
   checkMs = 1000,
   newId = () => randomUUID(),
 } = {}) {
@@ -111,23 +115,32 @@ export function createAutomationRunner({
   }
 
   function armClock(runId) {
-    clocks.set(runId, { activeMs: 0, since: now(), waiting: false });
+    clocks.set(runId, { activeMs: 0, since: now(), waiting: false, waitingSince: null, waitingTotal: 0 });
   }
 
   function noteTime(runId, waiting) {
     let clock = clocks.get(runId);
     if (!clock) {
-      clock = { activeMs: 0, since: now(), waiting: false };
+      clock = { activeMs: 0, since: now(), waiting: false, waitingSince: null, waitingTotal: 0 };
       clocks.set(runId, clock);
     }
     if (waiting && !clock.waiting) {
       clock.activeMs += Math.max(0, now() - clock.since);
       clock.waiting = true;
+      clock.waitingSince = now();
     } else if (!waiting && clock.waiting) {
+      clock.waitingTotal += Math.max(0, now() - (clock.waitingSince ?? now()));
+      clock.waitingSince = null;
       clock.since = now();
       clock.waiting = false;
     }
     return clock.waiting ? clock.activeMs : clock.activeMs + Math.max(0, now() - clock.since);
+  }
+
+  function waitingSpent(runId) {
+    const clock = clocks.get(runId);
+    if (!clock) return 0;
+    return clock.waitingTotal + (clock.waiting ? Math.max(0, now() - (clock.waitingSince ?? now())) : 0);
   }
 
   function copyStep(step) {
@@ -296,8 +309,8 @@ export function createAutomationRunner({
     return finish(run);
   }
 
-  function tooLong(run) {
-    return `Step ${run.at + 1} took longer than 10 minutes.`;
+  function tooLong(run, waiting = false) {
+    return waiting ? 'It was waiting for your answer.' : `Step ${run.at + 1} took longer than 10 minutes.`;
   }
 
   function turnSettled(answer) {
@@ -317,7 +330,7 @@ export function createAutomationRunner({
     const step = run.steps[run.at];
     if (!step?.turnId) {
       if (reason === 'stop') return markStopped(run, null);
-      return markFailed(run, tooLong(run), null);
+      return markFailed(run, tooLong(run, reason === 'waiting'), null);
     }
     try {
       await turns.cancel(step.turnId);
@@ -337,7 +350,7 @@ export function createAutomationRunner({
       grace.delete(run.id);
       endings.delete(run.id);
       if (reason === 'stop') return markStopped(run, answer);
-      return markFailed(run, tooLong(run), answer);
+      return markFailed(run, tooLong(run, reason === 'waiting'), answer);
     }
     const since = grace.get(run.id)?.since ?? now();
     if (now() - since >= STOP_GRACE_MS) {
@@ -403,16 +416,17 @@ export function createAutomationRunner({
     if (answer?.state === 'gone' && (run.status === 'running' || run.status === 'pausing')) {
       const spent = noteTime(run.id, false);
       if (endings.get(run.id) === 'timeout' || spent >= stepTimeoutMs) {
-        await markFailed(run, tooLong(run), answer);
+        await markFailed(run, tooLong(run, clocks.get(run.id)?.waiting === true), answer);
         return;
       }
     }
-    if (endings.get(run.id) === 'timeout') {
+    if (endings.get(run.id) === 'timeout' || endings.get(run.id) === 'waiting') {
+      const wasWaiting = endings.get(run.id) === 'waiting' || clocks.get(run.id)?.waiting === true;
       if (answer?.state === 'gone' || turnSettled(answer)) {
-        await markFailed(run, tooLong(run), answer);
+        await markFailed(run, tooLong(run, wasWaiting), answer);
         return;
       }
-      await cancelToward(run, 'timeout');
+      await cancelToward(run, endings.get(run.id));
       return;
     }
     if (!answer || answer.state === 'gone') {
@@ -437,8 +451,12 @@ export function createAutomationRunner({
       }
       const spent = noteTime(run.id, waiting);
       if (dirty) await store.saveRun(run);
-      if (!waiting && spent >= stepTimeoutMs && (run.status === 'running' || run.status === 'pausing')) {
-        await cancelToward(run, 'timeout');
+      if (run.status === 'running' || run.status === 'pausing') {
+        if (waiting && waitingLimitMs != null && waitingSpent(run.id) >= waitingLimitMs) {
+          await cancelToward(run, 'waiting');
+        } else if (!waiting && spent >= stepTimeoutMs) {
+          await cancelToward(run, 'timeout');
+        }
       }
       return;
     }
