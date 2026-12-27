@@ -13,7 +13,8 @@
  *   usageAnswer, usageError, notifications, logPath, behaviors
  */
 
-import { readFile, appendFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const configPath = process.env.ACP_STAND_IN_CONFIG || process.argv[2];
@@ -62,10 +63,10 @@ function error(id, code, message, data) {
   send({ id, error: { code, message, ...(data !== undefined ? { data } : {}) } });
 }
 
-async function log(message) {
+function log(message) {
   if (!config.logPath) return;
   try {
-    await appendFile(config.logPath, `${JSON.stringify(message)}\n`);
+    appendFileSync(config.logPath, `${JSON.stringify(message)}\n`);
   } catch { /* a test may remove the log while the child is exiting */ }
 }
 
@@ -186,7 +187,7 @@ const lines = createInterface({ input: process.stdin });
 lines.on('line', (line) => {
   let message;
   try { message = JSON.parse(line); } catch { return; }
-  void log(message);
+  log(message);
   if (message.id !== undefined && !message.method) {
     waiting.get(message.id)?.(message.result ?? message.error);
     waiting.delete(message.id);

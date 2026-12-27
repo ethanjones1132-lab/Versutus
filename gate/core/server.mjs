@@ -38,6 +38,7 @@ import { CliEnvironmentStore } from './cli-environments/store.mjs';
 import { CliAdapterRegistry } from './cli-environments/adapter-registry.mjs';
 import { CliEnvironmentService, chatEndpointForPort } from './cli-environments/supervisor.mjs';
 import { createEnvironmentRpc, sanitizeEnvironment } from './cli-environments/rpc.mjs';
+import { ACP_TOOLS, assertSafeProfileRecord, detectCodingTools, findToolPath, installCommandFor, inspectTool, isAcpTool, profileRecord } from './cli-environments/acp-tools.mjs';
 import { createApprovalRpc } from './approvals/rpc.mjs';
 import { QuestionService } from './questions/service.mjs';
 import { createQuestionRpc } from './questions/rpc.mjs';
@@ -894,6 +895,7 @@ const DEVICE_ACT_SCOPES = [
   { method: 'POST', path: /^\/v1\/runs$/, scope: 'runs:start', action: 'start a run' },
   { method: 'POST', path: /^\/v1\/runs\/[^/]+\/stop$/, scope: 'runs:start', action: 'stop a run' },
   { method: 'POST', path: /^\/v1\/runs\/[^/]+\/approval$/, scope: 'runs:start', action: 'decide a run approval' },
+  { method: 'POST', path: /^\/v1\/environments\/tools\/[^/]+$/, scope: 'environments:manage', action: 'connect a coding tool' },
   { method: 'POST', path: /^\/v1\/environments\/[^/]+\/runs$/, scope: 'runs:start', action: 'start a run' },
   { method: 'POST', path: /^\/v1\/environments\/[^/]+\/runs\/[^/]+\/cancel$/, scope: 'runs:start', action: 'cancel a run' },
   { method: 'POST', path: /^\/v1\/environments\/[^/]+\/runs\/[^/]+\/approve$/, scope: 'runs:start', action: 'decide a run approval' },
@@ -1883,6 +1885,10 @@ export async function createGate(config = {}) {
     relayService: injectedRelayService,
     vault: injectedVault,
     environmentRegistry: injectedRegistry,
+    // Injected by tests so a probe never starts a real coding tool on the PC.
+    codingToolsEnv = process.env,
+    codingToolsAccess,
+    codingToolsInspect,
     backendServerFactory,
     terminalSessions: injectedTerminalSessions,
     // A real terminal (pty-terminal.mjs). Tests inject one; otherwise it is
@@ -3416,6 +3422,8 @@ export async function createGate(config = {}) {
         (method === 'POST' && /^\/v1\/sessions\/[^/]+\/copy$/.test(pathname)) ||
         (method === 'GET' && /^\/v1\/sessions\/[^/]+\/changes$/.test(pathname)) ||
         (pathname === '/v1/environments' && method === 'GET') ||
+        (pathname === '/v1/environments/tools' && method === 'GET') ||
+        /^\/v1\/environments\/tools\/[^/]+$/.test(pathname) ||
         /^\/v1\/environments\/[^/]+\/runs$/.test(pathname) ||
         /^\/v1\/environments\/[^/]+\/runs\/[^/]+\/events$/.test(pathname) ||
         /^\/v1\/environments\/[^/]+\/runs\/[^/]+\/cancel$/.test(pathname) ||
@@ -5493,6 +5501,68 @@ export async function createGate(config = {}) {
         turnSeqs.delete(sessionId);
         res.writeHead(200);
         res.end(JSON.stringify({ deleted: true }));
+        return;
+      }
+
+      if (pathname === '/v1/environments/tools' && method === 'GET') {
+        const records = await environmentStore.list();
+        res.writeHead(200);
+        res.end(JSON.stringify(await detectCodingTools({
+          records,
+          env: codingToolsEnv,
+          ...(codingToolsAccess ? { accessImpl: codingToolsAccess } : {}),
+          ...(codingToolsInspect ? { inspect: codingToolsInspect } : {}),
+        })));
+        return;
+      }
+
+      const toolConnect = pathname.match(/^\/v1\/environments\/tools\/([^/]+)$/);
+      if (toolConnect && method === 'POST') {
+        const tool = decodeURIComponent(toolConnect[1]);
+        if (!isAcpTool(tool)) {
+          res.writeHead(404);
+          res.end(JSON.stringify({ error: { message: `unknown coding tool "${tool}"`, code: 'unknown_tool' } }));
+          return;
+        }
+        const executablePath = await findToolPath(tool, {
+          env: codingToolsEnv,
+          ...(codingToolsAccess ? { accessImpl: codingToolsAccess } : {}),
+        });
+        if (!executablePath) {
+          res.writeHead(409);
+          res.end(JSON.stringify({
+            error: { message: `${ACP_TOOLS[tool].label} is not on your PC`, code: 'missing', installCommand: installCommandFor(tool) },
+          }));
+          return;
+        }
+        const inspected = codingToolsInspect
+          ? await codingToolsInspect(tool, executablePath)
+          : await inspectTool(tool, executablePath);
+        if (inspected.state !== 'found') {
+          res.writeHead(409);
+          res.end(JSON.stringify({
+            error: {
+              message: inspected.state === 'signed-out'
+                ? `${ACP_TOOLS[tool].label} is signed out`
+                : `${ACP_TOOLS[tool].label} needs a newer version`,
+              code: inspected.state,
+              ...(inspected.state === 'signed-out' ? { signInCommand: ACP_TOOLS[tool].signInCommand } : {}),
+              ...(inspected.state === 'old' ? { installCommand: installCommandFor(tool) } : {}),
+            },
+          }));
+          return;
+        }
+        const record = profileRecord(tool, executablePath, { defaultRoot: process.cwd() });
+        const validation = assertSafeProfileRecord(record);
+        if (!validation.ok) {
+          res.writeHead(400);
+          res.end(JSON.stringify({ error: { message: validation.errors.map((error) => `${error.field}: ${error.message}`).join('; '), code: 'invalid_record' } }));
+          return;
+        }
+        await environmentStore.put(record);
+        await reload();
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true, id: record.id, tool }));
         return;
       }
 

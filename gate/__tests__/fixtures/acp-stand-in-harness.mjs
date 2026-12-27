@@ -35,10 +35,10 @@ export async function connectStandIn(config = {}, { onServerRequest, turnIdleMs 
     onServerRequest: onServerRequest ?? (async ({ method }) => { throw new Error(`unexpected ${method}`); }),
   });
   const handle = await server.ensureRunning();
-  const makeBackend = (extra = {}) => acpAdapter.createBackend({
+  const makeBackend = ({ record: recordOverride, ...extra } = {}) => acpAdapter.createBackend({
     rpc: handle.rpc,
     cwd: process.cwd(),
-    record,
+    record: recordOverride ? { ...record, ...recordOverride } : record,
     agentInfo: handle.handshakeResult,
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
     ...(turnIdleMs ? { turnIdleMs } : {}),

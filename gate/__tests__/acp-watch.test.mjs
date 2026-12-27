@@ -1,0 +1,129 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createAskWatch } from '../core/cli-environments/acp-watch.mjs';
+import { connectStandIn, ruling } from './fixtures/acp-stand-in-harness.mjs';
+
+const update = (sessionId, payload) => ({ method: 'session/update', params: { sessionId, update: payload } });
+
+test('an edit that finishes without an allowed request trips the watch', () => {
+  const breaches = [];
+  const watch = createAskWatch({ onBreach: (entry) => breaches.push(entry) });
+  watch.observe(update('s', { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Rename 5 folders', kind: 'edit' }));
+  watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'in_progress' }));
+  assert.equal(watch.tripped, true);
+  assert.deepEqual(breaches.map((entry) => [entry.kind, entry.title]), [['edit', 'Rename 5 folders']]);
+  watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }));
+  assert.equal(breaches.length, 1);
+});
+
+test('delete and move trip it, read/search/think/fetch never do', () => {
+  for (const kind of ['delete', 'move']) {
+    const watch = createAskWatch({});
+    watch.observe(update('s', { sessionUpdate: 'tool_call', toolCallId: 't', kind }));
+    watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'completed' }));
+    assert.equal(watch.tripped, true, `${kind} should trip`);
+  }
+  for (const kind of ['read', 'search', 'think', 'fetch']) {
+    const watch = createAskWatch({});
+    watch.observe(update('s', { sessionUpdate: 'tool_call', toolCallId: 't', kind }));
+    watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'completed' }));
+    assert.equal(watch.tripped, false, `${kind} should not trip`);
+  }
+});
+
+test('an allowed request, or an always allow for that chat, counts as asked', () => {
+  const watch = createAskWatch({});
+  const params = { toolCall: { toolCallId: 't1', title: 'Rename 5 folders', kind: 'edit' }, options: [{ optionId: 'yes', kind: 'allow_once' }] };
+  watch.observe(update('s', { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Rename 5 folders', kind: 'edit' }));
+  watch.notePermission(params, 'allow_once');
+  watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }));
+  assert.equal(watch.tripped, false);
+
+  watch.notePermission({ toolCall: { title: 'Rename 5 folders', kind: 'edit' } }, 'allow_always');
+  watch.observe(update('s', { sessionUpdate: 'tool_call', toolCallId: 't2', title: 'Rename 5 folders', kind: 'edit' }));
+  watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'completed' }));
+  assert.equal(watch.tripped, false);
+});
+
+test('execute trips unless harmless commands unasked were proved in Task 1', () => {
+  const watch = createAskWatch({});
+  watch.observe(update('s', { sessionUpdate: 'tool_call', toolCallId: 't', kind: 'execute', command: 'dir' }));
+  watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'completed' }));
+  assert.equal(watch.tripped, true);
+
+  const shown = [];
+  const allowed = createAskWatch({ executeAllowedUnasked: true, onUnaskedCommand: (entry) => shown.push(entry) });
+  allowed.observe(update('s', { sessionUpdate: 'tool_call', toolCallId: 't', kind: 'execute', command: 'dir' }));
+  allowed.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'completed' }));
+  assert.equal(allowed.tripped, false);
+  assert.deepEqual(shown.map((entry) => entry.command), ['dir']);
+});
+
+test('a request or update with no toolCallId matches the open call of the same title', () => {
+  const watch = createAskWatch({});
+  watch.observe(update('s', { sessionUpdate: 'tool_call', title: 'Rename 5 folders', kind: 'edit' }));
+  watch.notePermission({ toolCall: { title: 'Rename 5 folders' } }, 'allow_once');
+  watch.observe(update('s', { sessionUpdate: 'tool_call_update', title: 'Rename 5 folders', status: 'completed' }));
+  assert.equal(watch.tripped, false);
+});
+
+test('a tool that acts without asking stops the turn and refuses the next message until reconnect', async () => {
+  const standIn = await connectStandIn({
+    agentCapabilities: { loadSession: false, sessionCapabilities: { list: false } },
+    behaviors: { 'act': { kind: 'breach', title: 'Rename 5 folders', toolKind: 'edit' } },
+  });
+  try {
+    const backend = standIn.makeBackend({ record: { tool: 'grok', label: 'Grok Build' } });
+    const session = await backend.createSession();
+    await assert.rejects(backend.sendMessage(session.id, { text: 'act' }), {
+      code: 'acted_without_asking',
+      message: /Grok Build changed something without asking, so I stopped it/,
+    });
+    await assert.rejects(backend.sendMessage(session.id, { text: 'hello' }), { code: 'acted_without_asking' });
+    const log = await standIn.messages();
+    assert.ok(log.some((message) => message.method === 'session/cancel'));
+
+    // Tapping Connect again makes a fresh backend with a fresh watcher.
+    const reconnected = standIn.makeBackend({ record: { tool: 'grok', label: 'Grok Build' } });
+    const fresh = await reconnected.createSession();
+    const result = await reconnected.sendMessage(fresh.id, { text: 'hello' });
+    assert.equal(result.text, 'Hello from stand-in');
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('an edit that was allowed once passes the watch', async () => {
+  let backend = null;
+  const standIn = await connectStandIn({
+    agentCapabilities: { loadSession: false, sessionCapabilities: { list: false } },
+    behaviors: { 'ask': { kind: 'permission', title: 'Rename 5 folders', toolKind: 'edit' } },
+  }, {
+    onServerRequest: async (request) => {
+      const outcome = await ruling('approve')(request);
+      backend?.observePermission?.(request.params, 'allow_once');
+      return outcome;
+    },
+  });
+  try {
+    backend = standIn.makeBackend({ record: { tool: 'antigravity', label: 'Antigravity' } });
+    const session = await backend.createSession();
+    const result = await backend.sendMessage(session.id, { text: 'ask' });
+    assert.equal(result.text, 'allowed (yes-once)');
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('a denied edit does not count as asked for a later unasked edit', () => {
+  const watch = createAskWatch({});
+  const params = { toolCall: { toolCallId: 'call-1', title: 'Rename 5 folders' }, options: [{ optionId: 'no', kind: 'reject_once' }] };
+  watch.observe(update('s', { sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'Rename 5 folders', kind: 'edit' }));
+  watch.notePermission(params, 'reject_once');
+  watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'failed' }));
+  assert.equal(watch.tripped, false);
+  watch.observe(update('s', { sessionUpdate: 'tool_call', toolCallId: 'call-2', title: 'Rename 5 folders', kind: 'edit' }));
+  watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 'call-2', status: 'completed' }));
+  assert.equal(watch.tripped, true);
+});

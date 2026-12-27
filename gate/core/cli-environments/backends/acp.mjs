@@ -19,6 +19,8 @@
 
 import { readGitChanges } from '../git-changes.mjs';
 import { isTextMime, readAttachments, saveAttachments, withAttachmentNote } from '../attachments.mjs';
+import { ACP_TOOLS } from '../acp-tools.mjs';
+import { createAskWatch } from '../acp-watch.mjs';
 
 /** The ACP protocol version this client speaks. */
 export const ACP_PROTOCOL_VERSION = 1;
@@ -179,6 +181,13 @@ function stoppedTurn() {
   return error;
 }
 
+function actedWithoutAsking(label) {
+  const error = new Error(`${label} changed something without asking, so I stopped it`);
+  error.code = 'acted_without_asking';
+  error.status = 409;
+  return error;
+}
+
 /**
  * The Bot id for an ACP environment. The environment id is already unique and
  * path-safe, and the `acp:` prefix keeps it apart from a Hermes profile or an
@@ -207,9 +216,26 @@ export function createAcpBackend({
   agentInfo = null,
   turnIdleMs = TURN_IDLE_MS,
   now = () => Date.now(),
+  watch: suppliedWatch = null,
+  executeAllowedUnasked = false,
+  onUnaskedCommand,
 } = {}) {
   const environmentId = record.id ?? 'acp';
-  const label = record.label || agentInfo?.agentInfo?.title || agentInfo?.agentInfo?.name || 'ACP agent';
+  const profile = typeof record.tool === 'string' && Object.hasOwn(ACP_TOOLS, record.tool)
+    ? ACP_TOOLS[record.tool]
+    : null;
+  const label = record.label || profile?.label || agentInfo?.agentInfo?.title || agentInfo?.agentInfo?.name || 'ACP agent';
+  const watch = suppliedWatch ?? (profile ? createAskWatch({
+    executeAllowedUnasked,
+    onUnaskedCommand,
+    onBreach: () => {
+      breachReject?.(actedWithoutAsking(label));
+      for (const [sessionId, controller] of running.entries()) {
+        controller.abort(actedWithoutAsking(label));
+        try { rpc.notify('session/cancel', { sessionId }); } catch { /* the agent is gone */ }
+      }
+    },
+  }) : null);
   const canLoad = agentInfo?.agentCapabilities?.loadSession === true;
   const canList = agentInfo?.agentCapabilities?.sessionCapabilities?.list === true;
   const promptImages = agentInfo?.agentCapabilities?.promptCapabilities?.image === true;
@@ -277,6 +303,8 @@ export function createAcpBackend({
   const sessions = new Map();
   /** sessionId -> AbortController of the turn in flight */
   const running = new Map();
+  /** Rejects the pending prompt request immediately on a permission breach. */
+  let breachReject = null;
 
   function sessionRow(session) {
     return {
@@ -334,17 +362,19 @@ export function createAcpBackend({
   async function loadSession(sessionId) {
     const replayed = [];
     const unsubscribe = subscribe ? subscribe((message) => {
+      watch?.observe(message);
       if (message?.method === 'session/update' && message.params?.sessionId === sessionId) replayed.push(message);
     }) : () => {};
     let result;
     try {
-      result = await rpc.request('session/load', { sessionId, cwd, mcpServers: [] }, { timeoutMs: 30_000 });
+      result = await rpc.request('session/load', sessionParams(sessionId), { timeoutMs: 30_000 });
     } catch (error) {
       if (error?.rpcCode === -32002) throw unavailableSession();
       throw error;
     } finally {
       unsubscribe();
     }
+    await enforceAsking(sessionId);
     updateOptions(result);
     const at = now();
     const messages = collectAcpTranscript(replayed).map((entry, index) => ({
@@ -377,15 +407,32 @@ export function createAcpBackend({
     await loadSession(sessionId);
   }
 
+  /** The parameters every new or loaded chat gets, including asking mode. */
+  function sessionParams(sessionId = null) {
+    return {
+      ...(sessionId ? { sessionId } : {}),
+      cwd,
+      mcpServers: [],
+      ...(profile ? { _meta: profile.sessionMeta } : {}),
+    };
+  }
+
+  /** Explicitly ask before acting, on new and loaded chats alike. */
+  async function enforceAsking(sessionId) {
+    if (!profile?.mode) return;
+    await rpc.request('session/set_mode', { sessionId, modeId: profile.mode }, { timeoutMs: 15_000 });
+  }
+
   /** Open one empty chat to learn the agent's options before any real chat exists. */
   async function ensureOptions() {
     if (options.length > 0) return;
     if (spareSessionId && sessions.has(spareSessionId)) return;
-    const result = await rpc.request('session/new', { cwd, mcpServers: [] });
+    const result = await rpc.request('session/new', sessionParams());
     const sessionId = result?.sessionId;
     if (typeof sessionId !== 'string' || !sessionId) {
       throw new Error(`${label} did not return a session id`);
     }
+    await enforceAsking(sessionId);
     updateOptions(result);
     remember(sessionId);
     spareSessionId = sessionId;
@@ -453,6 +500,7 @@ export function createAcpBackend({
   }
 
   async function prompt(sessionId, text, { signal, images, files, model, effort } = {}) {
+    if (watch?.tripped) throw actedWithoutAsking(label);
     const session = sessions.get(sessionId);
     if (!session) throw unknownSession(sessionId);
     if (running.has(sessionId)) {
@@ -485,6 +533,8 @@ export function createAcpBackend({
       timer.unref?.();
     };
     const unsubscribe = subscribe ? subscribe((message) => {
+      watch?.observe(message);
+      if (watch?.tripped) return;
       if (message?.params?.sessionId !== sessionId) return;
       const event = normalizeAcpEvent(message);
       if (event?.type === 'message.delta') reply += event.payload.text;
@@ -499,7 +549,12 @@ export function createAcpBackend({
     try {
       arm();
       const content = await promptContent(text, attachments);
-      const result = await rpc.request('session/prompt', { sessionId, prompt: content }, { timeoutMs: PROMPT_REQUEST_MS });
+      const promptRequest = rpc.request('session/prompt', { sessionId, prompt: content }, { timeoutMs: PROMPT_REQUEST_MS });
+      const result = await new Promise((resolve, reject) => {
+        breachReject = reject;
+        promptRequest.then(resolve, reject);
+      }).finally(() => { breachReject = null; });
+      if (watch?.tripped) throw actedWithoutAsking(label);
       const stopReason = result?.stopReason;
       if (controller.signal.aborted) throw stoppedTurn();
       if (idled) {
@@ -573,11 +628,12 @@ export function createAcpBackend({
         session.lastActive = now();
         return sessionRow(session);
       }
-      const result = await rpc.request('session/new', { cwd, mcpServers: [] });
+      const result = await rpc.request('session/new', sessionParams());
       const sessionId = result?.sessionId;
       if (typeof sessionId !== 'string' || !sessionId) {
         throw new Error(`${label} did not return a session id`);
       }
+      await enforceAsking(sessionId);
       updateOptions(result);
       return sessionRow(remember(sessionId, title));
     },
@@ -612,6 +668,11 @@ export function createAcpBackend({
     async abort(sessionId) {
       running.get(sessionId)?.abort();
       try { rpc.notify('session/cancel', { sessionId }); } catch { /* the agent is gone */ }
+    },
+
+    /** The manager calls this when the operator allows an ACP permission. */
+    observePermission(params, optionKind) {
+      watch?.notePermission(params, optionKind);
     },
 
     /** Approvals are answered through the inbox the manager wired, never here. */

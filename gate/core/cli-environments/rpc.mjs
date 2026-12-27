@@ -64,6 +64,7 @@ export function sanitizeEnvironment(record, status = {}) {
     id: record.id,
     label: record.label,
     adapterId: record.adapterId,
+    ...(record.tool ? { tool: record.tool } : {}),
     enabled: record.enabled,
     providerRefs: record.providerRefs,
     workspacePolicy: record.workspacePolicy,

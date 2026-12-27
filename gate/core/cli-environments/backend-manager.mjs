@@ -311,12 +311,16 @@ export function createBackendManager({
           onServerRequest: async ({ method, params = {} } = {}) => {
             // An ACP agent asks in its own protocol's words (ADR 0017).
             if (record.adapterId === 'acp') {
-              return answerAcpServerRequest({ method, params }, {
+              const outcome = await answerAcpServerRequest({ method, params }, {
                 approvals,
                 environmentId: record.id,
                 timeoutMs: approvalTimeoutMs,
                 announce: (payload) => fanOut(environmentId, { method: 'versutus/approval', params: payload }),
               });
+              const chosen = (Array.isArray(params.options) ? params.options : [])
+                .find((option) => option?.optionId === outcome?.outcome?.optionId);
+              backends.get(environmentId)?.backend?.observePermission?.(params, chosen?.kind);
+              return outcome;
             }
             const threadId = typeof params.threadId === 'string' ? params.threadId : null;
             const voice = threadId && codexVoiceTurns.get(environmentId)?.get(threadId);

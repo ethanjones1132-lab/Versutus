@@ -4,6 +4,8 @@ import { access } from 'node:fs/promises';
 import { spawnCommand } from './shared.mjs';
 import { createStdioJsonRpc } from '../jsonrpc-stdio.mjs';
 import { ACP_CLIENT_CAPABILITIES, ACP_PROTOCOL_VERSION, createAcpBackend } from '../backends/acp.mjs';
+import { ACP_TOOLS } from '../acp-tools.mjs';
+import { forbiddenAcpArg } from '../schema.mjs';
 
 /** The `initialize` request every ACP connection opens with. */
 export const ACP_INITIALIZE = Object.freeze({
@@ -15,10 +17,23 @@ export const ACP_INITIALIZE = Object.freeze({
   },
 });
 
-/** The arguments an environment record asks the agent to start with. */
+/**
+ * The arguments an environment starts with. A known tool profile owns its
+ * exact argv; every other ACP record may name its own, but no argv anywhere
+ * may turn the agent's permission prompts off.
+ */
 export function acpArgs(record) {
-  const args = record?.executable?.args;
-  return Array.isArray(args) ? args.map(String) : [];
+  const profile = isAcpToolRecord(record) ? ACP_TOOLS[record.tool] : null;
+  const args = profile ? [...profile.args] : (Array.isArray(record?.executable?.args) ? record.executable.args.map(String) : []);
+  const forbidden = forbiddenAcpArg(args);
+  if (forbidden) {
+    throw new Error(`approval-skipping argument "${forbidden}" is not allowed`);
+  }
+  return args;
+}
+
+function isAcpToolRecord(record) {
+  return Boolean(record?.tool && Object.hasOwn(ACP_TOOLS, record.tool));
 }
 
 const PROBE_TIMEOUT_MS = 20_000;

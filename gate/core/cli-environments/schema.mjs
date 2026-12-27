@@ -3,6 +3,7 @@ import { isValidRecordId, RECORD_ID_MESSAGE } from '../record-id.mjs';
 const SCHEMA_VERSION = 1;
 const KIND = 'cli-environment';
 const ADAPTERS = new Set(['hermes', 'codex', 'claude-code', 'opencode', 'acp']);
+const TOOLS = new Set(['grok', 'antigravity']);
 const PROTOCOLS = new Set(['acp', 'mcp', 'app_server', 'jsonl', 'conpty']);
 const SANDBOXES = new Set(['read_only', 'workspace_write', 'isolated_worktree']);
 const STARTUPS = new Set(['on_demand', 'persistent']);
@@ -24,6 +25,7 @@ const TOP_FIELDS = new Set([
   // schema previously rejected this field while the runtime read it, so any
   // re-save of a bound record either dropped the binding or failed validation.
   'credentialBindings',
+  'tool',
 ]);
 const FORBIDDEN = new Set([
   'credentials',
@@ -43,6 +45,45 @@ const FORBIDDEN = new Set([
 const MAX_EXECUTABLE_ARGS = 32;
 const MAX_EXECUTABLE_ARG_LENGTH = 512;
 
+export const FORBIDDEN_ACP_ARG_VALUES = Object.freeze([
+  '--dangerously-skip-permissions',
+  '--always-approve',
+  '--yolo',
+  '--auto-approve',
+  '--dont-ask',
+  'acceptEdits',
+  'accept-edits',
+  'dontAsk',
+  'bypassPermissions',
+  'always-approve',
+  'yoloMode: true',
+  'autoMode: true',
+]);
+
+const FORBIDDEN_ACP_ARG_PATTERNS = [
+  /^--permission-mode=(?!default$)/i,
+  /^--approval-mode=(?!default$)/i,
+  /^--mode=(?!default$)/i,
+  /^yoloMode\s*[:=]\s*true$/i,
+  /^autoMode\s*[:=]\s*true$/i,
+];
+
+/** The approval-skipping argument in `args`, or null when every argument is safe. */
+export function forbiddenAcpArg(args) {
+  const list = (Array.isArray(args) ? args : []).map((arg) => String(arg ?? ''));
+  for (const arg of list) {
+    if (FORBIDDEN_ACP_ARG_VALUES.includes(arg) || FORBIDDEN_ACP_ARG_PATTERNS.some((pattern) => pattern.test(arg))) {
+      return arg;
+    }
+  }
+  for (let i = 0; i < list.length - 1; i += 1) {
+    if (/^--(?:permission-mode|approval-mode|mode)$/i.test(list[i]) && list[i + 1].toLowerCase() !== 'default') {
+      return `${list[i]} ${list[i + 1]}`;
+    }
+  }
+  return null;
+}
+
 function validateExecutableArgs(args, adapterId, errors) {
   if (adapterId !== 'acp') {
     err(errors, 'executable.args', 'is only read by the acp adapter');
@@ -60,6 +101,10 @@ function validateExecutableArgs(args, adapterId, errors) {
       err(errors, `executable.args[${index}]`, `must be a non-empty single-line string of at most ${MAX_EXECUTABLE_ARG_LENGTH} characters`);
     }
   });
+  const forbidden = forbiddenAcpArg(args);
+  if (forbidden) {
+    err(errors, 'executable.args', `approval-skipping argument "${forbidden}" is not allowed`);
+  }
 }
 
 function err(errors, field, message) {
@@ -141,6 +186,17 @@ export function validateCliEnvironmentRegistration(value) {
   requireString(value.label, 'label', errors);
   if (!ADAPTERS.has(value.adapterId)) {
     err(errors, 'adapterId', `must be one of [${[...ADAPTERS].join(', ')}]`);
+  }
+  if (value.tool !== undefined) {
+    if (!TOOLS.has(value.tool)) {
+      err(errors, 'tool', `must be one of [${[...TOOLS].join(', ')}]`);
+    }
+    if (value.adapterId !== 'acp') {
+      err(errors, 'tool', 'is only allowed with the acp adapter');
+    }
+    if (value.executable?.args !== undefined) {
+      err(errors, 'executable.args', 'the tool profile owns the start arguments');
+    }
   }
   if (typeof value.enabled !== 'boolean') {
     err(errors, 'enabled', 'must be a boolean');
