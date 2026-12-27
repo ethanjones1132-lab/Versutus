@@ -105,6 +105,9 @@ describe('Task 7 — ResultLine and DayLine', () => {
     expect(found[0]!.props.accessibilityLabel).toBe(
       [words.title, words.note, target.name, words.line].filter(Boolean).join(', '),
     );
+    // Its own line: a phone cannot round or pad words inside other words.
+    const title = tree.root.findAllByType('Text' as never).find((node) => [node.props.children].flat()[0] === words.title)!;
+    expect(title.findAll((node) => node !== title && node.props.children === words.note)).toHaveLength(0);
     act(() => found[0]!.props.onPress());
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onOpen.mock.calls[0]![0].id).toBe('said');

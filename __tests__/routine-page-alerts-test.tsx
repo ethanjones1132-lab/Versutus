@@ -23,6 +23,12 @@ function render(one = item) {
   act(() => { tree = create(<FinishSwitch item={one} settings={settings} tone={tone} save={save} />); });
   return tree.root;
 }
+test('a workflow keeps its headline switch, with no finish switch under it', () => {
+  let tree!: ReturnType<typeof create>;
+  act(() => { tree = create(<FinishSwitch item={{ ...item, source: 'gate' }} settings={null} tone={tone} save={save} above="headline" />); });
+  expect(tree.root.findAllByType('SwitchRow' as never)).toHaveLength(0);
+  expect(JSON.stringify(tree.toJSON())).toContain('headline');
+});
 test('Tell me when it finishes saves for this routine only', () => {
   const root = render();
   act(() => root.findByProps({ title: 'Tell me when it finishes' }).props.onValueChange(true));

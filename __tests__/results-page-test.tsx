@@ -137,6 +137,7 @@ function board(extra: Record<string, unknown> = {}) {
     running: [],
     results: [],
     everyResult: [],
+    resultsRead: 'ready',
     unreadable: 0,
     moreResults: mockMoreResults,
     refresh: mockRefresh,
@@ -202,15 +203,16 @@ describe('Task 7 — results pages', () => {
     board({ everyResult: rows });
     const tree = mount(<RoutinesHome />);
     expect(resultButtons(tree)).toHaveLength(5);
-    expect(tree.root.findAllByType('Text' as never).some((node) => String(node.props.children).startsWith('Today ·'))).toBe(true);
     expect(String(resultButtons(tree)[0]!.props.accessibilityLabel)).toContain('Headline t1.');
     expect(String(resultButtons(tree)[4]!.props.accessibilityLabel)).toContain('Headline t5.');
     expect(String(resultButtons(tree)[0]!.props.accessibilityLabel)).not.toContain('Headline t6.');
 
+    expect(tree.root.findAllByType('Text' as never).some((node) => / today\. All worked\.$/.test(String(node.props.children)))).toBe(true);
+
     board({ everyResult: [resultRow('y2', yesterdayAt(9, 0))] });
     const older = mount(<RoutinesHome />);
     expect(resultButtons(older)).toHaveLength(1);
-    expect(older.root.findAllByType('Text' as never).some((node) => String(node.props.children).startsWith('Yesterday ·'))).toBe(true);
+    expect(older.root.findAllByType('Text' as never).some((node) => String(node.props.children).startsWith('Yesterday: 1 result.'))).toBe(true);
   });
 
   test('See all on Routines opens the results page', () => {
@@ -292,6 +294,21 @@ describe('Task 7 — results pages', () => {
       },
     }));
     expect(mockMoreResults).toHaveBeenCalledTimes(1);
+  });
+
+  test('it says "No results yet" only once the PC has said so', () => {
+    const words = (tree: ReactTestRenderer) => tree.root.findAllByType('Text' as never)
+      .map((node) => [node.props.children].flat().join('')).join('|');
+    board({ resultsRead: 'loading' });
+    expect(words(mount(<ResultsPage />))).toBe('Loading results');
+    board({ resultsRead: 'failed' });
+    expect(words(mount(<ResultsPage />))).toBe('The results on this PC could not be read.');
+    board({ resultsRead: 'loading', state: 'offline', error: 'Not connected to Alpha.' });
+    expect(words(mount(<ResultsPage />))).toBe('Not connected to Alpha.');
+    board({ unreadable: 1 });
+    expect(words(mount(<ResultsPage />))).toBe('1 result on this PC could not be read.');
+    board();
+    expect(words(mount(<ResultsPage />))).toBe('No results yet.');
   });
 
   test('an empty new Gate has no rows and an old Gate results page keeps the present list', () => {

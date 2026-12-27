@@ -463,8 +463,13 @@ export default function RoutinePage() {
                   <RoundKey style={alerts ? { width: 50, height: 50, borderRadius: 25 } : undefined} label="Edit" icon={EDIT} disabled={locked || busy !== null} onPress={onEdit} />
                 ) : null}
               </View>
-              {showHeadline ? (
-                <View style={[styles.headline, { borderTopColor: tokens.border }]}>
+              {alerts ? (
+                <RoutineFailure item={item} runs={own.runs} now={now.getTime()}
+                  onOpen={runId => router.push({ pathname: '/routines/own/[runId]', params: { runId, id } })} />
+              ) : null}
+              <FinishSwitch item={item} settings={alerts ? pc.settings : null} tone={lead.tone} saving={pc.saving} error={pc.error}
+                save={(key, on) => void pc.setFinished(key, on)}
+                above={showHeadline ? (
                   <SwitchRow
                     title="Start with a headline"
                     body="Each answer opens with one plain line."
@@ -472,17 +477,9 @@ export default function RoutinePage() {
                     disabled={locked || headlineSaving || busy !== null}
                     accent={lead.tone.from}
                     onValueChange={onHeadline}
+                    style={styles.switch}
                   />
-                </View>
-              ) : null}
-              {alerts ? (
-                <>
-                  <RoutineFailure item={item} runs={own.runs} now={now.getTime()}
-                    onOpen={runId => router.push({ pathname: '/routines/own/[runId]', params: { runId, id } })} />
-                  <FinishSwitch item={item} settings={pc.settings} tone={lead.tone} saving={pc.saving} error={pc.error}
-                    save={(key, on) => void pc.setFinished(key, on)} />
-                </>
-              ) : null}
+                ) : undefined} />
               {state === 'old-gate' ? <Text color="secondary" style={styles.note}>{OLD_GATE}</Text> : null}
               {!alerts ? details : null}
               {!legacy ? (
@@ -694,9 +691,8 @@ const styles = StyleSheet.create({
     gap: 12,
     marginTop: 24,
   },
-  headline: {
-    marginTop: 20,
-    borderTopWidth: 1,
+  switch: {
+    minHeight: 62,
   },
   dayTitle: {
     fontSize: 15,

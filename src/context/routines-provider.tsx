@@ -48,6 +48,8 @@ export type RoutinesValue = {
   unreadable: number;
   /** Every saved result from the Gate's list. Null only when the Gate is too old to serve it. */
   everyResult: ResultRow[] | null;
+  /** Whether this PC has answered with its list yet. Rows from an earlier answer stay "ready". */
+  resultsRead: 'loading' | 'ready' | 'failed';
   /** Read the next older page. False when there is none, or the PC changed. */
   moreResults: () => Promise<boolean>;
   askHeadlines: (keys: readonly string[], on: boolean) => Promise<HeadlineAsk>;
@@ -86,6 +88,7 @@ type EveryState = {
   unreadable: number;
   legacy: boolean;
   loaded: boolean;
+  failed?: boolean;
 };
 
 const EMPTY_EVERY: EveryState = {
@@ -242,8 +245,9 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
         });
       } else if (everyOutcome.error instanceof GatewayHttpError && everyOutcome.error.status === 404) {
         putEvery({ gatewayId: id, rows: [], more: false, unreadable: 0, legacy: true, loaded: true });
-      } else if (everyRef.current.gatewayId !== id) {
-        putEvery(clearedEvery(id));
+      } else {
+        const held = everyRef.current.gatewayId === id ? everyRef.current : clearedEvery(id);
+        if (!held.loaded) putEvery({ ...held, failed: true });
       }
     }
     if (!outcome.ok || outcome.board.state !== 'ready') return;
@@ -441,6 +445,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       results: shown.results,
       unreadable: shown.unreadable + everyUnreadable,
       everyResult,
+      resultsRead: shownEvery.loaded ? 'ready' : shownEvery.failed ? 'failed' : 'loading',
       moreResults,
       askHeadlines,
       ...(shown.down ? { down: shown.down } : {}),

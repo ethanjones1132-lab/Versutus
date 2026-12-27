@@ -16,7 +16,7 @@ import { SCROLL_FADE } from '@/lib/motion/scroll-fade';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { deviceHour12, resultSubtitle, resultWhen } from '@/lib/routines/day-words';
 import { newestFirst, startedMs } from '@/lib/routines/result-copy';
-import { resultDays, type ResultRow as EveryRow } from '@/lib/routines/results';
+import { RESULTS_UNREADABLE, resultDays, type ResultRow as EveryRow } from '@/lib/routines/results';
 import { useRoutines } from '@/context/routines-provider';
 
 const INSET = 24;
@@ -26,7 +26,7 @@ const LOAD_MARGIN = 240;
 export default function ResultsPage() {
   const router = useRouter();
   const focused = useIsFocused();
-  const { everyResult, results, unreadable, moreResults, refresh } = useRoutines();
+  const { state, error, everyResult, resultsRead, results, unreadable, moreResults, refresh } = useRoutines();
   const now = useNow(60_000, focused, focused);
   const hour12 = deviceHour12();
   const viewportHeight = useRef(0);
@@ -57,6 +57,10 @@ export default function ResultsPage() {
 
   const legacy = everyResult == null;
   const legacyResults = newestFirst(results);
+  const empty = resultsRead === 'ready'
+    ? unreadable > 0 ? null : 'No results yet.'
+    : state === 'offline' ? (error ?? 'Not connected to this PC.')
+      : resultsRead === 'failed' ? RESULTS_UNREADABLE : 'Loading results';
 
   return (
     <Screen edges={screenEdgesFor({ platform: Platform.OS, hasDock: true })} ambient={false}>
@@ -84,8 +88,8 @@ export default function ResultsPage() {
                 <DayLine rows={day.rows} onOpen={openRow} active={focused && index === 0} now={now} />
               </View>
             ))}
-            {!legacy && days.length === 0 ? (
-              <Text color="secondary" style={styles.empty}>No results yet.</Text>
+            {!legacy && days.length === 0 && empty ? (
+              <Text color="secondary" style={styles.empty}>{empty}</Text>
             ) : null}
             {legacy ? (
               legacyResults.length > 0 ? (

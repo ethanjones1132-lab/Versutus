@@ -44,7 +44,7 @@ export default function OwnRunPage() {
   const id = one(params.id);
   const roster = useBotRosterIfAny();
   const gateway = useGateway();
-  const { state, routines, runRoutine, everyResult } = useRoutines();
+  const { state, routines, runRoutine, everyResult, resultsRead } = useRoutines();
   const item = routines.find((row) => row.key === id);
   const { detail } = useBackendRoutine(item, focused);
   const storedRow = useMemo<ResultRow | undefined>(() => {
@@ -246,7 +246,7 @@ export default function OwnRunPage() {
         />
         {!name || (recordOnly && !storedRow) ? (
           <Text color="secondary" style={[styles.status, styles.missing]}>
-            {state === 'loading' ? 'Loading this result' : recordOnly ? 'This result is not on this PC.' : 'This routine is not on this PC.'}
+            {state === 'loading' || (recordOnly && resultsRead === 'loading' && state !== 'offline') ? 'Loading this result' : recordOnly ? 'This result is not on this PC.' : 'This routine is not on this PC.'}
           </Text>
         ) : (
           <View style={styles.fill}>

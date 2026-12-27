@@ -128,6 +128,31 @@ describe('routines provider results', () => {
     expect(seen.everyResult).toBeNull();
   });
 
+  it('says whether the PC has answered, and keeps rows when a later read fails', async () => {
+    let answer!: (response: Response) => void;
+    let refuse = false;
+    handler = (path, init) => {
+      if (path.startsWith('/v1/results')) {
+        return refuse ? json({ error: 'busy' }, 500) : new Promise((resolve) => { answer = resolve; });
+      }
+      return board(path, init) ?? json({ results: [], more: false, unreadable: 0 });
+    };
+    await mount();
+    expect(seen.resultsRead).toBe('loading');
+    await act(async () => { answer(json({ error: 'busy' }, 500)); });
+    await flush();
+    expect(seen.resultsRead).toBe('failed');
+    await act(async () => { void seen.refresh(); });
+    await flush();
+    await act(async () => { answer(json({ results: [resultRow('a', 1000)], more: false, unreadable: 0 })); });
+    await flush();
+    expect(seen.resultsRead).toBe('ready');
+    refuse = true;
+    await act(async () => { await seen.refresh(); });
+    expect(seen.resultsRead).toBe('ready');
+    expect(seen.everyResult?.map((row) => row.id)).toEqual(['a']);
+  });
+
   it('a connecting or new PC is empty, never the old Gate or an old PC’s rows', async () => {
     handler = (path, init) => {
       if (path.startsWith('/v1/results')) return json({ results: [resultRow('a', 1000)], more: false, unreadable: 0 });

@@ -437,7 +437,7 @@ export default function RoutinesHome() {
                   <Section title="Results" trailing="See all" onTrailing={openResults} />
                   {homeDay ? (
                     <>
-                      <Text color="secondary" style={styles.summary}>{`${homeDay.title} · ${homeDay.line}`}</Text>
+                      <Text color="secondary" style={styles.summary}>{homeDay.title === 'Today' ? homeDay.line.replace(/ results?\./, ' today.') : `${homeDay.title}: ${homeDay.line}`}</Text>
                       <DayLine rows={homeRows} onOpen={openEvery} active={focused} now={now.getTime()} />
                     </>
                   ) : null}

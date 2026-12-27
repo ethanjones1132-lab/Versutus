@@ -88,7 +88,7 @@ jest.mock('@/context/pc-health-provider', () => ({
   usePcHealth: () => ({ now: null, settings: null, saving: false, error: undefined, setFinished: jest.fn() }),
 }));
 jest.mock('@/components/routines/finish-switch', () => ({
-  FinishSwitch: 'FinishSwitch',
+  FinishSwitch: ({ above }: { above?: unknown }) => above ?? null,
   RoutineFailure: 'RoutineFailure',
   isLastFailure: () => false,
 }));

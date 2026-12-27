@@ -9,7 +9,6 @@ import { deviceHour12 } from '@/lib/routines/day-words';
 import { resultWords, type DayRow, type ResultRow, type ResultTone } from '@/lib/routines/results';
 
 const AMBER = '#ECD08F';
-const AMBER_SOFT = 'rgba(214, 183, 106, 0.14)';
 const GEM = 40;
 const HIDDEN = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
 
@@ -88,8 +87,8 @@ function ResultLineInner({ row, onOpen, now: pageNow }: ResultLineProps) {
       <View style={styles.copy}>
         <Text style={[styles.title, quiet && styles.quietTitle, { color: amber ? AMBER : quiet ? tokens.textSecondary : tokens.textPrimary }]}>
           {words.title}
-          {note ? <Text style={styles.note}>{note}</Text> : null}
         </Text>
+        {note ? <Text style={styles.note}>{note}</Text> : null}
         <Text style={[styles.line, { color: tokens.textSecondary }]}>{`${row.name}, ${words.line}`}</Text>
       </View>
     </PressableScale>
@@ -132,13 +131,10 @@ const styles = StyleSheet.create({
   },
   note: {
     fontFamily: FontFamily.sansSemiBold,
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 3,
     color: AMBER,
-    backgroundColor: AMBER_SOFT,
-    borderRadius: 11,
-    paddingHorizontal: 9,
-    marginLeft: 7,
   },
   gem: {
     position: 'absolute',
@@ -182,7 +178,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#A4A8B4',
+    backgroundColor: '#FFFFFF',
     opacity: 0.75,
   },
 });

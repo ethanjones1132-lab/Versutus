@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
+
 import { GlassSurface, PressableScale, SwitchRow, Text } from '@/components/ui';
 import { FontFamily } from '@/constants/tokens';
 import type { AlertSettings } from '@/lib/alerts/alerts';
@@ -8,21 +10,27 @@ import type { RoutineItem } from '@/lib/routines/routine-list';
 import { routineStatusWord } from '@/lib/routines/status';
 import { hexAlpha } from '@/lib/stage/composer-light';
 
-export function FinishSwitch({ item, settings, tone, saving, error, save }: {
+/** A routine's switches on one card of its Bot's glass. */
+export function FinishSwitch({ item, settings, tone, saving, error, save, above }: {
   item: RoutineItem;
   settings: AlertSettings | null;
   tone: BotCrestTone;
   saving?: boolean;
   error?: string;
   save: (key: string, on: boolean) => void;
+  /** Another switch for this routine, over the finish one. */
+  above?: ReactNode;
 }) {
-  if (item.source !== 'backend' || !settings) return null;
+  const finish = item.source === 'backend' ? settings : null;
+  if (!finish && !above) return null;
   return (
     <GlassSurface radius={26} style={[styles.finish, { backgroundColor: hexAlpha(tone.from, 0.08), borderTopColor: hexAlpha(tone.from, 0.38) }]}>
-      <SwitchRow title="Tell me when it finishes" body="Failures follow your notification settings"
-        value={settings.finished.includes(item.key)} disabled={saving} accent={tone.from}
-        onValueChange={on => save(item.key, on)} style={styles.switch} />
-      {error ? <View accessibilityLiveRegion="polite"><Text color="secondary">{error}</Text></View> : null}
+      {above}
+      {above && finish ? <View style={styles.rule} /> : null}
+      {finish ? <SwitchRow title="Tell me when it finishes" body="Failures follow your notification settings"
+        value={finish.finished.includes(item.key)} disabled={saving} accent={tone.from}
+        onValueChange={on => save(item.key, on)} style={styles.switch} /> : null}
+      {finish && error ? <View accessibilityLiveRegion="polite"><Text color="secondary">{error}</Text></View> : null}
     </GlassSurface>
   );
 }
@@ -81,6 +89,7 @@ export function RoutineFailure({ item, runs, now, onOpen }: {
 const styles = StyleSheet.create({
   finish: { paddingHorizontal: 18, paddingVertical: 5, borderTopWidth: 1, marginTop: 12 },
   switch: { minHeight: 62 },
+  rule: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(245, 247, 250, 0.12)' },
   failure: { backgroundColor: '#D6B76A1C', borderTopWidth: 1, borderTopColor: '#E2C37C59', paddingHorizontal: 18, paddingVertical: 15, marginTop: 34 },
   failureHit: { minHeight: 44, justifyContent: 'center' },
   failureTitle: { fontFamily: FontFamily.sansSemiBold, fontSize: 16, lineHeight: 21, color: '#ECD08F' },
