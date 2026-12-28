@@ -1,10 +1,13 @@
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
+const mockMotion = { reduced: false, repeat: jest.fn((value: unknown) => value) };
 jest.mock('react-native-reanimated', () => ({
   Easing: { bezier: () => (value: number) => value, elastic: () => (value: number) => value },
   useSharedValue: (value: unknown) => ({ value }),
   useAnimatedStyle: () => ({}),
+  useReducedMotion: () => mockMotion.reduced,
+  withRepeat: (value: unknown) => mockMotion.repeat(value),
   withTiming: (value: unknown) => value,
   runOnJS: (fn: unknown) => fn,
   default: { View: 'AnimatedView', Text: 'AnimatedText' },
@@ -55,10 +58,13 @@ test('returnCommand matches each tool and DeskReturn copies the whole id while s
   expect(shortId('5f1cb20e-1111-4111-8111-111111111111')).toBe('5f1cb20e…11111111');
   let tree!: renderer.ReactTestRenderer;
   act(() => { tree = renderer.create(<DeskReturn chat={chat()} adapterId="claude-code" />); });
-  expect(words(tree)).toContain('claude --resume 5f1cb20e-1111-4111-8111-111111111111');
+  expect(words(tree)).toContain('claude --resume 5f1cb20e…11111111');
   expect(words(tree)).toContain('garden-site');
   const copy = tree.root.findAll((node) => node.props.accessibilityLabel === 'Copy command')[0];
   act(() => copy.props.onPress());
+  expect(jest.requireMock('expo-clipboard').setStringAsync).toHaveBeenCalledWith(
+    'claude --resume 5f1cb20e-1111-4111-8111-111111111111',
+  );
   expect(words(tree)).toContain('Copied');
   expect(returnCommand('hermes', 'abc')).toBeNull();
 });
@@ -78,6 +84,18 @@ test('DeskCard shows the live chat and an extra count that opens All chats', () 
   const more = tree.root.findAll((node) => node.props.accessibilityLabel === 'Open all chats')[0];
   act(() => more.props.onPress());
   expect(onMore).toHaveBeenCalledTimes(1);
+});
+
+test('the live dot breathes while the chat is working, and holds still with reduced motion', () => {
+  mockMotion.repeat.mockClear();
+  act(() => { renderer.create(<DeskCard chat={chat()} onOpen={jest.fn()} />); });
+  expect(mockMotion.repeat).toHaveBeenCalled();
+  mockMotion.repeat.mockClear();
+  mockMotion.reduced = true;
+  act(() => { renderer.create(<DeskCard chat={chat()} onOpen={jest.fn()} />); });
+  act(() => { renderer.create(<DeskCard chat={chat({ desk: 'open' })} onOpen={jest.fn()} />); });
+  expect(mockMotion.repeat).not.toHaveBeenCalled();
+  mockMotion.reduced = false;
 });
 
 test('HeldCard offers a copy for open and both actions for maybe', () => {

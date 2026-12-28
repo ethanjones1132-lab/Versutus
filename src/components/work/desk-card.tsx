@@ -1,6 +1,7 @@
 /** The live-at-the-desk card on the opening: one tap opens that chat. */
-import { memo } from 'react';
+import { memo, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { PressableScale, Text as UiText } from '@/components/ui';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
@@ -15,6 +16,19 @@ export type DeskCardProps = {
   more?: number;
   onMore?: () => void;
 };
+
+/** Breathes while a reply is running at the desk; still otherwise. */
+function Beat({ working, color }: { working: boolean; color: string }) {
+  const moves = !useReducedMotion() && working;
+  const opacity = useSharedValue(1);
+  useEffect(() => {
+    if (!moves) return undefined;
+    opacity.value = withRepeat(withTiming(0.4, { duration: 1400 }), -1, true);
+    return () => { opacity.value = 1; };
+  }, [moves, opacity]);
+  const breath = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  return <Animated.View style={[styles.beat, working ? styles.beatWorking : styles.beatStill, { backgroundColor: color }, breath]} />;
+}
 
 export const DeskCard = memo(function DeskCard({ chat, onOpen, more = 0, onMore }: DeskCardProps) {
   const { tone } = useBotCrest(chat.scope.botId ?? '', chat.title);
@@ -37,7 +51,7 @@ export const DeskCard = memo(function DeskCard({ chat, onOpen, more = 0, onMore 
             {chat.title}
           </Text>
           <View style={styles.subRow}>
-            <View style={[styles.beat, beat ? styles.beatWorking : styles.beatStill, { backgroundColor: tone.from }]} />
+            <Beat working={beat} color={tone.from} />
             <Text style={styles.sub} numberOfLines={1}>
               {deskWords(chat.desk, chat.folder?.name)}
             </Text>
@@ -71,7 +85,7 @@ const styles = StyleSheet.create({
   subRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
   sub: { fontSize: 14, color: '#b9bdc9', flexShrink: 1 },
   beat: { width: 8, height: 8, borderRadius: 4 },
-  beatWorking: { opacity: 1, boxShadow: `0 0 10px 1px ${AMBER}cc` },
+  beatWorking: { boxShadow: `0 0 10px 1px ${AMBER}cc` },
   beatStill: { opacity: 0.7 },
   chevron: { color: '#8A8F98', fontSize: 20 },
   more: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#ffffff12' },

@@ -37,8 +37,8 @@ export function DeskReturn({ chat, adapterId }: { chat: AllChat; adapterId?: str
         Open a terminal in {chat.folder?.name ?? 'the usual folder'} and run this. It’s the same chat, with everything you said here.
       </Text>
       <View style={styles.cmd}>
-        <Text style={styles.cmdText} selectable accessibilityLabel={`Command ${command}`}>
-          {command}
+        <Text style={styles.cmdText} accessibilityLabel={`Command ${command}`}>
+          {returnCommand(adapterId, shortId(chat.id))}
         </Text>
         <Pressable
           onPress={copy}
