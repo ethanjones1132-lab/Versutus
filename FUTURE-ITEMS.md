@@ -91,14 +91,25 @@ carries a per-phone "Chats can work here" switch on My folders, scopes every cha
 route to that folder, serves one `/v1/work` list across all allowed folders and
 the three CLI tools, detects what is open at the desk, refuses a send into an
 open or uncertain chat, and offers a durable copy. The app parses and merges
-`/v1/work` every 15 s, carries `folderId` on chat reads and sends, and has the
-folder sheet, desk card, held card and desk-return components with their tests.
+`/v1/work` every 15 s and carries `folderId` on chat reads and sends.
 
-**Left to wire on screen:** place the desk card on the opening, the live section
-in All chats and the held card and desk-return in the chat screen; put the
-folder switch and folder sheet into My folders and the composer; remember the
-last folder per Bot and PC. Not yet proven on mobile data, and Codex/Claude Code
-chats open at the desk cannot be joined live (a trial is still open).
+**Wired on screen 2026-12-28** (tests only, not yet on a phone): the desk card on
+the opening, "On your PC now" in All chats, the held card in a chat the desk has,
+"Back at your desk" and the folder in This chat, "Chats can work here" in My
+folders, the folder button on the opening's message box, and the last folder per
+Bot and PC.
+
+**Still open.**
+
+- Check all of it on the phone, with real desk chats from each of the three tools.
+- The app resumes only chats in the usual folder when it starts; a chat from
+  another folder is reopened from All chats.
+- "New chat" from inside a chat uses the remembered folder without showing it
+  until the chat has started.
+- A message queued offline for a chat the desk then holds waits, and so does
+  everything queued behind it.
+- Not yet proven on mobile data, and Codex/Claude Code chats open at the desk
+  cannot be joined live (a trial is still open).
 
 **Done when.** From mobile data, a chat started at the desk with each of the
 three tools is found on the phone, carried on, and is still usable at the desk;

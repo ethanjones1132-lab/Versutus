@@ -27,6 +27,9 @@ Entries are written for the person using the app. The commit history holds the r
 - PC work: the Gate lists chats from every folder you switch on for chats, across Claude Code,
   Codex and OpenCode, and checks what is open at the desk before every send. A chat open at the
   desk is offered as a copy so two programs never write over each other (ADR 0025).
+- On the phone: a card on the opening for work running or open at your desk, those chats on top of
+  All chats, a folder button on the message box that remembers your choice for each Bot, a
+  "Chats can work here" switch in My folders, and the command to carry a chat on at the desk.
 - Usage: how much is left on your ChatGPT, Claude, OpenCode Go, Grok and Antigravity plans and when
   each refills. Five plans stand on two shelves in a fixed order, and Antigravity's groups each show
   their five-hour and weekly limits. When a plan runs out in a chat, carry on with another plan,
