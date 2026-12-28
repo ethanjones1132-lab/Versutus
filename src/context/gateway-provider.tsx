@@ -1509,6 +1509,12 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
    * `isSending` drops in the same tick, and the outbox flush reads it.
    */
   const flushGaveUpOnRef = useRef<string | null>(null);
+  /**
+   * The last flush left rows only because the desk had their chat open. The
+   * desk letting go (or "Continue anyway") is a new reason to try them, on the
+   * same connection.
+   */
+  const flushHeldRef = useRef(false);
   const applyStatus = useCallback((next: ConnectionStatus) => {
     // A status that is not a change is not a new connection, so the token above
     // means what it meant when the flush set it.
@@ -1663,7 +1669,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     // Which folder each of this PC's chats is in travels with every request.
     (client as { folders?: FolderLookup }).folders = folderMemory.lookup(gateway.id);
   }, [rememberScopeGateway]);
-  useEffect(() => { void folderMemory.load(); }, []);
+  useEffect(() => { void folderMemory.ready(); }, []);
   /** A chat the PC refused a message for, because the desk has it open. */
   const [heldSend, setHeldSend] = useState<HeldSend | null>(null);
   const continueAnyway = useCallback((sessionId: string) => {
@@ -1672,8 +1678,11 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     setHeldSend(null);
   }, []);
   const clearHeldSend = useCallback(() => setHeldSend(null), []);
-  /** Set by the send the desk refused, so it is handed back and never parked. */
-  const deskRefusedRef = useRef(false);
+  /**
+   * The chat of the send the desk refused, so it is handed back and never
+   * parked, and the outbox can hold back the rest of that chat's lines.
+   */
+  const deskRefusedRef = useRef<string | false>(false);
   // Client-derived honesty verdicts, decided when a client is installed and
   // cleared when it goes away: does this client speak bots / group rooms at
   // all? The pure decisions live in lib/gateway so the UI hides creation
@@ -2880,6 +2889,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
 
       const sessionKey = gateway.sessionKey ?? sessionId ?? 'default';
+      // A chat in one of My folders is only found with its folder id, and that
+      // id is on disk until the first read of it settles: a restart used to
+      // reopen such a chat in the usual folder, where it is not.
+      if (sessionId) await folderMemory.ready();
       const [historyRead, localTrans] = await Promise.all([
         sessionId
           ? readHistory(() => client.getSessionMessages(sessionId, historyLimitRef.current), [])
@@ -6339,7 +6352,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         if (atDesk && turnSessionId) {
           batcher.cancel();
           setHeldSend({ sessionId: turnSessionId, state: atDesk });
-          deskRefusedRef.current = true;
+          deskRefusedRef.current = turnSessionId;
           writeReply((prev) => prev.filter((bubble) => bubble.id !== `run-${runId}`));
           if (!existingMessageId) setMessages((prev) => prev.filter((message) => message.id !== messageId));
           return 'busy';
@@ -10199,10 +10212,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     if (
       flushGaveUpOnRef.current === `${activeId}|${connectionSequenceRef.current}` &&
       // Your Send on a waiting message is a new reason to try.
-      !offlineQueueRef.current.some((item) => item.lined && !item.lined.tried && sendable(item))
+      !offlineQueueRef.current.some((item) => item.lined && !item.lined.tried && sendable(item)) &&
+      // So is the desk letting go of the chat that held the rest back.
+      !(flushHeldRef.current && !heldSend)
     ) {
       return;
     }
+    flushHeldRef.current = false;
 
     // Only flush items destined for the active gateway.
     const forActive = offlineQueueRef.current.filter(sendable);
@@ -10224,6 +10240,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     persistOfflineQueue();
     /** The lined-up row whose send left something on the thread. */
     let attempted: OfflineQueueItem | undefined;
+    /**
+     * Chats the desk has open. A row for one of them waits, and so does every
+     * later row for the same chat, in order; rows for other chats still go.
+     */
+    const heldChats = new Set<string>();
+    /** A row stopped for another reason ends the batch as it always did. */
+    let stoppedOtherwise = false;
     void (async () => {
       try {
         for (const item of forActive) {
@@ -10275,6 +10298,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             requestSurface({ kind: 'bot', botId: botToOpen });
           } else if (item.direct && selectedBotIdRef.current && !(await returnToDirectChatRef.current())) {
             // Nothing opened: this row and the rest stay queued.
+            stoppedOtherwise = true;
             break;
           }
           // A run-shaped row re-sends through the run dispatch, not chat
@@ -10292,6 +10316,11 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               // Reported in the thread by sendRunQueued; the row is not re-sent.
             }
           } else {
+            // A chat the desk refused earlier in this batch: the row keeps its
+            // place behind the one that was refused.
+            const target = sessionIdRef.current;
+            if (target && heldChats.has(target)) continue;
+            deskRefusedRef.current = false;
             const outcome = await sendChatInput(item.text, {
               fromQueue: true,
               messageId: item.id,
@@ -10300,7 +10329,15 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
               turnId: item.turnId,
             });
             if (item.lined && outcome === 'failed') attempted = item;
+            const refusedIn = deskRefusedRef.current;
+            if (!queuedRowIsSent(outcome) && refusedIn) {
+              // Nothing was taken: the desk has this chat open. The row stays
+              // owed, and rows for other chats are not held back by it.
+              heldChats.add(refusedIn);
+              continue;
+            }
             if (!queuedRowIsSent(outcome)) {
+              stoppedOtherwise = true;
               // Not the Gate having this turn: the row stays owed — with its turn
               // id — and it ends the batch. The request may never have arrived
               // (`failed`), a live turn may own the thread (`busy`), or the words
@@ -10346,6 +10383,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // another gateway, is what releases them; a restart before that re-reads
         // them from the durable copy.
         flushGaveUpOnRef.current = stranded.length > 0 ? `${activeId}|${connectionSequenceRef.current}` : null;
+        flushHeldRef.current = stranded.length > 0 && heldChats.size > 0 && !stoppedOtherwise;
         flushingOfflineRef.current = false;
         // The flush owes nothing now, so the queue is the whole truth again and
         // every later write is the queue alone.
@@ -10356,6 +10394,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     })();
   }, [
     currentSessionId,
+    heldSend,
     isCommandRunning,
     isSending,
     linedRows,

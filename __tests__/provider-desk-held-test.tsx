@@ -11,7 +11,7 @@ import {
 } from '@/context/gateway-provider';
 import { GatewayHttpError } from '@/lib/gateway/errors';
 import { folderMemory, type FolderLookup } from '@/lib/work/folder-memory';
-import { saveOfflineQueue } from '@/lib/gateway/session-persistence';
+import { loadOfflineQueue, saveOfflineQueue } from '@/lib/gateway/session-persistence';
 import type { ConnectionStatus, GatewayProfile, HermesSession, SessionMessage } from '@/lib/gateway/types';
 import type { PortalClient, PortalClientCallbacks } from '@/lib/portal/adapters';
 import type { GatewayManifest } from '@/lib/portal/manifest';
@@ -474,4 +474,26 @@ test('reading the PC work remembers each chat’s folder and the folders a chat 
   await act(async () => { await gatewayApi().readWork('alpha'); });
   expect(client.folders.ofChat('c1')).toBe('f1');
   expect(folderMemory.folders('alpha')).toEqual([usual, orchard]);
+});
+
+test('a queued message the desk refuses waits, and the rest for that chat keep their place behind it', async () => {
+  await saveOfflineQueue([
+    { id: 'q1', text: 'first', gatewayId: 'alpha', createdAt: 1, turnId: 'turn-q1' },
+    { id: 'q2', text: 'second', gatewayId: 'alpha', createdAt: 2, turnId: 'turn-q2' },
+  ]);
+  streamScripts = [refuse('open_at_desk')];
+  await mount();
+  await settleStream();
+  const client = mockClients[mockClients.length - 1];
+  // Only the first was tried: the second is for the same chat, so it waits.
+  expect(client.streams.map((stream) => stream.turnId)).toEqual(['turn-q1']);
+  expect(gatewayApi().heldSend).toEqual({ sessionId: 'live-session', state: 'open' });
+  expect((await loadOfflineQueue()).map((row) => row.id)).toEqual(['q1', 'q2']);
+
+  // The desk lets go: both go, in order, on the same connection.
+  await act(async () => { gatewayApi().clearHeldSend(); });
+  await settleStream();
+  await settleStream();
+  expect(client.streams.map((stream) => stream.turnId)).toEqual(['turn-q1', 'turn-q1', 'turn-q2']);
+  expect(await loadOfflineQueue()).toEqual([]);
 });

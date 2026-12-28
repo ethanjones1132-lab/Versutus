@@ -245,6 +245,7 @@ import { useHeldChat } from '@/hooks/use-held-chat';
 import { useOpenChat } from '@/hooks/use-open-chat';
 import type { AllChat } from '@/lib/gateway/all-chats';
 import { folderBotKey, folderChoice, folderMemory } from '@/lib/work/folder-memory';
+import { deskHeaderLine } from '@/lib/work/work';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { botStates, waitingQueue } from '@/lib/activity/bot-state';
 import type { ApprovalRow } from '@/lib/gateway/approvals';
@@ -3109,7 +3110,7 @@ export function ChatScreen() {
         ? 'Waiting for you'
         : isStreaming
           ? 'Writing'
-          : undefined;
+          : deskHeaderLine(deskHeld.desk);
 
   // Day dividers are decided here, once per message-array change, instead of
   // inside renderItem — renderMessage then depends on the stable callback set

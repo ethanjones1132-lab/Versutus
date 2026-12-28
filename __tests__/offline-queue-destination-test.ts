@@ -263,8 +263,9 @@ describe('the flush opens the Bot Chat a queued reply was for, before it sends',
 
   test('the effect re-runs when the Bot path or the run fold changes, so the opens are live', () => {
     expect(provider()).toContain(
-      // It also re-runs for a released waiting message and for the chat in front.
-      '}, [\n    currentSessionId,\n    isCommandRunning,\n    isSending,\n    linedRows,\n    openBot,\n    persistOfflineQueue,\n    publishLined,\n    requestSurface,\n    selectBackend,\n    selectedBackendId,\n    selectedBotId,\n    sendChatInput,\n    sendRunQueued,\n    status,\n  ]);',
+      // It also re-runs for a released waiting message, for the chat in front,
+      // and for the desk letting go of a chat it held.
+      '}, [\n    currentSessionId,\n    heldSend,\n    isCommandRunning,\n    isSending,\n    linedRows,\n    openBot,\n    persistOfflineQueue,\n    publishLined,\n    requestSurface,\n    selectBackend,\n    selectedBackendId,\n    selectedBotId,\n    sendChatInput,\n    sendRunQueued,\n    status,\n  ]);',
     );
   });
 });

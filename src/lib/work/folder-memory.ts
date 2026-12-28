@@ -31,6 +31,8 @@ export function createFolderMemory() {
   const accepted = new Set<string>();
   const listeners = new Set<() => void>();
   let version = 0;
+  /** The one read of what was kept on disk, shared by everyone who waits on it. */
+  let loading: Promise<void> | null = null;
 
   const of = (gatewayId: string): Saved => (saved[gatewayId] ??= { chats: {}, bots: {} });
   const changed = () => {
@@ -51,6 +53,13 @@ export function createFolderMemory() {
   };
 
   const memory = {
+    /**
+     * Settles once the folders kept on disk are known. A chat reopened when the
+     * app starts is read in its own folder only if this has settled first.
+     */
+    ready(): Promise<void> {
+      return (loading ??= memory.load());
+    },
     async load(): Promise<void> {
       try {
         const raw = await AsyncStorage.getItem(KEY);

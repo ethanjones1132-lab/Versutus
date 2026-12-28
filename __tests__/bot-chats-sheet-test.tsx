@@ -431,3 +431,26 @@ test('the search pill shows focus on its own edge, without the browser’s ring'
   expect(edge()).toBe('transparent');
   expect(os).not.toBe('web');
 });
+
+test('New chat says which folder it will work in before it starts, and the folder can be changed', async () => {
+  const { folderBotKey, folderMemory } = require('@/lib/work/folder-memory') as typeof import('@/lib/work/folder-memory');
+  const folders = [
+    { id: null, name: 'home', path: '/home', there: true, chats: 1 },
+    { id: 'f1', name: 'orchard', path: '/orchard', there: true, chats: 1 },
+  ];
+  // A Bot on a tool whose chats can't work in another folder shows no line.
+  await mount();
+  expect(words()).not.toMatch(/Works in/);
+
+  await act(async () => {
+    folderMemory.setFolders('gate-1', folders);
+    folderMemory.keepBot('gate-1', folderBotKey('forge', 'hermes'), 'f1');
+  });
+  await redraw({}, { backends: [{ id: 'hermes', adapterId: 'claude-code' }] });
+  expect(words()).toMatch(/Works in orchard\. Change folder/);
+  await press(/Works in orchard/);
+  // The chooser takes the sheet's place: both folders, orchard ticked.
+  expect(words()).toMatch(/home \| \/home \| ▣ \| orchard \| \/orchard \| ✓/);
+  expect(words()).toMatch(/Add a folder/);
+  expect(words()).not.toMatch(/Works in orchard/);
+});

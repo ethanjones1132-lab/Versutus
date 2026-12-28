@@ -4,12 +4,14 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useGateway } from '@/context/gateway-provider';
 import { useDeskWork } from '@/hooks/use-desk-work';
 import { folderMemory } from '@/lib/work/folder-memory';
-import type { HeldSend, Work } from '@/lib/work/work';
+import type { Desk, HeldSend, Work } from '@/lib/work/work';
 
 const HELD_MS = 4_000;
 
 export type HeldChat = {
   state: HeldSend['state'] | null;
+  /** What the PC last said about this chat at the desk, for the header. */
+  desk?: Desk;
   /** "Continue anyway", offered only when the PC can't tell. */
   anyway?: () => void;
 };
@@ -64,6 +66,7 @@ export function useHeldChat({
 
   return {
     state,
+    ...(desk ? { desk } : {}),
     ...(state === 'maybe' && sessionId ? { anyway: () => continueAnyway(sessionId) } : {}),
   };
 }

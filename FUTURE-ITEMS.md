@@ -102,12 +102,12 @@ Bot and PC.
 **Still open.**
 
 - Check all of it on the phone, with real desk chats from each of the three tools.
-- The app resumes only chats in the usual folder when it starts; a chat from
-  another folder is reopened from All chats.
-- "New chat" from inside a chat uses the remembered folder without showing it
-  until the chat has started.
-- A message queued offline for a chat the desk then holds waits, and so does
-  everything queued behind it.
+- Fixed 2026-12-28, tests only: a chat in another folder reopens there after a
+  restart; New chat in a Bot's chats says which folder it will use, with Change
+  folder; a queued message the desk refuses no longer holds back other chats'
+  messages, and is tried again when the desk lets go; the header says "Working
+  at your desk" or "Open at your desk" (wording guessed, the prototype is not in
+  the repo).
 - Not yet proven on mobile data, and Codex/Claude Code chats open at the desk
   cannot be joined live (a trial is still open).
 

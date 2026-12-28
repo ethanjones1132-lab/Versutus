@@ -102,6 +102,11 @@ export function deskWords(desk?: Desk, folder?: string): string {
   return folder ? `${head}, ${folder}` : head;
 }
 
+/** The chat header's line while the desk has the chat. */
+export function deskHeaderLine(desk?: Desk): string | undefined {
+  return desk === 'working' ? 'Working at your desk' : desk === 'open' ? 'Open at your desk' : undefined;
+}
+
 /** A message the PC would not take, because the desk has the chat. */
 export type HeldSend = { sessionId: string; state: 'open' | 'maybe' };
 

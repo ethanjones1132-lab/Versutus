@@ -3,13 +3,14 @@
  * start one, and hold one to pin, rename or delete it. It reads the provider's
  * list for the chat's own scope, which was asked for as the sheet opened.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, SectionList, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { chatRowStates, HeldActions, SaidLine, useChatActions, useListNow } from '@/components/chat/chat-actions';
 import { ChatRow, chatKey, chatWhen } from '@/components/chat/chat-row';
 import { FindPill } from '@/components/chat/find-pill';
+import { FolderChooser } from '@/components/work/folder-chooser';
 import { BaseSheet, Button, PressableScale, Text, TextField } from '@/components/ui';
 import { useKeyboardHeight } from '@/components/ui/BaseSheet';
 import { useGateway } from '@/context/gateway-provider';
@@ -27,6 +28,7 @@ import {
   sessionListWindowCopy,
   type SessionItem,
 } from '@/lib/gateway/session-list';
+import { folderBotKey, folderChoice, folderMemory } from '@/lib/work/folder-memory';
 import { openSessionByIdFailureText } from '@/lib/gateway/session-open-by-id';
 import type { ThreadSwitchValidation } from '@/lib/gateway/thread-switch';
 import { formatCost, formatTokenCount } from '@/lib/format';
@@ -96,8 +98,18 @@ export function BotChatsSheet({
     deleteSessionById,
     openSessionSelector,
     loadOlderSessions,
+    backends = NONE,
   } = useGateway();
   const gatewayId = activeGateway?.id ?? '';
+  // The folder a new chat would work in, shown and changeable before it starts.
+  useSyncExternalStore(folderMemory.subscribe, folderMemory.getVersion, folderMemory.getVersion);
+  const newFolder = folderChoice(folderMemory, {
+    gatewayId: activeGateway?.id,
+    botId: selectedBotId ?? undefined,
+    backendId: selectedBackendId ?? undefined,
+    adapterId: backends.find((backend) => backend.id === selectedBackendId)?.adapterId,
+  });
+  const [choosingFolder, setChoosingFolder] = useState(false);
   const { labels, update } = useSessionLabels();
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -232,8 +244,9 @@ export function BotChatsSheet({
   const windowCopy = sessionListWindowCopy(sessions.length);
 
   return (
+    <>
     <BaseSheet
-      visible={up}
+      visible={up && !choosingFolder}
       title={bot ? `Chats with ${bot.name}` : 'Your chats'}
       tone={tone}
       onBack={onBack}
@@ -253,6 +266,9 @@ export function BotChatsSheet({
               onSubmitEditing={() => void startChat()}
               style={styles.input}
             />
+          ) : null}
+          {newFolder ? (
+            <QuietRow words={`Works in ${newFolder.label}. Change folder`} onPress={() => setChoosingFolder(true)} />
           ) : null}
           <Button label="New chat" colors={{ fill: light, ink: LIT_INK }} onPress={() => void startChat()} />
         </>
@@ -408,6 +424,15 @@ export function BotChatsSheet({
       />
       {actions.dialogs}
     </BaseSheet>
+    {up && choosingFolder && newFolder ? (
+      <FolderChooser
+        botName={bot?.name ?? 'This tool'}
+        botKey={folderBotKey(selectedBotId ?? undefined, selectedBackendId ?? undefined)}
+        choice={newFolder}
+        onClose={() => setChoosingFolder(false)}
+      />
+    ) : null}
+    </>
   );
 }
 

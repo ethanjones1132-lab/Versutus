@@ -132,6 +132,7 @@ test.each([['open', 'open'], ['working', 'open'], ['maybe', 'maybe']])(
     mockGate.readWork.mockResolvedValue(work(row('a', desk)));
     await render(<Probe />);
     expect(held.state).toBe(state);
+    expect(held.desk).toBe(desk);
     expect(held.anyway === undefined).toBe(state === 'open');
     mockGate.reloadHistory.mockClear();
     await act(async () => { await jest.advanceTimersByTimeAsync(8_000); });

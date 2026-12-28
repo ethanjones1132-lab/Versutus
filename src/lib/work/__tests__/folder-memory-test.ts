@@ -58,3 +58,15 @@ test('only the newest chats are kept', () => {
   expect(memory.ofChat('pc', 's0')).toBeUndefined();
   expect(memory.ofChat('pc', 's204')).toBe('orchard');
 });
+
+test('ready reads the disk once, however many wait on it', async () => {
+  const read = jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async () =>
+    JSON.stringify({ pc: { chats: { c1: 'f1' }, bots: {} } }));
+  // The storage mock is itself a jest.fn, so earlier tests' reads are on it.
+  read.mockClear();
+  const memory = createFolderMemory();
+  await Promise.all([memory.ready(), memory.ready(), memory.ready()]);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(memory.ofChat('pc', 'c1')).toBe('f1');
+  read.mockRestore();
+});

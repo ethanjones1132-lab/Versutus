@@ -81,8 +81,14 @@ test('a tool that acts without asking stops the turn and refuses the next messag
       message: /Grok Build changed something without asking, so I stopped it/,
     });
     await assert.rejects(backend.sendMessage(session.id, { text: 'hello' }), { code: 'acted_without_asking' });
-    const log = await standIn.messages();
-    assert.ok(log.some((message) => message.method === 'session/cancel'));
+    // The cancel is a notification: the stand-in writes it to its log on its
+    // own time, so a loaded PC can read the log a moment before it lands.
+    let cancelled = false;
+    for (let waited = 0; !cancelled && waited < 3_000; waited += 25) {
+      cancelled = (await standIn.messages()).some((message) => message.method === 'session/cancel');
+      if (!cancelled) await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.ok(cancelled, 'the turn was cancelled at the agent');
 
     // Tapping Connect again makes a fresh backend with a fresh watcher.
     const reconnected = standIn.makeBackend({ record: { tool: 'grok', label: 'Grok Build' } });

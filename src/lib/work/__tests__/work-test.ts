@@ -2,7 +2,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 
-import { atDesk, deskWords, parseWork } from '@/lib/work/work';
+import { atDesk, deskHeaderLine, deskWords, parseWork } from '@/lib/work/work';
 import { readWork } from '@/lib/work/work-client';
 import { mergeWorkChats, type AllChat } from '@/lib/gateway/all-chats';
 
@@ -77,4 +77,12 @@ test('one chat from a Bot list and /v1/work is one row, keeping its label and pi
   expect(merged[0].folder).toEqual({ id: null, name: 'Versutus' });
   expect(merged[0].desk).toBe('open');
   expect(merged[1].scope.folderId).toBe('abc');
+});
+
+test('the chat header says when the desk is working in the chat, or has it open', () => {
+  expect(deskHeaderLine('working')).toBe('Working at your desk');
+  expect(deskHeaderLine('open')).toBe('Open at your desk');
+  // "Maybe" is said on the held card, not as a fact in the header.
+  expect(deskHeaderLine('maybe')).toBeUndefined();
+  expect(deskHeaderLine(undefined)).toBeUndefined();
 });
