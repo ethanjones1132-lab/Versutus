@@ -23,10 +23,10 @@ function Beat({ working, color }: { working: boolean; color: string }) {
   const opacity = useSharedValue(1);
   useEffect(() => {
     if (!moves) return undefined;
-    opacity.value = withRepeat(withTiming(0.4, { duration: 1400 }), -1, true);
-    return () => { opacity.value = 1; };
+    opacity.set(withRepeat(withTiming(0.4, { duration: 1400 }), -1, true));
+    return () => opacity.set(1);
   }, [moves, opacity]);
-  const breath = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  const breath = useAnimatedStyle(() => ({ opacity: opacity.get() }));
   return <Animated.View style={[styles.beat, working ? styles.beatWorking : styles.beatStill, { backgroundColor: color }, breath]} />;
 }
 

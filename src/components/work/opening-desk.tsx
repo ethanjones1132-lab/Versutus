@@ -20,15 +20,15 @@ export function OpeningDesk({
   active: boolean;
   onMore: () => void;
 }) {
-  const { activeGateway } = useGateway();
+  const gatewayId = useGateway().activeGateway?.id;
   const work = useDeskWork(active);
   const { labels } = useSessionLabels();
   const open = useOpenChat(stay);
   const live = useMemo(
-    () => (activeGateway?.id && work
-      ? atDesk(mergeWorkChats([], withBots(work.chats, bots), labels, activeGateway.id))
+    () => (gatewayId && work
+      ? atDesk(mergeWorkChats([], withBots(work.chats, bots), labels, gatewayId))
       : []),
-    [activeGateway?.id, work, bots, labels],
+    [gatewayId, work, bots, labels],
   );
   if (live.length === 0) return null;
   return <DeskCard chat={live[0]} onOpen={(chat) => void open(chat)} more={live.length - 1} onMore={onMore} />;

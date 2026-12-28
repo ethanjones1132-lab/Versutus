@@ -4,12 +4,13 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 const mockMotion = { reduced: false, repeat: jest.fn((value: unknown) => value) };
 jest.mock('react-native-reanimated', () => ({
   Easing: { bezier: () => (value: number) => value, elastic: () => (value: number) => value },
-  useSharedValue: (value: unknown) => ({ value }),
+  useSharedValue: (value: unknown) => ({ value, get: () => value, set: () => undefined }),
   useAnimatedStyle: () => ({}),
   useReducedMotion: () => mockMotion.reduced,
   withRepeat: (value: unknown) => mockMotion.repeat(value),
   withTiming: (value: unknown) => value,
   runOnJS: (fn: unknown) => fn,
+  __esModule: true,
   default: { View: 'AnimatedView', Text: 'AnimatedText' },
 }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn().mockResolvedValue(undefined) }));

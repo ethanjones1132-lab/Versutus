@@ -121,9 +121,9 @@ test('choosing a folder is remembered for that Bot', async () => {
 });
 
 let held: HeldChat;
+const record = (value: HeldChat) => { held = value; return null; };
 function Probe({ sessionId = 'a' }: { sessionId?: string }) {
-  held = useHeldChat({ active: true, sessionId, backendId: 'cl' });
-  return null;
+  return record(useHeldChat({ active: true, sessionId, backendId: 'cl' }));
 }
 
 test.each([['open', 'open'], ['working', 'open'], ['maybe', 'maybe']])(
