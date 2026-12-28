@@ -5517,7 +5517,12 @@ export async function createGate(config = {}) {
           res.end(JSON.stringify(payload));
         };
         if (method === 'GET') {
-          answer(200, { mode: (await chatModes.get(scope.environmentId, sessionId)).mode, modes: CHAT_MODES });
+          answer(200, {
+            mode: (await chatModes.get(scope.environmentId, sessionId)).mode,
+            modes: CHAT_MODES,
+            // What Auto approved and Planning refused here, for the chat to show.
+            rulings: await chatModes.rulings(scope.environmentId, sessionId),
+          });
           return;
         }
         try {

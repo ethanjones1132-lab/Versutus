@@ -101,3 +101,26 @@ test('each tool’s request is read as a command, an edit with its files, a read
   assert.deepEqual(acpChange({ kind: 'edit', locations: [{ path: '/w/b.ts' }] }), { kind: 'edit', paths: ['/w/b.ts'] });
   assert.deepEqual(acpChange({ kind: 'search' }), { kind: 'read' });
 });
+
+test('what a mode decided is kept for the chat to show, and stays after the chat goes back to Ask', async (t) => {
+  const { root, project } = await folder(t);
+  let clock = 1_000;
+  const modes = createChatModes({ gateHome: root, now: () => clock });
+  await modes.set('env', 'c1', 'auto', project);
+  clock = 2_000;
+  assert.deepEqual(await modes.ruling({ environmentId: 'env', runId: 'c1', summary: 'Bash: {"command":"npm test"}\nmore', change: { kind: 'command' } }),
+    { decision: 'approve', mode: 'auto' });
+  assert.equal(await modes.ruling({ environmentId: 'env', runId: 'c1', summary: 'outside', change: { kind: 'edit', paths: ['/elsewhere/x'] } }), null,
+    'a request the mode left to the phone is not listed');
+  await modes.set('env', 'c1', 'planning', project);
+  clock = 3_000;
+  await modes.ruling({ environmentId: 'env', sessionId: 'c1', summary: 'edit src/a.ts', change: { kind: 'edit', paths: ['src/a.ts'] } });
+  await modes.set('env', 'c1', 'ask');
+  const again = createChatModes({ gateHome: root });
+  assert.equal((await again.get('env', 'c1')).mode, 'ask');
+  assert.deepEqual((await again.rulings('env', 'c1')).map((entry) => [entry.at, entry.decision, entry.mode, entry.kind, entry.summary]), [
+    [2_000, 'approve', 'auto', 'command', 'Bash: {"command":"npm test"} more'],
+    [3_000, 'deny', 'planning', 'edit', 'edit src/a.ts'],
+  ]);
+  assert.equal(await again.ruling({ environmentId: 'env', runId: 'c1', change: { kind: 'command' } }), null, 'Ask decides nothing');
+});

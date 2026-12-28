@@ -5,6 +5,7 @@ import Animated from 'react-native-reanimated';
 
 import { MarkdownText } from '@/components/chat/markdown/markdown-text';
 import { ModelChangeLine } from '@/components/chat/model-change-line';
+import { ModeRulingLine } from '@/components/chat/mode-ruling-line';
 import { ThreadWithSteps } from '@/components/chat/reply/work-thread';
 import { StreamingIndicator } from '@/components/chat/streaming-indicator';
 import { Badge, Icon, PressableScale, Text } from '@/components/ui';
@@ -111,6 +112,10 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onC
   // target on it, so it can be neither copied nor shared from here.
   if (message.modelChange) {
     return <ModelChangeLine model={message.modelChange} />;
+  }
+  // So is what the chat's mode did on its own.
+  if (message.modeRuling) {
+    return <ModeRulingLine words={message.text} decision={message.modeRuling.decision} />;
   }
 
   return (

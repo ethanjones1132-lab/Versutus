@@ -139,8 +139,7 @@ chat, is always visible, and never becomes the default by itself.
 only: comments on lines sent as one message, and Discard with a kept copy and
 Bring it back for lists read from git. Ask, Auto and Planning per chat
 ([ADR 0028](docs/adr/0028-ask-auto-planning.md)), tests only. **Still open:**
-the phone check, a live trial of Planning in Codex and OpenCode, and Planning on
-OpenCode 2.
+the phone check, and a live trial of Planning in Codex and OpenCode.
 
 **Done when.** On a phone: comment on two lines, see the agent act on both,
 discard one file, get it back, and switch modes in Claude Code, Codex and

@@ -182,6 +182,7 @@ function startServer({
   idleOnAccept = false,
   idleWitness = true,
   gate = null,
+  planningOf,
 } = {}) {
   const shared = eventStream();
   const state = {
@@ -268,6 +269,7 @@ function startServer({
     baseUrl: 'http://127.0.0.1:4096',
     fetchImpl,
     ...BOUNDS,
+    ...(planningOf ? { planningOf } : {}),
   });
   return { backend, state };
 }
@@ -601,4 +603,22 @@ test('a v2 send without a Bot leaves the session agent alone', async () => {
   const { backend, state } = startServer({ major: 2 });
   await backend.sendMessage(SESSION_ID, { text: 'say hi', model: MODEL });
   assert.equal(sessionPosts(state, V2).includes(`${V2}/agent`), false);
+});
+
+test('a v2 chat on Planning runs as the plan agent, and goes back to the default agent after', async () => {
+  let planning = true;
+  const { backend, state } = startServer({ major: 2, planningOf: () => planning });
+  await backend.sendMessage(SESSION_ID, { text: 'plan it', model: MODEL });
+  const agents = () => state.requests
+    .filter((request) => request.method === 'POST' && request.path === `${V2}/agent`)
+    .map((request) => request.body.agent);
+  assert.deepEqual(agents(), ['plan']);
+  const posts = sessionPosts(state, V2);
+  assert.ok(posts.indexOf(`${V2}/agent`) < posts.indexOf(`${V2}/prompt`), 'the agent is set before the prompt');
+
+  planning = false;
+  await backend.sendMessage(SESSION_ID, { text: 'do it', model: MODEL });
+  assert.deepEqual(agents(), ['plan', 'build']);
+  await backend.sendMessage(SESSION_ID, { text: 'and again', model: MODEL });
+  assert.deepEqual(agents(), ['plan', 'build'], 'a chat that never planned is left on its agent');
 });

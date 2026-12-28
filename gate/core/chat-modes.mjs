@@ -13,6 +13,9 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 export const CHAT_MODES = ['ask', 'auto', 'planning'];
 const MAX_CHATS = 500;
+/** The newest rulings each chat keeps, for the phone to show in the chat. */
+const MAX_RULINGS = 50;
+const SUMMARY_MAX = 160;
 
 const keyOf = (environmentId, sessionId) => `${environmentId}\u0000${sessionId}`;
 
@@ -70,7 +73,9 @@ export function createChatModes({ gateHome, now = Date.now } = {}) {
       const parsed = JSON.parse(await readFile(file, 'utf8'));
       for (const row of Array.isArray(parsed) ? parsed : []) {
         if (typeof row?.environmentId !== 'string' || typeof row?.sessionId !== 'string') continue;
-        if (row.mode !== 'auto' && row.mode !== 'planning') continue;
+        if (!CHAT_MODES.includes(row.mode)) continue;
+        // An Ask row is kept only for what the chat's earlier mode did.
+        if (row.mode === 'ask' && !(Array.isArray(row.rulings) && row.rulings.length > 0)) continue;
         rows.set(keyOf(row.environmentId, row.sessionId), row);
       }
     } catch {
@@ -108,9 +113,11 @@ export function createChatModes({ gateHome, now = Date.now } = {}) {
       }
       const map = await load();
       const key = keyOf(environmentId, sessionId);
+      // What the chat's mode already did stays shown after the mode changes.
+      const rulings = Array.isArray(map.get(key)?.rulings) ? map.get(key).rulings : [];
       map.delete(key);
-      if (mode !== 'ask') {
-        map.set(key, { environmentId, sessionId, mode, root: typeof root === 'string' ? root : null, at: now() });
+      if (mode !== 'ask' || rulings.length > 0) {
+        map.set(key, { environmentId, sessionId, mode, root: typeof root === 'string' ? root : null, at: now(), rulings });
         // The oldest go first when the list is full; they fall back to Ask.
         for (const old of [...map.keys()].slice(0, Math.max(0, map.size - MAX_CHATS))) map.delete(old);
       }
@@ -125,7 +132,20 @@ export function createChatModes({ gateHome, now = Date.now } = {}) {
       const entry = (await load()).get(keyOf(environmentId, sessionId));
       if (!entry) return null;
       const ruled = await modeRuling(entry, request.change);
-      return ruled ? { decision: ruled, mode: entry.mode } : null;
+      if (!ruled) return null;
+      // Kept so the phone can show in the chat what the mode did on its own.
+      const summary = String(request.summary ?? request.operation ?? 'a request')
+        .replace(/[\r\n\u2028\u2029]+/g, ' ').trim().slice(0, SUMMARY_MAX);
+      entry.rulings = [...(Array.isArray(entry.rulings) ? entry.rulings : []), {
+        at: now(), decision: ruled, mode: entry.mode, kind: request.change?.kind ?? 'other', summary,
+      }].slice(-MAX_RULINGS);
+      await save();
+      return { decision: ruled, mode: entry.mode };
+    },
+    /** What the chat's mode decided on its own, oldest first. */
+    async rulings(environmentId, sessionId) {
+      const entry = (await load()).get(keyOf(environmentId, sessionId));
+      return Array.isArray(entry?.rulings) ? entry.rulings : [];
     },
   };
 }

@@ -257,6 +257,12 @@ export type ChatMessage = {
    */
   modelChange?: string;
   /**
+   * What the chat's mode did on its own: a command Auto ran, an edit it made,
+   * or a request Planning refused (ADR 0028). Furniture like `modelChange`:
+   * a system line drawn in the thread, never sent to a model.
+   */
+  modeRuling?: { decision: 'approve' | 'deny'; mode: 'auto' | 'planning' | 'ask'; kind: string; summary: string };
+  /**
    * The bubble was raised by joining a turn already running, so its timestamp is
    * when this phone joined, not when the turn began.
    */

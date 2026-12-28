@@ -816,6 +816,8 @@ export function createOpenCodeBackend({
   pathExists = (path) => stat(path).then(() => true, () => false),
 } = {}) {
   const root = String(baseUrl).replace(/\/+$/, '');
+  /** OpenCode 2 sessions last put on the plan agent by a Planning turn. */
+  const plannedSessions = new Set();
   const workspace = typeof directory === 'string' && directory ? directory : null;
   const backendId = record?.id ?? null;
   // A folder travels with a chat without mutating the backend: methods of an
@@ -1529,7 +1531,7 @@ export function createOpenCodeBackend({
    * "fallback" would only double-submit a turn the server may already be
    * running.
    */
-  async function sendMessageV2(sessionId, { text, model, effort, signal, agent, source, attachments = [] } = {}) {
+  async function sendMessageV2(sessionId, { text, model, effort, signal, agent, asAgent = agent, source, attachments = [] } = {}) {
     const session = encodeURIComponent(sessionId);
     const turn = openTurnBus(sessionId, model, signal, 2, agent);
     // The ready wait answers to the caller's signal as well as its own ceiling:
@@ -1548,10 +1550,10 @@ export function createOpenCodeBackend({
       // (session.switchAgent), so a Bot answers as itself, not as `build`.
       // Before the model switch, so an explicit model still wins over the
       // agent's own pin.
-      if (agent) {
+      if (asAgent) {
         await call(
           `/api/session/${session}/agent${locationQuery()}`,
-          { method: 'POST', body: JSON.stringify({ agent }) },
+          { method: 'POST', body: JSON.stringify({ agent: asAgent }) },
           readTimeoutMs,
           2,
         );
@@ -1797,17 +1799,20 @@ export function createOpenCodeBackend({
     async sendNativeMessage(sessionId, { text, model, effort, signal, agent, source, images, files } = {}) {
       const attachments = readAttachments({ images, files });
       const { major } = await serverProfile();
+      // Planning (chat-modes.mjs): the turn runs as OpenCode's own `plan` agent,
+      // which may not edit; anything else it asks to do is refused by the
+      // Gate. A Bot's own agent is set aside for that turn.
+      const planning = Boolean(planningOf?.(sessionId));
       if (major >= 2) {
-        // OpenCode 2's prompt has no way to turn tools off, so a Planning chat
-        // is refused rather than sent where it could change files.
-        if (planningOf?.(sessionId)) {
-          throw Object.assign(new Error('Planning isn’t available with this OpenCode yet. Switch this chat to Ask or Auto.'), {
-            status: 409, code: 'planning_unsupported',
-          });
-        }
+        // OpenCode 2 keeps the agent on the session, so a chat leaving
+        // Planning is put back on the default agent before its next turn.
+        const asAgent = planning ? 'plan' : agent ?? (plannedSessions.has(sessionId) ? 'build' : undefined);
         // The same free-only rule as v1: a Bot's turn may name only a free model.
         if (freeOnly && agent && model?.providerId) await assertFreeModel(model);
-        return sendMessageV2(sessionId, { text, model, effort, signal, agent, source, attachments });
+        const sent = await sendMessageV2(sessionId, { text, model, effort, signal, agent, asAgent, source, attachments });
+        if (planning) plannedSessions.add(sessionId);
+        else plannedSessions.delete(sessionId);
+        return sent;
       }
       const body = {
         parts: [
@@ -1816,9 +1821,11 @@ export function createOpenCodeBackend({
         ],
       };
       if (agent) body.agent = agent;
-      // Planning: the turn reads and plans; every tool that writes or runs is off.
-      // Not yet tried against a live OpenCode.
-      if (planningOf?.(sessionId)) body.tools = { edit: false, write: false, patch: false, multiedit: false, bash: false };
+      // Planning: the plan agent, with every tool that writes or runs off too.
+      if (planning) {
+        body.agent = 'plan';
+        body.tools = { edit: false, write: false, patch: false, multiedit: false, bash: false };
+      }
       if (model?.providerId) {
         if (freeOnly && agent) await assertFreeModel(model);
         body.model = { providerID: model.providerId, modelID: model.modelId };

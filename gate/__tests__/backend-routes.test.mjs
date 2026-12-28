@@ -796,7 +796,7 @@ test('a chat’s mode starts on Ask, is set per chat, and refuses a mode that is
   try {
     const at = (path) => `http://127.0.0.1:${gate.port}${path}`;
     const read = async (id) => (await (await fetch(at(`/v1/sessions/${id}/mode?backendId=stub-local`), { headers: auth(gate) })).json());
-    assert.deepEqual(await read('ses_1'), { mode: 'ask', modes: ['ask', 'auto', 'planning'] });
+    assert.deepEqual(await read('ses_1'), { mode: 'ask', modes: ['ask', 'auto', 'planning'], rulings: [] });
     const put = (id, mode) => fetch(at(`/v1/sessions/${id}/mode`), {
       method: 'PUT', headers: auth(gate), body: JSON.stringify({ backendId: 'stub-local', mode }),
     });

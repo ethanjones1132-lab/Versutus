@@ -46,7 +46,15 @@ import { ChatHeader } from '@/components/chat/chat-header';
 import { ChatOverflowSheet, type ChatSessionStats } from '@/components/chat/chat-overflow-sheet';
 import { SessionChangesSheet } from '@/components/chat/session-changes-sheet';
 import { ChatModeSheet } from '@/components/chat/chat-mode-sheet';
-import { chatModeHeaderLine, chatModeName, parseChatMode, type ChatMode } from '@/lib/chat/chat-mode';
+import {
+  chatModeHeaderLine,
+  chatModeName,
+  parseChatMode,
+  parseModeRulings,
+  withModeRulings,
+  type ChatMode,
+  type ModeRuling,
+} from '@/lib/chat/chat-mode';
 import { ConfirmationSheet } from '@/components/chat/confirmation-sheet';
 import { MessageActionsSheet } from '@/components/chat/message-actions-sheet';
 import { MessageBubble } from '@/components/chat/message-bubble';
@@ -718,7 +726,9 @@ export function ChatScreen() {
     await postChange(sessionId, 'restore', { copyId });
   }, [postChange]);
   // ── What the agent may do without asking here: Ask, Auto or Planning (ADR 0028) ──
-  const [chatMode, setChatMode] = useState<{ key: string; mode: ChatMode } | null>(null);
+  const [chatMode, setChatMode] = useState<{ key: string; mode: ChatMode; rulings: ModeRuling[] } | null>(null);
+  /** Bumped to read the chat's mode again, and with it what the mode decided. */
+  const [modeReads, setModeReads] = useState(0);
   const [choosingMode, setChoosingMode] = useState(false);
   const [modeBusy, setModeBusy] = useState(false);
   const [modeError, setModeError] = useState<string | null>(null);
@@ -733,13 +743,21 @@ export function ChatScreen() {
       .then(() => gatewayFetch(`/v1/sessions/${encodeURIComponent(currentSessionId)}/mode${query ? `?${query}` : ''}`))
       .then(async (response) => {
         // An older Gate has no modes: the control stays hidden.
-        const mode = response.ok ? parseChatMode(((await response.json()) as { mode?: unknown }).mode) : null;
-        if (current) setChatMode(mode ? { key: modeKey, mode } : null);
+        const body = response.ok ? ((await response.json()) as { mode?: unknown; rulings?: unknown }) : null;
+        const mode = parseChatMode(body?.mode);
+        if (current) setChatMode(mode ? { key: modeKey, mode, rulings: parseModeRulings(body?.rulings) } : null);
       })
-      .catch(() => { if (current) setChatMode(null); });
+      .catch(() => {
+        // A read that failed keeps what was shown; only a new chat starts empty.
+        if (current) setChatMode((prev) => (prev?.key === modeKey ? prev : null));
+      });
     return () => { current = false; };
-  }, [changesScope, currentSessionId, gatewayFetch, modeKey]);
+  }, [changesScope, currentSessionId, gatewayFetch, modeKey, modeReads]);
   const thisChatMode = chatMode && chatMode.key === modeKey ? chatMode.mode : null;
+  const modeRulings = useMemo(
+    () => (chatMode && chatMode.key === modeKey ? chatMode.rulings : []),
+    [chatMode, modeKey],
+  );
   const chooseChatMode = async (mode: ChatMode) => {
     if (!currentSessionId || !modeKey || modeBusy) return;
     setModeBusy(true);
@@ -757,7 +775,7 @@ export function ChatScreen() {
         throw new Error(typeof message === 'string' ? message : 'The PC didn’t change the mode.');
       }
       // Said only once the PC has it.
-      setChatMode({ key: modeKey, mode: set });
+      setChatMode((prev) => ({ key: modeKey, mode: set, rulings: prev?.key === modeKey ? prev.rulings : [] }));
       setChoosingMode(false);
     } catch (cause) {
       setModeError(cause instanceof Error ? cause.message : 'The PC didn’t change the mode.');
@@ -1244,12 +1262,13 @@ export function ChatScreen() {
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+  // What the chat's mode did on its own is drawn as lines in the thread (ADR 0028).
   const transcriptMessages = useMemo(() =>
-    mergeCallThreadTranscript(
+    withModeRulings(mergeCallThreadTranscript(
       callThreadProjection,
       draftThread ? composerDraftKey(draftThread) : undefined,
       messages,
-    ), [callThreadProjection, draftThread, messages]);
+    ), modeRulings), [callThreadProjection, draftThread, messages, modeRulings]);
 
   // Every surface change funnels through here so the screen-local backends
   // section cannot outlive the configurable thread it belongs to (rook
@@ -1441,6 +1460,19 @@ export function ChatScreen() {
     return { streaming, working, queued };
   }, [messages]);
   const isStreaming = isSending || transcriptAnswers.streaming;
+  // What Auto or Planning decides during a reply is read while the reply runs,
+  // and once more when it ends, so its lines appear as the work happens.
+  const modeActs = thisChatMode === 'auto' || thisChatMode === 'planning';
+  const [streamedBefore, setStreamedBefore] = useState(isStreaming);
+  if (streamedBefore !== isStreaming) {
+    setStreamedBefore(isStreaming);
+    if (!isStreaming && modeActs) setModeReads((count) => count + 1);
+  }
+  useEffect(() => {
+    if (!isStreaming || !modeActs) return;
+    const timer = setInterval(() => setModeReads((count) => count + 1), 4_000);
+    return () => clearInterval(timer);
+  }, [isStreaming, modeActs]);
   const listPaddingBottom = chatTranscriptContentPaddingBottom({ platform: Platform.OS, insetBottom: insets.bottom });
   const {
     room,

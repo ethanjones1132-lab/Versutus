@@ -22,10 +22,16 @@ one rule applies to Claude Code, Codex, OpenCode, Grok Build and Antigravity:
 - **Planning:** every request that is not a read is refused. Where a tool runs
   some actions without asking at all, the turn itself is held to reading:
   Claude Code runs in its own plan mode, Codex turns are sent with a read-only
-  sandbox, and OpenCode 1 turns are sent with its writing tools off.
+  sandbox, and OpenCode turns run as OpenCode's own `plan` agent (on OpenCode 1
+  with its writing tools switched off as well). OpenCode 2 keeps the agent on
+  the session, so a chat leaving Planning is put back on `build` first.
 
 A ruling made by the mode is recorded in the approval ledger like a ruling
-from the phone. Grok Build and Antigravity keep asking first at the agent
+from the phone, and in the chat's own list (the newest 50), which
+`GET /v1/sessions/{id}/mode` returns. The app draws each one as a thin line
+under the reply it happened in ("Auto ran: npm test", "Planning stopped: …"),
+reading the list every 4 seconds while a reply runs and once when it ends. The
+lines stay after the chat goes back to Ask. Grok Build and Antigravity keep asking first at the agent
 (ADR 0026), so Auto answers their requests rather than letting them skip it,
 and the watch that stops an unasked change still holds.
 
@@ -34,8 +40,10 @@ and the watch that stops an unasked change still holds.
 - Codex's `sandboxPolicy: { type: 'readOnly' }` and OpenCode's per-message
   `tools` switch are written from their documented shapes and have not been
   tried against the live tools.
-- OpenCode 2 has no per-message tool switch, so a Planning turn there is
-  refused with a plain message instead of being sent.
+- A Planning turn on OpenCode sets a Bot's own agent aside for that turn, and
+  relies on the `plan` agent asking before it runs a command. If its
+  permissions were changed to allow commands unasked, the Gate is not asked and
+  cannot refuse them.
 - What a tool runs without asking is the tool's own setting. Auto cannot make a
   tool ask less than it already does, and on OpenCode, whose defaults ask for
   little, Auto changes little.
