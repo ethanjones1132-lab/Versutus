@@ -101,3 +101,12 @@ export function deskWords(desk?: Desk, folder?: string): string {
   const head = desk === 'working' ? 'Working now' : desk === 'open' ? 'Open' : desk === 'maybe' ? 'At your desk?' : '';
   return folder ? `${head}, ${folder}` : head;
 }
+
+/** A message the PC would not take, because the desk has the chat. */
+export type HeldSend = { sessionId: string; state: 'open' | 'maybe' };
+
+/** The Gate's own refusal codes for a chat the desk has. */
+export function deskRefusal(error: unknown): HeldSend['state'] | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 'open_at_desk' ? 'open' : code === 'maybe_at_desk' ? 'maybe' : null;
+}

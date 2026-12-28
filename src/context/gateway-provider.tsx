@@ -211,7 +211,8 @@ import {
   type RunTranscriptPage,
 } from '@/lib/gateway/runs';
 import { ALL_CHATS_READ_TIMEOUT_MS, allChatsStore } from '@/lib/gateway/all-chats-store';
-import { parseWork, type Work } from '@/lib/work/work';
+import { folderMemory, type FolderLookup } from '@/lib/work/folder-memory';
+import { deskRefusal, parseWork, type HeldSend, type Work } from '@/lib/work/work';
 import type { AllChat } from '@/lib/gateway/all-chats';
 import type { ApprovalDetail } from '@/lib/gateway/approval-detail';
 import { routineJobsFromList } from '@/lib/gateway/routines';
@@ -919,6 +920,11 @@ type GatewayContextValue = {
   copyChat: (chat: AllChat) => Promise<AllChat>;
   /** Turn "Chats can work here" on or off for one folder. */
   setFolderChats: (id: string, on: boolean) => Promise<void>;
+  /** The chat whose last message was refused because the desk has it open. */
+  heldSend: HeldSend | null;
+  clearHeldSend: () => void;
+  /** "Continue anyway", for a chat the PC only thinks may be open. */
+  continueAnyway: (sessionId: string) => void;
   /** The page this device remembers for that scope. */
   rememberedSessions: (
     gatewayId: string,
@@ -1654,7 +1660,20 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     rememberScopeGateway(gateway);
     client.setBackendId?.(scope.backendId);
     client.setBotId?.(scope.botId);
+    // Which folder each of this PC's chats is in travels with every request.
+    (client as { folders?: FolderLookup }).folders = folderMemory.lookup(gateway.id);
   }, [rememberScopeGateway]);
+  useEffect(() => { void folderMemory.load(); }, []);
+  /** A chat the PC refused a message for, because the desk has it open. */
+  const [heldSend, setHeldSend] = useState<HeldSend | null>(null);
+  const continueAnyway = useCallback((sessionId: string) => {
+    const gatewayId = activeGatewayRef.current?.id;
+    if (gatewayId) folderMemory.allowAnyway(gatewayId, sessionId);
+    setHeldSend(null);
+  }, []);
+  const clearHeldSend = useCallback(() => setHeldSend(null), []);
+  /** Set by the send the desk refused, so it is handed back and never parked. */
+  const deskRefusedRef = useRef(false);
   // Client-derived honesty verdicts, decided when a client is installed and
   // cleared when it goes away: does this client speak bots / group rooms at
   // all? The pure decisions live in lib/gateway so the UI hides creation
@@ -6314,6 +6333,17 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         }
         return 'sent';
       } catch (error) {
+        // The desk has this chat open: nothing was taken, so the words stay
+        // with the composer (or in the outbox) and the screen shows why.
+        const atDesk = accepted ? null : deskRefusal(error);
+        if (atDesk && turnSessionId) {
+          batcher.cancel();
+          setHeldSend({ sessionId: turnSessionId, state: atDesk });
+          deskRefusedRef.current = true;
+          writeReply((prev) => prev.filter((bubble) => bubble.id !== `run-${runId}`));
+          if (!existingMessageId) setMessages((prev) => prev.filter((message) => message.id !== messageId));
+          return 'busy';
+        }
         const message = error instanceof Error ? error.message : String(error);
         settleLinedRef.current(runId, false, turnSessionId);
         // Rejected speech belongs to call recovery, not to the message history
@@ -7199,6 +7229,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
         // either took it (a replay of the same id counts) or it never left.
         // `sendChatInput` used to resolve 'sent' whatever happened, which is how
         // the outbox dropped a line whose send had not reached the Gate at all.
+        deskRefusedRef.current = false;
         const outcome = await sendMessage(trimmed, options?.messageId, undefined, options?.attachments, {
           turnId: options?.turnId ?? waiting?.turnId,
         });
@@ -7222,6 +7253,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             .register(scopedGatewayId, scopedBotId)
             .catch(() => undefined);
         }
+        // Refused because the desk has the chat: parking it would send it again
+        // into the same refusal. The composer keeps the words.
+        if (deskRefusedRef.current) return outcome;
         // A live turn holds the composer lock, so these words never left this
         // phone — and the caller (a notification quick reply, a resume, a
         // retry) reads nothing else off the answer. Parked instead: the durable
@@ -10415,6 +10449,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     try {
       const parsed = parseWork(await client.readWork());
       if (clientRef.current !== client || activeGatewayRef.current?.id !== gatewayId) return null;
+      folderMemory.setFolders(gatewayId, parsed.folders);
+      for (const chat of parsed.chats) {
+        if (chat.folder.id) folderMemory.keepChat(gatewayId, chat.id, chat.folder.id);
+      }
       return parsed;
     } catch (error) {
       // An old Gate answers 404: today's list stays exactly as it is.
@@ -10707,6 +10745,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       readWork,
       copyChat,
       setFolderChats,
+      heldSend,
+      clearHeldSend,
+      continueAnyway,
       rememberedSessions,
       deleteSessionById,
       deleteLocalMessage,
@@ -10733,7 +10774,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       openSessionSelector, closeSessionSelector, selectSession, sessionListState, currentSessionId,
       sessionListHasOlder, loadingOlderSessions, loadOlderSessions,
       historyLoading, createNewSession, deleteSessionById, readScopedSessions, rememberedSessions, deleteLocalMessage,
-      readWork, copyChat, setFolderChats,
+      readWork, copyChat, setFolderChats, heldSend, clearHeldSend, continueAnyway,
       prepareCallSession, adoptThreadSession, resumeThreadSession,
       tlsFingerprintChange,
       dynamicCommands,

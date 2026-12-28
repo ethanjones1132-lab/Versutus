@@ -515,6 +515,9 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
       readWork: async () => null,
       copyChat: async (chat) => ({ ...chat, pinned: false, desk: undefined }),
       setFolderChats: async () => undefined,
+      heldSend: null,
+      clearHeldSend: () => undefined,
+      continueAnyway: () => undefined,
       rememberedSessions: async () => undefined,
       deleteLocalMessage: (id) =>
         setTranscripts((all) => ({

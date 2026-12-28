@@ -884,7 +884,11 @@ export class ManifestClient implements PortalClient {
       // the app can keep writing to the same session instead of forking a new
       // one on every send.
       const adopted = response.headers?.get('x-versutus-session-id');
-      if (adopted && adopted !== sentSessionId) options?.onSession?.(adopted);
+      if (adopted && adopted !== sentSessionId) {
+        // The chat this turn made, or moved to, is in the same folder.
+        if (folderId) this.folders?.created(adopted, folderId);
+        options?.onSession?.(adopted);
+      }
 
       const frames = await readChatFrames({
         response,
