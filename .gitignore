@@ -87,3 +87,6 @@ docs/commercial/
 # never commit them.
 temp/
 Python/_cache/
+
+# Scheduled-run logs are machine-local; the schedule scripts recreate the folder.
+scripts/*/logs/
