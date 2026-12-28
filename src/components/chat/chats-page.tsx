@@ -11,6 +11,8 @@ import { Icon, PressableScale, Screen, Text } from '@/components/ui';
 import { useKeyboardHeight } from '@/components/ui/BaseSheet';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useGateway } from '@/context/gateway-provider';
+import { DeskCard } from '@/components/work/desk-card';
+import { atDesk } from '@/lib/work/work';
 import { useAllChats } from '@/hooks/use-all-chats';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
 import { useGatewayTurns } from '@/hooks/use-gateway-turns';
@@ -62,6 +64,8 @@ const FilterGem = memo(function FilterGem({
     </PressableScale>
   );
 });
+
+const ON_PC = 'On your PC now';
 
 export function ChatsPage() {
   const router = useRouter();
@@ -116,9 +120,15 @@ export function ChatsPage() {
     (chat) => chat.id === currentSessionId && (chat.scope.botId ?? '') === (selectedBotId ?? ''),
   );
   const openKey = openChat ? chatKey(openChat) : undefined;
+  // What is running or open at the desk goes on top, and is not listed again.
+  const found = useMemo(() => findChats(chats, query, botId), [chats, query, botId]);
+  const live = useMemo(() => new Set(atDesk(found)), [found]);
   const sections = useMemo(
-    () => chatSections(findChats(chats, query, botId), now).map(({ title, chats: data }) => ({ title, data })),
-    [chats, query, botId, now],
+    () => [
+      ...(live.size ? [{ title: ON_PC, data: [...live] }] : []),
+      ...chatSections(found.filter((chat) => !live.has(chat)), now).map(({ title, chats: data }) => ({ title, data })),
+    ],
+    [found, live, now],
   );
 
   const saidKey = said?.key;
@@ -127,6 +137,14 @@ export function ChatsPage() {
     ({ item }: { item: AllChat }) => {
       const key = chatKey(item);
       const held = key === heldKey;
+      const botName = item.scope.botId ? botNames.get(item.scope.botId) : undefined;
+      if (live.has(item)) {
+        return (
+          <View style={heldKey ? [styles.live, styles.far] : styles.live}>
+            <DeskCard chat={item} onOpen={(chat) => void open(chat)} />
+          </View>
+        );
+      }
       return (
         <View style={heldKey && !held ? styles.far : undefined}>
           <ChatRow
@@ -134,7 +152,8 @@ export function ChatsPage() {
             state={states.get(key)}
             lit={key === openKey}
             held={held}
-            botName={item.scope.botId ? botNames.get(item.scope.botId) : undefined}
+            botName={botName}
+            detail={item.folder ? `${botName ?? 'Direct chat'}, ${item.folder.name}` : undefined}
             when={chatWhen(item.lastActive, now)}
             onPress={press}
             onHold={onHold}
@@ -145,7 +164,7 @@ export function ChatsPage() {
         </View>
       );
     },
-    [heldKey, states, openKey, botNames, now, press, onHold, act, saidKey, saidWords],
+    [heldKey, states, openKey, botNames, now, press, onHold, act, saidKey, saidWords, live, open],
   );
 
   const needle = query.trim();
@@ -266,6 +285,7 @@ const styles = StyleSheet.create({
   // The rows reach 12 left of their words (chat-row.tsx).
   rows: { paddingLeft: 32, paddingRight: 20 },
   day: { paddingTop: 14, paddingBottom: 2 },
+  live: { marginLeft: -12, marginTop: 8 },
   far: { opacity: 0.3 },
   empty: { paddingVertical: 16, alignSelf: 'flex-start' },
   more: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },

@@ -29,7 +29,7 @@ jest.mock('react-native-reanimated', () => {
   return {
     default: { View: 'Animated.View', createAnimatedComponent: (component: unknown) => component },
     Easing: easing,
-    useSharedValue: (value: unknown) => ({ value }),
+    useSharedValue: (value: unknown) => ({ value, get: () => value, set: () => undefined }),
     useAnimatedStyle: () => ({}),
     useReducedMotion: () => false,
     withSpring: (value: unknown) => value,
@@ -320,4 +320,24 @@ test('200 chats are a windowed list', async () => {
   );
   await mount();
   expect(labelled(/^Chat \d+,/).length).toBeLessThan(60);
+});
+
+test('what is live at the desk is on top, once, and every PC chat says its folder', async () => {
+  const folder = { id: 'x', name: 'orchard-shop' };
+  mockEnv.gateway.readWork = jest.fn(async () => ({
+    chats: [
+      { id: 'f1', backendId: 'hermes', botId: 'forge', title: 'Keep the PC awake', last_active: NOW / 1000, folder, desk: 'working' },
+      { id: 'c9', backendId: 'hermes', botId: 'muse', title: 'Speed up search', last_active: NOW / 1000, folder },
+    ],
+    folders: [],
+    missing: [],
+  }));
+  await mount();
+  expect(words()).toMatch(/On your PC now.*Keep the PC awake.*Working now, orchard-shop/);
+  expect(words().match(/Keep the PC awake/g)).toHaveLength(1);
+  expect(words()).toContain('Muse, orchard-shop');
+  await press(/^Keep the PC awake\. Working now/);
+  expect(mockEnv.gateway.requestSurface).toHaveBeenCalledWith({ kind: 'bot', botId: 'forge' });
+  await type('Find a chat', 'speed');
+  expect(words()).not.toContain('On your PC now');
 });
