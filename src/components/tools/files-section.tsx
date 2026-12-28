@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
-import { Modal, ScrollView, View, Pressable } from 'react-native';
+import { Modal, ScrollView, Switch, View, Pressable } from 'react-native';
 import { BaseSheet, Button, ConfirmSheet, Icon, Screen, Text } from '@/components/ui';
 import { FilesPane, type FilesPaneHandle } from '@/components/terminal/files-pane';
 import { useGateway } from '@/context/gateway-provider';
 import { useTools } from '@/context/tools-provider';
+import { useDeskWork } from '@/hooks/use-desk-work';
 import { useRecentFiles } from '@/lib/files/recents';
 import type { FileLocation } from '@/lib/files/client';
 import { since } from '@/lib/tools/buttons';
@@ -18,13 +19,24 @@ export function FilesSection() {
   return <FilesBody key={scope} />;
 }
 function FilesBody() {
-  const { gatewayFetch } = useGateway();
+  const { gatewayFetch, setFolderChats } = useGateway();
   const t = useTools();
   const { tone } = useFrontBot();
   const [page, show] = useState<{ start?: FileLocation; newFile?: boolean }>();
   const [folders, manage] = useState(false),
     [remove, confirm] = useState<string>(),
     [error, fail] = useState('');
+  // Null on a Gate that cannot read PC work: no switch, and today's words.
+  const work = useDeskWork(folders);
+  const [switched, setSwitched] = useState<Record<string, boolean>>({});
+  const allowChats = (id: string, on: boolean) => {
+    fail('');
+    setSwitched((all) => ({ ...all, [id]: on }));
+    void setFolderChats(id, on).catch((e: Error) => {
+      setSwitched((all) => ({ ...all, [id]: !on }));
+      fail(e.message);
+    });
+  };
   const pane = useRef<FilesPaneHandle>(null);
   const done = () => show(undefined);
   const recent = useRecentFiles(t.scope);
@@ -81,19 +93,40 @@ function FilesBody() {
             contentContainerStyle={{ gap: 12, paddingHorizontal: SHEET_PAD, paddingBottom: 20 }}
           >
             <Text color="secondary">
-              Only your tools use these folders. Adding one gives no Bot access to it.
+              {work
+                ? 'Your tools use these folders. A Bot can work in one only when you switch it on.'
+                : 'Only your tools use these folders. Adding one gives no Bot access to it.'}
             </Text>
-            {t.mine.map((f) => (
-              <View key={f.path} style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <View style={{ flex: 1 }}>
-                  <Text>{f.label}</Text>
-                  <Text color="secondary" variant="caption">
-                    {f.path}
-                  </Text>
+            {t.mine.map((f) => {
+              const id = f.environmentId.replace(/^folder:/, '');
+              const on = switched[id] ?? Boolean(work?.folders.some((folder) => folder.id === id));
+              return (
+                <View key={f.path}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <View style={{ flex: 1 }}>
+                      <Text>{f.label}</Text>
+                      <Text color="secondary" variant="caption">
+                        {f.path}
+                      </Text>
+                    </View>
+                    <Button variant="ghost" label="Remove" size="sm" colors={{ fill: 'transparent', ink: tone.from }} onPress={() => confirm(f.path)} />
+                  </View>
+                  {work ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48 }}>
+                      <Text color="secondary" variant="caption" style={{ flex: 1 }}>
+                        Chats can work here
+                      </Text>
+                      <Switch
+                        accessibilityLabel={`Chats can work here, ${f.label}`}
+                        value={on}
+                        onValueChange={(next) => allowChats(id, next)}
+                        trackColor={{ true: tone.from }}
+                      />
+                    </View>
+                  ) : null}
                 </View>
-                <Button variant="ghost" label="Remove" size="sm" colors={{ fill: 'transparent', ink: tone.from }} onPress={() => confirm(f.path)} />
-              </View>
-            ))}
+              );
+            })}
             {!!(error || t.folderError) && <Text color="statusDisconnected">{error || t.folderError}</Text>}
             <AddFolder />
           </ScrollView>

@@ -47,7 +47,8 @@ jest.mock('@/lib/storage/key-value', () => ({
 jest.mock('react-native-reanimated', () => ({
   Easing: { bezier: () => (value: number) => value, elastic: () => (value: number) => value },
 }));
-jest.mock('@/context/gateway-provider', () => ({ useGateway: () => ({ gatewayFetch: mockFetch }) }));
+const mockGate: Record<string, unknown> = { gatewayFetch: mockFetch };
+jest.mock('@/context/gateway-provider', () => ({ useGateway: () => mockGate }));
 jest.mock('@/context/tools-provider', () => ({ useTools: () => mockTools }));
 jest.mock('@/components/tools/use-front-bot', () => ({
   useFrontBot: () => ({ front: undefined, tone: { from: '#aaaaaa', to: '#333333' } }),
@@ -248,4 +249,52 @@ it('gives Android Back to the open pane, and asks it before leaving', () => {
   const source = jest.requireActual<typeof import('node:fs')>('node:fs').readFileSync('src/components/tools/files-section.tsx', 'utf8');
   expect(source).toContain('pane.current.back(done)');
   expect(source).toContain('onClose={done}');
+});
+
+describe('My folders: chats in a folder', () => {
+  async function openFolders() {
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(createElement(FilesSection));
+      await flush();
+    });
+    await act(async () => {
+      press(renderer, 'My folders');
+      await flush();
+    });
+    return renderer;
+  }
+  const switches = (renderer: ReactTestRenderer) =>
+    renderer.root.findAll((node) => node.props.accessibilityLabel === 'Chats can work here, Reckon'
+      && typeof node.props.onValueChange === 'function');
+
+  afterEach(() => {
+    for (const key of ['activeGateway', 'status', 'readWork', 'setFolderChats']) delete mockGate[key];
+  });
+
+  it('keeps today’s words on a Gate that cannot read PC work', async () => {
+    Object.assign(mockGate, { activeGateway: { id: 'gw-a' }, status: 'connected', readWork: async () => null });
+    const renderer = await openFolders();
+    expect(painted(renderer)).toContain('Adding one gives no Bot access to it.');
+    expect(switches(renderer)).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  it('offers the switch, off until turned on', async () => {
+    const setFolderChats = jest.fn(async () => undefined);
+    Object.assign(mockGate, {
+      activeGateway: { id: 'gw-a' }, status: 'connected', setFolderChats,
+      readWork: async () => ({ chats: [], folders: [], missing: [] }),
+    });
+    const renderer = await openFolders();
+    expect(painted(renderer)).toContain('A Bot can work in one only when you switch it on.');
+    expect(switches(renderer)[0].props.value).toBe(false);
+    await act(async () => {
+      switches(renderer)[0].props.onValueChange(true);
+      await flush();
+    });
+    expect(setFolderChats).toHaveBeenCalledWith('reckon', true);
+    expect(switches(renderer)[0].props.value).toBe(true);
+    act(() => renderer.unmount());
+  });
 });
