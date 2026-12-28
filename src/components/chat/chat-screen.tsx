@@ -45,6 +45,8 @@ import { ChatEmptyState } from '@/components/chat/chat-empty-state';
 import { ChatHeader } from '@/components/chat/chat-header';
 import { ChatOverflowSheet, type ChatSessionStats } from '@/components/chat/chat-overflow-sheet';
 import { SessionChangesSheet } from '@/components/chat/session-changes-sheet';
+import { ChatModeSheet } from '@/components/chat/chat-mode-sheet';
+import { chatModeHeaderLine, chatModeName, parseChatMode, type ChatMode } from '@/lib/chat/chat-mode';
 import { ConfirmationSheet } from '@/components/chat/confirmation-sheet';
 import { MessageActionsSheet } from '@/components/chat/message-actions-sheet';
 import { MessageBubble } from '@/components/chat/message-bubble';
@@ -715,6 +717,54 @@ export function ChatScreen() {
   const restoreSessionChange = useCallback(async (sessionId: string, copyId: string) => {
     await postChange(sessionId, 'restore', { copyId });
   }, [postChange]);
+  // ── What the agent may do without asking here: Ask, Auto or Planning (ADR 0028) ──
+  const [chatMode, setChatMode] = useState<{ key: string; mode: ChatMode } | null>(null);
+  const [choosingMode, setChoosingMode] = useState(false);
+  const [modeBusy, setModeBusy] = useState(false);
+  const [modeError, setModeError] = useState<string | null>(null);
+  const modeKey = activeGateway?.id && currentSessionId && backends.length > 0
+    ? `${activeGateway.id}:${selectedBotId ?? selectedBackendId ?? ''}:${currentSessionId}`
+    : null;
+  useEffect(() => {
+    if (!modeKey || !currentSessionId) return;
+    let current = true;
+    const query = new URLSearchParams(changesScope(currentSessionId)).toString();
+    void Promise.resolve()
+      .then(() => gatewayFetch(`/v1/sessions/${encodeURIComponent(currentSessionId)}/mode${query ? `?${query}` : ''}`))
+      .then(async (response) => {
+        // An older Gate has no modes: the control stays hidden.
+        const mode = response.ok ? parseChatMode(((await response.json()) as { mode?: unknown }).mode) : null;
+        if (current) setChatMode(mode ? { key: modeKey, mode } : null);
+      })
+      .catch(() => { if (current) setChatMode(null); });
+    return () => { current = false; };
+  }, [changesScope, currentSessionId, gatewayFetch, modeKey]);
+  const thisChatMode = chatMode && chatMode.key === modeKey ? chatMode.mode : null;
+  const chooseChatMode = async (mode: ChatMode) => {
+    if (!currentSessionId || !modeKey || modeBusy) return;
+    setModeBusy(true);
+    setModeError(null);
+    try {
+      const response = await gatewayFetch(`/v1/sessions/${encodeURIComponent(currentSessionId)}/mode`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...changesScope(currentSessionId), mode }),
+      });
+      const answer = (await response.json().catch(() => null)) as { mode?: unknown; error?: { message?: unknown } } | null;
+      const set = response.ok ? parseChatMode(answer?.mode) : null;
+      if (!set) {
+        const message = answer?.error?.message;
+        throw new Error(typeof message === 'string' ? message : 'The PC didn’t change the mode.');
+      }
+      // Said only once the PC has it.
+      setChatMode({ key: modeKey, mode: set });
+      setChoosingMode(false);
+    } catch (cause) {
+      setModeError(cause instanceof Error ? cause.message : 'The PC didn’t change the mode.');
+    } finally {
+      setModeBusy(false);
+    }
+  };
   const [routineState, setRoutineState] = useState<RoutinesState & { botId?: string }>({
     ...EMPTY_ROUTINES,
   });
@@ -3137,7 +3187,7 @@ export function ChatScreen() {
         ? 'Waiting for you'
         : isStreaming
           ? 'Writing'
-          : deskHeaderLine(deskHeld.desk);
+          : deskHeaderLine(deskHeld.desk) ?? chatModeHeaderLine(thisChatMode);
 
   // Day dividers are decided here, once per message-array change, instead of
   // inside renderItem — renderMessage then depends on the stable callback set
@@ -3896,6 +3946,8 @@ export function ChatScreen() {
             : 0
         }
         folderName={thisFolder?.name}
+        modeName={thisChatMode ? chatModeName(thisChatMode) : undefined}
+        onModeNamePress={thisChatMode ? () => { setModeError(null); setChoosingMode(true); } : undefined}
         deskReturn={thisFolders && currentSessionId ? (
           <DeskReturn
             chat={{ id: currentSessionId, folder: thisFolder } as AllChat}
@@ -3929,6 +3981,16 @@ export function ChatScreen() {
         }
       />
 
+      {thisChatMode ? (
+        <ChatModeSheet
+          visible={choosingMode}
+          mode={thisChatMode}
+          busy={modeBusy}
+          error={modeError}
+          onChoose={(mode) => void chooseChatMode(mode)}
+          onClose={() => setChoosingMode(false)}
+        />
+      ) : null}
       {/* Mounted only while open: it reads the session on demand, and a closed
           sheet has nothing to hold. */}
       {sessionChangesVisible ? (

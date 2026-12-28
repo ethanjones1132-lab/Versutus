@@ -92,6 +92,8 @@ describe('ListRow selected state screen-reader wiring', () => {
       return /<ListRow[\s\S]*?selected=\{/.test(src);
     });
     expect(passing).toEqual([
+      // ADR 0028: the mode sheet marks the chat's mode, one of three.
+      nodePath.join(srcRoot, 'chat', 'chat-mode-sheet.tsx'),
       // VS-094: the changes sheet marks the file whose diff is open.
       nodePath.join(srcRoot, 'chat', 'session-changes-sheet.tsx'),
     ]);

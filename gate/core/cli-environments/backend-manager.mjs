@@ -1,6 +1,7 @@
 import { createNativeServer } from './native-server.mjs';
 import { createStdioServer } from './stdio-server.mjs';
 import { answerAcpServerRequest } from './acp-permissions.mjs';
+import { codexChange } from './change-kind.mjs';
 import { isApprovalRequest } from './backends/codex.mjs';
 import { createPermissionBridge } from './claude-permissions.mjs';
 import { createOpenCodePermissionBridge } from './opencode-permissions.mjs';
@@ -31,6 +32,9 @@ export function createBackendManager({
   questions,
   // Persistent pending-copy store, passed to Claude Code's per-turn backend.
   copies,
+  // Each chat's Ask, Auto or Planning (chat-modes.mjs). Claude Code plans in
+  // its own plan mode on a Planning chat.
+  chatModes,
   approvalTimeoutMs = 120_000,
   buildEnvironment,
   onDiagnostic,
@@ -254,6 +258,7 @@ export function createBackendManager({
         record,
         ...(permissionBridge ? { permissionBridge } : {}),
         ...(copies ? { copies } : {}),
+        ...(chatModes ? { planningOf: (sessionId) => chatModes.peek(environmentId, sessionId).mode === 'planning' } : {}),
       });
       backends.set(environmentId, { key: 'per-turn', backend });
       return backend;
@@ -360,6 +365,7 @@ export function createBackendManager({
               environmentId: record.id,
               operation: method,
               summary,
+              change: codexChange(method, params),
             });
 
             let ruling = normalized;
@@ -475,6 +481,8 @@ export function createBackendManager({
           // One connection multiplexes every thread, so the backend needs the
           // raw stream to await its own turn.
           subscribe: (handler) => subscribe(environmentId, handler),
+          ...(record.adapterId === 'codex' && chatModes
+            ? { planningOf: (threadId) => chatModes.peek(environmentId, threadId).mode === 'planning' } : {}),
           ...(record.adapterId === 'codex' && approvals?.authorize ? {
              registerVoiceThread(threadId, context) {
                const turns = codexVoiceTurns.get(environmentId) ?? new Map();
@@ -510,6 +518,8 @@ export function createBackendManager({
           record,
           ...(opencodePermissionBridge ? { permissionBridge: opencodePermissionBridge } : {}),
           ...(opencodeQuestionBridge ? { questionBridge: opencodeQuestionBridge } : {}),
+          ...(record.adapterId === 'opencode' && chatModes
+            ? { planningOf: (sessionId) => chatModes.peek(environmentId, sessionId).mode === 'planning' } : {}),
         });
     backends.set(environmentId, { key, backend });
     return backend;

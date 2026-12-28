@@ -192,7 +192,7 @@ function unknownBot(id) {
  * `cwd` is the environment's workspace root: Codex scopes a thread to a
  * directory, so this is what keeps a run inside the configured workspace.
  */
-export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subscribe, registerVoiceThread, turnTimeoutMs = TURN_TIMEOUT_MS } = {}) {
+export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subscribe, registerVoiceThread, planningOf, turnTimeoutMs = TURN_TIMEOUT_MS } = {}) {
   const threadTurns = new Map();
   // Ordinary sends share the thread as before. An inject or a voice turn
   // needs exclusive access: native approvals are scoped by thread, so a
@@ -499,6 +499,10 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
         } catch { /* preserve the CLI's own default when the catalog is unavailable */ }
       }
       if (typeof effort === 'string' && effort) params.effort = effort;
+      // A chat on Planning (chat-modes.mjs): Codex may edit its workspace
+      // without asking, so the turn itself is held to reading. Not yet tried
+      // against a live Codex.
+      if (planningOf?.(sessionId)) params.sandboxPolicy = { type: 'readOnly' };
       // Plain sends preserve start-then-interrupt even if Stop already arrived.
       if (voice || includesHandoff) signal?.throwIfAborted();
       // Subscribe before starting: the first deltas can land before turn/start

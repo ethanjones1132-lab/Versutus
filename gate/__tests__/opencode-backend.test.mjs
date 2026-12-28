@@ -1973,3 +1973,22 @@ test('the blocking route is a turn, not a read: it keeps the turn bound', async 
 
   assert.equal(result.text, 'slow but complete', 'a slow turn on an old server is still answered');
 });
+
+test('a chat on Planning sends its turn with the writing tools off, and OpenCode 2 refuses it', async () => {
+  const { calls, fetchImpl } = stubFetch({
+    'POST /session/ses_abc/message': {
+      info: { id: 'msg_9', role: 'assistant', time: { created: 5 } },
+      parts: [{ type: 'text', text: 'a plan' }],
+    },
+  });
+  const backend = createOpenCodeBackend({ baseUrl: 'http://127.0.0.1:4096', fetchImpl, planningOf: (id) => id === 'ses_abc' });
+  await backend.sendMessage('ses_abc', { text: 'plan it' });
+  assert.deepEqual(calls.find((call) => call.path === '/session/ses_abc/message').body.tools, {
+    edit: false, write: false, patch: false, multiedit: false, bash: false,
+  });
+
+  const two = stubFetch({ 'GET /api/info': { version: '2.0.0' } });
+  const newer = createOpenCodeBackend({ baseUrl: 'http://127.0.0.1:4096', fetchImpl: two.fetchImpl, planningOf: () => true });
+  await assert.rejects(newer.sendMessage('ses_abc', { text: 'plan it' }), { code: 'planning_unsupported' });
+  assert.equal(two.calls.some((call) => call.method === 'POST'), false, 'nothing was sent');
+});

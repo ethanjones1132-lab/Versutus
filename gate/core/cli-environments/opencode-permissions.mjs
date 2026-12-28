@@ -3,6 +3,8 @@
  * remains authoritative: a decision is sent only for the exact owner tuple
  * captured on its asked event, and a native resolution withdraws the inbox row.
  */
+import { openCodeChange } from './change-kind.mjs';
+
 export function assertOpenCodeReply(reply) {
   if (reply !== 'once' && reply !== 'reject') {
     const error = new Error('OpenCode permission reply must be "once" or "reject"');
@@ -114,6 +116,7 @@ export function createOpenCodePermissionBridge({
         operation: permission,
         summary,
         context,
+        change: openCodeChange(permission, { ...context, metadata: request.metadata ?? {} }),
         onDecision: async (reply) => {
           if (reply !== 'once' && reply !== 'reject') assertOpenCodeReply(reply);
           if (typeof sendReply !== 'function') throw new Error('OpenCode approval reply handler is unavailable');
@@ -153,6 +156,15 @@ export function createOpenCodePermissionBridge({
       throw error;
     } finally {
       openingIds.delete(requestId);
+    }
+    // The chat's mode ruled at once (chat-modes.mjs): OpenCode is still waiting
+    // on its own request, so it is answered here, as a ruling from the phone is.
+    if (normalized?.byMode && normalized.decision !== 'pending') {
+      resolvedDuringOpen.delete(requestId);
+      if (typeof sendReply === 'function') {
+        await sendReply(sessionId, requestId, normalized.decision === 'approve' ? 'once' : 'reject').catch(() => undefined);
+      }
+      return;
     }
     // A fresh entry's decision is the string 'pending'; anything else means the
     // service ruled at once (an auto-approved or unknown type) and nothing waits.

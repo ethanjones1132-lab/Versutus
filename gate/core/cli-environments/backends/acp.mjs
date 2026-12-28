@@ -673,6 +673,9 @@ export function createAcpBackend({
      * This runtime keeps no per-session diff, so the review is the folder's
      * uncommitted changes from git (git-changes.mjs), labelled as the folder's.
      */
+    /** The folder this agent works in; Auto approves edits only inside it. */
+    workFolder: cwd,
+
     async getSessionChanges() {
       return readGitChanges({ cwd });
     },

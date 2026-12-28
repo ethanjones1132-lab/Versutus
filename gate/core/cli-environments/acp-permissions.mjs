@@ -9,6 +9,8 @@
  * the Gate declared none of those capabilities in `initialize`.
  */
 
+import { acpChange } from './change-kind.mjs';
+
 /** ACP tool kinds that only read; the approval service passes these without a prompt. */
 const READ_KINDS = new Set(['read', 'search', 'think']);
 
@@ -69,6 +71,7 @@ export async function answerAcpServerRequest({ method, params = {} } = {}, {
     adapterId: 'acp',
     operation: typeof toolCall.kind === 'string' && toolCall.kind ? toolCall.kind : 'tool',
     summary,
+    change: acpChange(toolCall),
   });
 
   let ruling = normalized;

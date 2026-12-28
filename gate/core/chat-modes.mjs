@@ -1,0 +1,131 @@
+import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+
+/**
+ * What an agent may do without asking, chat by chat (ADR 0028).
+ *
+ * Ask is every chat's start and the answer for any chat not listed. Auto lets
+ * the Gate approve, for that chat alone, the commands an agent asks to run and
+ * the edits it asks to make inside the chat's own folder. Planning denies every
+ * request that would change or run something. The Gate's approval service asks
+ * `ruling` before it puts a request in front of the phone.
+ */
+
+export const CHAT_MODES = ['ask', 'auto', 'planning'];
+const MAX_CHATS = 500;
+
+const keyOf = (environmentId, sessionId) => `${environmentId}\u0000${sessionId}`;
+
+/** Whether a path resolves inside a folder, following links that exist. */
+export async function insideFolder(root, path) {
+  if (typeof root !== 'string' || !root || typeof path !== 'string' || !path || path.includes('\0')) return false;
+  let realRoot;
+  try { realRoot = await realpath(root); } catch { return false; }
+  const full = isAbsolute(path) ? resolve(path) : resolve(realRoot, path);
+  let probe = full;
+  for (;;) {
+    try {
+      const real = await realpath(probe);
+      const rest = full.slice(probe.length);
+      const target = rest ? join(real, rest) : real;
+      return target === realRoot || target.startsWith(realRoot + sep);
+    } catch {
+      const up = dirname(probe);
+      if (up === probe) return false;
+      probe = up;
+    }
+  }
+}
+
+/**
+ * The ruling a chat's mode gives one request, or null to ask the phone.
+ * `change` is the caller's reading of the request: its kind and the paths it
+ * names. A request nobody classified is asked about in every mode but
+ * Planning, which refuses it.
+ */
+export async function modeRuling(entry, change = {}) {
+  const mode = entry?.mode;
+  if (mode !== 'auto' && mode !== 'planning') return null;
+  const kind = change?.kind ?? 'other';
+  if (mode === 'planning') return kind === 'read' ? null : 'deny';
+  if (kind === 'command') return 'approve';
+  if (kind !== 'edit') return null;
+  const paths = Array.isArray(change.paths) ? change.paths.filter((path) => typeof path === 'string' && path) : [];
+  if (paths.length === 0) return null;
+  for (const path of paths) {
+    if (!(await insideFolder(entry.root, path))) return null;
+  }
+  return 'approve';
+}
+
+export function createChatModes({ gateHome, now = Date.now } = {}) {
+  const file = join(gateHome, 'state', 'chat-modes.json');
+  let rows = null;
+  let writing = Promise.resolve();
+
+  async function load() {
+    if (rows) return rows;
+    rows = new Map();
+    try {
+      const parsed = JSON.parse(await readFile(file, 'utf8'));
+      for (const row of Array.isArray(parsed) ? parsed : []) {
+        if (typeof row?.environmentId !== 'string' || typeof row?.sessionId !== 'string') continue;
+        if (row.mode !== 'auto' && row.mode !== 'planning') continue;
+        rows.set(keyOf(row.environmentId, row.sessionId), row);
+      }
+    } catch {
+      // Missing or unreadable: every chat asks, which is the safe reading.
+    }
+    return rows;
+  }
+
+  function save() {
+    const list = [...rows.values()];
+    writing = writing.then(async () => {
+      await mkdir(dirname(file), { recursive: true });
+      const temp = `${file}.${process.pid}.tmp`;
+      await writeFile(temp, JSON.stringify(list));
+      await rename(temp, file);
+    }).catch(() => undefined);
+    return writing;
+  }
+
+  return {
+    /** Read the list once; `peek` answers from it without waiting. */
+    ready: () => load(),
+    /** What `get` answers, from memory: Ask until the list has been read. */
+    peek(environmentId, sessionId) {
+      return rows?.get(keyOf(environmentId, sessionId)) ?? { mode: 'ask' };
+    },
+    async get(environmentId, sessionId) {
+      if (typeof environmentId !== 'string' || typeof sessionId !== 'string') return { mode: 'ask' };
+      const row = (await load()).get(keyOf(environmentId, sessionId));
+      return row ?? { mode: 'ask' };
+    },
+    async set(environmentId, sessionId, mode, root) {
+      if (!CHAT_MODES.includes(mode)) {
+        throw Object.assign(new Error('A chat can be on Ask, Auto or Planning.'), { status: 400, code: 'bad_mode' });
+      }
+      const map = await load();
+      const key = keyOf(environmentId, sessionId);
+      map.delete(key);
+      if (mode !== 'ask') {
+        map.set(key, { environmentId, sessionId, mode, root: typeof root === 'string' ? root : null, at: now() });
+        // The oldest go first when the list is full; they fall back to Ask.
+        for (const old of [...map.keys()].slice(0, Math.max(0, map.size - MAX_CHATS))) map.delete(old);
+      }
+      await save();
+      return { mode };
+    },
+    /** The approval service's question: does this chat's mode settle the request? */
+    async ruling(request = {}) {
+      const environmentId = request.environmentId ?? request.backendId;
+      const sessionId = request.sessionId ?? request.runId;
+      if (typeof environmentId !== 'string' || typeof sessionId !== 'string') return null;
+      const entry = (await load()).get(keyOf(environmentId, sessionId));
+      if (!entry) return null;
+      const ruled = await modeRuling(entry, request.change);
+      return ruled ? { decision: ruled, mode: entry.mode } : null;
+    },
+  };
+}

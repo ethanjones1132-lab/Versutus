@@ -16,8 +16,10 @@ const REQUIRE_DECISION = new Set([
 ]);
 
 export class ApprovalService {
-  constructor({ ledger = null, now = Date.now } = {}) {
+  constructor({ ledger = null, now = Date.now, chatRuling = null } = {}) {
     this.ledger = ledger;
+    /** Optional: the chat's mode settles a request before the phone is asked. */
+    this.chatRuling = chatRuling;
     this.now = now;
     this.closed = false;
     this.pending = new Map();
@@ -32,6 +34,21 @@ export class ApprovalService {
     }
     if (!REQUIRE_DECISION.has(type)) {
       return { decision: 'deny', type, reason: 'unknown approval type' };
+    }
+    // A chat on Auto or Planning settles some requests without asking the
+    // phone (chat-modes.mjs). The ruling is still recorded like any other.
+    let ruled = null;
+    try {
+      ruled = typeof this.chatRuling === 'function' ? await this.chatRuling(request) : null;
+    } catch {
+      ruled = null;
+    }
+    if (ruled?.decision === 'approve' || ruled?.decision === 'deny') {
+      const entry = this.open(type, request);
+      if (!entry.approvalId) return entry;
+      const settled = this.settle(entry, ruled.decision === 'approve' ? 'approved' : 'denied');
+      if (settled) settled.byMode = ruled.mode;
+      return settled ?? { decision: 'deny', type };
     }
     return this.open(type, request);
   }

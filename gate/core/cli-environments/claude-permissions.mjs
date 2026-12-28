@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 
+import { claudeChange } from './change-kind.mjs';
+
 /**
  * The Gate's half of Claude Code's permission prompt.
  *
@@ -181,6 +183,7 @@ export async function createPermissionBridge({
       environmentId,
       operation: tool,
       summary: compactSummary(tool, input),
+      change: claudeChange(tool, input),
     });
 
     let ruling = normalized;

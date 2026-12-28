@@ -137,3 +137,18 @@ test('the adapter forwards a permission bridge into the turn it builds', async (
   assert.ok(argv.includes('--mcp-config'), 'the adapter must pass the bridge through');
   assert.equal(argv[argv.indexOf('--permission-prompt-tool') + 1], 'mcp__gate-permissions__approve');
 });
+
+test('a chat on Planning runs in Claude Code’s plan mode; every other chat as before', async () => {
+  const { home, cwd } = await makeHome();
+  const calls = [];
+  const planning = new Set([SESSION_ID]);
+  const backend = createClaudeCodeBackend({
+    claudeHome: home, cwd, executablePath: 'claude.exe', spawnImpl: spawnRecording(calls),
+    planningOf: (sessionId) => planning.has(sessionId),
+  });
+  await backend.sendMessage(SESSION_ID, { text: 'plan it' });
+  assert.equal(calls[0][calls[0].indexOf('--permission-mode') + 1], 'plan');
+  planning.clear();
+  await backend.sendMessage(SESSION_ID, { text: 'do it' });
+  assert.equal(calls[1][calls[1].indexOf('--permission-mode') + 1], 'default');
+});

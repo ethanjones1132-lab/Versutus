@@ -13,6 +13,7 @@ import { createGatewayMethods } from './capabilities/gateway-methods.mjs';
 import { createTerminalSessions } from './cli-environments/terminal.mjs';
 import { createPtySessions, loadPtyRuntime } from './cli-environments/pty-terminal.mjs';
 import { restoreGitDiscard } from './cli-environments/git-changes.mjs';
+import { CHAT_MODES, createChatModes } from './chat-modes.mjs';
 import { createCommandRunner, CommandError } from './commands/runner.mjs';
 import { foldersFor } from './folders.mjs';
 import { createWorkHandler, createSendGuard } from './routes/work.mjs';
@@ -893,6 +894,8 @@ const DEVICE_ACT_SCOPES = [
   { method: 'PUT', path: /^\/v1\/files\/write$/, scope: 'terminal:use', action: 'open a shell' },
   // Discarding an agent's changes writes in its folder, as Files does.
   { method: 'POST', path: /^\/v1\/sessions\/[^/]+\/changes\/(?:discard|restore)$/, scope: 'terminal:use', action: 'open a shell' },
+  // Auto lets an agent run commands unasked, which is what a shell can do.
+  { method: 'PUT', path: /^\/v1\/sessions\/[^/]+\/mode$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'POST', path: /^\/v1\/chat\/completions$/, scope: 'chat:send', action: 'send a chat turn' },
   { method: 'POST', path: /^\/p\/[^/]+\/v1\/chat\/completions$/, scope: 'chat:send', action: 'send a chat turn' },
   { method: 'POST', path: /^\/v1\/runs$/, scope: 'runs:start', action: 'start a run' },
@@ -2147,12 +2150,18 @@ export async function createGate(config = {}) {
   // than reimplementing any of it.
   const copies = createCopies({ file: join(gateHome, 'work', 'copies.json') });
   await copies.list();
+  // Each chat's Ask, Auto or Planning. The approval service asks it before it
+  // puts a request in front of the phone (chat-modes.mjs, ADR 0028).
+  const chatModes = createChatModes({ gateHome });
+  await chatModes.ready();
+  environmentService.approvals.chatRuling = (request) => chatModes.ruling(request);
   const backendManager = createBackendManager({
     store: environmentStore,
     registry: environmentRegistry,
     approvals: environmentService.approvals,
     questions,
     copies,
+    chatModes,
     vault,
     environmentState: environmentService.environmentState,
     buildEnvironment: async ({ record, credentials }) =>
@@ -3447,6 +3456,7 @@ export async function createGate(config = {}) {
         (method === 'POST' && /^\/v1\/sessions\/[^/]+\/copy$/.test(pathname)) ||
         (method === 'GET' && /^\/v1\/sessions\/[^/]+\/changes$/.test(pathname)) ||
         (method === 'POST' && /^\/v1\/sessions\/[^/]+\/changes\/(?:discard|restore)$/.test(pathname)) ||
+        ((method === 'GET' || method === 'PUT') && /^\/v1\/sessions\/[^/]+\/mode$/.test(pathname)) ||
         (pathname === '/v1/environments' && method === 'GET') ||
         (pathname === '/v1/environments/tools' && method === 'GET') ||
         /^\/v1\/environments\/tools\/[^/]+$/.test(pathname) ||
@@ -5491,6 +5501,31 @@ export async function createGate(config = {}) {
           ...(changes?.truncated === true ? { truncated: true } : {}),
           ...(typeof changes?.reason === 'string' && changes?.supported !== true ? { reason: changes.reason } : {}),
         }));
+        return;
+      }
+
+      // What the agent may do without asking in this chat: Ask, Auto or Planning.
+      const modeMatch = pathname.match(/^\/v1\/sessions\/([^/]+)\/mode$/);
+      if (modeMatch && (method === 'GET' || method === 'PUT')) {
+        const body = method === 'PUT' ? ((await readJsonBody(req, { maxBytes: AUTH_MAX_BODY_BYTES })) ?? {}) : {};
+        const folderId = body.folderId ?? url.searchParams.get('folderId');
+        const scope = await resolveConversationScope(body.backendId ?? url.searchParams.get('backendId'), readBotId(url, body), folderId);
+        if (!scope?.backend) return;
+        const sessionId = decodeURIComponent(modeMatch[1]);
+        const answer = (status, payload) => {
+          res.writeHead(status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(payload));
+        };
+        if (method === 'GET') {
+          answer(200, { mode: (await chatModes.get(scope.environmentId, sessionId)).mode, modes: CHAT_MODES });
+          return;
+        }
+        try {
+          // Auto's edits are approved only inside the folder this chat works in.
+          answer(200, await chatModes.set(scope.environmentId, sessionId, body.mode, scope.backend.workFolder ?? null));
+        } catch (error) {
+          answer(error.status ?? 400, { error: { message: error.message, code: error.code ?? 'bad_mode' } });
+        }
         return;
       }
 

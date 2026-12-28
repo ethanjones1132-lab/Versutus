@@ -637,3 +637,28 @@ test('streamEvents subscribes before a turn and releases on abort', async () => 
   assert.deepEqual(seen.map((event) => event.type), ['message.reasoning.delta']);
   assert.equal(handlers.size, 0);
 });
+
+test('a chat on Planning sends its turn read-only; every other chat as before', async () => {
+  const handlers = new Set();
+  const calls = [];
+  const rpc = {
+    request: async (method, params) => {
+      calls.push({ method, params });
+      if (method === 'turn/start') {
+        setTimeout(() => {
+          for (const handler of handlers) handler({ method: 'turn/completed', params: { threadId: params.threadId } });
+        }, 1);
+        return { turnId: 'turn-1' };
+      }
+      if (method === 'model/list') return { data: [] };
+      return {};
+    },
+    subscribe: (handler) => { handlers.add(handler); return () => handlers.delete(handler); },
+  };
+  const planning = new Set(['th_plan']);
+  const backend = createCodexBackend({ rpc, cwd: 'C:\\ws', subscribe: rpc.subscribe, planningOf: (id) => planning.has(id) });
+  await backend.sendMessage('th_plan', { text: 'plan it' });
+  await backend.sendMessage('th_free', { text: 'do it' });
+  const turns = calls.filter((call) => call.method === 'turn/start').map((call) => [call.params.threadId, call.params.sandboxPolicy ?? null]);
+  assert.deepEqual(turns, [['th_plan', { type: 'readOnly' }], ['th_free', null]]);
+});

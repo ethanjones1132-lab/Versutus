@@ -194,6 +194,9 @@ export function createClaudeCodeBackend({
   spawnImpl = nodeSpawn,
   jobFactory = createWindowsJob,
   permissionMode = 'default',
+  // True for a chat on Planning: the turn runs in Claude Code's plan mode,
+  // which reads and plans and changes nothing (chat-modes.mjs).
+  planningOf,
   // When present, the turn's tool calls are put in front of the operator: an
   // MCP server posting to this bridge is what `--permission-prompt-tool` names.
   permissionBridge,
@@ -353,7 +356,7 @@ export function createClaudeCodeBackend({
       '--verbose',
       // --add-dir takes several values, so it must be followed by another flag.
       ...(saved ? ['--add-dir', saved.directory] : []),
-      '--permission-mode', permissionMode,
+      '--permission-mode', planningOf?.(sessionId) ? 'plan' : permissionMode,
       ...(copy
         ? ['--resume', copy.from, '--fork-session', '--session-id', sessionId]
         : [resume ? '--resume' : '--session-id', sessionId]),

@@ -791,6 +791,28 @@ test('a listed file is discarded only as shown, with a copy kept, and comes back
   }
 });
 
+test('a chat’s mode starts on Ask, is set per chat, and refuses a mode that is not offered', async () => {
+  const { gate } = await makeGate();
+  try {
+    const at = (path) => `http://127.0.0.1:${gate.port}${path}`;
+    const read = async (id) => (await (await fetch(at(`/v1/sessions/${id}/mode?backendId=stub-local`), { headers: auth(gate) })).json());
+    assert.deepEqual(await read('ses_1'), { mode: 'ask', modes: ['ask', 'auto', 'planning'] });
+    const put = (id, mode) => fetch(at(`/v1/sessions/${id}/mode`), {
+      method: 'PUT', headers: auth(gate), body: JSON.stringify({ backendId: 'stub-local', mode }),
+    });
+    assert.equal((await put('ses_1', 'auto')).status, 200);
+    assert.equal((await read('ses_1')).mode, 'auto');
+    assert.equal((await read('ses_2')).mode, 'ask', 'one chat’s mode is not another’s');
+    const bad = await put('ses_1', 'everything');
+    assert.equal(bad.status, 400);
+    assert.equal((await bad.json()).error.code, 'bad_mode');
+    assert.equal((await put('ses_1', 'ask')).status, 200);
+    assert.equal((await read('ses_1')).mode, 'ask');
+  } finally {
+    await gate.close();
+  }
+});
+
 test('session.messages RPC reads a transcript through the Gate dialect', async () => {
   const { gate, calls } = await makeGate();
   try {

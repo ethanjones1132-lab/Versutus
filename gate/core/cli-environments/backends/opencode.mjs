@@ -806,6 +806,9 @@ export function createOpenCodeBackend({
   freeOnly = true,
   permissionBridge,
   questionBridge,
+  // True for a chat on Planning (chat-modes.mjs). OpenCode runs most tools
+  // without asking, so a Planning turn is sent with its writing tools off.
+  planningOf,
   writeFile = writeFileAtomic,
   readText = (path) => readFile(path, 'utf8'),
   removeFile = unlink,
@@ -1795,6 +1798,13 @@ export function createOpenCodeBackend({
       const attachments = readAttachments({ images, files });
       const { major } = await serverProfile();
       if (major >= 2) {
+        // OpenCode 2's prompt has no way to turn tools off, so a Planning chat
+        // is refused rather than sent where it could change files.
+        if (planningOf?.(sessionId)) {
+          throw Object.assign(new Error('Planning isn’t available with this OpenCode yet. Switch this chat to Ask or Auto.'), {
+            status: 409, code: 'planning_unsupported',
+          });
+        }
         // The same free-only rule as v1: a Bot's turn may name only a free model.
         if (freeOnly && agent && model?.providerId) await assertFreeModel(model);
         return sendMessageV2(sessionId, { text, model, effort, signal, agent, source, attachments });
@@ -1806,6 +1816,9 @@ export function createOpenCodeBackend({
         ],
       };
       if (agent) body.agent = agent;
+      // Planning: the turn reads and plans; every tool that writes or runs is off.
+      // Not yet tried against a live OpenCode.
+      if (planningOf?.(sessionId)) body.tools = { edit: false, write: false, patch: false, multiedit: false, bash: false };
       if (model?.providerId) {
         if (freeOnly && agent) await assertFreeModel(model);
         body.model = { providerID: model.providerId, modelID: model.modelId };

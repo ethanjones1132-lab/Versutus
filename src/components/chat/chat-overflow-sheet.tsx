@@ -59,6 +59,9 @@ export type ChatOverflowSheetProps = {
   onModelPress?: () => void;
   /** The folder this chat works in. It is fixed once a chat has started. */
   folderName?: string;
+  /** Ask, Auto or Planning: what the agent may do without asking here. */
+  modeName?: string;
+  onModeNamePress?: () => void;
   /** How to carry this chat on at the desk. */
   deskReturn?: React.ReactNode;
   /** Present on a direct chat that has another backend to move to. */
@@ -103,6 +106,8 @@ export function ChatOverflowSheet({
   modelLabel,
   onModelPress,
   folderName,
+  modeName,
+  onModeNamePress,
   deskReturn,
   onRunsOnPress,
   memory,
@@ -238,6 +243,15 @@ export function ChatOverflowSheet({
               value={modelLabel}
               icon={{ ios: 'cube', android: 'deployed_code', web: 'deployed_code' }}
               onPress={leave(onModelPress)}
+            />
+          ) : null}
+          {modeName && onModeNamePress ? (
+            <SheetLine
+              label="Mode"
+              value={modeName}
+              icon={{ ios: 'checkmark.shield', android: 'verified_user', web: 'verified_user' }}
+              accessibilityHint="Choose what the agent may do without asking"
+              onPress={leave(onModeNamePress)}
             />
           ) : null}
           {folderName ? (

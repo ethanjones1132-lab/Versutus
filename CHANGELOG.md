@@ -30,6 +30,9 @@ Entries are written for the person using the app. The commit history holds the r
 - On the phone: a card on the opening for work running or open at your desk, those chats on top of
   All chats, a folder button on the message box that remembers your choice for each Bot, a
   "Chats can work here" switch in My folders, and the command to carry a chat on at the desk.
+- Ask, Auto or Planning for each chat, in This chat. Auto edits files in the chat's folder and runs
+  commands without asking; Planning reads and plans and changes nothing. New chats start on Ask, and
+  the header says when a chat is on Auto or Planning. The same for every coding tool (ADR 0028).
 - Review code changes: tap a line in Changes to comment on it, and send every comment to the agent
   as one message. Discard a file's changes after a confirmation; a copy stays on your PC for 7 days
   and Bring it back restores it, unless the file changed again since (ADR 0027).
