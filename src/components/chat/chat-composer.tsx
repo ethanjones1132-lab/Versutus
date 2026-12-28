@@ -125,6 +125,9 @@ type ChatComposerProps = {
   modelLabel?: string;
   /** Opens the choice of that model. */
   onModelPress?: () => void;
+  /** The folder a new chat will work in; only where one can be chosen. */
+  folderLabel?: string;
+  onFolderPress?: () => void;
   /**
    * The room's colours — the crest tone of the Bot this thread talks to, the
    * house violet otherwise. The glass kindles in them when it holds the
@@ -169,11 +172,13 @@ export const ChatComposer = memo(function ChatComposer({
   recipientName,
   modelLabel,
   onModelPress,
+  folderLabel,
+  onFolderPress,
   tone = BRAND_TONE,
   lossSaid,
 }: ChatComposerProps) {
   const tokens = useTokens();
-  const card = modelLabel !== undefined;
+  const card = modelLabel !== undefined || folderLabel !== undefined;
   const [focused, setFocused] = useState(false);
   // The glass's light, as counters the Lens animates on: a shimmer for each
   // burst of typing, one glint when the glass takes focus or a message
@@ -813,16 +818,30 @@ export const ChatComposer = memo(function ChatComposer({
           ) : null}
           {card ? (
             <View style={[styles.cardModel, canOpenMenu ? null : styles.cardModelAlone]} pointerEvents="box-none">
-              <PressableScale
-                onPress={onModelPress}
-                disabled={!onModelPress}
-                accessibilityRole={onModelPress ? 'button' : undefined}
-                accessibilityLabel={onModelPress ? `Model: ${modelLabel}. Change model.` : modelLabel}
-                style={styles.cardModelKey}>
-                <Text variant="caption" color="secondary" numberOfLines={1}>
-                  {modelLabel}
-                </Text>
-              </PressableScale>
+              {folderLabel !== undefined ? (
+                <PressableScale
+                  onPress={onFolderPress}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Works in ${folderLabel}. Change folder.`}
+                  style={styles.cardFolderKey}>
+                  <Icon name={{ ios: 'folder', android: 'folder', web: 'folder' }} size={14} color="textSecondary" />
+                  <Text variant="caption" color="secondary" numberOfLines={1} style={styles.cardFolderText}>
+                    {folderLabel}
+                  </Text>
+                </PressableScale>
+              ) : null}
+              {modelLabel !== undefined ? (
+                <PressableScale
+                  onPress={onModelPress}
+                  disabled={!onModelPress}
+                  accessibilityRole={onModelPress ? 'button' : undefined}
+                  accessibilityLabel={onModelPress ? `Model: ${modelLabel}. Change model.` : modelLabel}
+                  style={styles.cardModelKey}>
+                  <Text variant="caption" color="secondary" numberOfLines={1}>
+                    {modelLabel}
+                  </Text>
+                </PressableScale>
+              ) : null}
             </View>
           ) : null}
         </Card>
@@ -989,8 +1008,10 @@ const styles = StyleSheet.create({
   cardPlus: { position: 'absolute', left: Spacing.one + 2, bottom: 3, width: 44 },
   cardTrailing: { position: 'absolute', right: Spacing.one, bottom: 3 },
   cardMicBesideCall: { position: 'absolute', right: 54, bottom: 3 },
-  cardModel: { position: 'absolute', left: 54, right: 104, bottom: 3, height: 48, justifyContent: 'center' },
-  cardModelKey: { height: 48, alignSelf: 'flex-start', maxWidth: '100%', justifyContent: 'center', paddingRight: Spacing.two },
+  cardModel: { position: 'absolute', left: 54, right: 104, bottom: 3, height: 48, flexDirection: 'row', alignItems: 'center' },
+  cardModelKey: { height: 48, flexShrink: 1, justifyContent: 'center', paddingRight: Spacing.two },
+  cardFolderKey: { height: 48, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, paddingRight: Spacing.three },
+  cardFolderText: { flexShrink: 1 },
   cardModelAlone: { left: Spacing.three },
   plusButton: {
     width: 36,
