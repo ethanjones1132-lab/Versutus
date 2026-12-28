@@ -2,7 +2,7 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { BaseSheet } from '@/components/ui/BaseSheet';
+import { BaseSheet } from '@/components/ui';
 import type { WorkFolder } from '@/lib/work/work';
 import { AMBER, DIM } from '@/components/work/tokens';
 

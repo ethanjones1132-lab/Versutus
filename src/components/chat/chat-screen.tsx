@@ -237,6 +237,14 @@ import {
   turnCarriedAttachments,
   turnCarriedWords,
 } from '@/lib/opening/send';
+import { FolderChooser } from '@/components/work/folder-chooser';
+import { HeldCard } from '@/components/work/held-card';
+import { OpeningDesk } from '@/components/work/opening-desk';
+import { DeskReturn } from '@/components/work/desk-return';
+import { useHeldChat } from '@/hooks/use-held-chat';
+import { useOpenChat } from '@/hooks/use-open-chat';
+import type { AllChat } from '@/lib/gateway/all-chats';
+import { folderBotKey, folderChoice, folderMemory } from '@/lib/work/folder-memory';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { botStates, waitingQueue } from '@/lib/activity/bot-state';
 import type { ApprovalRow } from '@/lib/gateway/approvals';
@@ -463,6 +471,8 @@ function cutBySignal(message: ChatMessage): boolean {
   return Boolean(message.interrupted && message.interruptedReason && isConnectionError(message.interruptedReason));
 }
 
+// Opening the copy changes nothing else on screen.
+const stayOnCopy = () => undefined;
 export function ChatScreen() {
   const router = useRouter();
   const navigation = useNavigation();
@@ -562,6 +572,7 @@ export function ChatScreen() {
     clearRequestedComposeRequest,
     activityRunsForActiveGateway,
     chatModel,
+    copyChat,
   } = useGateway();
 
   // The transcript and its send state come from the chat-surface context so
@@ -1591,6 +1602,29 @@ export function ChatScreen() {
   const threadBackendId = (onOpening ? openingBot : activeBotRow)?.backendId ?? selectedBackendId;
   const threadBackend = backends.find((backend) => backend.id === threadBackendId);
   const { images: canAttach, files: canAttachFile } = attachmentSupport(selectedModelInfo, threadBackend?.capabilities);
+  // ── Work from the PC: the desk's hold on this chat, and its folder ──
+  const deskHeld = useHeldChat({
+    active: isFocused && !onOpening,
+    sessionId: onOpening ? undefined : currentSessionId ?? undefined,
+    backendId: threadBackendId,
+  });
+  // Re-rendered by the hook above whenever a folder is learned or chosen.
+  const folderBotId = onOpening ? openingBotId : selectedBotId;
+  const folderTool = threadBackend?.adapterId;
+  const newChatFolder = onOpening
+    ? folderChoice(folderMemory, {
+        gatewayId: activeGateway?.id, botId: folderBotId, backendId: threadBackendId, adapterId: folderTool,
+      })
+    : null;
+  const thisFolders = !onOpening && currentSessionId
+    ? folderChoice(folderMemory, { gatewayId: activeGateway?.id, botId: folderBotId, adapterId: folderTool })?.folders
+    : undefined;
+  const thisFolderId = activeGateway?.id && currentSessionId
+    ? folderMemory.ofChat(activeGateway.id, currentSessionId) ?? null
+    : null;
+  const thisFolder = thisFolders?.find((folder) => folder.id === thisFolderId);
+  const [choosingFolder, setChoosingFolder] = useState(false);
+  const openCopy = useOpenChat(stayOnCopy);
   // A reply that shows a file on the PC is read from this thread's own folders.
   const loadPicture = useMemo(
     () => (threadBackendId ? (path: string) => loadWorkspaceImage(gatewayFetch, threadBackendId, path) : null),
@@ -1930,6 +1964,30 @@ export function ChatScreen() {
       () => setAttachNotice('The models could not be opened.'),
     );
   }, [gatewayLabel, openBot, openModelPicker, openingBotId, selectedBotId]);
+  // The desk keeps this chat; a copy takes what is being typed with it.
+  const handleCarryOn = async () => {
+    if (!currentSessionId || !threadBackendId || !writingThread) return;
+    const botId = surface.kind === 'bot' ? surface.botId : undefined;
+    const words = draft;
+    try {
+      const copy = await copyChat({
+        id: currentSessionId,
+        scope: { backendId: threadBackendId, ...(botId ? { botId } : {}) },
+        title: sessionLabel ?? 'Chat',
+        lastActive: Date.now(),
+        pinned: false,
+      });
+      if (words) {
+        const thread = { ...writingThread, sessionId: copy.id };
+        setDrafts((prev) => applyComposerDraft(prev, thread, words));
+        void saveComposerDraft(thread, words);
+      }
+      if (await openCopy(copy)) setDraft('');
+      else setAttachNotice('The copy was made but would not open. It is in All chats.');
+    } catch {
+      setAttachNotice('That chat couldn’t be copied. Your message is still here.');
+    }
+  };
   const decideWaiting = useCallback(
     async (id: string, decision: 'approve' | 'deny') => {
       await decideApproval(id, decision);
@@ -3592,6 +3650,7 @@ export function ChatScreen() {
       // as the opening becomes the conversation.
       <>
       {onOpening ? (
+        <>
         <WaitingTray
           items={waiting}
           nameOf={mentionDisplayName}
@@ -3602,6 +3661,10 @@ export function ChatScreen() {
           onDecline={declineQuestion}
           onDecide={decideWaiting}
         />
+        <View style={styles.desk}>
+          <OpeningDesk bots={rosterBots} active={isFocused} onMore={() => router.push('/chats' as Href)} />
+        </View>
+        </>
       ) : openQuestion && awayQuestion === openQuestion.questionId ? (
         <PressableScale
           onPress={() => setAwayQuestion(undefined)}
@@ -3641,6 +3704,16 @@ export function ChatScreen() {
           </Text>
         </PressableScale>
       ) : null}
+      {!onOpening && deskHeld.state ? (
+        <View style={styles.held}>
+          <HeldCard
+            state={deskHeld.state}
+            botName={chatBotName ?? backendLabel ?? 'PC'}
+            onCopy={() => void handleCarryOn()}
+            onAnyway={deskHeld.anyway}
+          />
+        </View>
+      ) : (
       <ChatComposer
         lossSaid={signalSaid || unreachable}
         draft={draft}
@@ -3683,8 +3756,20 @@ export function ChatScreen() {
         recipientName={onOpening ? openingBot?.displayName ?? (openingBlocked ? openingBotId : undefined) : surface.kind === 'bot' ? activeBotRow?.displayName : undefined}
         modelLabel={onOpening ? openingModel ?? (openingBlocked ? openingModelId ?? 'Model' : undefined) : undefined}
         onModelPress={onOpening ? handleOpeningModel : undefined}
+        folderLabel={newChatFolder?.label}
+        onFolderPress={newChatFolder ? () => setChoosingFolder(true) : undefined}
       />
+      )}
       </>
+      ) : null}
+
+      {choosingFolder && newChatFolder ? (
+        <FolderChooser
+          botName={openingBot?.displayName ?? backendLabel ?? 'This tool'}
+          botKey={folderBotKey(folderBotId, threadBackendId)}
+          choice={newChatFolder}
+          onClose={() => setChoosingFolder(false)}
+        />
       ) : null}
 
       <SlashCommandPalette
@@ -3782,6 +3867,13 @@ export function ChatScreen() {
             ? spendState.rowCount
             : 0
         }
+        folderName={thisFolder?.name}
+        deskReturn={thisFolders && currentSessionId ? (
+          <DeskReturn
+            chat={{ id: currentSessionId, folder: thisFolder } as AllChat}
+            adapterId={folderTool}
+          />
+        ) : undefined}
         onReloadHistory={() => void reloadHistory()}
         onNewSession={() => handleThreadConfigSwitch(overflowNewSessionHop())}
         onDisconnect={disconnectGateway}
@@ -3933,6 +4025,8 @@ export function ChatScreen() {
 }
 
 const styles = StyleSheet.create({
+  desk: { paddingHorizontal: 12, paddingBottom: 8 },
+  held: { paddingHorizontal: 12, paddingBottom: 12 },
   askLine: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 30 },
   askLineText: { flex: 1 },
   askLineKey: { fontWeight: '600' },

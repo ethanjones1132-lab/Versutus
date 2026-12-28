@@ -2,9 +2,8 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AddFolder } from '@/components/tools/button-sheet';
-import { BaseSheet } from '@/components/ui/BaseSheet';
-import { Text } from '@/components/ui';
+import { AddFolder } from '@/components/tools/add-folder';
+import { BaseSheet, Text } from '@/components/ui';
 import { useGateway } from '@/context/gateway-provider';
 import { folderMemory, type FolderChoice } from '@/lib/work/folder-memory';
 import { FolderSheet } from '@/components/work/folder-sheet';

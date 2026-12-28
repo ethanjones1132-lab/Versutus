@@ -2,7 +2,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));
-jest.mock('@/components/ui/BaseSheet', () => ({
+jest.mock('@/components/ui', () => ({
   BaseSheet: ({ children, title, note }: any) => {
     const { View, Text } = require('react-native');
     return <View><Text>{title}</Text><Text>{note}</Text>{children}</View>;

@@ -57,6 +57,10 @@ export type ChatOverflowSheetProps = {
   onSpeakerPress?: () => void;
   modelLabel?: string;
   onModelPress?: () => void;
+  /** The folder this chat works in. It is fixed once a chat has started. */
+  folderName?: string;
+  /** How to carry this chat on at the desk. */
+  deskReturn?: React.ReactNode;
   /** Present on a direct chat that has another backend to move to. */
   onRunsOnPress?: () => void;
   /** The context window's fill, only where both numbers are known. */
@@ -98,6 +102,8 @@ export function ChatOverflowSheet({
   onSpeakerPress,
   modelLabel,
   onModelPress,
+  folderName,
+  deskReturn,
   onRunsOnPress,
   memory,
   onSettingsPress,
@@ -234,6 +240,13 @@ export function ChatOverflowSheet({
               onPress={leave(onModelPress)}
             />
           ) : null}
+          {folderName ? (
+            <SheetLine
+              label="Folder"
+              value={folderName}
+              icon={{ ios: 'folder', android: 'folder', web: 'folder' }}
+            />
+          ) : null}
           {onRunsOnPress ? (
             <SheetLine
               label="Runs on"
@@ -267,6 +280,7 @@ export function ChatOverflowSheet({
               onPress={onSettingsPress ? leave(onSettingsPress) : undefined}
             />
           ) : null}
+          {deskReturn}
           <SheetLine
             label="More"
             icon={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }}

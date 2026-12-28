@@ -32,14 +32,14 @@ jest.mock('@/components/work/folder-sheet', () => ({
     return createElement('FolderSheetStub', props);
   },
 }));
-jest.mock('@/components/ui/BaseSheet', () => ({ BaseSheet: ({ children }: { children: unknown }) => children }));
 jest.mock('@/components/ui', () => ({
+  BaseSheet: ({ children }: { children: unknown }) => children,
   Text: ({ children }: { children: unknown }) => {
     const { createElement } = require('react');
     return createElement('Text', null, children);
   },
 }));
-jest.mock('@/components/tools/button-sheet', () => ({
+jest.mock('@/components/tools/add-folder', () => ({
   AddFolder: (props: Record<string, unknown>) => {
     const { createElement } = require('react');
     return createElement('AddFolderStub', props);

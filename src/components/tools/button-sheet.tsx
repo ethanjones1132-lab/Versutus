@@ -24,6 +24,7 @@ import { resolveDefaultBot } from '@/lib/gateway/bot-home';
 import { useGateway } from '@/context/gateway-provider';
 import { PC_TONE } from '@/lib/tools/tones';
 import { ButtonKey, icons } from './button-key';
+import { AddFolder } from './add-folder';
 import { BotPick } from './bot-pick';
 import { useDiscardGuard } from './use-discard-guard';
 import { BigButton, ChipRow, ChoiceChip, field, fieldLines, FieldLabel, Segments, SHEET_PAD } from './tool-controls';
@@ -32,51 +33,6 @@ export type Seed =
   | { kind: 'command'; command: string; name?: string; location?: RunLocation }
   | { kind: 'bot'; botId: string; name: string; prompt: string }
   | { kind: 'workflow'; name: string; workflowId: string };
-export function AddFolder({
-  picked,
-  action = 'Add a folder',
-}: {
-  picked?: (folder: RunLocation) => void;
-  /** What the button under the path says. */
-  action?: string;
-}) {
-  const { changeFolders, connected } = useTools();
-  const [path, set] = useState(''),
-    [error, fail] = useState(''),
-    [busy, wait] = useState(false);
-  return (
-    <View style={{ gap: 8 }}>
-      <TextField
-        value={path}
-        onChangeText={set}
-        autoCapitalize="none"
-        autoCorrect={false}
-        placeholder={'Full folder path on the PC'}
-        accessibilityLabel="Folder path"
-        style={field}
-      />
-      {!!error && <Text color="statusDisconnected">{error}</Text>}
-      <BigButton
-        label={action}
-        disabled={!path.trim() || !connected}
-        busy={busy}
-        onPress={async () => {
-          wait(true);
-          fail('');
-          try {
-            const f = await changeFolders(path.trim());
-            if (f) picked?.(f);
-            set('');
-          } catch (e) {
-            fail(e instanceof Error ? e.message : 'Couldn’t add that folder.');
-          } finally {
-            wait(false);
-          }
-        }}
-      />
-    </View>
-  );
-}
 function Toggle({
   label,
   line,
@@ -436,3 +392,5 @@ const styles = StyleSheet.create({
   pair: { flexDirection: 'row', gap: 10 },
   stacked: { flexDirection: 'column' },
 });
+
+export { AddFolder };
