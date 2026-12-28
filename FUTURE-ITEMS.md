@@ -27,7 +27,7 @@ House rules for every item:
 | 2 | [Keep the chat when the model changes](#2-keep-the-chat-when-the-model-changes) | Switch model without losing the conversation | Built, phone check open |
 | 3 | [Useful results](#3-useful-results) | See what a run found, not only that it ended | Built, phone check open |
 | 4 | [Pick up PC work from the phone](#4-pick-up-pc-work-from-the-phone) | Continue any project or open session | Built, UI wiring and phone check open |
-| 5 | [Review code changes](#5-review-code-changes) | Comment on, discard and set limits on an agent's work | Large |
+| 5 | [Review code changes](#5-review-code-changes) | Comment on, discard and set limits on an agent's work | Comments and discard built; modes open |
 | 6 | [Reach](#6-reach) | A morning brief, a usage widget, app stores, iPhone | Large |
 | 7 | [Antigravity and Grok Build](#7-antigravity-and-grok-build) | Two more agents to chat with, and how much of each plan is left | Built, live trials and `agy` open |
 
@@ -134,6 +134,11 @@ settled in the
 **Constraints.** Discard must be recoverable: keep a copy before touching a file,
 and refuse if the file changed since it was shown. A broader mode is chosen per
 chat, is always visible, and never becomes the default by itself.
+
+**Built 2026-12-28** ([ADR 0027](docs/adr/0027-review-code-changes.md)), tests
+only: comments on lines sent as one message, and Discard with a kept copy and
+Bring it back for lists read from git. **Still open:** choosing what the agent
+may do per chat, and the phone check.
 
 **Done when.** On a phone: comment on two lines, see the agent act on both,
 discard one file, get it back, and switch modes in Claude Code, Codex and

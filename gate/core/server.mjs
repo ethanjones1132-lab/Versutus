@@ -12,6 +12,7 @@ import { createRegistryMethods } from './capabilities/registry-methods.mjs';
 import { createGatewayMethods } from './capabilities/gateway-methods.mjs';
 import { createTerminalSessions } from './cli-environments/terminal.mjs';
 import { createPtySessions, loadPtyRuntime } from './cli-environments/pty-terminal.mjs';
+import { restoreGitDiscard } from './cli-environments/git-changes.mjs';
 import { createCommandRunner, CommandError } from './commands/runner.mjs';
 import { foldersFor } from './folders.mjs';
 import { createWorkHandler, createSendGuard } from './routes/work.mjs';
@@ -890,6 +891,8 @@ const DEVICE_ACT_SCOPES = [
   { method: 'PUT', path: /^\/v1\/folders\/[^/]+$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'GET', path: /^\/v1\/files\/(?:roots|list|read)$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'PUT', path: /^\/v1\/files\/write$/, scope: 'terminal:use', action: 'open a shell' },
+  // Discarding an agent's changes writes in its folder, as Files does.
+  { method: 'POST', path: /^\/v1\/sessions\/[^/]+\/changes\/(?:discard|restore)$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'POST', path: /^\/v1\/chat\/completions$/, scope: 'chat:send', action: 'send a chat turn' },
   { method: 'POST', path: /^\/p\/[^/]+\/v1\/chat\/completions$/, scope: 'chat:send', action: 'send a chat turn' },
   { method: 'POST', path: /^\/v1\/runs$/, scope: 'runs:start', action: 'start a run' },
@@ -3443,6 +3446,7 @@ export async function createGate(config = {}) {
         /^\/v1\/sessions\/[^/]+\/messages$/.test(pathname) ||
         (method === 'POST' && /^\/v1\/sessions\/[^/]+\/copy$/.test(pathname)) ||
         (method === 'GET' && /^\/v1\/sessions\/[^/]+\/changes$/.test(pathname)) ||
+        (method === 'POST' && /^\/v1\/sessions\/[^/]+\/changes\/(?:discard|restore)$/.test(pathname)) ||
         (pathname === '/v1/environments' && method === 'GET') ||
         (pathname === '/v1/environments/tools' && method === 'GET') ||
         /^\/v1\/environments\/tools\/[^/]+$/.test(pathname) ||
@@ -5462,6 +5466,9 @@ export async function createGate(config = {}) {
             additions: Number.isFinite(file.additions) ? file.additions : 0,
             deletions: Number.isFinite(file.deletions) ? file.deletions : 0,
             ...(file.binary === true ? { binary: true } : {}),
+            // What the file was when listed; a discard must name it (git-changes.mjs).
+            ...(typeof file.fingerprint === 'string' && typeof backend.discardSessionChange === 'function'
+              ? { fingerprint: file.fingerprint } : {}),
           };
           if (typeof file.patch === 'string') {
             const bytes = Buffer.byteLength(file.patch, 'utf8');
@@ -5484,6 +5491,46 @@ export async function createGate(config = {}) {
           ...(changes?.truncated === true ? { truncated: true } : {}),
           ...(typeof changes?.reason === 'string' && changes?.supported !== true ? { reason: changes.reason } : {}),
         }));
+        return;
+      }
+
+      // Discard one listed file's changes, keeping a copy; and bring it back.
+      // docs/plans/2026-12-28-review-code-changes.md.
+      const discardMatch = pathname.match(/^\/v1\/sessions\/([^/]+)\/changes\/(discard|restore)$/);
+      if (discardMatch && method === 'POST') {
+        const body = (await readJsonBody(req, { maxBytes: AUTH_MAX_BODY_BYTES })) ?? {};
+        const answer = (status, payload) => {
+          res.writeHead(status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(payload));
+        };
+        const refuse = (error, fallback) => {
+          const status = Number(error?.status) >= 400 && Number(error?.status) < 600 ? Number(error.status) : 500;
+          answer(status, { error: { message: error?.message ?? 'The file could not be changed.', code: error?.code ?? fallback } });
+        };
+        if (discardMatch[2] === 'restore') {
+          try {
+            answer(200, await restoreGitDiscard({ home: gateHome, copyId: body.copyId }));
+          } catch (error) {
+            refuse(error, 'restore_failed');
+          }
+          return;
+        }
+        const folderId = body.folderId ?? url.searchParams.get('folderId');
+        const scope = await resolveConversationScope(body.backendId, readBotId(url, body), folderId);
+        if (!scope?.backend) return;
+        if (typeof scope.backend.discardSessionChange !== 'function') {
+          answer(400, { error: { message: 'This backend’s changes can’t be discarded from the phone.', code: 'discard_unsupported' } });
+          return;
+        }
+        try {
+          answer(200, await scope.backend.discardSessionChange(decodeURIComponent(discardMatch[1]), {
+            path: body.path,
+            fingerprint: body.fingerprint,
+            home: gateHome,
+          }));
+        } catch (error) {
+          refuse(error, 'discard_failed');
+        }
         return;
       }
 

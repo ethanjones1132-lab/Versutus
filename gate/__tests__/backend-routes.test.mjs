@@ -1,6 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rm, copyFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, copyFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createGate, runVoiceTurn } from '../core/server.mjs';
 import { DeviceTokenStore } from '../core/device-tokens.mjs';
+import { discardGitChange, readGitChanges } from '../core/cli-environments/git-changes.mjs';
 import { createHermesBackend, DRAWN_REPLY } from '../core/cli-environments/backends/hermes.mjs';
 
 const kindModulePath = fileURLToPath(new URL('../core/capabilities/provider/kind.mjs', import.meta.url));
@@ -716,6 +718,76 @@ test('a folder-wide git review is labelled as the folder, and a reason comes bac
     });
   } finally {
     await gate.close();
+  }
+});
+
+test('a listed file is discarded only as shown, with a copy kept, and comes back', async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), 'gate-discard-route-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd: repo });
+  git('init', '-q');
+  await writeFile(join(repo, 'app.ts'), 'const limit = 5;\n');
+  git('add', '.');
+  git('commit', '-qm', 'init');
+  await writeFile(join(repo, 'app.ts'), 'const limit = 50;\n');
+
+  const base = stubRegistry([]).get('stubcli');
+  let discards = true;
+  const registry = {
+    get() {
+      return {
+        ...base,
+        createBackend() {
+          return {
+            ...base.createBackend(),
+            getSessionChanges: () => readGitChanges({ cwd: repo }),
+            ...(discards ? { discardSessionChange: (_id, args) => discardGitChange({ cwd: repo, ...args }) } : {}),
+          };
+        },
+      };
+    },
+    list() { return [base]; },
+  };
+  const { gate } = await makeGate({ registry });
+  try {
+    const at = (path) => `http://127.0.0.1:${gate.port}${path}`;
+    const post = (path, body) => fetch(at(path), { method: 'POST', headers: auth(gate), body: JSON.stringify(body) });
+    const listed = await (await fetch(at('/v1/sessions/ses_1/changes?backendId=stub-local'), { headers: auth(gate) })).json();
+    const file = listed.files.find((row) => row.path === 'app.ts');
+    assert.match(file.fingerprint, /^[0-9a-f]{64}$/);
+
+    const stale = await post('/v1/sessions/ses_1/changes/discard', { backendId: 'stub-local', path: 'app.ts', fingerprint: '0'.repeat(64) });
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).error.code, 'changed_since_shown');
+    assert.equal(await readFile(join(repo, 'app.ts'), 'utf8'), 'const limit = 50;\n');
+
+    const done = await post('/v1/sessions/ses_1/changes/discard', { backendId: 'stub-local', path: 'app.ts', fingerprint: file.fingerprint });
+    assert.equal(done.status, 200);
+    const { copyId } = await done.json();
+    assert.equal(await readFile(join(repo, 'app.ts'), 'utf8'), 'const limit = 5;\n');
+
+    const back = await post('/v1/sessions/ses_1/changes/restore', { copyId });
+    assert.equal(back.status, 200);
+    assert.equal(await readFile(join(repo, 'app.ts'), 'utf8'), 'const limit = 50;\n');
+    assert.equal((await post('/v1/sessions/ses_1/changes/restore', { copyId })).status, 404);
+
+    // A backend with no discard lists no fingerprint and refuses the route.
+    discards = false;
+    await gate.close();
+  } finally {
+    await gate.close().catch(() => undefined);
+  }
+  const { gate: plain } = await makeGate({ registry });
+  try {
+    const listed = await (await fetch(`http://127.0.0.1:${plain.port}/v1/sessions/ses_1/changes?backendId=stub-local`, { headers: auth(plain) })).json();
+    assert.equal(listed.files[0].fingerprint, undefined);
+    const refused = await fetch(`http://127.0.0.1:${plain.port}/v1/sessions/ses_1/changes/discard`, {
+      method: 'POST', headers: auth(plain), body: JSON.stringify({ backendId: 'stub-local', path: 'app.ts', fingerprint: 'x' }),
+    });
+    assert.equal(refused.status, 400);
+    assert.equal((await refused.json()).error.code, 'discard_unsupported');
+  } finally {
+    await plain.close();
   }
 });
 

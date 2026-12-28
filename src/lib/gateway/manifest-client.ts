@@ -69,6 +69,8 @@ export type SessionChangeFile = {
   patch?: string;
   /** A binary file: listed, with no patch to show. */
   binary?: boolean;
+  /** What the file was when listed. Present only where the Gate can discard it. */
+  fingerprint?: string;
 };
 
 export type SessionChanges = {

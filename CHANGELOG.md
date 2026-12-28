@@ -30,6 +30,12 @@ Entries are written for the person using the app. The commit history holds the r
 - On the phone: a card on the opening for work running or open at your desk, those chats on top of
   All chats, a folder button on the message box that remembers your choice for each Bot, a
   "Chats can work here" switch in My folders, and the command to carry a chat on at the desk.
+- Review code changes: tap a line in Changes to comment on it, and send every comment to the agent
+  as one message. Discard a file's changes after a confirmation; a copy stays on your PC for 7 days
+  and Bring it back restores it, unless the file changed again since (ADR 0027).
+- A chat in one of My folders reopens in that folder after a restart, New chat says which folder it
+  will use, a message waiting for a chat your desk has open no longer holds back other chats', and
+  the header says when the desk is working in the chat.
 - Usage: how much is left on your ChatGPT, Claude, OpenCode Go, Grok and Antigravity plans and when
   each refills. Five plans stand on two shelves in a fixed order, and Antigravity's groups each show
   their five-hour and weekly limits. When a plan runs out in a chat, carry on with another plan,

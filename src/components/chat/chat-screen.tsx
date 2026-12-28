@@ -62,7 +62,7 @@ import { Motion, Radius, Spacing } from '@/constants/tokens';
 import { entering } from '@/lib/motion/presets';
 import { useBotRoster } from '@/context/bot-roster-provider';
 import { useChatSurface, useGateway } from '@/context/gateway-provider';
-import type { SessionChanges } from '@/lib/gateway/manifest-client';
+import type { SessionChangeFile, SessionChanges } from '@/lib/gateway/manifest-client';
 import { useHandsfreeVoice } from '@/context/handsfree-voice-provider';
 import { describeGatewayError, errorBannerButton, humanizeGatewayError, plainCause, saysPcUnreachable } from '@/lib/gateway/error-humanizer';
 import { catalogueRows } from '@/lib/gateway/model-rows';
@@ -656,15 +656,20 @@ export function ChatScreen() {
   } = useBotRoster();
   const sheetsRef = useRef<BotSheetsHandle>(null);
 
+  /** The chat's scope on a changes route: its Bot or backend, and its folder. */
+  const changesScope = useCallback((sessionId: string) => {
+    const folderId = activeGateway?.id ? folderMemory.ofChat(activeGateway.id, sessionId) : undefined;
+    return {
+      ...(selectedBotId ? { bot: selectedBotId } : selectedBackendId ? { backendId: selectedBackendId } : {}),
+      ...(folderId ? { folderId } : {}),
+    };
+  }, [activeGateway?.id, selectedBackendId, selectedBotId]);
   const loadSessionChanges = useCallback(async (sessionId: string): Promise<SessionChanges> => {
     // A direct Hermes/OpenClaw connection is not a Gate-hosted CLI backend, so
     // no session-diff route exists there to ask.
     if (backends.length === 0) return { supported: false, files: [] };
-    const query = selectedBotId
-      ? `bot=${encodeURIComponent(selectedBotId)}`
-      : selectedBackendId
-        ? `backendId=${encodeURIComponent(selectedBackendId)}`
-        : '';
+    // A chat in one of My folders is read in that folder.
+    const query = new URLSearchParams(changesScope(sessionId)).toString();
     const suffix = query ? `?${query}` : '';
     const response = await gatewayFetch(
       `/v1/sessions/${encodeURIComponent(sessionId)}/changes${suffix}`,
@@ -687,7 +692,29 @@ export function ChatScreen() {
       throw new Error('The gateway returned session changes in an unreadable format.');
     }
     return body as SessionChanges;
-  }, [backends.length, gatewayFetch, selectedBackendId, selectedBotId]);
+  }, [backends.length, changesScope, gatewayFetch]);
+  /** A changes write: discard or bring back. Says the Gate's own reason when it refuses. */
+  const postChange = useCallback(async (sessionId: string, action: 'discard' | 'restore', body: Record<string, unknown>) => {
+    const response = await gatewayFetch(`/v1/sessions/${encodeURIComponent(sessionId)}/changes/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...changesScope(sessionId), ...body }),
+    });
+    const answer = (await response.json().catch(() => null)) as { copyId?: unknown; error?: { message?: unknown } } | null;
+    if (!response.ok) {
+      const message = answer?.error?.message;
+      throw new Error(typeof message === 'string' ? message : `The PC refused that (HTTP ${response.status}).`);
+    }
+    return answer ?? {};
+  }, [changesScope, gatewayFetch]);
+  const discardSessionChange = useCallback(async (sessionId: string, file: SessionChangeFile) => {
+    const answer = await postChange(sessionId, 'discard', { path: file.path, fingerprint: file.fingerprint });
+    if (typeof answer.copyId !== 'string') throw new Error('The PC discarded nothing it could name.');
+    return { copyId: answer.copyId };
+  }, [postChange]);
+  const restoreSessionChange = useCallback(async (sessionId: string, copyId: string) => {
+    await postChange(sessionId, 'restore', { copyId });
+  }, [postChange]);
   const [routineState, setRoutineState] = useState<RoutinesState & { botId?: string }>({
     ...EMPTY_ROUTINES,
   });
@@ -3910,6 +3937,13 @@ export function ChatScreen() {
           sessionId={currentSessionId}
           onClose={() => setSessionChangesVisible(false)}
           loadChanges={loadSessionChanges}
+          onSendComments={async (text) => {
+            // Taken as a typed message is: a send that kept nothing hands the
+            // comments back to the sheet.
+            return turnCarriedWords(await sendChatInput(text));
+          }}
+          onDiscard={discardSessionChange}
+          onRestore={restoreSessionChange}
         />
       ) : null}
 

@@ -10,7 +10,7 @@
  */
 
 import { createThreadQueue } from '../../voice/handoff.mjs';
-import { readGitChanges } from '../git-changes.mjs';
+import { discardGitChange, readGitChanges } from '../git-changes.mjs';
 import { attachmentUri, readAttachments, saveAttachments, withAttachmentNote } from '../attachments.mjs';
 import { codexEffortFields } from '../../usage/effort.mjs';
 
@@ -442,6 +442,11 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
      */
     async getSessionChanges() {
       return readGitChanges({ cwd: targetCwd });
+    },
+
+    /** Put one listed file back as committed, keeping a copy (git-changes.mjs). */
+    async discardSessionChange(_sessionId, { path, fingerprint, home } = {}) {
+      return discardGitChange({ cwd: targetCwd, path, fingerprint, home });
     },
 
     async listMessages(sessionId, limit) {

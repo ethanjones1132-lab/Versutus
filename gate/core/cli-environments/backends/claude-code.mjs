@@ -10,7 +10,7 @@ import { spawnCommand } from '../adapters/shared.mjs';
 import { claudeAliasEfforts } from '../../usage/effort.mjs';
 import { scanAgentDirs } from '../claude-agents.mjs';
 import { createWindowsJob } from '../windows-job.mjs';
-import { readGitChanges } from '../git-changes.mjs';
+import { discardGitChange, readGitChanges } from '../git-changes.mjs';
 import { readAttachments, saveAttachments, withAttachmentNote } from '../attachments.mjs';
 
 /**
@@ -770,6 +770,11 @@ export function createClaudeCodeBackend({
      */
     async getSessionChanges() {
       return readGitChanges({ cwd: targetCwd });
+    },
+
+    /** Put one listed file back as committed, keeping a copy (git-changes.mjs). */
+    async discardSessionChange(_sessionId, { path, fingerprint, home } = {}) {
+      return discardGitChange({ cwd: targetCwd, path, fingerprint, home });
     },
 
     async listMessages(sessionId, limit) {

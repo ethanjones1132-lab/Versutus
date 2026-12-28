@@ -17,7 +17,7 @@
  * unless it advertises `loadSession`, which `ensureSession` then uses.
  */
 
-import { readGitChanges } from '../git-changes.mjs';
+import { discardGitChange, readGitChanges } from '../git-changes.mjs';
 import { isTextMime, readAttachments, saveAttachments, withAttachmentNote } from '../attachments.mjs';
 import { ACP_TOOLS } from '../acp-tools.mjs';
 import { createAskWatch } from '../acp-watch.mjs';
@@ -675,6 +675,11 @@ export function createAcpBackend({
      */
     async getSessionChanges() {
       return readGitChanges({ cwd });
+    },
+
+    /** Put one listed file back as committed, keeping a copy (git-changes.mjs). */
+    async discardSessionChange(_sessionId, { path, fingerprint, home } = {}) {
+      return discardGitChange({ cwd, path, fingerprint, home });
     },
 
     async listMessages(sessionId, limit) {
