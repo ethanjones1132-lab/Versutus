@@ -59,6 +59,7 @@ import type {
   SessionMessagesResponse,
   SessionsResponse,
 } from '@/lib/gateway/types';
+import type { FolderLookup } from '@/lib/work/folder-memory';
 
 export type SessionChangeFile = {
   path: string;
@@ -252,6 +253,8 @@ function withSessionScope(path: string, scope: { backendId?: string; botId?: str
 }
 
 export class ManifestClient implements PortalClient {
+  /** Which folder each chat is in. Unset on a client nobody gave folders to. */
+  folders?: FolderLookup;
   private closed = false;
   /**
    * Bumped by disconnect(). An attemptConnect that started under an older
@@ -785,8 +788,6 @@ export class ManifestClient implements PortalClient {
     }
     const body: Record<string, unknown> = { messages, stream: true };
     if (options?.source === 'voice') body.source = 'voice';
-    if (options?.folderId) body.folderId = options.folderId;
-    if (options?.evenIfOpen) body.evenIfOpen = true;
     if (model) body.model = model;
     if (options?.effort) body.effort = options.effort;
     const sentSessionId = options?.sessionId ?? this.currentSessionId;
@@ -804,6 +805,13 @@ export class ManifestClient implements PortalClient {
       body.providerId = options.providerId;
     }
     if (options?.source === 'voice' && sentSessionId) body.sessionId = sentSessionId;
+
+    // A turn with no chat yet makes one, in the folder chosen for new chats.
+    const folderId = options?.folderId ?? (sentSessionId
+      ? this.folders?.ofChat(sentSessionId)
+      : this.folders?.forNew(this.botId, backendId));
+    if (folderId) body.folderId = folderId;
+    if (options?.evenIfOpen || (sentSessionId && this.folders?.anyway(sentSessionId))) body.evenIfOpen = true;
 
     // Named before the request so a caller can cancel the turn even if the
     // POST itself never lands. The Gate correlates the streamed chat with this
@@ -991,6 +999,18 @@ export class ManifestClient implements PortalClient {
       ? (typeof backendId.botId === 'string' ? backendId.botId.trim() : '')
       : this.botId;
     return botId ? { bot: botId } : {};
+  }
+
+  /** A read of one chat: its own scope if given, and the folder it is in. */
+  private chatPath(path: string, sessionId: string, scope?: { backendId?: string; botId?: string; folderId?: string }): string {
+    const folderId = scope?.folderId ?? this.folders?.ofChat(sessionId);
+    return scope ? withSessionScope(path, { ...scope, folderId }) : withSessionScope(this.withScope(path), { folderId });
+  }
+
+  private withChatFolder(method: string, params: Record<string, unknown>): Record<string, unknown> {
+    if (!method.startsWith('session.') || typeof params.sessionId !== 'string') return params;
+    const folderId = this.folders?.ofChat(params.sessionId);
+    return folderId ? { ...params, folderId } : params;
   }
 
   /**
@@ -1431,13 +1451,16 @@ export class ManifestClient implements PortalClient {
     const path = this.requireEndpoint('sessions');
     // Same rule as withScope: the Bot names the environment, so its own
     // chat must not be pinned to whichever backend the thread was using.
-    return this.rootTransport.request<HermesSession>('POST', path, {
+    const folder = folderId ?? this.folders?.forNew(this.botId, this.backendId);
+    const created = await this.rootTransport.request<HermesSession>('POST', path, {
       ...(this.botId ? { bot: this.botId } : this.backendId ? { backendId: this.backendId } : {}),
-      ...(folderId ? { folderId } : {}),
+      ...(folder ? { folderId: folder } : {}),
       ...(title ? { title } : {}),
       // `{ modelId }` is the shape the Gate hands to backend.createSession.
       ...(model ? { model: { modelId: model } } : {}),
     });
+    if (folder && created?.id) this.folders?.created(created.id, folder);
+    return created;
   }
 
   /**
@@ -1473,12 +1496,15 @@ export class ManifestClient implements PortalClient {
   ): Promise<HermesSession> {
     const sessions = this.requireEndpoint('sessions');
     const path = `${sessions.replace(/\/+$/, '')}/${encodeURIComponent(sessionId)}/copy`;
-    return this.rootTransport.request<HermesSession>('POST', path, {
+    const folderId = body.folderId ?? this.folders?.ofChat(sessionId);
+    const copy = await this.rootTransport.request<HermesSession>('POST', path, {
       backendId: body.backendId,
       ...(body.botId ? { botId: body.botId } : {}),
-      ...(body.folderId ? { folderId: body.folderId } : {}),
+      ...(folderId ? { folderId } : {}),
       ...(body.title ? { title: body.title } : {}),
     });
+    if (folderId && copy?.id) this.folders?.created(copy.id, folderId);
+    return copy;
   }
 
   /** Turn "Chats can work here" on or off for one folder in My folders. */
@@ -1489,9 +1515,10 @@ export class ManifestClient implements PortalClient {
   async deleteSession(sessionId: string, scope?: { backendId?: string; botId?: string; folderId?: string }): Promise<void> {
     const path = this.requireEndpoint('sessions');
     const target = `${path.replace(/\/+$/, '')}/${encodeURIComponent(sessionId)}`;
+    const folderId = scope?.folderId ?? this.folders?.ofChat(sessionId);
     await this.rootTransport.request<unknown>(
       'DELETE',
-      scope ? withSessionScope(target, scope) : this.withScope(target),
+      scope ? withSessionScope(target, { ...scope, folderId }) : withSessionScope(this.withScope(target), { folderId }),
     );
   }
 
@@ -1527,7 +1554,7 @@ export class ManifestClient implements PortalClient {
     const query = `limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`;
     const result = await this.rootTransport.request<SessionMessagesResponse | SessionMessage[]>(
       'GET',
-      scope ? withSessionScope(`${path}${separator}${query}`, scope) : this.withScope(`${path}${separator}${query}`),
+      this.chatPath(`${path}${separator}${query}`, sessionId, scope),
     );
 
     if (Array.isArray(result)) return { messages: result };
@@ -1540,9 +1567,7 @@ export class ManifestClient implements PortalClient {
 
   /** Read the selected backend's real session diff through the Gate route. */
   async getSessionChanges(sessionId: string, scope?: { backendId?: string; botId?: string; folderId?: string }): Promise<SessionChanges> {
-    const path = scope
-      ? withSessionScope(`/v1/sessions/${encodeURIComponent(sessionId)}/changes`, scope)
-      : this.withScope(`/v1/sessions/${encodeURIComponent(sessionId)}/changes`);
+    const path = this.chatPath(`/v1/sessions/${encodeURIComponent(sessionId)}/changes`, sessionId, scope);
     const raw = await this.rootTransport.request<unknown>('GET', path);
     if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { files?: unknown }).files)) {
       throw new GatewayHttpError('The gateway answered session changes with data the app could not read.', 200, 'session_changes_unreadable');
@@ -1600,7 +1625,7 @@ export class ManifestClient implements PortalClient {
       error?: { message?: string; code?: string };
     }>('POST', path, {
       method,
-      params: rpcParamsWithScope(method, params, { backendId: this.backendId, botId: this.botId }),
+      params: this.withChatFolder(method, rpcParamsWithScope(method, params, { backendId: this.backendId, botId: this.botId })),
     }, options.timeoutMs);
 
     if (body?.error) {
