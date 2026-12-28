@@ -139,7 +139,8 @@ async function readOneSession(deps, scope, backend, sessionId) {
  * host can never retire a session the operator still has.
  */
 async function readSessionInScope(deps, scope, sessionId) {
-  const backend = await deps.getBackend(scope?.backendId, scope?.botId, 'listSessions');
+  const scoped = await deps.getBackend(scope?.backendId, scope?.botId, 'listSessions');
+  const backend = scope?.inFolder ? await scope.inFolder(scoped) : scoped;
   try {
     return (await readOneSession(deps, scope, backend, sessionId)) ?? null;
   } catch (error) {
@@ -207,7 +208,18 @@ function raceSessionReads(deps, scopes, sessionId) {
  * which environment and Bot last listed this id, and only sweeps every
  * environment when nobody claims it.
  */
-async function findSessionById(deps, params, sessionId) {
+async function findSessionById(deps, params, sessionId, ctx) {
+  // A chat in one of My folders is read there and nowhere else. The Gate's own
+  // index holds the usual folder's rows, so it neither answers nor forgets here.
+  if (params?.folderId) {
+    const found = await readSessionInScope({ ...deps, cachedSession: async () => null }, {
+      backendId: params.backendId,
+      botId: params.bot,
+      inFolder: (backend) => deps.folderBackend(backend, params.folderId, ctx?.deviceId),
+    }, sessionId);
+    if (found) return found;
+    throw unknownSession(sessionId);
+  }
   if (params?.backendId || params?.bot) {
     const found = await readSessionInScope(deps, { backendId: params.backendId, botId: params.bot }, sessionId);
     if (found) return found;
@@ -274,12 +286,14 @@ export function createGatewayMethods({
   allBackendScopes,
   forgetSession: forget,
   cachedSession,
+  folderBackend,
   sessionSearchBoundMs = DEFAULT_SESSION_SEARCH_BOUND_MS,
   listDevices,
   revokeDevice,
 }) {
   const deps = {
     getBackend,
+    folderBackend,
     forgetSession: forget,
     sessionScopes: typeof sessionScopes === 'function' ? sessionScopes : async () => [],
     allBackendScopes: typeof allBackendScopes === 'function' ? allBackendScopes : async () => [],
@@ -524,15 +538,15 @@ export function createGatewayMethods({
     // has getSession is asked for the id alone — the wide catalogue page is the
     // fallback for the ones that do not, and stays wide on purpose (the Hermes
     // default-page note on listSessions above, and the cron.runs comment).
-    'session.get': async (params) =>
-      findSessionById(deps, params, requiredSessionId(params)),
+    'session.get': async (params, ctx) =>
+      findSessionById(deps, params, requiredSessionId(params), ctx),
 
     // With an id this reports that session's token/cost counters; without
     // one it totals the whole catalogue, so the bare `/session usage`
     // answers instead of demanding an id.
-    'session.usage': async (params) => {
+    'session.usage': async (params, ctx) => {
       const raw = params?.sessionId ?? params?.id;
-      if (raw) return usageOf(await findSessionById(deps, params, String(raw)));
+      if (raw) return usageOf(await findSessionById(deps, params, String(raw), ctx));
       const sessions = await via(getBackend, params, 'listSessions', (b) => b.listSessions(200));
       const list = Array.isArray(sessions) ? sessions : [];
       const totals = { sessions: list.length };
@@ -547,8 +561,8 @@ export function createGatewayMethods({
     // resolves, so a missing id never moves local history — and so does the
     // scope the app sent, which is the whole reason a session the operator
     // could see no longer opened.
-    'session.restore': async (params) =>
-      findSessionById(deps, params, requiredSessionId(params)),
+    'session.restore': async (params, ctx) =>
+      findSessionById(deps, params, requiredSessionId(params), ctx),
 
     // Backend models only, matching what `models.list` returns on Hermes. The
     // Gate's merged provider+backend catalog stays at GET /v1/models, which is

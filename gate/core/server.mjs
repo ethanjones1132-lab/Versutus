@@ -2844,11 +2844,31 @@ export async function createGate(config = {}) {
     }
   }
 
+  // A folder id travels with a chat and is checked on every read and every
+  // message, not only when the chat starts. The switch belongs to the calling
+  // phone, just like the folders in My folders.
+  async function bindFolder(backend, folderId, callerId) {
+    const store = foldersFor(gateHome, callerId);
+    const row = (await store.list()).find((entry) => entry.id === folderId);
+    if (!row || row.chats !== true) {
+      throw namedRefusal('Chats can\u2019t work in that folder. You can allow it in My folders.', 'folder_not_allowed', 403);
+    }
+    const path = await store.chatPathFor(folderId);
+    if (!path) {
+      throw namedRefusal('That folder isn\u2019t on this PC any more.', 'folder_missing', 409);
+    }
+    if (typeof backend.inFolder !== 'function') {
+      throw namedRefusal('Chats can\u2019t work in that folder on this backend', 'folder_not_supported', 400);
+    }
+    return backend.inFolder(path);
+  }
+
   // The Hermes-dialect methods the app's command registry actually sends.
   // Resolution throws rather than writing a response: the RPC dispatcher below
   // owns the reply shape, unlike the REST routes' `resolveBackend`.
   const gatewayMethods = {
     ...createGatewayMethods({
+      folderBackend: (backend, folderId, deviceId) => bindFolder(backend, folderId, deviceId ?? 'bootstrap-token'),
       routineScheduler: async (params) => {
         const botId = params?.botId ?? params?.bot;
         const environmentId = params?.backendId;
@@ -3772,22 +3792,7 @@ export async function createGate(config = {}) {
         try {
           const scope = await resolveConversationScopeOrThrow(backendId, botId);
           if (!scope?.backend || !folderId) return scope;
-          // A folder id travels with a chat and is checked on every read and
-          // every message, not only when the chat starts. The switch belongs
-          // to the calling phone, just like the folders in My folders.
-          const store = foldersFor(gateHome, callerId);
-          const row = (await store.list()).find((entry) => entry.id === folderId);
-          if (!row || row.chats !== true) {
-            throw namedRefusal('Chats can’t work in that folder. You can allow it in My folders.', 'folder_not_allowed', 403);
-          }
-          const path = await store.chatPathFor(folderId);
-          if (!path) {
-            throw namedRefusal('That folder isn’t on this PC any more.', 'folder_missing', 409);
-          }
-          if (typeof scope.backend.inFolder !== 'function') {
-            throw namedRefusal('Chats can’t work in that folder on this backend', 'folder_not_supported', 400);
-          }
-          return { ...scope, backend: scope.backend.inFolder(path) };
+          return { ...scope, backend: await bindFolder(scope.backend, folderId, callerId) };
         } catch (error) {
           res.writeHead(error.status ?? 404, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: error.message, code: error.code ?? 'unknown_backend' } }));
@@ -5485,7 +5490,7 @@ export async function createGate(config = {}) {
       const sessionMatch = pathname.match(/^\/v1\/sessions\/([^/]+)$/);
       if (sessionMatch && method === 'DELETE') {
         const botId = readBotId(url);
-        const scope = await resolveConversationScope(url.searchParams.get('backendId'), botId);
+        const scope = await resolveConversationScope(url.searchParams.get('backendId'), botId, url.searchParams.get('folderId'));
         if (!scope?.backend) return;
         const { backend, environmentId } = scope;
         const sessionId = decodeURIComponent(sessionMatch[1]);

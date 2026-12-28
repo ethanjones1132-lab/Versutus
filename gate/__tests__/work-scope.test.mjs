@@ -36,6 +36,7 @@ async function startScopeGate(t, { cwd = null } = {}) {
   const makeBackend = (folder) => ({
     workFolder: folder,
     async listSessions() { calls.push(['listSessions', folder]); return [{ id: 's1', title: 'chat' }]; },
+    async deleteSession(id) { calls.push(['deleteSession', folder, id]); },
     async createSession() { calls.push(['createSession', folder]); return { id: 's1', title: 'chat' }; },
     async listMessages(id) { calls.push(['listMessages', folder, id]); return [{ id: 'm1', role: 'user', content: [{ type: 'text', text: 'hi' }] }]; },
     async getSessionChanges(id) { calls.push(['getSessionChanges', folder, id]); return { files: [], supported: true }; },
@@ -159,4 +160,29 @@ test('a missing or redirected folder is refused plainly, and an unsupported back
   assert.equal(redirected.status, 409);
   assert.equal(redirected.error?.code, 'folder_missing');
   assert.equal(calls.length, 0);
+});
+
+test('opening and deleting a chat stay inside its folder', async (t) => {
+  const { root, request, calls } = await startScopeGate(t);
+  const folder = join(root, 'orchard');
+  await mkdir(folder);
+  const id = (await request('PUT', '/v1/folders', { paths: [folder] })).folders[0].id;
+  const rpc = (method) => request('POST', '/v1/capabilities/rpc', { method, params: { sessionId: 's1', backendId: 'stand-in', folderId: id } });
+
+  const off = await rpc('session.restore');
+  assert.equal(off.status, 403);
+  assert.equal(off.error?.code, 'folder_not_allowed');
+  assert.equal((await request('DELETE', `/v1/sessions/s1?backendId=stand-in&folderId=${id}`)).status, 403);
+  assert.deepEqual(calls, []);
+
+  assert.equal((await request('PUT', `/v1/folders/${id}`, { chats: true })).status, 200);
+  for (const method of ['session.restore', 'session.get']) {
+    calls.length = 0;
+    const found = await rpc(method);
+    assert.equal(found.result?.id, 's1', method);
+    assert.deepEqual(calls, [['listSessions', folder]]);
+  }
+  calls.length = 0;
+  assert.equal((await request('DELETE', `/v1/sessions/s1?backendId=stand-in&folderId=${id}`)).status, 200);
+  assert.deepEqual(calls, [['deleteSession', folder, 's1']]);
 });
