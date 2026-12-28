@@ -14,8 +14,7 @@ test('what is left of the old violet in Tools takes the front Bot’s light', ()
 });
 
 test('adding a folder looks like the other Tools sheets', () => {
-  const sheet = read('src/components/tools/button-sheet.tsx');
-  const add = sheet.slice(sheet.indexOf('export function AddFolder'), sheet.indexOf('function Toggle'));
+  const add = read('src/components/tools/add-folder.tsx');
   expect(add).toContain('style={field}');
   expect(add).toContain('<BigButton');
   expect(add).not.toContain('<Button');
