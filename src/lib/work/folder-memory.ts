@@ -110,3 +110,20 @@ export function createFolderMemory() {
 }
 
 export const folderMemory = createFolderMemory();
+
+/** The tools whose chats can work in another folder. */
+const FOLDER_TOOLS = new Set(['claude-code', 'codex', 'opencode']);
+
+export type FolderChoice = { value: string | null; label: string; folders: WorkFolder[] };
+
+/** What the message box shows for a new chat, or null when no folder can be chosen. */
+export function folderChoice(
+  memory: ReturnType<typeof createFolderMemory>,
+  { gatewayId, botId, backendId, adapterId }: { gatewayId?: string; botId?: string; backendId?: string; adapterId?: string },
+): FolderChoice | null {
+  const folders = gatewayId ? memory.folders(gatewayId) : undefined;
+  if (!gatewayId || !folders || !adapterId || !FOLDER_TOOLS.has(adapterId)) return null;
+  const value = memory.forNew(gatewayId, folderBotKey(botId, backendId)) ?? null;
+  const label = folders.find((folder) => folder.id === value)?.name ?? 'Usual folder';
+  return { value, label, folders };
+}

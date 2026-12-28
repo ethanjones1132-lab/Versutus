@@ -110,3 +110,12 @@ export function deskRefusal(error: unknown): HeldSend['state'] | null {
   const code = (error as { code?: unknown } | null)?.code;
   return code === 'open_at_desk' ? 'open' : code === 'maybe_at_desk' ? 'maybe' : null;
 }
+
+/** The Gate names no Bot for a coding tool's chat; the backend's only Bot has it. */
+export function withBots(chats: WorkChat[], bots: { id: string; backendId?: string | null }[]): WorkChat[] {
+  return chats.map((chat) => {
+    if (chat.botId) return chat;
+    const mine = bots.filter((bot) => bot.backendId === chat.backendId);
+    return mine.length === 1 ? { ...chat, botId: mine[0].id } : chat;
+  });
+}
