@@ -26,9 +26,27 @@ export function evenMark(limit: UsageLimit, now: Date): number | null {
 }
 
 /**
- * When a straight line hits full. Blank before a tenth of the window, when the
- * pace lasts to the refill, when the limit is already out, and when the refill
- * is already in the past.
+ * Percent per millisecond over the last two full days and today, or null unless
+ * the three days before today are all on record: the third only anchors the
+ * count, or the second would hold whatever was used before it. The Gate's run
+ * out warning holds the same rule.
+ */
+function recentRate(limit: UsageLimit, now: Date): number | null {
+  if (!limit.days) return null;
+  const by = new Map(limit.days.map((day) => [day.date, day.percent]));
+  const back = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n);
+  if (![1, 2, 3].every((n) => by.has(dateKey(back(n))))) return null;
+  const since = back(2).getTime();
+  if (stamp(limit.startsAt) > since) return null;
+  const used = [0, 1, 2].reduce((sum, n) => sum + (by.get(dateKey(back(n))) ?? 0), 0);
+  return used / (now.getTime() - since);
+}
+
+/**
+ * When the limit hits full: at the pace of the last few days where they are on
+ * record, else a straight line from the start of the period. Blank before a
+ * tenth of the window, when the pace lasts to the refill, when the limit is
+ * already out, and when the refill is already in the past.
  */
 export function runsOutAt(limit: UsageLimit, now: Date): Date | null {
   if (limit.out || limit.percent <= 0 || limit.percent >= 100) return null;
@@ -38,8 +56,9 @@ export function runsOutAt(limit: UsageLimit, now: Date): Date | null {
   if (!Number.isFinite(start) || !Number.isFinite(reset) || reset <= start) return null;
   if (t >= reset || t < start) return null;
   if (t < start + (reset - start) / 10) return null;
-  const elapsed = t - start;
-  const eta = t + ((100 - limit.percent) / limit.percent) * elapsed;
+  const rate = recentRate(limit, now) ?? limit.percent / (t - start);
+  if (rate <= 0) return null;
+  const eta = t + (100 - limit.percent) / rate;
   if (eta >= reset) return null;
   return new Date(eta);
 }

@@ -44,7 +44,8 @@ export function percentAddedByDay(samples) {
   }));
 }
 
-function longest(limits) {
+/** The limit the days are counted on. */
+export function longestLimit(limits) {
   const sized = (limits ?? []).filter((limit) => Number.isFinite(limit?.minutes));
   if (sized.length === 0) return undefined;
   return sized.reduce((best, limit) => {
@@ -116,7 +117,7 @@ export function createUsageHistory({
 
     /** Share added per local day for this plan's longest limit. Absent until a reading exists. */
     async days(plan) {
-      const limit = longest(plan?.limits);
+      const limit = longestLimit(plan?.limits);
       if (!limit || !plan?.id) return undefined;
       const data = await load();
       if (!data) return undefined;

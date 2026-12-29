@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { readJsonFile, writeFileAtomic } from '../atomic-file.mjs';
 import { requireDevice } from '../push-rpc.mjs';
-import { localDay } from './history.mjs';
+import { localDay, longestLimit } from './history.mjs';
 import { sameRefill } from './window.mjs';
 
 const RETAIN_MS = 35 * 24 * 60 * 60 * 1000;
@@ -43,8 +43,26 @@ function emptyState() {
   return { version: 1, devices: {}, tells: {}, fired: {}, seen: {} };
 }
 
-/** Straight-line "out before it refills", and never about a reset that has passed. */
-export function runsOutBeforeRefill(limit, now) {
+/**
+ * Percent per millisecond over the last two full days and today, or null unless
+ * the three days before today are all on record: the third only anchors the
+ * count, or the second would hold whatever was used before it. The phone's
+ * `forecast.ts` holds the same rule.
+ */
+function recentRate(days, start, now) {
+  if (!Array.isArray(days)) return null;
+  const by = new Map(days.map((day) => [day.date, day.percent]));
+  const back = (n) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n);
+  const key = (n) => localDay(back(n).toISOString());
+  if (![1, 2, 3].every((n) => by.has(key(n)))) return null;
+  const since = back(2).getTime();
+  if (start > since) return null;
+  const used = [0, 1, 2].reduce((sum, n) => sum + (by.get(key(n)) ?? 0), 0);
+  return used / (now.getTime() - since);
+}
+
+/** "Out before it refills" at the recent pace, and never about a reset that has passed. */
+export function runsOutBeforeRefill(limit, now, days) {
   if (!limit || limit.out === true || typeof limit.percent !== 'number' || limit.percent <= 0 || limit.percent >= 100) {
     return false;
   }
@@ -55,9 +73,8 @@ export function runsOutBeforeRefill(limit, now) {
   if (t >= reset || t < start) return false;
   const span = reset - start;
   if (t < start + span / 10) return false;
-  const elapsed = t - start;
-  const eta = t + ((100 - limit.percent) / limit.percent) * elapsed;
-  return eta < reset;
+  const rate = recentRate(days, start, now) ?? limit.percent / (t - start);
+  return rate > 0 && t + (100 - limit.percent) / rate < reset;
 }
 
 function titleFor(kind, planId) {
@@ -236,6 +253,7 @@ export function createUsageAlerts({
     const deviceIds = [...new Set([...Object.keys(state.devices), ...pushIds])];
     for (const plan of plans) {
       if (!plan || plan.state !== 'ok' || !PLAN_IDS.has(plan.id) || !Array.isArray(plan.limits)) continue;
+      const counted = longestLimit(plan.limits);
       for (const limit of plan.limits) {
         if (!limit || typeof limit.id !== 'string' || typeof limit.percent !== 'number') continue;
         const seenKey = `${plan.id}:${limit.id}`;
@@ -261,7 +279,7 @@ export function createUsageAlerts({
               text: `${limit.name ?? 'Limit'}: ${Math.max(1, 100 - Math.round(limit.percent))}% left.`,
             });
           }
-          if (settings.runsOutEarly === true && runsOutBeforeRefill(limit, current)) {
+          if (settings.runsOutEarly === true && runsOutBeforeRefill(limit, current, limit === counted ? plan.days : undefined)) {
             await speak(state, {
               key: `${deviceId}:runsOutEarly:${plan.id}:${day}`,
               deviceId,

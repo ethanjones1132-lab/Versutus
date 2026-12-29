@@ -91,6 +91,9 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- "Out before it refills" goes by the last few days, not the whole period: a quiet stretch no
+  longer warns you, and a busy one does. Where a day is missing from the PC’s record, it goes by
+  the whole period as before. The warning sent to your phone follows the same rule.
 - Your plan numbers are there as soon as the app opens. They are from the last time it read them,
   and say when that was.
 - The opening reads your Bots again by itself once Hermes is back.

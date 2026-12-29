@@ -15,6 +15,8 @@ export type UsageLimit = {
   resetsAt?: string;
   group?: string;
   out: boolean;
+  /** The share used on each day, on the plan's longest limit only. */
+  days?: UsageDay[];
 };
 
 export type UsageDay = {
@@ -97,6 +99,15 @@ function parseDay(value: unknown): UsageDay | null {
   return { date, percent };
 }
 
+/** The limit the PC counts its days on: the longest, the later refill on a tie. */
+function countedLimit(limits: readonly UsageLimit[]): UsageLimit | undefined {
+  return limits.filter((limit) => limit.minutes !== undefined).reduce<UsageLimit | undefined>((best, limit) => {
+    if (!best || limit.minutes! > best.minutes!) return limit;
+    if (limit.minutes! < best.minutes!) return best;
+    return Date.parse(limit.resetsAt ?? '') > Date.parse(best.resetsAt ?? '') ? limit : best;
+  }, undefined);
+}
+
 function parsePlan(value: unknown): UsagePlan | null {
   if (!isRecord(value) || !isPlanId(value.id)) return null;
   const state = PLAN_STATES.find((item) => item === value.state);
@@ -115,12 +126,13 @@ function parsePlan(value: unknown): UsagePlan | null {
     : [];
   const plan = text(value.plan, 40);
   const readAt = iso(value.readAt);
+  const counted = countedLimit(limits);
   return {
     id: value.id,
     state,
     ...(plan ? { plan } : {}),
     ...(readAt ? { readAt } : {}),
-    limits,
+    limits: days.length > 0 ? limits.map((limit) => (limit === counted ? { ...limit, days } : limit)) : limits,
     ...(days.length > 0 ? { days } : {}),
   };
 }
