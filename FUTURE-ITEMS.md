@@ -99,9 +99,17 @@ the opening, "On your PC now" in All chats, the held card in a chat the desk has
 folders, the folder button on the opening's message box, and the last folder per
 Bot and PC.
 
+**Checked on a phone 2026-12-29:** adding a folder and "Chats can work here",
+the folder button and sheet, the folder remembered per Bot, the folder in This
+chat, and a Codex chat working in that folder.
+
 **Still open.**
 
-- Check all of it on the phone, with real desk chats from each of the three tools.
+- With real desk chats from each of the three tools: the desk card, "On your PC
+  now", the held card, and whether "Back at your desk" gives a command that works.
+- New chat's folder line in a Bot's chats.
+- The "Work in" sheet and the desk-return card use the system font and a text
+  glyph, not the app's font and icons.
 - Fixed 2026-12-28, tests only: a chat in another folder reopens there after a
   restart; New chat in a Bot's chats says which folder it will use, with Change
   folder; a queued message the desk refuses no longer holds back other chats'
@@ -140,6 +148,20 @@ only: comments on lines sent as one message, and Discard with a kept copy and
 Bring it back for lists read from git. Ask, Auto and Planning per chat
 ([ADR 0028](docs/adr/0028-ask-auto-planning.md)), tests only. **Still open:**
 the phone check, and a live trial of Planning in Codex and OpenCode.
+
+**Checked on a phone 2026-12-29, with Codex:** two comments sent and both acted
+on; Discard and Bring it back, the restored file identical byte for byte with
+Windows line endings; Planning made no file; Auto made one; writing worked again
+after Planning.
+
+**Still open after that check.**
+
+- **Ask does not ask in Codex when the PC's own Codex settings turn asking off**
+  (`approval_policy = "never"`). The Gate sends no approval policy, so the mode
+  sheet's "Asks before it edits a file or runs a command" is then untrue. Either
+  send a policy for Ask or word the sheet by what the Gate knows.
+- Claude Code and OpenCode modes.
+- The keyboard covers part of the comment editor's buttons.
 
 **Done when.** On a phone: comment on two lines, see the agent act on both,
 discard one file, get it back, and switch modes in Claude Code, Codex and
