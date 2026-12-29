@@ -154,6 +154,17 @@ describe('the sheet for a plan that is out', () => {
     expect(said(r)).not.toContain('62%');
   });
 
+  test('room on another tool is named, with nothing to press', async () => {
+    const value = props({
+      backendId: 'codex-local',
+      toolName: (id: string) => (id === 'claude-local' ? 'Claude Code' : id),
+    });
+    const r = await mount(value);
+    expect(button(r, 'Carry on')).toBeUndefined();
+    expect(said(r)).toContain('Claude, 62% of the week left, in Claude Code.');
+    expect(said(r)).toContain('A chat there uses it.');
+  });
+
   test('with no plan to offer there is only Tell me then', async () => {
     const value = props({ reading: reading(100) });
     const r = await mount(value);

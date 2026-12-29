@@ -12,6 +12,7 @@ import {
   latestOutage,
   offeredPlans,
   outTitle,
+  plansElsewhere,
   roomWords,
 } from '@/lib/usage/carry';
 import { quotaOfError, withHttpQuota } from '@/lib/usage/quota';
@@ -58,6 +59,19 @@ describe('which plans a reply can carry on with', () => {
     const locked = ROWS.map((row) => (row.id === 'sonnet' || row.id === 'opus' ? { ...row, available: false } : row));
     expect(offeredPlans({ rows: locked, backendId: undefined, reading: reading(), outPlan: 'chatgpt' }).map((p) => p.id))
       .toEqual(['opencode-go']);
+  });
+
+  test('a plan only another tool reaches is named with that tool', () => {
+    const rows = [
+      { id: 'gpt-5', backendId: 'codex-local' },
+      { id: 'opus', backendId: 'claude-local' },
+      { id: 'haiku', backendId: 'claude-local' },
+      { id: 'opencode-go/kimi', providerId: 'opencode-go', backendId: 'opencode-local', available: false },
+    ];
+    expect(plansElsewhere({ rows, backendId: 'codex-local', reading: reading(), outPlan: 'chatgpt' }))
+      .toEqual([{ id: 'claude', room: '62% of the week left', left: 62, tools: ['claude-local'] }]);
+    // What this tool can carry on with is not listed twice.
+    expect(plansElsewhere({ rows, backendId: 'claude-local', reading: reading(), outPlan: 'chatgpt' })).toEqual([]);
   });
 
   test('the words for the room name the fullest limit', () => {

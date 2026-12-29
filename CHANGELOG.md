@@ -91,6 +91,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- When a plan is out, the sheet also says where else you have room, and on which tool. It does
+  not move the chat there.
 - The model picker shows provider names, not ids such as "github-copilot" or "custom:…". Search
   puts the closest name first, and words can be typed apart.
 - Activity opens without waiting on Hermes. The PC shows the chats it already holds, says it is

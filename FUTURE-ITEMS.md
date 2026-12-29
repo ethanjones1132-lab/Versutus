@@ -250,7 +250,8 @@ routine run by each, and Usage showing what each program itself reports.
 **Finish what is there**
 
 - Files still has the older look, and long routine names are cut short.
-- The plan sheet offers only plans that the current tool's models reach.
+- The plan sheet names plans that another tool reaches but cannot carry on there.
+  A new chat would not have this chat's history, so this needs Ethan's choice.
 - Voice calls do not take an effort setting.
 
 **Tools, second round**

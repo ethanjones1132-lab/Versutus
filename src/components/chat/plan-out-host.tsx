@@ -4,7 +4,6 @@ import { PlanOut, type CarryChoice, type CarryResult } from '@/components/chat/p
 import { useGateway } from '@/context/gateway-provider';
 import { usePlanReading } from '@/hooks/use-plan-reading';
 import type { ChatMessage } from '@/lib/gateway/types';
-import { scopeModelsToBackend } from '@/lib/gateway/model-selection';
 import { notificationsBlocked } from '@/lib/notifications/push-registration';
 import { latestOutage } from '@/lib/usage/carry';
 import type { OutOfPlan } from '@/lib/usage/quota';
@@ -31,13 +30,11 @@ export type PlanOutHostProps = {
 export function PlanOutHost({
   outage, botId, botName, backendId, model, focused, blocked, ask, canResume, messages, onResume,
 }: PlanOutHostProps) {
-  const { activeGateway, chatModel, activityFeed } = useGateway();
+  const { activeGateway, chatModel, activityFeed, backends } = useGateway();
   const view = usePlanReading(true);
   const rows = chatModel?.rows;
-  const loadRows = useCallback(
-    async () => (rows ? scopeModelsToBackend(await rows(), backendId) : []),
-    [rows, backendId],
-  );
+  const loadRows = useCallback(async () => (rows ? await rows() : []), [rows]);
+  const toolName = (id: string) => backends?.find((backend) => backend.id === id)?.label ?? id;
   const gatewayId = activeGateway?.id;
   if (!gatewayId || !chatModel) return null;
 
@@ -78,6 +75,7 @@ export function PlanOutHost({
       reading={view.reading}
       ready={view.status === 'ready' && !view.busy}
       loadRows={loadRows}
+      toolName={toolName}
       keptEffort={chatModel.effort}
       focused={focused}
       blocked={blocked}

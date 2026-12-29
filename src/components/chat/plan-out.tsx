@@ -7,11 +7,11 @@ import { BaseSheet, Icon, PressableScale, Text } from '@/components/ui';
 import { EffortStops } from '@/components/usage/effort-stops';
 import { Palette } from '@/constants/tokens';
 import { useBotCrest } from '@/hooks/use-crest-fleet';
-import { modelPickerName } from '@/lib/gateway/model-selection';
+import { modelPickerName, scopeModelsToBackend } from '@/lib/gateway/model-selection';
 import { haptics } from '@/lib/haptics';
 import { glow } from '@/lib/motion/glow';
 import { hexAlpha } from '@/lib/stage/composer-light';
-import { offeredPlans, outTitle, type CarryRow, type OfferedPlan } from '@/lib/usage/carry';
+import { offeredPlans, outTitle, plansElsewhere, type CarryRow, type OfferedPlan } from '@/lib/usage/carry';
 import { markOpened, wasOpened } from '@/lib/usage/opened';
 import { planDisplayName, planOfModel } from '@/lib/usage/plans';
 import type { OutOfPlan } from '@/lib/usage/quota';
@@ -30,7 +30,10 @@ export type PlanOutProps = {
   reading: UsageReading | null;
   /** No read is out, so what is offered will not move under the finger. */
   ready: boolean;
+  /** Every tool's models; the sheet offers this tool's and names the rest. */
   loadRows: () => Promise<readonly CarryRow[]>;
+  /** What a tool is called, from its id. */
+  toolName?: (backendId: string) => string;
   keptEffort: string | undefined;
   /** The chat is the screen in front. */
   focused: boolean;
@@ -81,6 +84,7 @@ export function PlanOut(props: PlanOutProps) {
   const {
     outage, gatewayId, botId, botName, backendId, reading, ready, loadRows,
     keptEffort, focused, blocked, ask, onCarryOn, onTellMe, now = () => new Date(), locale,
+    toolName = (id: string) => id,
   } = props;
   const reply = `${gatewayId}:${outage.turnId}`;
   const planId = outage.planId ?? planOfModel(outage.model ?? null, backendId);
@@ -135,7 +139,8 @@ export function PlanOut(props: PlanOutProps) {
   const visible = openFor === reply && usable;
   if (!planId || !rows || !reading) return null;
 
-  const offered = offeredPlans({ rows, backendId, reading, outPlan: planId });
+  const offered = offeredPlans({ rows: scopeModelsToBackend([...rows], backendId), backendId, reading, outPlan: planId });
+  const elsewhere = plansElsewhere({ rows, backendId, reading, outPlan: planId });
   const chosen = offered.find((plan) => plan.id === picked) ?? offered[0];
   const rowOf = (plan: OfferedPlan, id: string | undefined) =>
     plan.models.find((row) => row.id === id) ?? plan.models[0]!;
@@ -310,6 +315,16 @@ export function PlanOut(props: PlanOutProps) {
       footer={footer}>
       <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
         {draft ? second : first}
+        {!draft && elsewhere.length ? (
+          <View style={styles.elsewhere}>
+            {elsewhere.map((plan) => (
+              <Text key={plan.id} color="secondary">
+                {`${planDisplayName(plan.id)}, ${plan.room}, in ${plan.tools.map(toolName).join(' or ')}.`}
+              </Text>
+            ))}
+            <Text variant="caption" color="secondary">A chat there uses it.</Text>
+          </View>
+        ) : null}
         {said ? (
           <View accessibilityLiveRegion="polite">
             <Text style={styles.said}>{said}</Text>
@@ -323,6 +338,7 @@ export function PlanOut(props: PlanOutProps) {
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
   list: { paddingTop: 6 },
+  elsewhere: { gap: 4, paddingTop: 14, paddingHorizontal: 4 },
   card: { borderRadius: 24, paddingHorizontal: 16, marginTop: 10, backgroundColor: hexAlpha(Palette.textPrimary, 0.06) },
   cardOpen: { paddingBottom: 16 },
   plan: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 76, paddingVertical: 8 },

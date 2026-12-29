@@ -62,6 +62,38 @@ export function offeredPlans<T extends CarryRow>({
   return offered.sort((a, b) => b.left - a.left);
 }
 
+export type PlanElsewhere = {
+  id: PlanId;
+  room: string;
+  left: number;
+  /** The tools whose models reach it, by id. */
+  tools: string[];
+};
+
+/**
+ * Plans with room that this tool's models cannot reach and another tool's can.
+ * A chat does not move between tools, so these are named, not offered.
+ */
+export function plansElsewhere<T extends CarryRow>({
+  rows,
+  backendId,
+  reading,
+  outPlan,
+}: {
+  rows: readonly T[];
+  backendId: string | undefined;
+  reading: UsageReading | null;
+  outPlan: PlanId;
+}): PlanElsewhere[] {
+  if (!backendId) return [];
+  const here = rows.filter((row) => !row.backendId || row.backendId === backendId);
+  const offeredHere = new Set(offeredPlans({ rows: here, backendId, reading, outPlan }).map((plan) => plan.id));
+  const there = rows.filter((row) => row.backendId && row.backendId !== backendId);
+  return offeredPlans({ rows: there, backendId: undefined, reading, outPlan })
+    .filter((plan) => !offeredHere.has(plan.id))
+    .map(({ id, room, left, models }) => ({ id, room, left, tools: [...new Set(models.map((row) => row.backendId!))] }));
+}
+
 function refillOf(planId: PlanId, reading: UsageReading | null): string | undefined {
   const plan = reading?.plans.find((item) => item.id === planId);
   if (!plan) return undefined;
