@@ -4,6 +4,7 @@ import type { AlertSettings } from '@/lib/alerts/alerts';
 
 jest.mock('@/components/ui', () => ({ SwitchRow: 'SwitchRow', RowGroup: 'RowGroup', RowGroupRow: 'RowGroupRow', GlassSurface: 'GlassSurface', Text: 'Text', ConfirmSheet: 'ConfirmSheet' }));
 jest.mock('@/components/tools/section-head', () => ({ SectionHead: 'SectionHead' }));
+jest.mock('@/components/gateway/morning-brief-setting', () => ({ MorningBriefSetting: 'MorningBriefSetting' }));
 const defaults: AlertSettings = { hermes: true, failed: true, missed: true, finished: [], autoStart: false };
 const save = jest.fn();
 const openRoutines = jest.fn();
@@ -48,4 +49,11 @@ test('none, 1 and 2 on read right', () => {
     const root = render({ ...defaults, finished: [...finished] });
     expect(root.findByProps({ title: 'A routine finishes' }).props.subtitle).toContain(words);
   }
+});
+test('the morning brief is offered only by a PC that can write one', () => {
+  expect(render().findAllByType('MorningBriefSetting' as never)).toHaveLength(0);
+  const setting = render({ ...defaults, brief: { on: false, at: 420 } }).findByType('MorningBriefSetting' as never);
+  expect(setting.props.value).toEqual({ on: false, at: 420 });
+  act(() => setting.props.save({ on: true, at: 420 }));
+  expect(save).toHaveBeenCalledWith({ brief: { on: true, at: 420 } });
 });

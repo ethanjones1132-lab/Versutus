@@ -97,6 +97,8 @@ test('due today is each routine whose next run is later on the phone’s today',
 
 test('a source that cannot be read is named, never shown as nothing', () => {
   const brief = buildBrief(inputs({ results: null, approvals: null, questions: null, routines: null, automations: null }));
+  // The blocks these belong to must not read as empty.
+  assert.deepEqual(brief.partial, { waiting: true, today: true });
   assert.deepEqual(brief.notes, [
     'Results on this PC couldn’t be read.',
     'Approvals couldn’t be read.',
@@ -115,6 +117,7 @@ test('with Hermes down its times for today are marked as old', () => {
     hermes: [{ id: 'h', label: 'Hermes', down: true }],
     routines: { 'backend:h:j': { name: 'Soon', backendId: 'h', nextRunAt: NOW + HOUR } },
   }));
+  assert.deepEqual(brief.partial, { waiting: false, today: false });
   assert.deepEqual(brief.notes, ['Hermes is not answering, so its times are from before it stopped.']);
 });
 

@@ -217,6 +217,7 @@ export function NotificationRouter() {
     | { pathname: '/terminal'; params: { run: string; pc?: string } }
     | { pathname: '/routines/run/[runId]'; params: { runId: string }; pc?: string }
     | { pathname: '/usage'; pc?: string }
+    | { pathname: '/brief'; pc?: string; alert: true }
     | { pathname: '/chat' | '/routines'; pc?: string; alert: true }
     | { pathname: '/routines/[id]'; params: { id: string; alert: string; pc?: string }; pc?: string; alert: true };
   const pendingTapRef = useRef<TapTarget | null>(null);
@@ -341,6 +342,7 @@ export function NotificationRouter() {
       if (route?.kind === 'usage') return { pathname: '/usage', pc: route.gatewayKey };
       if (route?.kind === 'hermes') return { pathname: '/chat', pc: route.gatewayKey, alert: true };
       if (route?.kind === 'routines') return { pathname: '/routines', pc: route.gatewayKey, alert: true };
+      if (route?.kind === 'brief') return { pathname: '/brief', pc: route.gatewayKey, alert: true };
       if (route?.kind === 'routine-alert') return {
         pathname: '/routines/[id]', params: { id: route.routine, alert: '1', pc: route.gatewayKey }, pc: route.gatewayKey, alert: true,
       };

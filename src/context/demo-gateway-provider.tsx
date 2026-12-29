@@ -362,6 +362,8 @@ export function DemoGatewayProvider({ children }: { children: React.ReactNode })
         setAlertFinished: async () => { throw new GatewayHttpError('Not Found', 404); },
         setAlertAutoStart: async () => { throw new GatewayHttpError('Not Found', 404); },
         startHermes: async () => { throw new GatewayHttpError('Not Found', 404); },
+        saveBrief: async () => { throw new GatewayHttpError('Not Found', 404); },
+        readBrief: async () => { throw new GatewayHttpError('Not Found', 404); },
       },
       activityFeed: {
         readTurns: async () => [],

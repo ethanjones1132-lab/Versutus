@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { ConfirmSheet, GlassSurface, RowGroupRow, SwitchRow, Text } from '@/components/ui';
+import { MorningBriefSetting } from '@/components/gateway/morning-brief-setting';
 import { SectionHead } from '@/components/tools/section-head';
 import { glow } from '@/lib/motion/glow';
 import type { AlertSettings, NoticeSwitches } from '@/lib/alerts/alerts';
@@ -41,6 +42,10 @@ export function TellMeWhen({ settings, enabled, canManage, pcName, saving, error
           muted={!enabled} style={[styles.row, styles.divider, styles.link]} />
       </GlassSurface>
       {!enabled ? <Text color="secondary" style={styles.note}>Turn on push notifications to hear these.</Text> : null}
+      {settings.brief ? (
+        <MorningBriefSetting value={settings.brief} enabled={enabled} saving={saving}
+          save={brief => save({ brief })} />
+      ) : null}
       <SectionHead title={`On ${pcName}`} />
       <GlassSurface radius={26} style={styles.group}>
         {canManage ? (

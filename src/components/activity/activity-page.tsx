@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { ApprovalDecisionCard } from '@/components/activity/approval-decision-card';
 import { ApprovalInbox } from '@/components/activity/approval-inbox';
+import { BriefLink } from '@/components/brief/brief-link';
 import { CrewStage } from '@/components/activity/crew-stage';
 import { BlockHeading } from '@/components/activity/block-heading';
 import { DayAway, DayTimeline } from '@/components/activity/day-timeline';
@@ -158,6 +159,8 @@ export function ActivityPage({
           />
         ) : null}
       </ApprovalInbox>
+
+      {connected ? <BriefLink focused={focused} /> : null}
 
       {connected && !day.activity.loaded && day.activity.failed ? (
         <ErrorCard

@@ -164,6 +164,7 @@ export function PcHealthProvider({ children }: { children: ReactNode }) {
         }
         return { ...updated, autoStart };
       }
+      if (next.brief) return owner.client.saveBrief!(next.brief);
       return owner.client.saveAlertSettings!(updated);
     });
   }, [change, publish]);

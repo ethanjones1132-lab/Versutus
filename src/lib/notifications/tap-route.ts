@@ -46,7 +46,7 @@ export type TapRoute =
   | { kind: 'run'; runId: string }
   | { kind: 'automation'; runId: string; gatewayKey?: string }
   | { kind: 'usage'; gatewayKey?: string }
-  | { kind: 'hermes' | 'routines'; gatewayKey?: string }
+  | { kind: 'hermes' | 'routines' | 'brief'; gatewayKey?: string }
   | { kind: 'routine-alert'; routine: string; gatewayKey?: string }
   | { kind: 'approval'; runId: string }
   | { kind: 'reply'; sessionId: string; botId?: string; gatewayKey?: string }
@@ -64,7 +64,7 @@ export type TapRoute =
 export function routeForTap(data: unknown): TapRoute | null {
   if (!data || typeof data !== 'object') return null;
   const payload = data as Record<string, unknown>;
-  if (payload.kind === 'hermes' || payload.kind === 'routines') {
+  if (payload.kind === 'hermes' || payload.kind === 'routines' || payload.kind === 'brief') {
     const gatewayKey = nonEmptyString(payload.gatewayKey);
     return { kind: payload.kind, ...(gatewayKey ? { gatewayKey } : {}) };
   }

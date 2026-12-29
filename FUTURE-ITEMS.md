@@ -28,7 +28,7 @@ House rules for every item:
 | 3 | [Useful results](#3-useful-results) | See what a run found, not only that it ended | Built, phone check open |
 | 4 | [Pick up PC work from the phone](#4-pick-up-pc-work-from-the-phone) | Continue any project or open session | Built, UI wiring and phone check open |
 | 5 | [Review code changes](#5-review-code-changes) | Comment on, discard and set limits on an agent's work | Built, phone check and live trials open |
-| 6 | [Reach](#6-reach) | A morning brief, a usage widget, app stores, iPhone | Large |
+| 6 | [Reach](#6-reach) | A morning brief, a usage widget, app stores, iPhone | Brief built, phone check open |
 | 7 | [Antigravity and Grok Build](#7-antigravity-and-grok-build) | Two more agents to chat with, and how much of each plan is left | Built, live trials and `agy` open |
 
 ### 1. Alerts
@@ -171,8 +171,14 @@ OpenCode where each supports it.
 
 Four pieces that can ship separately:
 
-1. **Morning brief.** One routine that gathers overnight results, what needs an
-   answer and today's schedule. Depends on items 1 and 3.
+1. **Morning brief. Built 2026-12-29**
+   ([ADR 0029](docs/adr/0029-morning-brief.md)): the Gate writes it from its own
+   records, not as a routine, so it spends no plan. The page opens from
+   Activity; the notice is off until a time is chosen. The design choices are
+   not yet approved. Left: restart the Gate, install, and check on a phone that
+   one notice arrives at the chosen time, opens the page with the app closed,
+   and that the time wheel saves. On the web the switch cannot be turned on, so
+   the wheel has only been run in tests.
 2. **Usage widget.** What is left on each plan, on the home screen. The Android
    widget module is `modules/versutus-widget`; the figures come from
    `gate/core/usage`.
@@ -291,6 +297,7 @@ routine run by each, and Usage showing what each program itself reports.
   passed.
 - **Notifications:** answering a question or an approval from the notice.
 - **Alerts:** the five notices in item 1, with the app closed.
+- **Morning brief:** the notice and page in item 6.
 - **Large text:** every page at 200% text size.
 
 ## Held or blocked

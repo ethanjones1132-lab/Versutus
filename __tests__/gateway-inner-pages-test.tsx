@@ -22,6 +22,7 @@ jest.mock('@/constants/tokens', () => ({ Palette: {}, Radius: {}, Spacing: { hal
 jest.mock('@/hooks/use-tokens', () => ({ useTokens: () => ({}) }));
 jest.mock('@/components/gateway/environment-actions-sheet', () => ({ EnvironmentActionsSheet: 'EnvironmentActionsSheet' }));
 jest.mock('@/components/gateway/provider-actions-sheet', () => ({ ProviderActionsSheet: 'ProviderActionsSheet' }));
+jest.mock('@/components/gateway/morning-brief-setting', () => ({ MorningBriefSetting: 'MorningBriefSetting' }));
 
 import { createElement, type ElementType } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';

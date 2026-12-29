@@ -4,7 +4,6 @@
  * docs/adr/0029-morning-brief.md.
  */
 
-const HOUR = 3_600_000;
 /** Overnight starts at 6 PM yesterday, six hours before the phone's midnight. */
 const EVENING_MIN = 6 * 60;
 const MAX_RESULTS = 20;
@@ -119,6 +118,8 @@ export function buildBrief({ now, timezone, results, approvals, questions, herme
     waiting: waitingFrom({ approvals, questions, hermes, routines }),
     overnight,
     today: todayFrom({ routines, automations, now, timezone }),
+    // A block with a source missing is not known to be empty.
+    partial: { waiting: !approvals || !questions || !routines, today: !routines || !automations },
     notes,
   };
 }

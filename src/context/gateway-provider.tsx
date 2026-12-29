@@ -5347,6 +5347,8 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       saveAlertSettings: async (next: import('@/lib/alerts/alerts').NoticeSwitches) => bound().saveAlertSettings(next),
       setAlertFinished: async (key: string, on: boolean) => bound().setAlertFinished(key, on),
       setAlertAutoStart: async (on: boolean) => bound().setAlertAutoStart(on),
+      saveBrief: async (next: import('@/lib/alerts/alerts').BriefChoice) => bound().saveBrief(next),
+      readBrief: async (timezone: string) => bound().readBrief(timezone),
       startHermes: async (id: string) => bound().startHermes(id),
     };
   }, [fetchGateId, fetchToken]);
