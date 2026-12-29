@@ -5516,6 +5516,11 @@ export async function createGate(config = {}) {
           res.writeHead(status, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify(payload));
         };
+        // Hermes settles its own requests, so a mode set here would do nothing.
+        if (scope.backend.kind === 'hermes') {
+          answer(400, { error: { message: 'Hermes chats have no mode to set here.', code: 'mode_unsupported' } });
+          return;
+        }
         if (method === 'GET') {
           answer(200, {
             mode: (await chatModes.get(scope.environmentId, sessionId)).mode,

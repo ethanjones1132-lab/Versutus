@@ -28,6 +28,11 @@ export function chatModeHeaderLine(mode: ChatMode | null | undefined): string | 
   return undefined;
 }
 
+/** A status line with the wider mode kept in sight, so it never hides behind it. */
+export function withChatMode(line: string, mode: ChatMode | null | undefined): string {
+  return mode === 'auto' || mode === 'planning' ? `${line} · ${chatModeName(mode)}` : line;
+}
+
 /** One thing a chat's mode decided on its own, as the PC recorded it. */
 export type ModeRuling = NonNullable<ChatMessage['modeRuling']> & { at: number };
 

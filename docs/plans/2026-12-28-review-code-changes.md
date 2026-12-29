@@ -46,7 +46,7 @@ tell which of the folder's changes are that session's.
   the file existed, and the fingerprint the discard leaves.
 - No git command that writes the working tree is run, because checkout and
   restore apply a repository's own filters, which can start programs. The
-  committed bytes come from `git cat-file blob HEAD:<path>`, written with
+  committed bytes come from `git cat-file --filters HEAD:<path>` with every named filter emptied, written with
   Node; `git reset -q -- :(literal)<path>` drops anything staged for it. A file
   new since HEAD is removed. Symlinks, submodules and renames are refused.
 - `POST /v1/sessions/{id}/changes/restore` with `{ copyId }` puts the kept

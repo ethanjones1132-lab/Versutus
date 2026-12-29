@@ -24,6 +24,8 @@ async function setup(t) {
   const home = await mkdtemp(join(tmpdir(), 'gate-home-discard-'));
   t.after(() => Promise.all([rm(dir, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]));
   git(dir, 'init', '-q');
+  // The PC's own line-ending setting must not decide what these tests read.
+  git(dir, 'config', 'core.autocrlf', 'false');
   await writeFile(join(dir, 'a.txt'), 'one\ntwo\n');
   await writeFile(join(dir, 'gone.txt'), 'kept\n');
   git(dir, 'add', '.');
@@ -123,7 +125,7 @@ test('copies older than a week are cleared when a new one is made', async (t) =>
   assert.notEqual(old.copyId, fresh.copyId);
 });
 
-test('a repository filter is never run by a discard', async (t) => {
+test('a repository filter is never run by a discard, which is refused', async (t) => {
   const { dir, home } = await setup(t);
   const mark = join(home, 'filter-ran');
   git(dir, 'config', 'filter.spy.smudge', `sh -c 'touch ${mark}; cat'`);
@@ -131,6 +133,33 @@ test('a repository filter is never run by a discard', async (t) => {
   await writeFile(join(dir, '.gitattributes'), 'a.txt filter=spy\n');
   await writeFile(join(dir, 'a.txt'), 'changed\n');
   await rm(mark, { force: true });
-  await discardGitChange({ cwd: dir, path: 'a.txt', fingerprint: (await row(dir, 'a.txt')).fingerprint, home });
+  // Without the filter the written bytes would not be the file, so nothing is.
+  await assert.rejects(
+    discardGitChange({ cwd: dir, path: 'a.txt', fingerprint: (await row(dir, 'a.txt')).fingerprint, home }),
+    { code: 'not_supported' },
+  );
+  assert.equal(await readFile(join(dir, 'a.txt'), 'utf8'), 'changed\n');
   await assert.rejects(readFile(mark), { code: 'ENOENT' });
+});
+
+test('a discarded file comes back with the line endings a checkout would give it', async (t) => {
+  const { dir, home } = await setup(t);
+  git(dir, 'config', 'core.autocrlf', 'true');
+  await writeFile(join(dir, 'a.txt'), 'changed\r\n');
+  await discardGitChange({ cwd: dir, path: 'a.txt', fingerprint: (await row(dir, 'a.txt')).fingerprint, home });
+  assert.equal(await readFile(join(dir, 'a.txt'), 'utf8'), 'one\r\ntwo\r\n');
+});
+
+test('a file stored through a git filter is refused and left alone', async (t) => {
+  const { dir, home } = await setup(t);
+  await writeFile(join(dir, '.gitattributes'), '*.bin filter=lfs\n');
+  await writeFile(join(dir, 'big.bin'), 'pointer\n');
+  git(dir, '-c', 'filter.lfs.clean=', '-c', 'filter.lfs.smudge=', '-c', 'filter.lfs.process=', '-c', 'filter.lfs.required=false', 'add', '.');
+  git(dir, '-c', 'filter.lfs.clean=', '-c', 'filter.lfs.smudge=', '-c', 'filter.lfs.process=', '-c', 'filter.lfs.required=false', 'commit', '-qm', 'lfs');
+  await writeFile(join(dir, 'big.bin'), 'the real bytes, changed\n');
+  await assert.rejects(
+    discardGitChange({ cwd: dir, path: 'big.bin', fingerprint: (await row(dir, 'big.bin')).fingerprint, home }),
+    { code: 'not_supported', status: 409 },
+  );
+  assert.equal(await readFile(join(dir, 'big.bin'), 'utf8'), 'the real bytes, changed\n');
 });

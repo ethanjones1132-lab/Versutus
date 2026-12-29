@@ -54,6 +54,7 @@ import {
   withModeRulings,
   type ChatMode,
   type ModeRuling,
+  withChatMode,
 } from '@/lib/chat/chat-mode';
 import { ConfirmationSheet } from '@/components/chat/confirmation-sheet';
 import { MessageActionsSheet } from '@/components/chat/message-actions-sheet';
@@ -3216,9 +3217,9 @@ export function ChatScreen() {
     : status !== 'connected'
       ? 'Offline'
       : asksYou
-        ? 'Waiting for you'
+        ? withChatMode('Waiting for you', thisChatMode)
         : isStreaming
-          ? 'Writing'
+          ? withChatMode('Writing', thisChatMode)
           : deskHeaderLine(deskHeld.desk) ?? chatModeHeaderLine(thisChatMode);
 
   // Day dividers are decided here, once per message-array change, instead of

@@ -100,8 +100,8 @@ export function PatchReviewLines({
 const styles = StyleSheet.create({
   patch: { borderRadius: Radius.md, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', paddingVertical: Spacing.one },
   line: { flexDirection: 'row', minHeight: 24, paddingHorizontal: Spacing.two, alignItems: 'flex-start' },
-  lineNo: { width: 36, fontFamily: FontFamily.monoRegular, fontSize: 12, lineHeight: 20 },
-  code: { flex: 1, fontFamily: FontFamily.monoRegular, fontSize: 12, lineHeight: 20 },
+  lineNo: { width: 36, fontFamily: FontFamily.monoRegular, fontSize: 13, lineHeight: 20 },
+  code: { flex: 1, fontFamily: FontFamily.monoRegular, fontSize: 13, lineHeight: 20 },
   note: { marginHorizontal: Spacing.two, marginVertical: Spacing.one, padding: Spacing.two, borderRadius: Radius.md, borderWidth: StyleSheet.hairlineWidth },
   editor: { gap: Spacing.one, padding: Spacing.two },
   keys: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.one, flexWrap: 'wrap' },

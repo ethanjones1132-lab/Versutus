@@ -235,7 +235,9 @@ async function untrackedFile(top, path, execFileImpl, off) {
 // docs/plans/2026-12-28-review-code-changes.md. No git command that writes the
 // working tree runs here: checkout and restore apply a repository's own
 // filters, and a filter can name a program. The committed bytes are read with
-// `cat-file` (no filters) and written with Node; `reset` only touches the index.
+// `cat-file --filters`, with every named filter emptied, so only git's own
+// line-ending rules apply, and written with Node; `reset` only touches the index.
+// A file stored through a filter is refused: without it the bytes are wrong.
 
 /** How long a kept copy waits to be brought back. */
 export const DISCARD_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -338,7 +340,11 @@ export async function discardGitChange({ cwd, path, fingerprint, home, execFileI
     if (mode !== '100644' && mode !== '100755') {
       throw new ChangeError('not_supported', 'Links and submodules can’t be discarded from the phone.', 409);
     }
-    base = await runGit(['cat-file', 'blob', `HEAD:${path}`], { cwd: top, execFileImpl, bytes: true, off });
+    const attr = (await runGit(['check-attr', '-z', 'filter', '--', path], { cwd: top, execFileImpl, off })).split('\0')[2];
+    if (attr && attr !== 'unspecified' && attr !== 'unset') {
+      throw new ChangeError('not_supported', 'This file is stored through a git filter, so it can’t be discarded from the phone.', 409);
+    }
+    base = await runGit(['cat-file', '--filters', `HEAD:${path}`], { cwd: top, execFileImpl, bytes: true, off });
   }
   const current = await lstat(full).catch(() => null);
   if (current && !current.isFile()) throw new ChangeError('not_supported', 'Only files can be discarded from the phone.', 409);

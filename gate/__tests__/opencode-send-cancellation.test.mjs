@@ -183,6 +183,7 @@ function startServer({
   idleWitness = true,
   gate = null,
   planningOf,
+  planMemory,
 } = {}) {
   const shared = eventStream();
   const state = {
@@ -270,6 +271,7 @@ function startServer({
     fetchImpl,
     ...BOUNDS,
     ...(planningOf ? { planningOf } : {}),
+    ...(planMemory ? { planMemory } : {}),
   });
   return { backend, state };
 }
@@ -621,4 +623,18 @@ test('a v2 chat on Planning runs as the plan agent, and goes back to the default
   assert.deepEqual(agents(), ['plan', 'build']);
   await backend.sendMessage(SESSION_ID, { text: 'and again', model: MODEL });
   assert.deepEqual(agents(), ['plan', 'build'], 'a chat that never planned is left on its agent');
+});
+
+test('a v2 chat that left Planning is put back on build even after a restart of the Gate', async () => {
+  const kept = new Map();
+  const planMemory = { get: (id) => kept.get(id), set: async (id, value) => { if (value === null) kept.delete(id); else kept.set(id, value); } };
+  const agents = (state) => state.requests.filter((request) => request.path === `${V2}/agent`).map((request) => request.body.agent);
+  const before = startServer({ major: 2, planningOf: () => true, planMemory });
+  await before.backend.sendMessage(SESSION_ID, { text: 'plan it' });
+  assert.deepEqual(agents(before.state), ['plan']);
+  // A second backend stands for the Gate after a restart: only what was kept survives.
+  const after = startServer({ major: 2, planningOf: () => false, planMemory });
+  await after.backend.sendMessage(SESSION_ID, { text: 'do it' });
+  await after.backend.sendMessage(SESSION_ID, { text: 'and this' });
+  assert.deepEqual(agents(after.state), ['build']);
 });

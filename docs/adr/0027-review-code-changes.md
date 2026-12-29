@@ -19,6 +19,10 @@ For the same reason every git read now switches off the repository's content
 filters by name, since `git status` runs a clean filter on files whose stat
 changed. Bringing a file back is refused once the file has changed again.
 
+The committed bytes are written with git's own line-ending rules, as a checkout
+would. A file stored through a filter (Git LFS, git-crypt) is refused, since
+without the filter the written bytes would be wrong.
+
 OpenCode's session diff gets comments but no Discard: the Gate cannot tell which
 of the folder's changes belong to that session. Both write routes need the
 `terminal:use` grant, like Files.

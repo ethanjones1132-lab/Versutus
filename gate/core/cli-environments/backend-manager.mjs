@@ -51,6 +51,11 @@ export function createBackendManager({
 } = {}) {
   const servers = new Map();
   const backends = new Map();
+  // What Planning changed in a tool's own settings, kept with the chat's mode.
+  const planMemoryOf = (environmentId) => ({
+    get: (sessionId) => chatModes.held(environmentId, sessionId),
+    set: (sessionId, value) => chatModes.hold(environmentId, sessionId, value),
+  });
   // A stdio server multiplexes every thread over one connection, so listeners
   // register here and filter by their own session.
   const listeners = new Map();
@@ -482,7 +487,7 @@ export function createBackendManager({
           // raw stream to await its own turn.
           subscribe: (handler) => subscribe(environmentId, handler),
           ...(record.adapterId === 'codex' && chatModes
-            ? { planningOf: (threadId) => chatModes.peek(environmentId, threadId).mode === 'planning' } : {}),
+            ? { planningOf: (threadId) => chatModes.peek(environmentId, threadId).mode === 'planning', planMemory: planMemoryOf(environmentId) } : {}),
           ...(record.adapterId === 'codex' && approvals?.authorize ? {
              registerVoiceThread(threadId, context) {
                const turns = codexVoiceTurns.get(environmentId) ?? new Map();
@@ -519,7 +524,7 @@ export function createBackendManager({
           ...(opencodePermissionBridge ? { permissionBridge: opencodePermissionBridge } : {}),
           ...(opencodeQuestionBridge ? { questionBridge: opencodeQuestionBridge } : {}),
           ...(record.adapterId === 'opencode' && chatModes
-            ? { planningOf: (sessionId) => chatModes.peek(environmentId, sessionId).mode === 'planning' } : {}),
+            ? { planningOf: (sessionId) => chatModes.peek(environmentId, sessionId).mode === 'planning', planMemory: planMemoryOf(environmentId) } : {}),
         });
     backends.set(environmentId, { key, backend });
     return backend;

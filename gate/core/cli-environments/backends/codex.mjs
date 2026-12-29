@@ -13,6 +13,7 @@ import { createThreadQueue } from '../../voice/handoff.mjs';
 import { discardGitChange, readGitChanges } from '../git-changes.mjs';
 import { attachmentUri, readAttachments, saveAttachments, withAttachmentNote } from '../attachments.mjs';
 import { codexEffortFields } from '../../usage/effort.mjs';
+import { memoryPlan } from '../plan-memory.mjs';
 
 const APPROVAL_METHODS = new Set([
   'execCommandApproval',
@@ -192,7 +193,7 @@ function unknownBot(id) {
  * `cwd` is the environment's workspace root: Codex scopes a thread to a
  * directory, so this is what keeps a run inside the configured workspace.
  */
-export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subscribe, registerVoiceThread, planningOf, turnTimeoutMs = TURN_TIMEOUT_MS } = {}) {
+export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subscribe, registerVoiceThread, planningOf, planMemory = memoryPlan(), turnTimeoutMs = TURN_TIMEOUT_MS } = {}) {
   const threadTurns = new Map();
   // Ordinary sends share the thread as before. An inject or a voice turn
   // needs exclusive access: native approvals are scoped by thread, so a
@@ -501,8 +502,19 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
       if (typeof effort === 'string' && effort) params.effort = effort;
       // A chat on Planning (chat-modes.mjs): Codex may edit its workspace
       // without asking, so the turn itself is held to reading. Not yet tried
-      // against a live Codex.
-      if (planningOf?.(sessionId)) params.sandboxPolicy = { type: 'readOnly' };
+      // against a live Codex. Codex keeps a turn's sandbox for every later
+      // turn, so the chat's own is read first and sent back on leaving.
+      const planning = Boolean(planningOf?.(sessionId));
+      const held = planMemory.get(sessionId);
+      if (planning) {
+        if (!held) {
+          const own = (await rpc.request('thread/resume', { threadId: sessionId, excludeTurns: true }))?.sandbox;
+          if (own && own.type !== 'readOnly') await planMemory.set(sessionId, own);
+        }
+        params.sandboxPolicy = { type: 'readOnly' };
+      } else if (held) {
+        params.sandboxPolicy = held;
+      }
       // Plain sends preserve start-then-interrupt even if Stop already arrived.
       if (voice || includesHandoff) signal?.throwIfAborted();
       // Subscribe before starting: the first deltas can land before turn/start
@@ -531,6 +543,8 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
           signal?.throwIfAborted();
           result = await rpc.request('turn/start', params);
         }
+        // Codex took the chat's own sandbox back, so there is nothing to keep.
+        if (!planning && held) await planMemory.set(sessionId, null);
         const turnId = result?.turnId ?? result?.turn?.id;
         if (turnId) threadTurns.set(sessionId, turnId);
         identify?.(turnId);

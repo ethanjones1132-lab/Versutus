@@ -662,3 +662,37 @@ test('a chat on Planning sends its turn read-only; every other chat as before', 
   const turns = calls.filter((call) => call.method === 'turn/start').map((call) => [call.params.threadId, call.params.sandboxPolicy ?? null]);
   assert.deepEqual(turns, [['th_plan', { type: 'readOnly' }], ['th_free', null]]);
 });
+
+test('a chat leaving Planning gets back the sandbox it had, even after a restart of the Gate', async () => {
+  const handlers = new Set();
+  const turns = [];
+  // Codex keeps a turn's sandbox for every later turn, as its app-server does.
+  let sandbox = { type: 'workspaceWrite', networkAccess: true };
+  const rpc = {
+    request: async (method, params) => {
+      if (method === 'thread/resume') return { thread: { id: params.threadId }, sandbox };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'turn/start') {
+        if (params.sandboxPolicy) sandbox = params.sandboxPolicy;
+        turns.push(sandbox.type);
+        setTimeout(() => {
+          for (const handler of handlers) handler({ method: 'turn/completed', params: { threadId: params.threadId } });
+        }, 1);
+        return { turnId: 'turn-1' };
+      }
+      return {};
+    },
+  };
+  const subscribe = (handler) => { handlers.add(handler); return () => handlers.delete(handler); };
+  const kept = new Map();
+  const planMemory = { get: (id) => kept.get(id), set: async (id, value) => { if (value === null) kept.delete(id); else kept.set(id, value); } };
+  let planning = true;
+  const make = () => createCodexBackend({ rpc, cwd: 'C:\\ws', subscribe, planningOf: () => planning, planMemory });
+  await make().sendMessage('th_1', { text: 'plan it' });
+  await make().sendMessage('th_1', { text: 'plan more' });
+  planning = false;
+  await make().sendMessage('th_1', { text: 'do it' });
+  assert.deepEqual(turns, ['readOnly', 'readOnly', 'workspaceWrite']);
+  assert.equal(sandbox.networkAccess, true, 'the chat’s own policy, not a new one');
+  assert.equal(kept.size, 0);
+});

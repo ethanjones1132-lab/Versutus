@@ -15,6 +15,7 @@ import {
   validateBotId,
 } from '../opencode-agents.mjs';
 import { assertOpenCodeReply } from '../opencode-permissions.mjs';
+import { memoryPlan } from '../plan-memory.mjs';
 import { attachmentUri, readAttachments } from '../attachments.mjs';
 import { variantEffortFields } from '../../usage/effort.mjs';
 import { voiceExchangeText } from '../../voice/handoff.mjs';
@@ -809,6 +810,8 @@ export function createOpenCodeBackend({
   // True for a chat on Planning (chat-modes.mjs). OpenCode runs most tools
   // without asking, so a Planning turn is sent with its writing tools off.
   planningOf,
+  // Which chats a Planning turn left on the plan agent, kept past a restart.
+  planMemory = memoryPlan(),
   writeFile = writeFileAtomic,
   readText = (path) => readFile(path, 'utf8'),
   removeFile = unlink,
@@ -816,8 +819,6 @@ export function createOpenCodeBackend({
   pathExists = (path) => stat(path).then(() => true, () => false),
 } = {}) {
   const root = String(baseUrl).replace(/\/+$/, '');
-  /** OpenCode 2 sessions last put on the plan agent by a Planning turn. */
-  const plannedSessions = new Set();
   const workspace = typeof directory === 'string' && directory ? directory : null;
   const backendId = record?.id ?? null;
   // A folder travels with a chat without mutating the backend: methods of an
@@ -1806,12 +1807,15 @@ export function createOpenCodeBackend({
       if (major >= 2) {
         // OpenCode 2 keeps the agent on the session, so a chat leaving
         // Planning is put back on the default agent before its next turn.
-        const asAgent = planning ? 'plan' : agent ?? (plannedSessions.has(sessionId) ? 'build' : undefined);
+        const held = planMemory.get(sessionId);
+        const asAgent = planning ? 'plan' : agent ?? (held ? 'build' : undefined);
         // The same free-only rule as v1: a Bot's turn may name only a free model.
         if (freeOnly && agent && model?.providerId) await assertFreeModel(model);
+        // Kept before the switch: a turn that fails after it still left the
+        // session on the plan agent.
+        if (planning && !held) await planMemory.set(sessionId, 'plan');
         const sent = await sendMessageV2(sessionId, { text, model, effort, signal, agent, asAgent, source, attachments });
-        if (planning) plannedSessions.add(sessionId);
-        else plannedSessions.delete(sessionId);
+        if (!planning && held) await planMemory.set(sessionId, null);
         return sent;
       }
       const body = {

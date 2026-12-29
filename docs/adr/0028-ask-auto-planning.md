@@ -35,6 +35,13 @@ lines stay after the chat goes back to Ask. Grok Build and Antigravity keep aski
 (ADR 0026), so Auto answers their requests rather than letting them skip it,
 and the watch that stops an unasked change still holds.
 
+The mode is offered for the tools whose requests the Gate settles. Hermes
+settles its own, so a Hermes chat has no Mode line.
+
+Two tools keep what a Planning turn set: Codex keeps a turn's sandbox for every
+later turn, and OpenCode 2 keeps the agent on the session. What to put back is
+kept with the chat's mode, so leaving Planning works after a restart.
+
 ## What is not yet known
 
 - Codex's `sandboxPolicy: { type: 'readOnly' }` and OpenCode's per-message

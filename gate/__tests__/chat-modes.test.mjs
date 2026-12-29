@@ -124,3 +124,18 @@ test('what a mode decided is kept for the chat to show, and stays after the chat
   ]);
   assert.equal(await again.ruling({ environmentId: 'env', runId: 'c1', change: { kind: 'command' } }), null, 'Ask decides nothing');
 });
+
+test('what a chat must be put back to after Planning outlives a restart, and Ask', async (t) => {
+  const { root } = await folder(t);
+  const modes = createChatModes({ gateHome: root });
+  await modes.hold('env', 'c1', { type: 'workspaceWrite' });
+  await modes.set('env', 'c1', 'planning', '/work');
+  await modes.set('env', 'c1', 'ask');
+  const again = createChatModes({ gateHome: root });
+  await again.ready();
+  assert.deepEqual(again.held('env', 'c1'), { type: 'workspaceWrite' });
+  await again.hold('env', 'c1', null);
+  const third = createChatModes({ gateHome: root });
+  await third.ready();
+  assert.equal(third.held('env', 'c1'), undefined);
+});

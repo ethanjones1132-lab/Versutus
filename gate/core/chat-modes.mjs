@@ -74,8 +74,9 @@ export function createChatModes({ gateHome, now = Date.now } = {}) {
       for (const row of Array.isArray(parsed) ? parsed : []) {
         if (typeof row?.environmentId !== 'string' || typeof row?.sessionId !== 'string') continue;
         if (!CHAT_MODES.includes(row.mode)) continue;
-        // An Ask row is kept only for what the chat's earlier mode did.
-        if (row.mode === 'ask' && !(Array.isArray(row.rulings) && row.rulings.length > 0)) continue;
+        // An Ask row is kept only for what the chat's earlier mode did, or
+        // for what Planning still has to put back.
+        if (row.mode === 'ask' && row.held === undefined && !(Array.isArray(row.rulings) && row.rulings.length > 0)) continue;
         rows.set(keyOf(row.environmentId, row.sessionId), row);
       }
     } catch {
@@ -115,14 +116,30 @@ export function createChatModes({ gateHome, now = Date.now } = {}) {
       const key = keyOf(environmentId, sessionId);
       // What the chat's mode already did stays shown after the mode changes.
       const rulings = Array.isArray(map.get(key)?.rulings) ? map.get(key).rulings : [];
+      const held = map.get(key)?.held;
       map.delete(key);
-      if (mode !== 'ask' || rulings.length > 0) {
-        map.set(key, { environmentId, sessionId, mode, root: typeof root === 'string' ? root : null, at: now(), rulings });
+      if (mode !== 'ask' || rulings.length > 0 || held !== undefined) {
+        map.set(key, { environmentId, sessionId, mode, root: typeof root === 'string' ? root : null, at: now(), rulings, ...(held !== undefined ? { held } : {}) });
         // The oldest go first when the list is full; they fall back to Ask.
         for (const old of [...map.keys()].slice(0, Math.max(0, map.size - MAX_CHATS))) map.delete(old);
       }
       await save();
       return { mode };
+    },
+    /** What Planning changed in the tool's own settings for this chat. */
+    held(environmentId, sessionId) {
+      return rows?.get(keyOf(environmentId, sessionId))?.held;
+    },
+    /** Keep, or with null forget, what the chat must be put back to. */
+    async hold(environmentId, sessionId, value) {
+      const map = await load();
+      const key = keyOf(environmentId, sessionId);
+      const row = map.get(key) ?? { environmentId, sessionId, mode: 'ask', root: null, at: now(), rulings: [] };
+      if (value === null) delete row.held;
+      else row.held = value;
+      if (row.mode === 'ask' && row.held === undefined && !(row.rulings?.length > 0)) map.delete(key);
+      else map.set(key, row);
+      await save();
     },
     /** The approval service's question: does this chat's mode settle the request? */
     async ruling(request = {}) {

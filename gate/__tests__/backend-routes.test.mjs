@@ -726,6 +726,7 @@ test('a listed file is discarded only as shown, with a copy kept, and comes back
   t.after(() => rm(repo, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd: repo });
   git('init', '-q');
+  git('config', 'core.autocrlf', 'false');
   await writeFile(join(repo, 'app.ts'), 'const limit = 5;\n');
   git('add', '.');
   git('commit', '-qm', 'init');
@@ -4468,6 +4469,23 @@ test('attachment turns are refused before opening a session on an unsupported ba
     assert.equal(response.status, 422);
     assert.equal((await response.json()).error.code, 'attachments_unsupported');
     assert.ok(!calls.includes('createSession'), 'an unsupported attachment must not create an orphan session');
+  } finally {
+    await gate.close();
+  }
+});
+
+test('a Hermes chat has no mode to set, since the Gate cannot settle its requests', async () => {
+  const registry = stubTurnRegistry({ kind: 'hermes' });
+  const { gate } = await makeGate({ registry });
+  try {
+    const at = (path) => `http://127.0.0.1:${gate.port}${path}`;
+    const read = await fetch(at('/v1/sessions/ses_1/mode?backendId=stub-local'), { headers: auth(gate) });
+    assert.equal(read.status, 400);
+    assert.equal((await read.json()).error.code, 'mode_unsupported');
+    const put = await fetch(at('/v1/sessions/ses_1/mode'), {
+      method: 'PUT', headers: auth(gate), body: JSON.stringify({ backendId: 'stub-local', mode: 'planning' }),
+    });
+    assert.equal(put.status, 400);
   } finally {
     await gate.close();
   }

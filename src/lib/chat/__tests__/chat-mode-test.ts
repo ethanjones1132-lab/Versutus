@@ -1,4 +1,4 @@
-import { CHAT_MODES, chatModeHeaderLine, chatModeName, modeRulingWords, parseChatMode, parseModeRulings, withModeRulings } from '@/lib/chat/chat-mode';
+import { CHAT_MODES, chatModeHeaderLine, chatModeName, modeRulingWords, parseChatMode, parseModeRulings, withModeRulings, withChatMode } from '@/lib/chat/chat-mode';
 import type { ChatMessage } from '@/lib/gateway/types';
 
 test('three modes, named as Ethan named them, Ask first', () => {
@@ -57,4 +57,13 @@ test('each line goes under the reply it happened in, after the whole reply, befo
     'u1', 'a1', 'a2', 'Auto ran: npm test', 'u2', 'a3', 'Planning stopped: npm publish',
   ]);
   expect(withModeRulings(messages, [])).toBe(messages);
+});
+
+describe('withChatMode', () => {
+  it('keeps a wider mode in sight while a reply runs or waits for you', () => {
+    expect(withChatMode('Writing', 'auto')).toBe('Writing · Auto');
+    expect(withChatMode('Waiting for you', 'planning')).toBe('Waiting for you · Planning');
+    expect(withChatMode('Writing', 'ask')).toBe('Writing');
+    expect(withChatMode('Writing', null)).toBe('Writing');
+  });
 });
