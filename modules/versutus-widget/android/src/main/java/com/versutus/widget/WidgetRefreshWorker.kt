@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit
 class WidgetRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
   override suspend fun doWork(): Result {
     VersutusStatusWidget().updateAll(applicationContext)
+    VersutusPlansWidget().updateAll(applicationContext)
     return Result.success()
   }
 }

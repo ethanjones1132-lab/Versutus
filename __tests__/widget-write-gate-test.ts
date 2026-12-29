@@ -156,3 +156,9 @@ describe('widgetWriteGate', () => {
     expect(gate.write).toBe(true);
   });
 });
+
+test('a new plan reading is a card that changed, so it is written', () => {
+  const plain = { status: 'connected' as const, runsInFlight: 0, approvalsPending: 0, writtenAt: 1 };
+  expect(widgetSnapshotSignature({ ...plain, plans: [{ id: 'claude', name: 'Claude', left: 62, out: false }], plansAt: 5 }))
+    .not.toBe(widgetSnapshotSignature(plain));
+});

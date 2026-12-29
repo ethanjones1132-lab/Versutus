@@ -1,11 +1,11 @@
 import Constants from 'expo-constants';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, AppState, Platform } from 'react-native';
 
 import { subscribeToApprovalPushes } from '@/context/approval-push';
 import { catalogueRows } from '@/lib/gateway/model-rows';
 import { effortAfterModelChange, effortForSend, keptEffort, modelRowFor, withCarriedModel, withEffort } from '@/lib/usage/effort';
-import { noteBotWritten } from '@/lib/usage/reading-store';
+import { noteBotWritten, subscribeUsage, usageSlot } from '@/lib/usage/reading-store';
 import { quotaOfError } from '@/lib/usage/quota';
 import { registerCrestFleet } from '@/lib/bot-avatar';
 import { GatewayDiscoveryScanner, isNativeDiscoveryAvailable } from '@/lib/discovery/scanner';
@@ -9498,6 +9498,10 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
   }, [activeGateway?.id, listBots, status, scheduleConnectedRead]);
 
   /** Only the ACTIVE gateway's roster may name Bots; another's is not this card's. */
+  // What is left on each plan, from the reading the Usage pages share; the
+  // Plans widget draws it (FUTURE-ITEMS item 6).
+  const widgetUsageOf = useCallback(() => usageSlot(activeGateway?.id).reading, [activeGateway?.id]);
+  const widgetUsage = useSyncExternalStore(subscribeUsage, widgetUsageOf, widgetUsageOf);
   const widgetBots: import('@/lib/gateway/bots').PublicBot[] = useMemo(
     () =>
       activeGateway?.id && widgetBotRead.gatewayId === activeGateway?.id ? widgetBotRead.bots : [],
@@ -9637,6 +9641,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       routines: fleetRoutineRead(routineRead, activeGateway?.id).jobs,
       bots: widgetBots,
       redact: widgetRedact,
+      usage: widgetUsage,
     });
     const decision = widgetWriteGate(widgetWriteRef.current, snapshot, snapshot.writtenAt);
     if (!decision.write && !forced) {
@@ -9667,6 +9672,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     status,
     widgetBots,
     widgetRedact,
+    widgetUsage,
     widgetTick,
     isBootstrapped,
     armWidgetFloor,

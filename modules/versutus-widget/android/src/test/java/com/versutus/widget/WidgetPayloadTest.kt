@@ -117,7 +117,22 @@ class WidgetPayloadTest {
   }
 
   @Test fun `a version beyond the card's own asks for an app update instead of guessing`() {
-    assertEquals(WidgetPayload.Parsed.NeedsUpdate, WidgetPayload.parse("""{"v":4,"anything":true}"""))
+    assertEquals(WidgetPayload.Parsed.NeedsUpdate, WidgetPayload.parse("""{"v":5,"anything":true}"""))
+  }
+
+  @Test fun `a v4 payload carries its plans, and skips a row it cannot trust`() {
+    val parsed = WidgetPayload.parse(
+      """{"v":4,"status":"Connected","connected":true,"work":"w","approvalsPending":0,"writtenAt":5,"plansAt":4,"plans":[{"name":"Claude","left":62,"out":false,"resetsAt":9},{"name":"","left":10,"out":false},{"name":"Grok","left":140,"out":false},{"name":"ChatGPT","left":0,"out":false}]}""",
+    ) as WidgetPayload.Parsed.Ok
+    assertEquals(listOf(WidgetPlan("Claude", 62, false, 9L), WidgetPlan("ChatGPT", 0, true, 0L)), parsed.payload.plans)
+    assertEquals(4L, parsed.payload.plansAt)
+  }
+
+  @Test fun `a v3 payload has no plans`() {
+    val parsed = WidgetPayload.parse(
+      """{"v":3,"status":"Connected","connected":true,"work":"w","approvalsPending":0,"writtenAt":5,"plans":[{"name":"Claude","left":62,"out":false}]}""",
+    ) as WidgetPayload.Parsed.Ok
+    assertEquals(emptyList<WidgetPlan>(), parsed.payload.plans)
   }
 
   @Test fun `junk, missing fields and a non-finite stamp are refused`() {

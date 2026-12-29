@@ -43,14 +43,20 @@ class VersutusWidgetModule : Module() {
         scheduleRefresh = { WidgetRefreshPolicy.enqueue(context) },
       )
       if (!accepted) return@AsyncFunction false
-      scope.launch { VersutusStatusWidget().updateAll(context) }
+      scope.launch {
+        VersutusStatusWidget().updateAll(context)
+        VersutusPlansWidget().updateAll(context)
+      }
       true
     }
 
     AsyncFunction("clearPayload") {
       val context = appContext.reactContext ?: return@AsyncFunction null
       WidgetPayloadStore.clear(context)
-      scope.launch { VersutusStatusWidget().updateAll(context) }
+      scope.launch {
+        VersutusStatusWidget().updateAll(context)
+        VersutusPlansWidget().updateAll(context)
+      }
     }
   }
 }

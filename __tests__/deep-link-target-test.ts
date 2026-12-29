@@ -597,3 +597,8 @@ describe('systemLinkRoute', () => {
     }
   });
 });
+
+test('the Plans widget link is left to the router, which has a Usage page', () => {
+  expect(systemLinkRoute('versutus://usage')).toBe('versutus://usage');
+  expect(deepLinkTarget('usage', {})).toBeNull();
+});

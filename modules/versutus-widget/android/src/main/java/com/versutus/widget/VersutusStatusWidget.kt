@@ -271,7 +271,7 @@ private fun RoutineTalliesRow(payload: WidgetPayload) {
 }
 
 @Composable
-private fun Line(text: String, bold: Boolean = false, secondary: Boolean = false, maxLines: Int = 1) {
+internal fun Line(text: String, bold: Boolean = false, secondary: Boolean = false, maxLines: Int = 1) {
   Text(
     text = text,
     maxLines = maxLines,

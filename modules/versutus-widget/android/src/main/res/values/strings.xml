@@ -3,4 +3,8 @@
   <string name="versutus_widget_description">Your gateway connection, runs waiting on you, and the newest result — with when Versutus last knew it.</string>
   <string name="versutus_widget_preview_status">Connected</string>
   <string name="versutus_widget_preview_work">1 run waiting on your approval</string>
+  <string name="versutus_plans_widget_name">Versutus Plans</string>
+  <string name="versutus_plans_widget_description">What is left on each AI plan your PC reads, with when it refills and when it was read.</string>
+  <string name="versutus_plans_widget_preview_title">Plans</string>
+  <string name="versutus_plans_widget_preview_row">Claude  62% left</string>
 </resources>

@@ -15,8 +15,14 @@ export function androidWidgetPayload(snapshot: GlanceableSnapshot): VersutusWidg
   const runs = (snapshot.runs ?? []).slice(0, 3);
   const bots = (snapshot.bots ?? []).slice(0, 3);
   const redact = snapshot.redact === true;
+  const plans = (snapshot.plans ?? []).slice(0, 5).map((plan) => ({
+    name: plan.name,
+    left: Math.max(0, Math.min(100, Math.round(plan.left))),
+    out: plan.out,
+    ...(plan.resetsAt !== undefined ? { resetsAt: plan.resetsAt } : {}),
+  }));
   return {
-    v: 3,
+    v: 4,
     status: lines.status,
     connected: snapshot.status === 'connected',
     work: lines.work,
@@ -31,6 +37,9 @@ export function androidWidgetPayload(snapshot: GlanceableSnapshot): VersutusWidg
         }
       : {}),
     ...(redact ? { redact: true } : {}),
+    // Plan names and percents name no person and no work, so they stay under redaction.
+    ...(plans.length > 0 ? { plans } : {}),
+    ...(plans.length > 0 && snapshot.plansAt !== undefined ? { plansAt: snapshot.plansAt } : {}),
     approvalsPending: Math.max(0, Math.trunc(snapshot.approvalsPending)),
     writtenAt: snapshot.writtenAt,
   };
@@ -52,7 +61,7 @@ export function androidWidgetStatusWord(status: ConnectionStatus): string {
  */
 export function androidWidgetPayloadIsDrawable(payload: VersutusWidgetPayload): boolean {
   return (
-    (payload.v === 1 || payload.v === 2 || payload.v === 3) &&
+    (payload.v === 1 || payload.v === 2 || payload.v === 3 || payload.v === 4) &&
     typeof payload.status === 'string' && payload.status.trim() !== '' &&
     typeof payload.work === 'string' && payload.work.trim() !== '' &&
     typeof payload.connected === 'boolean' &&

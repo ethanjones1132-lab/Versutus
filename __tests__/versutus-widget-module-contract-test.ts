@@ -214,3 +214,30 @@ describe('M4: configurable per instance', () => {
     expect(activity).toContain('PreferencesGlanceStateDefinition');
   });
 });
+
+describe('the Plans card (FUTURE-ITEMS item 6)', () => {
+  const main = (...parts: string[]) => readSource('modules', 'versutus-widget', 'android', 'src', 'main', ...parts);
+
+  test('is its own home screen widget, with its provider info and preview', () => {
+    const manifest = main('AndroidManifest.xml');
+    expect(manifest).toContain('android:name="com.versutus.widget.VersutusPlansReceiver"');
+    expect(manifest).toContain('android:resource="@xml/versutus_plans_widget_info"');
+    const info = main('res', 'xml', 'versutus_plans_widget_info.xml');
+    expect(info).toContain('android:previewLayout="@layout/versutus_plans_widget_preview"');
+    expect(main('res', 'values', 'strings.xml')).toContain('name="versutus_plans_widget_name"');
+  });
+
+  test('is redrawn with every write, clear and timed redraw the status card gets', () => {
+    const module = main('java', 'com', 'versutus', 'widget', 'VersutusWidgetModule.kt');
+    expect(module.match(/VersutusPlansWidget\(\)\.updateAll\(context\)/g)).toHaveLength(2);
+    expect(main('java', 'com', 'versutus', 'widget', 'WidgetRefreshWorker.kt')).toContain('VersutusPlansWidget().updateAll(applicationContext)');
+  });
+
+  test('opens the Usage page through the app router and decides nothing itself', () => {
+    const widget = main('java', 'com', 'versutus', 'widget', 'VersutusPlansWidget.kt');
+    expect(widget).toContain('"versutus://usage"');
+    expect(widget).toContain('.semantics { contentDescription = ');
+    expect(widget).not.toContain('actionRunCallback');
+    expect(nodeFs.existsSync(path('src', 'app', 'usage', 'index.tsx'))).toBe(true);
+  });
+});

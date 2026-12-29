@@ -9,8 +9,11 @@ export type VersutusWidgetRun = { title: string; state: string };
 /** One quick-launch Bot row: the id to open, and the name to draw. */
 export type VersutusWidgetBot = { id: string; label: string };
 
+/** One plan the Plans card draws: its name, the percent left, and when it refills. */
+export type VersutusWidgetPlan = { name: string; left: number; out: boolean; resetsAt?: number };
+
 export type VersutusWidgetPayload = {
-  v: 1 | 2 | 3;
+  v: 1 | 2 | 3 | 4;
   /** The connection word the app shows, e.g. "Connected". */
   status: string;
   /** Whether that word means connected — drives the status dot colour. */
@@ -28,6 +31,10 @@ export type VersutusWidgetPayload = {
   /** Version 3: how many routines are failing / late — tallies, so redact keeps them. */
   routinesFailing?: number;
   routinesLate?: number;
+  /** Version 4: what is left on each plan, for the Plans card. Kept when redacted: no names of people or work. */
+  plans?: VersutusWidgetPlan[];
+  /** Version 4: when the PC read those plans, epoch milliseconds. */
+  plansAt?: number;
   /** True when the device asked for the result and Bot names to stay off the card. */
   redact?: boolean;
   /** How many runs wait on the operator; > 0 shows the approval call to action. */

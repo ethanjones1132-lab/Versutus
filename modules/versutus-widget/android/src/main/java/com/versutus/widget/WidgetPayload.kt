@@ -9,7 +9,10 @@ data class WidgetRun(val title: String, val state: String)
 /** One quick-launch Bot: the id to open, and the name to draw. */
 data class WidgetBot(val id: String, val label: String)
 
-/** The v1, v2 and v3 payloads the JS side writes; see VersutusWidget.types.ts. */
+/** One plan the Plans card draws. `resetsAt` is 0 when the PC did not say. */
+data class WidgetPlan(val name: String, val left: Int, val out: Boolean, val resetsAt: Long = 0L)
+
+/** The v1 to v4 payloads the JS side writes; see VersutusWidget.types.ts. */
 data class WidgetPayload(
   val status: String,
   val connected: Boolean,
@@ -24,6 +27,9 @@ data class WidgetPayload(
   val routinesLate: Int = 0,
   val redact: Boolean = false,
   val configBots: List<WidgetBot> = bots,
+  /** Version 4: what is left on each plan, and when the PC read them (0 when unknown). */
+  val plans: List<WidgetPlan> = emptyList(),
+  val plansAt: Long = 0L,
 ) {
   sealed interface Parsed {
     data class Ok(val payload: WidgetPayload) : Parsed
@@ -38,7 +44,7 @@ data class WidgetPayload(
         val o = JSONObject(json)
         val version = o.optInt("v", -1)
         when (version) {
-          1, 2, 3 -> Unit
+          1, 2, 3, 4 -> Unit
           -1 -> return Parsed.Invalid
           else -> return Parsed.NeedsUpdate
         }
@@ -63,8 +69,13 @@ data class WidgetPayload(
           o.has("configBots") -> parseBots(o.optJSONArray("configBots"), Int.MAX_VALUE)
           else -> bots
         }
+        val plans = if (version >= 4) parsePlans(o.optJSONArray("plans")) else emptyList()
+        val plansAt = if (plans.isNotEmpty()) o.optLong("plansAt", 0L).coerceAtLeast(0L) else 0L
         Parsed.Ok(
-          WidgetPayload(status, o.getBoolean("connected"), work, result, approvals, writtenAt, runs, bots, routinesFailing, routinesLate, redact, configBots),
+          WidgetPayload(
+            status, o.getBoolean("connected"), work, result, approvals, writtenAt, runs, bots, routinesFailing, routinesLate,
+            redact, configBots, plans, plansAt,
+          ),
         )
       } catch (_: Exception) {
         Parsed.Invalid
@@ -84,6 +95,22 @@ data class WidgetPayload(
         runs.add(WidgetRun(title, state))
       }
       return runs
+    }
+
+    /** Up to five plans; a nameless row or a percent outside 0 to 100 is skipped, never guessed. */
+    private fun parsePlans(array: JSONArray?): List<WidgetPlan> {
+      if (array == null) return emptyList()
+      val plans = ArrayList<WidgetPlan>(5)
+      for (i in 0 until array.length()) {
+        if (plans.size == 5) break
+        val item = array.optJSONObject(i) ?: continue
+        val name = item.optString("name", "").trim()
+        val left = item.optInt("left", -1)
+        if (name.isBlank() || left !in 0..100) continue
+        val out = item.optBoolean("out", false) || left == 0
+        plans.add(WidgetPlan(name, left, out, item.optLong("resetsAt", 0L).coerceAtLeast(0L)))
+      }
+      return plans
     }
 
     /** Card rows default to three; configuration reads the complete Roster. */

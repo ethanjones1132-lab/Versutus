@@ -72,6 +72,8 @@ export function widgetSnapshotSignature(snapshot: GlanceableSnapshot): string {
     bots: snapshot.bots ?? [],
     configBots: snapshot.configBots ?? null,
     redact: snapshot.redact === true,
+    plans: snapshot.plans ?? [],
+    plansAt: snapshot.plansAt ?? null,
   });
 }
 

@@ -10,6 +10,9 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- A Versutus Plans widget for the Android home screen: what is left on each AI plan your PC reads,
+  when each refills, and when the numbers were read. A tap opens Usage. It shows the reading the
+  app last had, so it is only as new as your last look at Versutus.
 - A new look for every page, with a cut-stone gem for each Bot that is the same everywhere.
 - The app opens on your default Bot, ready to talk to. Tabs run along the bottom, and the drawer
   lists your recent chats under the Bot they belong to, up to three each.

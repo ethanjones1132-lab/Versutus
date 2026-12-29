@@ -179,9 +179,11 @@ Four pieces that can ship separately:
    one notice arrives at the chosen time, opens the page with the app closed,
    and that the time wheel saves. On the web the switch cannot be turned on, so
    the wheel has only been run in tests.
-2. **Usage widget.** What is left on each plan, on the home screen. The Android
-   widget module is `modules/versutus-widget`; the figures come from
-   `gate/core/usage`.
+2. **Usage widget.** **Built 2026-12-29** as a second Android widget, Versutus
+   Plans (`VersutusPlansWidget.kt`), fed from the same payload as the status
+   card (v4 adds `plans` and `plansAt`). Left: a build on a real phone, since
+   the Kotlin has not been compiled; reading usage while the app is closed; an
+   iPhone version.
 3. **Google Play open testing.** The build and the checklist are ready
    ([release plan](docs/release/RELEASE-PLAN.md)). Left: the Play account,
    signing, the store listing and the account owner's declarations.

@@ -15,6 +15,8 @@ import { runIsInFlight } from '@/lib/activity/run-partition';
 import { describeCronHealth, type CronJob } from '@/lib/gateway/cron';
 import { isTerminalRunStatus, type ActivityRun } from '@/lib/gateway/runs';
 import type { ConnectionStatus } from '@/lib/gateway/types';
+import type { UsageReading } from '@/lib/usage/types';
+import { widgetPlans, type GlanceablePlan } from '@/lib/widget/widget-plans';
 
 /**
  * The small shape a widget renders: this client's connection, how much work is
@@ -52,6 +54,10 @@ export type GlanceableSnapshot = {
   routineAlerts?: RoutineAlerts;
   /** True when the device asked the widget to keep the result and Bot names off it. */
   redact?: boolean;
+  /** What is left on each plan the PC read (FUTURE-ITEMS item 6). Absent when none was read. */
+  plans?: GlanceablePlan[];
+  /** When the PC read those plans, which is older than `writtenAt` between reads. */
+  plansAt?: number;
   /** When the snapshot was composed — always present, so staleness is sayable. */
   writtenAt: number;
 };
@@ -65,6 +71,8 @@ export type GlanceableFacts = {
   bots?: readonly GlanceableFactBot[];
   /** The device's privacy preference, carried so the one write path sees it. */
   redact?: boolean;
+  /** The PC's last Usage reading, as the Usage pages hold it. */
+  usage?: UsageReading | null;
 };
 
 /**
@@ -192,6 +200,7 @@ export function glanceableSnapshot(
     if (health.tone === 'error') routineAlerts.failing += 1;
   }
 
+  const { plans, plansAt } = widgetPlans(facts.usage);
   return {
     status: facts.status,
     runsInFlight,
@@ -202,6 +211,8 @@ export function glanceableSnapshot(
     ...(facts.bots !== undefined ? { configBots: [...roster.values()] } : {}),
     ...(routineAlerts ? { routineAlerts } : {}),
     ...(facts.redact ? { redact: true } : {}),
+    ...(plans.length > 0 ? { plans } : {}),
+    ...(plansAt !== undefined ? { plansAt } : {}),
     writtenAt: now,
   };
 }

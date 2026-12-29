@@ -183,7 +183,7 @@ describe('a companion message merges onto the payload the app last wrote', () =>
     expect(merged.work).toBe(COMPANION.work);
     expect(merged.writtenAt).toBe(COMPANION.writtenAt);
     expect(merged.approvalsPending).toBe(COMPANION.approvalsPending);
-    expect(merged.v).toBe(3);
+    expect(merged.v).toBe(4);
   });
 
   test('a hidden result is kept off the card and redaction is stated', async () => {
@@ -256,7 +256,7 @@ describe('a companion message merges onto the payload the app last wrote', () =>
     ).resolves.toBe(true);
 
     const merged = writtenPayload(setPayload);
-    expect(merged).toMatchObject({ v: 3, connected: false, status: 'Disconnected', work: COMPANION.work });
+    expect(merged).toMatchObject({ v: 4, connected: false, status: 'Disconnected', work: COMPANION.work });
     expect(merged.result).toBeUndefined();
     expect(merged.redact).toBe(true);
     expect(merged.bots).toBeUndefined();
@@ -552,4 +552,16 @@ describe('a queued push is a delta of its own', () => {
     expect(merged.redact).toBe(true);
     expect(merged.bots).toBeUndefined();
   });
+});
+
+test('a companion message keeps the plans the app last wrote, which the Gate never sends', () => {
+  const plans = [{ name: 'Claude', left: 62, out: false, resetsAt: 9 }];
+  const merged = mergeWidgetPushPayload(
+    { work: 'All quiet', approvalsPending: 0, writtenAt: 2_000 },
+    { v: 4, status: 'Connected', connected: true, work: 'old', approvalsPending: 0, writtenAt: 1_000, plans, plansAt: 900 },
+    false,
+    3_000,
+  );
+  expect(merged?.plans).toEqual(plans);
+  expect(merged?.plansAt).toBe(900);
 });

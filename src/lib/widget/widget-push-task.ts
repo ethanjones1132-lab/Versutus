@@ -93,7 +93,7 @@ function lastStamp(last: VersutusWidgetPayload | null, now: number): number | un
 /**
  * Fold a companion message onto the payload the app last wrote.
  *
- * Kept: the run rows, the Bot rows, the configuration Roster and the routine
+ * Kept: the run rows, the Bot rows, the configuration Roster, the plans and the routine
  * tallies — all of it the app's own fold and none of it the Gate can see.
  * Replaced: the work line, the approval count and the stamp the message carries
  * — but only when the message is not older than the app's last write, and only
@@ -137,9 +137,9 @@ export function mergeWidgetPushPayload(
   const fresh = previousAt !== undefined && now - previousAt < WIDGET_WRITE_FLOOR_MS;
 
   const payload: VersutusWidgetPayload = {
-    // Version 3 whatever the companion said: this payload carries the Roster and
-    // the tallies, which only v3 reads.
-    v: 3,
+    // Version 4 whatever the companion said: this payload carries the Roster,
+    // the tallies and the plans, which only v4 reads.
+    v: 4,
     status: fresh && last ? last.status : DISCONNECTED_WORD,
     connected: fresh && last?.connected === true,
     work: work ?? '',
@@ -152,6 +152,9 @@ export function mergeWidgetPushPayload(
     ...(last?.routinesFailing !== undefined ? { routinesFailing: last.routinesFailing } : {}),
     ...(last?.routinesLate !== undefined ? { routinesLate: last.routinesLate } : {}),
     ...(redact ? { redact: true } : {}),
+    // The plans are the app's own reading; the Gate's companion never carries them.
+    ...(last?.plans ? { plans: last.plans } : {}),
+    ...(last?.plans && last.plansAt !== undefined ? { plansAt: last.plansAt } : {}),
     approvalsPending,
     writtenAt,
   };

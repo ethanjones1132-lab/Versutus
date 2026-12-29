@@ -30,7 +30,7 @@ class VersutusWidgetModuleTest {
 
   @Test fun `a payload the card cannot draw is refused, not stored, and still schedules`() {
     val calls = Calls()
-    assertFalse(storePayloadIfDrawable("""{"v":4,"status":"C"}""", calls.schedule, calls.write))
+    assertFalse(storePayloadIfDrawable("""{"v":5,"status":"C"}""", calls.schedule, calls.write))
     assertEquals(listOf("schedule"), calls.events)
   }
 
