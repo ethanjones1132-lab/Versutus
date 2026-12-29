@@ -374,6 +374,7 @@ export function BotSheets({ ref, onOpenBot, onOpenGroup, handoffExtras }: BotShe
 
       <BotDetailSheet
         bot={detailBot}
+        picked={activeGateway?.botModels}
         soul={detailBot && soulState.botId === detailBot.id ? soulState : undefined}
         onClose={() => {
           setDetailBot(null);

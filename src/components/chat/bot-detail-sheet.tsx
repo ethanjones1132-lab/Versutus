@@ -75,6 +75,8 @@ export type BotDetailSheetProps = {
   next?: string;
   /** Time spent replying today; absent when unknown or none. */
   today?: string;
+  /** The models this phone picked, by Bot id. */
+  picked?: Readonly<Record<string, string>>;
   /** Why the last default or pin did not hold. */
   choiceNotice?: string;
 };
@@ -121,6 +123,7 @@ export function BotDetailSheet({
   onTogglePin,
   next,
   today,
+  picked,
   choiceNotice,
 }: BotDetailSheetProps) {
   const [held, setHeld] = useState(bot);
@@ -199,6 +202,7 @@ export function BotDetailSheet({
           bot={shown}
           next={next}
           today={today}
+          picked={picked?.[shown.id]}
           isDefault={isDefault}
           pinned={pinned}
           onMessage={detail.messagable ? onMessage : undefined}

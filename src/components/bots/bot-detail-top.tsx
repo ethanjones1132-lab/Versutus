@@ -16,6 +16,8 @@ export type BotDetailTopProps = {
   next?: string;
   /** Time spent replying today; absent when unknown or none. */
   today?: string;
+  /** The model this phone picked for the Bot, which its next message uses. */
+  picked?: string;
   isDefault?: boolean;
   pinned?: boolean;
   onMessage?: () => void;
@@ -31,6 +33,7 @@ export function BotDetailTop({
   bot,
   next,
   today,
+  picked,
   isDefault = false,
   pinned = false,
   onMessage,
@@ -41,7 +44,7 @@ export function BotDetailTop({
 }: BotDetailTopProps) {
   const { tone } = useBotCrest(bot.id, bot.displayName);
   const facts: [string, string][] = [
-    ['Model', bot.model?.default || 'Gateway default'],
+    ['Model', picked || bot.model?.default || 'Gateway default'],
     ['Runs on', botRuntimeLabel(bot.runtime) || 'Hermes'],
   ];
   if (next) facts.push(['Next', next]);

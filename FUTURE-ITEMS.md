@@ -251,7 +251,6 @@ routine run by each, and Usage showing what each program itself reports.
 - The usage forecast draws a straight line from the start of the period and
   ignores recent pace (`src/lib/usage/forecast.ts`).
 - Files still has the older look, and long routine names are cut short.
-- The Bots card shows the configured model, not the one last chosen.
 - The model picker shows some technical provider names, and search order is poor.
 - The terminal opens without the keyboard.
 - The plan sheet offers only plans that the current tool's models reach.

@@ -3505,6 +3505,7 @@ export function ChatScreen() {
           onClose={() => setBotPanelVisible(false)}
           botId={surface.botId}
           bot={activeBotRow}
+          picked={activeGateway?.botModels?.[surface.botId]}
           onChangeLook={() => {
             sheetsRef.current?.look({ id: surface.botId, name: activeBotRow?.displayName });
             setBotPanelVisible(false);

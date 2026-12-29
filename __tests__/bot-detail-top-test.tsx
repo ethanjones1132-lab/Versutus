@@ -59,6 +59,13 @@ test('the facts are the model, where it runs and what is next', async () => {
   }
 });
 
+test('a model picked for this Bot on the phone is the one named, not the PC’s setting', async () => {
+  await open({ picked: { [writer.id]: 'openai/gpt-5', other: 'nope' } });
+  const said = texts();
+  expect(said[said.indexOf('Model') + 1]).toBe('openai/gpt-5');
+  expect(said[said.indexOf('Model pin') + 1]).toBe('hy4-flash · opencode-go');
+});
+
 test('an unpinned Hermes Bot says so in words, and unread routines are not called empty', async () => {
   await open({ bot: { id: 'scout', displayName: 'Scout', routable: true }, next: undefined });
   const said = texts();

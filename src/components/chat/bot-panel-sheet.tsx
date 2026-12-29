@@ -19,6 +19,7 @@ export function BotPanelSheet({
   onClose,
   botId,
   bot,
+  picked,
   onChangeLook,
   children,
 }: {
@@ -28,13 +29,15 @@ export function BotPanelSheet({
   botId: string;
   /** The roster's record for the Bot, when it has been read. */
   bot?: PublicBot;
+  /** The model this phone picked for the Bot, which its next message uses. */
+  picked?: string;
   /** Opens the Look studio; the Bot's figure is the door. */
   onChangeLook?: () => void;
   children: ReactNode;
 }) {
   const tokens = useTokens();
   const name = bot?.displayName ?? botId;
-  const model = bot?.model?.default ?? null;
+  const model = picked ?? bot?.model?.default ?? null;
   const { tone } = useBotCrest(botId, name);
 
   return (
