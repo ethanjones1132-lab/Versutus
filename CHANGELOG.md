@@ -10,6 +10,9 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **This PC, on Tools.** Processor, memory, graphics card and the three programs
+  using the most memory, read every few seconds while the page is open. Nothing
+  is stored. Needs the Gate restarted.
 - A Versutus Plans widget for the Android home screen: what is left on each AI plan your PC reads,
   when each refills, and when the numbers were read. A tap opens Usage. It shows the reading the
   app last had, so it is only as new as your last look at Versutus.

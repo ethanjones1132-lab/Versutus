@@ -16,6 +16,7 @@ import { RunOutputSheet } from './run-output-sheet';
 import { BotTools } from './bot-tools';
 import { COUNCIL_NOTE, CouncilPanel } from './council-panel';
 import { FilesSection } from './files-section';
+import { HealthCard } from './health-card';
 import { UsageCard } from './usage-card';
 import { useFrontBot } from './use-front-bot';
 import { useGateway } from '@/context/gateway-provider';
@@ -145,6 +146,7 @@ function Workbench() {
           />
         )}
         <FilesSection />
+        <HealthCard active={focused} />
         <UsageCard active={focused} tone={tone} />
       </ScrollView>
       <TabBar active="tools" />
