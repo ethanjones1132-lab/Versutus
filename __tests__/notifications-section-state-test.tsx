@@ -115,6 +115,7 @@ type Control = {
     label?: unknown;
     cause?: unknown;
     next?: unknown;
+    affected?: unknown;
     onChangeText?: (text: string) => void;
     onValueChange?: (value: boolean) => void;
     onPress?: () => void;

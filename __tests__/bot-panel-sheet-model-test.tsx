@@ -1,4 +1,3 @@
-import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { BotPanelSheet } from '@/components/chat/bot-panel-sheet';
 
@@ -12,12 +11,16 @@ jest.mock('@/hooks/use-crest-fleet', () => ({ useBotCrest: () => ({ tone: { from
 jest.mock('@/hooks/use-tokens', () => ({ useTokens: () => ({ backgroundElevated: '#000000' }) }));
 jest.mock('@/constants/tokens', () => ({ Spacing: { one: 4, two: 8, three: 16, four: 24 }, Radius: { full: 999 } }));
 
-const bot = { id: 'writer', displayName: 'Writer', routable: true, model: { default: 'hy4-flash' } };
+const bot = { id: 'writer', displayName: 'Writer', routable: true, model: { default: 'hy4-flash', provider: 'opencode-go' } };
 let renderer: ReactTestRenderer;
 const said = () => renderer.root.findAll((node) => (node.type as unknown) === 'Text').map((node) => [node.props.children].flat().join(''));
 async function open(picked?: string) {
   await act(async () => {
-    renderer = create(createElement(BotPanelSheet, { visible: true, onClose: jest.fn(), botId: 'writer', bot, picked, children: null }));
+    renderer = create(
+      <BotPanelSheet visible onClose={jest.fn()} botId="writer" bot={bot} picked={picked}>
+        {null}
+      </BotPanelSheet>,
+    );
   });
 }
 afterEach(() => act(() => renderer.unmount()));
