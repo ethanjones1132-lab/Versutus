@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { BaseSheet, Button, Text, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import type { BotRuntimeOption } from '@/lib/gateway/bot-runtimes';
-import { filterModels, groupByProvider, modelPickerName, sameModelId } from '@/lib/gateway/model-selection';
+import { filterModels, groupByProvider, modelPickerName, providerDisplayName, sameModelId } from '@/lib/gateway/model-selection';
 
 export type NewAgentDraft = {
   name: string;
@@ -90,7 +90,8 @@ export function NewAgentSheet({
   // bury the Save button. Cap what is drawn and say how many were not.
   const MODEL_ROW_CAP = 8;
   const matches = useMemo(() => filterModels(models, modelQuery), [models, modelQuery]);
-  const sections = useMemo(() => groupByProvider(matches.slice(0, MODEL_ROW_CAP)), [matches]);
+  const searching = modelQuery.trim().length > 0;
+  const sections = useMemo(() => groupByProvider(matches.slice(0, MODEL_ROW_CAP), searching), [matches, searching]);
   const hiddenModelCount = Math.max(0, matches.length - MODEL_ROW_CAP);
   const pinned = modelId.trim();
   const isPinned = (item: BotModelOption) => sameModelId(item.id, pinned) || item.id === pinned;
@@ -228,7 +229,7 @@ export function NewAgentSheet({
               {sections.map((section) => (
                 <View key={section.key}>
                   <Text variant="micro" color="secondary" style={styles.gap}>
-                    {section.title}
+                    {providerDisplayName(section.title)}
                   </Text>
                   {section.data.map((item) => {
                     const selected = isPinned(item) && (!providerListed || providerOf(item) === providerId);

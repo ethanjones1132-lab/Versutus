@@ -91,6 +91,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- The model picker shows provider names, not ids such as "github-copilot" or "custom:…". Search
+  puts the closest name first, and words can be typed apart.
 - Activity opens without waiting on Hermes. The PC shows the chats it already holds, says it is
   still reading, and fills in the newer ones a few seconds later. Needs the Gate restarted.
 - "Out before it refills" goes by the last few days, not the whole period: a quiet stretch no

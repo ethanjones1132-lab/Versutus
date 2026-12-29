@@ -203,7 +203,7 @@ function ModelsSection({
 
   const searching = query.trim().length > 0;
   const visibleModels = useMemo(() => filterModels(models, query), [models, query]);
-  const sections = useMemo(() => groupByProvider(visibleModels), [visibleModels]);
+  const sections = useMemo(() => groupByProvider(visibleModels, searching), [visibleModels, searching]);
   const currentGroupKey = useMemo(
     () =>
       sections.find((section) =>

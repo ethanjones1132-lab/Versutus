@@ -1295,6 +1295,7 @@ test('models come from the native provider catalog', async () => {
   const luna = models.find((m) => m.id === 'opencode-go/gpt-5.6-luna');
   assert.equal(luna.providerId, 'opencode-go');
   assert.equal(luna.modelId, 'gpt-5.6-luna');
+  assert.equal(luna.provider, 'OpenCode Go', 'the phone shows the name, not the id');
 });
 
 test('sending a message posts parts and returns the assistant text', async () => {

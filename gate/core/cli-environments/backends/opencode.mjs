@@ -1949,6 +1949,7 @@ export function createOpenCodeBackend({
           models.push({
             id: `${provider.id}/${modelId}`,
             providerId: provider.id,
+            ...(provider.name ? { provider: provider.name } : {}),
             modelId,
             label: `${provider.name ?? provider.id} · ${modelId}`,
             available: true,

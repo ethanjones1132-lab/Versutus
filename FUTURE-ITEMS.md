@@ -250,7 +250,6 @@ routine run by each, and Usage showing what each program itself reports.
 **Finish what is there**
 
 - Files still has the older look, and long routine names are cut short.
-- The model picker shows some technical provider names, and search order is poor.
 - The plan sheet offers only plans that the current tool's models reach.
 - Voice calls do not take an effort setting.
 

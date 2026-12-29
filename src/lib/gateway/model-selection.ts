@@ -5,22 +5,40 @@ type ModelBearing = Pick<GatewayProfile, 'model' | 'backendModels' | 'botModels'
 /** The fields a model catalog entry can be searched by. */
 export type ModelSearchable = { id: string; provider?: string; providerId?: string };
 
+/** How near a match is: the whole name, its start, a word in it, else anywhere. */
+function nearness(model: ModelSearchable, typed: string): number {
+  const id = model.id.toLowerCase();
+  const name = id.slice(id.lastIndexOf('/') + 1);
+  if (name === typed) return 0;
+  if (name.startsWith(typed)) return 1;
+  if (name.split(/[-._:]/).some((part) => part.startsWith(typed))) return 2;
+  return id.includes(typed) ? 3 : 4;
+}
+
 /**
- * Narrow a model catalog by a free-text query over id and provider.
+ * Narrow a model catalog by a free-text query over id and provider, the closest
+ * names first. Every word typed has to be somewhere, in any order, and a
+ * provider answers to the name the picker shows as well as to its id.
  *
  * Catalogs run to hundreds of entries on some providers, so grouping alone is
  * not enough to find a model by name.
  */
 export function filterModels<T extends ModelSearchable>(models: T[], query: string): T[] {
-  const needle = query.trim().toLowerCase();
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   // Same reference when there is nothing to filter — no needless re-render.
-  if (!needle) return models;
-  return models.filter(
-    (model) =>
-      model.id.toLowerCase().includes(needle) ||
-      model.provider?.toLowerCase().includes(needle) === true ||
-      model.providerId?.toLowerCase().includes(needle) === true,
-  );
+  if (!words.length) return models;
+  const typed = words.join('-');
+  return models
+    .filter((model) => {
+      const provider = model.provider ?? model.providerId;
+      const said = [model.id, model.provider, model.providerId, provider && providerDisplayName(provider)]
+        .join(' ')
+        .toLowerCase();
+      return words.every((word) => said.includes(word));
+    })
+    .map((model, at) => ({ model, at, near: nearness(model, typed) }))
+    .sort((a, b) => a.near - b.near || a.at - b.at)
+    .map((match) => match.model);
 }
 
 /**
@@ -460,15 +478,18 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   'opencode-go': 'OpenCode Go',
   'opencode-zen': 'OpenCode Zen',
   'openai-codex': 'OpenAI Codex',
+  'github-copilot': 'GitHub Copilot',
+  lmstudio: 'LM Studio',
 };
 
 /**
  * A provider as a person would write it: "OpenAI", not "openai". Known
- * spellings first, then the id with its first letter raised; an id that
- * already carries capitals is left as its owner wrote it.
+ * spellings first, then the id's words with their first letters raised; an id
+ * that already carries capitals is left as its owner wrote it. How a provider
+ * is wired up (`custom:`, `-oauth`) is not part of its name.
  */
 export function providerDisplayName(provider: string): string {
-  const trimmed = provider.trim();
+  const trimmed = provider.trim().replace(/^custom:/i, '').replace(/-oauth$/i, '');
   if (!trimmed) return provider;
   // Catalog ids are untrusted, and a bare PROVIDER_NAMES[key] also reads
   // inherited Object.prototype members ("constructor", "toString",
@@ -478,10 +499,17 @@ export function providerDisplayName(provider: string): string {
   const known = Object.hasOwn(PROVIDER_NAMES, key) ? PROVIDER_NAMES[key] : undefined;
   if (known) return known;
   if (trimmed !== trimmed.toLowerCase()) return trimmed;
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return trimmed
+    .split('-')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
 }
 
-export function groupByProvider<T extends ModelSearchable>(models: T[]): ModelSection<T>[] {
+export function groupByProvider<T extends ModelSearchable>(
+  models: T[],
+  /** Search results come ranked, so their groups keep that order. */
+  ranked = false,
+): ModelSection<T>[] {
   const groups = new Map<string, ModelSection<T>>();
   for (const model of models) {
     const key = model.providerId ?? model.provider ?? OTHER_GROUP_KEY;
@@ -493,7 +521,8 @@ export function groupByProvider<T extends ModelSearchable>(models: T[]): ModelSe
       groups.set(key, { key, title, data: [model] });
     }
   }
-  return [...groups.values()].sort((a, b) => a.title.localeCompare(b.title));
+  const made = [...groups.values()];
+  return ranked ? made : made.sort((a, b) => a.title.localeCompare(b.title));
 }
 
 /**
