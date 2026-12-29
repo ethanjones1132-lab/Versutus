@@ -1,3 +1,4 @@
+import { briefWords, localParts } from '../brief/brief.mjs';
 import { isValidRecordId } from '../record-id.mjs';
 import { createAlertStore } from './store.mjs';
 import { CHECK_MS, GAP_MS, newHermes, stepHermes, recentTries, shouldTry } from './watch.mjs';
@@ -6,6 +7,9 @@ import { phoneFor, suppressNotices, tellPhone } from './notices.mjs';
 
 const ROUTINE_MS = 5 * CHECK_MS;
 const SWITCHES = ['hermes', 'failed', 'missed'];
+/** The brief's starting time, 7:00, and how late a slept-through one still goes. */
+const BRIEF_AT = 7 * 60;
+const BRIEF_WINDOW = 4 * 60;
 
 function fail(status, message) {
   const error = new Error(message);
@@ -13,16 +17,21 @@ function fail(status, message) {
   throw error;
 }
 
-function settings(state, phone) {
-  return { hermes: phone?.hermes ?? true, failed: phone?.failed ?? true, missed: phone?.missed ?? true,
-    finished: phone?.finished ?? [], autoStart: state?.autoStart ?? false };
+function briefOf(phone) {
+  return { on: phone?.brief?.on === true, at: Number.isInteger(phone?.brief?.at) ? phone.brief.at : BRIEF_AT };
 }
 
 export function createAlerts({
   gateHome, listEnvironments, manager, readRoutines, phones, notify,
-  now = Date.now, setTimer = setInterval, clearTimer = clearInterval,
+  composeBrief, now = Date.now, setTimer = setInterval, clearTimer = clearInterval,
 }) {
   const store = createAlertStore({ gateHome });
+  /** What a phone is told about its choices; the brief only where it can be written. */
+  const settings = (state, phone) => ({
+    hermes: phone?.hermes ?? true, failed: phone?.failed ?? true, missed: phone?.missed ?? true,
+    finished: phone?.finished ?? [], autoStart: state?.autoStart ?? false,
+    ...(composeBrief ? { brief: briefOf(phone) } : {}),
+  });
   let timer = null;
   let ticking = null;
   let lastTickAt = null;
@@ -104,6 +113,45 @@ export function createAlerts({
       const row = await phones.get(id);
       await store.update((current) => tellPhone(current, id, row, { notify, now: at }));
     }
+    await sendBriefs();
+  }
+
+  /** The brief as of now, from the routines this service last read. */
+  async function brief(phoneId, timezone) {
+    if (!composeBrief) fail(404, 'This PC cannot write a brief.');
+    const state = await store.read();
+    const zone = timezone || (await phones.get(phoneId))?.timezone;
+    const { hermes } = await readNow();
+    return composeBrief({
+      now: now(), timezone: zone, phoneId, routines: state?.routines ?? null,
+      hermes: hermes.map((entry) => ({ id: entry.id, label: entry.label, down: entry.state === 'down', since: entry.since })),
+    });
+  }
+
+  async function sendBriefs() {
+    if (!composeBrief) return;
+    const state = await store.read();
+    for (const [id, phone] of Object.entries(state?.phones ?? {})) {
+      if (!phone.brief?.on) continue;
+      try {
+        const row = await phones.get(id);
+        if (row?.enabled !== true) continue;
+        const today = localParts(now(), row.timezone);
+        const { sent, skip } = phone.brief;
+        const late = today.minutes - briefOf(phone).at;
+        if (sent === today.date || skip === today.date || late < 0 || late >= BRIEF_WINDOW) continue;
+        const result = await notify({
+          trigger: 'alert', deviceId: id, noticeId: `brief:${today.date}`,
+          ...briefWords(await brief(id, row.timezone)), open: { kind: 'brief' },
+        });
+        if (result?.ok && result.sent > 0) {
+          await store.update((current) => {
+            const saved = current.phones[id]?.brief;
+            if (saved) saved.sent = today.date;
+          });
+        }
+      } catch { /* held, failed or unreadable: tried again at the next check */ }
+    }
   }
 
   function tick() {
@@ -137,6 +185,23 @@ export function createAlerts({
   }
 
   return {
+    brief,
+    async setBrief(id, body) {
+      if (!composeBrief) fail(404, 'This PC cannot write a brief.');
+      const { on, at } = body ?? {};
+      if (typeof on !== 'boolean' || !Number.isInteger(at) || at < 0 || at >= 24 * 60) fail(400, 'Choose on or off and a time.');
+      const today = localParts(now(), (await phones.get(id))?.timezone);
+      const state = await savedChange((state) => {
+        const phone = phoneFor(state, id, now());
+        phone.brief = {
+          on, at,
+          ...(phone.brief?.sent ? { sent: phone.brief.sent } : {}),
+          // Chosen after today's time: the first one is tomorrow's.
+          ...(today.minutes >= at ? { skip: today.date } : {}),
+        };
+      });
+      return settings(state, state.phones[id]);
+    },
     start() {
       if (timer !== null) return;
       timer = setTimer(() => { void tick(); }, CHECK_MS);

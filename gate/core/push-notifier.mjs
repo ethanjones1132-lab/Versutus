@@ -164,7 +164,7 @@ function classifiedEvent(event) {
     const deviceId = nonEmptyString(event.deviceId);
     const noticeId = nonEmptyString(event.noticeId);
     const kind = event.open?.kind;
-    if (!deviceId || !noticeId || !['hermes', 'routine-alert', 'routines'].includes(kind)) return null;
+    if (!deviceId || !noticeId || !['hermes', 'routine-alert', 'routines', 'brief'].includes(kind)) return null;
     const routine = nonEmptyString(event.open.routine);
     if (kind === 'routine-alert' && !routine) return null;
     return { trigger, id: JSON.stringify([deviceId, noticeId]), data: { kind, ...(routine && kind === 'routine-alert' ? { routine } : {}) } };

@@ -49,6 +49,7 @@ export function stepRoutines(saved, { rows, coverage, upSince, now }) {
     next[key] = {
       name: row.name, botId: row.botId ?? null, backendId: row.backendId,
       schedule, nextRunAt, lastRunAt,
+      ...(row.paused ? { paused: true } : {}),
       failedAt: row.paused ? null : failure,
       // The pause hides the trouble without making the same streak new.
       ...(row.paused && failure !== null ? { pausedFailureAt: failure } : {}),

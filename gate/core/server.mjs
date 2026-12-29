@@ -111,6 +111,7 @@ import { isModelFault } from './model-fault.mjs';
 import { collectActivity, parseActivitySince, readActivitySessions } from './activity.mjs';
 import { collectRoutines, routineBackends } from './routines.mjs';
 import { createAlerts } from './alerts/service.mjs';
+import { createBriefComposer } from './brief/brief.mjs';
 import { ALERT_WRITE_SCOPES, createAlertHandler, isAlertRoute } from './routes/alerts.mjs';
 import { createResults } from './results/service.mjs';
 import { createResultsHandler, isResultsRoute, RESULTS_WRITE_SCOPES } from './routes/results.mjs';
@@ -2228,6 +2229,7 @@ export async function createGate(config = {}) {
     }),
     phones: pushTokens,
     notify: (event) => pushNotifier.notify(event),
+    composeBrief: createBriefComposer({ results, approvals: environmentService.approvals, questions, automationStore }),
   });
   alerts.start();
 
