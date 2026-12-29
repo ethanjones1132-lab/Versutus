@@ -365,7 +365,11 @@ export function usageTimeLabel(readAt: string | undefined, now: Date, locale?: s
   const at = stamp(readAt);
   if (!Number.isFinite(at)) return '';
   if (!stale && (at > now.getTime() || now.getTime() - at < FRESH_MS)) return 'Read just now';
-  return `Read at ${clock(new Date(at), locale)}`;
+  const when = new Date(at);
+  // A clock time alone would pass yesterday's numbers off as today's.
+  const ago = -daysAfter(when, now);
+  const day = ago <= 0 ? '' : ago === 1 ? 'yesterday ' : `${monthDay(when, locale)} `;
+  return `Read ${day}at ${clock(when, locale)}`;
 }
 
 /** Open reads again only when the answer on screen is over a minute old. */

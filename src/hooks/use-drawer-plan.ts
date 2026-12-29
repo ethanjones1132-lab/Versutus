@@ -22,8 +22,9 @@ export function useDrawerPlan(open: boolean): PlanGlance | null {
   const { defaultId } = useBotHome(gatewayId);
   const slot = () => usageSlot(gatewayId);
   const last = () => lastWrittenBot(gatewayId);
-  const { reading } = useSyncExternalStore(subscribeUsage, slot, slot);
-  usePlanReading(open || !reading);
+  const { reading, kept } = useSyncExternalStore(subscribeUsage, slot, slot);
+  // Numbers saved last time are shown, and are no reason to skip this run's read.
+  usePlanReading(open || !reading || Boolean(kept));
   const written = useSyncExternalStore(subscribeUsage, last, last);
 
   // What the launcher remembers, for the time before the first send. A send wins.

@@ -10,6 +10,10 @@ import { parseUsageReading } from '@/lib/usage/types';
 import { dryWords, evenLeft, leftByDay, limitNote, outlook, paceSentence, planSentence, plansOutlook } from '@/lib/usage/forecast';
 import type { UsagePlan } from '@/lib/usage/types';
 
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
 jest.mock('react-native-reanimated', () => ({
   Easing: {
     bezier: () => (value: number) => value,

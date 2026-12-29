@@ -6,6 +6,10 @@ import { useUsage, type UsageView } from '@/hooks/use-usage';
 import { resetUsageStore } from '@/lib/usage/reading-store';
 import type { UsageReading } from '@/lib/usage/types';
 
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
 const CLOCK = new Date(2026, 11, 24, 13, 46, 0, 0).getTime();
 
 function reading(readAt: string): UsageReading {

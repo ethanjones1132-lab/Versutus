@@ -6,7 +6,8 @@ import { StyleSheet } from 'react-native';
 import { DrawerFoot } from '@/components/nav/drawer-foot';
 import { UsageCard } from '@/components/tools/usage-card';
 import { useDrawerPlan } from '@/hooks/use-drawer-plan';
-import { noteBotWritten, readUsageFor, resetUsageStore } from '@/lib/usage/reading-store';
+import { writeCached } from '@/lib/cache/swr-store';
+import { noteBotWritten, readUsageFor, resetUsageStore, restoreUsage } from '@/lib/usage/reading-store';
 import { GatewayHttpError } from '@/lib/gateway/errors';
 import type { UsageReading } from '@/lib/usage/types';
 
@@ -126,6 +127,16 @@ describe('the plan in the drawer', () => {
     act(() => resetUsageStore());
     await settle(() => void readUsageFor('pc-a', async () => { throw new GatewayHttpError('Not Found', 404); }));
     expect(seen).toBeNull();
+  });
+
+  test('numbers saved last time do not stop the read at connect', async () => {
+    probeOpen = false;
+    await writeCached('usage', 'pc-a', 'reading', READING);
+    await settle(() => void create(createElement(Probe)));
+    await settle(() => void restoreUsage('pc-a', new Date(0)));
+    expect(mockRead).toHaveBeenLastCalledWith(true);
+    await settle(() => void readUsageFor('pc-a', async () => READING));
+    expect(mockRead).toHaveBeenLastCalledWith(false);
   });
 
   test('reads the plans once when there are none, then only when the drawer opens', async () => {

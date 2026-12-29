@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { shouldReadUsage, usageTimeLabel } from '@/lib/usage/forecast';
-import { readUsageFor, subscribeUsage, usageSlot, type UsageStatus } from '@/lib/usage/reading-store';
+import { readUsageFor, restoreUsage, subscribeUsage, usageSlot, type UsageStatus } from '@/lib/usage/reading-store';
 import type { UsageReading } from '@/lib/usage/types';
 
 export type { UsageStatus } from '@/lib/usage/reading-store';
@@ -42,6 +42,10 @@ export function useUsage({
     nowRef.current = now;
     readRef.current = read;
   });
+
+  useEffect(() => {
+    if (gatewayId) void restoreUsage(gatewayId, nowRef.current());
+  }, [gatewayId]);
 
   useEffect(() => {
     if (!active || !gatewayId) return;

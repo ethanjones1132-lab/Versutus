@@ -38,7 +38,7 @@ export const SWR_MEMORY_ENTRIES = 20;
  * widen `<gatewayId>` with a scope (`<gateway>:<bot|cfg>:<backend>`) — a
  * gateway is then identified by the PREFIX of that field, not by one segment.
  */
-export const SWR_NAMESPACES = ['roster', 'sessions', 'models', 'history'] as const;
+export const SWR_NAMESPACES = ['roster', 'sessions', 'models', 'history', 'usage'] as const;
 
 export type SwrNamespace = (typeof SWR_NAMESPACES)[number] | (string & {});
 
