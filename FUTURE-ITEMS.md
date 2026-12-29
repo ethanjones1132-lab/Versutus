@@ -261,9 +261,9 @@ routine run by each, and Usage showing what each program itself reports.
   sharing. The Gate must record which run wrote each file.
 - **Screen:** one picture of the PC's screen on request, with its own permission
   and no copy kept.
-- **Send to PC:** send a file or photo from the phone to a chosen folder.
 
-PC health is built. Check it on a phone after a Gate restart.
+PC health and Send to PC are built. Check on a phone after a Gate restart: the
+bars move, and a photo and a file arrive in the chosen folder over the relay.
 
 **Later, from the comparison with other apps**
 

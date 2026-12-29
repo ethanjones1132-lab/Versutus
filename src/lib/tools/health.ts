@@ -9,8 +9,9 @@ export type PcHealth = {
 
 const GIB = 1024 ** 3;
 
-/** One decimal under 100 GB; whole megabytes under one. */
+/** One decimal under 100 GB; whole megabytes under one, and kilobytes under that. */
 export function sizeOf(bytes: number): string {
+  if (bytes < 1024 ** 2) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   if (bytes < GIB) return `${Math.round(bytes / 1024 ** 2)} MB`;
   const size = bytes / GIB;
   return `${size < 100 ? Number(size.toFixed(1)) : Math.round(size)} GB`;

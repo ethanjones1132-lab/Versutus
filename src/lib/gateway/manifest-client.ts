@@ -1681,7 +1681,10 @@ export class ManifestClient implements PortalClient {
     // submission) must settle, while the body stays unlimited because callers
     // stream it. The timer clears once headers arrive.
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), AUTHORIZED_FETCH_HEADER_TIMEOUT_MS);
+    // A file on its way up is not a stalled Gate: allow it a slow phone line
+    // (64 KB a second) on top.
+    const uploading = ArrayBuffer.isView(init.body) ? init.body.byteLength : 0;
+    const timer = setTimeout(() => controller.abort(), AUTHORIZED_FETCH_HEADER_TIMEOUT_MS + Math.ceil(uploading / 64));
     const callerSignal = init.signal;
     // The caller's abort stays wired to the fetch signal for the WHOLE life of
     // the response: the finally below runs at HEADERS, and a caller abort after

@@ -10,6 +10,9 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **Send to PC, on Tools.** A photo or file from the phone into one of My folders,
+  up to 25 MB. A file with the same name is kept and yours gets a number. Needs the
+  Gate restarted.
 - **This PC, on Tools.** Processor, memory, graphics card and the three programs
   using the most memory, read every few seconds while the page is open. Nothing
   is stored. Needs the Gate restarted.

@@ -12,6 +12,7 @@ import type { FileLocation } from '@/lib/files/client';
 import { since } from '@/lib/tools/buttons';
 import { AddFolder } from './button-sheet';
 import { SectionHead } from './section-head';
+import { SendSheet } from './send-sheet';
 import { SHEET_PAD } from './tool-controls';
 import { useFrontBot } from './use-front-bot';
 export function FilesSection() {
@@ -21,7 +22,7 @@ export function FilesSection() {
   return <FilesBody key={scope} />;
 }
 function FilesBody() {
-  const { gatewayFetch, setFolderChats } = useGateway();
+  const { gatewayFetch, setFolderChats, activeManifest } = useGateway();
   const tokens = useTokens();
   const t = useTools();
   const { tone } = useFrontBot();
@@ -40,6 +41,10 @@ function FilesBody() {
       fail(e.message);
     });
   };
+  // A Gate that cannot take a file has no button for it.
+  const takesFiles = t.supportsFolders && !!activeManifest?.endpoints?.folderUpload;
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState('');
   const pane = useRef<FilesPaneHandle>(null);
   const done = () => show(undefined);
   const recent = useRecentFiles(t.scope);
@@ -89,6 +94,35 @@ function FilesBody() {
           onPress={() => open({ newFile: true })}
         />
       </View>
+      {/* Its own line: three keys across a phone cut the words short. */}
+      {takesFiles ? (
+        <Button
+          label="Send to PC"
+          variant="secondary"
+          style={{ marginTop: 10 }}
+          onPress={() => {
+            if (!t.connected) return fail(t.offline);
+            fail('');
+            setSent('');
+            setSending(true);
+          }}
+        />
+      ) : null}
+      {sent ? (
+        <View accessibilityLiveRegion="polite">
+          <Text color="secondary" variant="caption">{sent}</Text>
+        </View>
+      ) : null}
+      {sending && (
+        <SendSheet
+          tone={tone}
+          onClose={() => setSending(false)}
+          onSent={(line) => {
+            setSent(line);
+            setSending(false);
+          }}
+        />
+      )}
       {folders && (
         <BaseSheet flush title="My folders" tone={tone} visible onClose={() => manage(false)}>
           <ScrollView

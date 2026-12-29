@@ -298,3 +298,16 @@ describe('My folders: chats in a folder', () => {
     act(() => renderer.unmount());
   });
 });
+
+it('offers to send a file only to a Gate that takes one', async () => {
+  const labels = (renderer: ReactTestRenderer) => JSON.stringify(renderer.toJSON());
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(createElement(FilesSection)); });
+  expect(labels(renderer)).not.toContain('Send to PC');
+  await act(async () => renderer.unmount());
+  mockGate.activeManifest = { endpoints: { folderUpload: '/v1/folders/{id}/files' } };
+  await act(async () => { renderer = create(createElement(FilesSection)); });
+  expect(labels(renderer)).toContain('Send to PC');
+  await act(async () => renderer.unmount());
+  delete mockGate.activeManifest;
+});
