@@ -116,6 +116,7 @@ import { ALERT_WRITE_SCOPES, createAlertHandler, isAlertRoute } from './routes/a
 import { createResults } from './results/service.mjs';
 import { createResultsHandler, isResultsRoute, RESULTS_WRITE_SCOPES } from './routes/results.mjs';
 import { readBotScopedRows } from './bot-scoped-read.mjs';
+import { createHeldActivity } from './activity-held.mjs';
 import { curateModels } from './model-curation.mjs';
 import { backendUpstreamRefusal } from './upstream-refusal.mjs';
 import * as openaiFlavor from '../flavors/openai.mjs';
@@ -2067,6 +2068,11 @@ export async function createGate(config = {}) {
   // written to and its state.db is never opened. Under <gateHome>/state, apart
   // from the other config, because it is state rather than a registration.
   const sessionListIndex = sessionIndex ?? createGateSessionIndex({ gateHome });
+  const heldActivity = createHeldActivity({
+    index: sessionListIndex,
+    staleMs: sessionIndexStaleMs,
+    refreshTimeoutMs: sessionRefreshTimeoutMs,
+  });
   const environmentRegistry = injectedRegistry ?? new CliAdapterRegistry();
   const environmentService = new CliEnvironmentService({
     store: environmentStore,
@@ -3570,7 +3576,9 @@ export async function createGate(config = {}) {
               listSessions: () => readActivitySessions({
                 start: () => backendManager.get(entry.id),
                 ...(entry.adapterId === 'hermes' ? {
-                  readSessions: (backend, limit) => readBotScopedRows({ backend, method: 'listSessions', limit }),
+                  readSessions: (backend, limit) => heldActivity.read({
+                    backend, environmentId: entry.id, since: parsedSince.timestamp, limit,
+                  }),
                 } : {}),
               }),
             } : {}),

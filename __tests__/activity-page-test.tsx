@@ -432,6 +432,31 @@ describe('the day', () => {
     expect(texts()).toContain('Replying to you');
   });
 
+  test('while the PC is still reading, it asks again and calls nothing quiet until it has', async () => {
+    const reading = activity([], { backends: [{ id: 'h', label: 'Hermes', status: 'complete', reading: true }] });
+    mockGateway.activityFeed.readActivity.mockResolvedValueOnce(reading).mockResolvedValue(activity());
+    await draw();
+    expect(headline()).toBe('Reading the day…');
+    expect(texts()).not.toContain('Nothing in the last 8 hours.');
+    await flush(4_100);
+    expect(mockGateway.activityFeed.readActivity).toHaveBeenCalledTimes(2);
+    expect(texts()).toContain('Nothing in the last 8 hours.');
+    await flush(20_000);
+    expect(mockGateway.activityFeed.readActivity).toHaveBeenCalledTimes(2);
+  });
+
+  test('a read that never finishes stops being asked for, and is named', async () => {
+    mockGateway.activityFeed.readActivity.mockResolvedValue(
+      activity([], { backends: [{ id: 'h', label: 'Hermes', status: 'complete', reading: true }] }),
+    );
+    await draw();
+    for (let i = 0; i < 14; i += 1) await flush(4_100);
+    expect(mockGateway.activityFeed.readActivity).toHaveBeenCalledTimes(11);
+    expect(headline()).toBe('Part of the day is missing');
+    expect(texts()).toContain('Newer Hermes work is still being read.');
+    expect(texts()).not.toContain('Nothing in the last 8 hours.');
+  });
+
   test('a failed backend is not called a quiet day', async () => {
     mockGateway.activityFeed.readActivity.mockResolvedValue(
       activity([], { backends: [{ id: 'h', label: 'Hermes', status: 'failed' }] }),

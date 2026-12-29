@@ -21,6 +21,10 @@ import {
 } from '@/lib/gateway/activity-feed';
 import type { TurnMeta } from '@/lib/gateway/turns';
 
+/** How often, and how many times, to ask again while the PC is still reading. */
+const ASK_AGAIN_MS = 4_000;
+const ASKS = 10;
+
 /** The earlier of local midnight and 8 hours ago, on the hour, so the window is covered. */
 export function daySince(now = new Date()): string {
   const back = new Date(now.getTime() - DAY_WINDOW.backMs);
@@ -105,6 +109,10 @@ export function useActivityDay(active: boolean): {
   turnsFailed: boolean;
   /** The turns have been answered or refused. */
   turnsRead: boolean;
+  /** The PC is still reading newer work, and the page is still asking. */
+  reading: boolean;
+  /** It was still reading when the page stopped asking. */
+  behind: boolean;
   /** While not connected: when the turns, app runs and feed were last known. */
   away?: { turns?: number; runs?: number; items?: number };
   refresh(): Promise<void>;
@@ -156,6 +164,17 @@ export function useActivityDay(active: boolean): {
     if (active) void Promise.resolve().then(refreshRoutines);
   }, [active, refreshRoutines]);
 
+  // The Gate answers from its copy while it reads newer rows, so ask again.
+  const unfinished = activity.feed?.backends.some((backend) => backend.reading) ?? false;
+  const [asked, setAsked] = useState(0);
+  if (asked > 0 && !unfinished) setAsked(0);
+  const reading = unfinished && asked < ASKS;
+  useEffect(() => {
+    if (!active || !ready || !reading) return undefined;
+    const timer = setTimeout(() => void readActivity().then(() => setAsked((n) => n + 1)), ASK_AGAIN_MS);
+    return () => clearTimeout(timer);
+  }, [active, ready, reading, asked, activity, readActivity]);
+
   // One timer to the next local midnight, re-armed from its own callback.
   const dayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const armRef = useRef<() => void>(() => undefined);
@@ -175,6 +194,8 @@ export function useActivityDay(active: boolean): {
       if (dayTimer.current) clearTimeout(dayTimer.current);
     };
   }, [arm]);
+
+  const behind = unfinished && !reading;
 
   const refresh = useCallback(
     () => Promise.all([readActivity(), refreshRoutines(), refreshTurns()]).then(() => undefined),
@@ -202,6 +223,8 @@ export function useActivityDay(active: boolean): {
     turns: journal.turns,
     turnsFailed: journal.failed,
     turnsRead: journal.loaded || journal.failed,
+    reading,
+    behind,
     away,
     refresh,
     readActivity,

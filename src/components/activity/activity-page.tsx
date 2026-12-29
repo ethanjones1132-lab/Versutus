@@ -16,7 +16,7 @@ import { useGateway } from '@/context/gateway-provider';
 import { useRoutines } from '@/context/routines-provider';
 import type { useActivityDay } from '@/hooks/use-activity-day';
 import { useNow } from '@/hooks/use-now';
-import { backendBook, gapLine, UNTITLED_SESSION, untitledName } from '@/lib/activity/backends';
+import { backendBook, behindLine, gapLine, UNTITLED_SESSION, untitledName } from '@/lib/activity/backends';
 import { foldDay, withFeedBots, type DayMark } from '@/lib/activity/day-spans';
 import { runIsInFlight } from '@/lib/activity/run-partition';
 import { activitySaid, longWait, type ActivitySaid } from '@/lib/activity/summary';
@@ -99,9 +99,9 @@ export function ActivityPage({
   const gone = awayLine(pcName, status);
   const busy = working.filter((run) => run.status === 'running').length + liveTurns.length;
   // Quiet is only known once the turns and the feed have both answered.
-  const unread = !day.turnsRead || (!day.activity.loaded && !day.activity.failed);
+  const unread = !day.turnsRead || day.reading || (!day.activity.loaded && !day.activity.failed);
   // A day with a part unread cannot be called quiet.
-  const gap = feed ? gapLine(feed.backends) : undefined;
+  const gap = feed ? (gapLine(feed.backends) ?? (day.behind ? behindLine(feed.backends) : undefined)) : undefined;
   const gapInSummary = !noGateway && connected && !unread && !waiting && !busy && !!gap;
   const wake = connected ? nextWake(routines?.routines ?? [], hermesBackends(runtimes), now) : undefined;
   const wakes = wake ? `${nameOf(wake.botId) ?? wake.name} wakes in ${longWait(wake.at - now)}` : undefined;
@@ -189,9 +189,9 @@ export function ActivityPage({
           bots={bots}
           backends={backends}
           focused={focused}
-          loading={connected && !day.activity.loaded && !day.activity.failed}
+          loading={connected && !day.activity.failed && (!day.activity.loaded || day.reading)}
           journal={day.turns === null ? 'none' : day.turnsFailed ? 'failed' : 'kept'}
-          emptyProven={!!feed && feed.backends.every((backend) => backend.status === 'complete')}
+          emptyProven={!!feed && feed.backends.every((backend) => backend.status === 'complete' && !backend.reading)}
           canOpen={(mark) => !!sessionOf(mark) || appRun(mark) || mark.kind === 'routine'}
           onOpen={openMark}
         />

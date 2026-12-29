@@ -77,6 +77,13 @@ export const UNTITLED_SESSION = 'Session';
 export const untitledName = (who: string | undefined) => (who ? `${who} chat` : 'Untitled chat');
 
 /** One sentence for everything that could not be read, or nothing. */
+/** Whose newer work had not arrived when the page stopped asking for it. */
+export function behindLine(backends: readonly ActivityCoverage[]): string | undefined {
+  const names = backendNames(backends);
+  const behind = backends.filter((backend) => backend.reading).map((backend) => names.get(backend.id)!);
+  return behind.length ? `Newer ${behind.join(' and ')} work is still being read.` : undefined;
+}
+
 export function gapLine(
   backends: readonly ActivityCoverage[],
   noun: 'work' | 'routines' = 'work',

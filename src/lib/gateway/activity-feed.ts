@@ -12,6 +12,8 @@ export type ActivityCoverage = {
   label: string;
   status: ActivityBackendStatus;
   error?: string;
+  /** The Gate answered from its copy and is still reading newer rows. */
+  reading?: true;
 };
 
 export type ActivityMetrics = {
@@ -123,6 +125,7 @@ function parseCoverage(value: unknown): ActivityCoverage | null {
   };
   const error = nonEmptyString(value.error);
   if (error) coverage.error = error;
+  if (value.reading === true) coverage.reading = true;
   return coverage;
 }
 

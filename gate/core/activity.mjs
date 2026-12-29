@@ -98,9 +98,14 @@ function optionalMetric(metrics, key, value) {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) metrics[key] = value;
 }
 
+/** When a session row was last worked in, in epoch ms, or NaN. */
+export function sessionActivityAt(session) {
+  return timestamp(session?.last_active ?? session?.updated_at ?? session?.started_at);
+}
+
 function sessionItem(backend, session, since) {
   const started = timestamp(session?.started_at);
-  const active = timestamp(session?.last_active ?? session?.updated_at ?? session?.started_at);
+  const active = sessionActivityAt(session);
   if (!Number.isFinite(active)) return null;
   const metrics = {};
   optionalMetric(metrics, 'turns', session.message_count);
@@ -201,6 +206,8 @@ export async function collectActivity({
       status,
       ...(failed.length ? { error: String(failed[0].reason?.message ?? failed[0].reason).slice(0, 160) }
         : scopeErrors.length ? { error: scopeErrors.join('; ').slice(0, 160) } : {}),
+      // Newer rows are still on their way; the caller should ask again.
+      ...(sessionsResult.status === 'fulfilled' && sessionsResult.value?.reading ? { reading: true } : {}),
     });
     if (runsResult.status === 'fulfilled') {
       for (const run of Array.isArray(runsResult.value) ? runsResult.value : []) {

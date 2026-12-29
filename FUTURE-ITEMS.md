@@ -249,7 +249,6 @@ routine run by each, and Usage showing what each program itself reports.
 
 **Finish what is there**
 
-- Activity is slow to open.
 - Files still has the older look, and long routine names are cut short.
 - The model picker shows some technical provider names, and search order is poor.
 - The plan sheet offers only plans that the current tool's models reach.
@@ -289,6 +288,9 @@ routine run by each, and Usage showing what each program itself reports.
 - **Alerts:** the five notices in item 1, with the app closed.
 - **Morning brief:** the notice and page in item 6.
 - **Terminal keyboard:** opening the terminal brings the keyboard up.
+- **Activity speed:** with the Gate restarted, the day draws at once and newer
+  chats arrive a few seconds later. A tool starting cold after a reboot can still
+  hold the page.
 - **Large text:** every page at 200% text size.
 
 ## Held or blocked

@@ -988,3 +988,76 @@ test('a row a live read measured keeps the source that read reported', async () 
     await gate.close();
   }
 });
+
+// Activity reads the same copy. Asking Hermes live made the page wait for every
+// Bot's whole catalogue on each open.
+
+async function activity(gate) {
+  const since = new Date(Date.now() - 3_600_000).toISOString();
+  const response = await fetch(url(gate, `/v1/activity?since=${encodeURIComponent(since)}`), { headers: auth(gate) });
+  const body = await response.json();
+  return { ids: body.items.map((item) => item.sessionId).sort(), coverage: body.backends[0] };
+}
+const recent = (id) => ROW(id, { started_at: Date.now(), last_active: Date.now() });
+
+test('Activity answers from the copy while Hermes is still reading, and says it is reading', async () => {
+  const { gate, hermes } = await makeGate({ indexNow: () => Date.now() - 60_000 });
+  hermes.setRows([recent('ses_1'), recent('ses_2')]);
+  try {
+    await listSessions(gate, '&limit=20');
+    const hold = hermes.hold();
+    const answered = await activity(gate);
+    assert.equal(hermes.outstanding(), true, 'it did not wait for Hermes');
+    assert.deepEqual(answered.ids, ['ses_1', 'ses_2']);
+    assert.equal(answered.coverage.reading, true);
+    hold.release();
+  } finally {
+    await gate.close();
+  }
+});
+
+test('a copy just filled is the answer, with nothing still being read', async () => {
+  const { gate, hermes } = await makeGate();
+  hermes.setRows([recent('ses_1')]);
+  try {
+    await activity(gate);
+    const again = await activity(gate);
+    assert.deepEqual(again.ids, ['ses_1']);
+    assert.equal(again.coverage.status, 'complete');
+    assert.equal('reading' in again.coverage, false);
+    assert.equal(hermes.reads().length, 1);
+  } finally {
+    await gate.close();
+  }
+});
+
+test('a copy that does not reach back to the start of the day is not used', async () => {
+  const { gate, hermes } = await makeGate();
+  hermes.setRows([recent('ses_1'), recent('ses_2')]);
+  try {
+    await listSessions(gate, '&limit=1');
+    assert.deepEqual((await activity(gate)).ids, ['ses_1', 'ses_2']);
+    assert.equal(hermes.reads().length, 2);
+  } finally {
+    await gate.close();
+  }
+});
+
+test('when newer chats cannot be read, Activity says so instead of reading for ever', async () => {
+  const { gate, hermes } = await makeGate({ indexNow: () => Date.now() - 60_000 });
+  hermes.setRows([recent('ses_1')]);
+  try {
+    await listSessions(gate, '&limit=20');
+    let tries = 0;
+    hermes.backend.listSessions = async () => { tries += 1; throw new Error('database is locked'); };
+    assert.equal((await activity(gate)).coverage.reading, true);
+    await waitFor(() => tries > 0, 'the background read');
+    const after = await activity(gate);
+    assert.deepEqual(after.ids, ['ses_1']);
+    assert.equal(after.coverage.status, 'partial');
+    assert.equal('reading' in after.coverage, false);
+    assert.match(after.coverage.error, /could not be read/);
+  } finally {
+    await gate.close();
+  }
+});
