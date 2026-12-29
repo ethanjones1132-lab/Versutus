@@ -94,6 +94,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- A photo or file in chat can be sent over the relay. Anything over about 48 KB was
+  refused on the phone as too large; it now goes in pieces. Needs only the new app.
 - Codex asks on Ask even when the PC’s own Codex settings say never to. Auto answers
   for you inside the chat’s folder and Planning changes nothing. Routines and
   automations still run on Codex’s own settings. Needs the Gate restarted.

@@ -16,7 +16,7 @@ import {
 } from '../core/relay/noise.mjs';
 import { qrMatrix, qrSvg } from '../core/relay/qr-encode.mjs';
 import { createInitiatorChannel, createResponderChannel, FRAME_TRANSPORT } from '../core/relay/channel.mjs';
-import { createTunnel, RELAY_HOST, RELAY_MARK, RELAY_MARK_HEADER } from '../core/relay/tunnel.mjs';
+import { CHUNK_BYTES, createTunnel, RELAY_HOST, RELAY_MARK, RELAY_MARK_HEADER } from '../core/relay/tunnel.mjs';
 import { createRelayService, normalizeRelayUrl, PAIRING_WINDOW_MS, pairingLink } from '../core/relay/service.mjs';
 import { buildSignedPayload, deriveDeviceId } from '../core/signature.mjs';
 import { createGate } from '../core/server.mjs';
@@ -917,6 +917,19 @@ test('the tunnel marks its own requests and drops any mark a phone sends', async
   await until(() => out.done('a'), { what: 'response' });
   assert.equal(upstream.seen[0].headers[RELAY_MARK_HEADER], RELAY_MARK);
   assert.ok(RELAY_MARK.length >= 32);
+});
+
+test('a long body sent in pieces reaches the Gate whole', async (t) => {
+  const upstream = await upstreamServer();
+  t.after(() => upstream.server.close());
+  const out = collector();
+  const tunnel = createTunnel({ port: upstream.port, send: out.send });
+  const pieces = ['a', 'b', 'c'].map((letter) => letter.repeat(CHUNK_BYTES));
+  tunnel.handle({ t: 'req', id: 'long', method: 'POST', path: '/v1/thing', streaming: true });
+  for (const piece of pieces) tunnel.handle({ t: 'chunk', id: 'long', data: Buffer.from(piece).toString('base64') });
+  tunnel.handle({ t: 'end', id: 'long' });
+  await until(() => out.done('long'), { what: 'response' });
+  assert.equal(upstream.seen[0].body, pieces.join(''));
 });
 
 test('a body on a relayed GET cannot smuggle a second request to the Gate', async (t) => {

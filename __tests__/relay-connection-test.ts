@@ -48,6 +48,9 @@ class FakeGate {
   hello: Record<string, unknown> = {};
   handshakeHash: Uint8Array | null = null;
   requests: Record<string, unknown>[] = [];
+  /** Bodies sent in pieces, by request id, and each one once whole. */
+  private readonly uploads = new Map<unknown, { head: Record<string, unknown>; parts: Uint8Array[] }>();
+  uploaded: string[] = [];
   constructor(
     readonly keyPair: KeyPair,
     readonly socket: () => FakeSocket | null,
@@ -77,8 +80,24 @@ class FakeGate {
       this.send(this.mode.pairing ? { t: 'pair', state: 'confirm' } : { t: 'ready' });
       return;
     }
-    const message = JSON.parse(decoder.decode(this.transport!.receive.decryptWithAd(new Uint8Array(0), body)));
+    let message = JSON.parse(decoder.decode(this.transport!.receive.decryptWithAd(new Uint8Array(0), body)));
     this.requests.push(message);
+    if (message.t === 'req' && message.streaming) {
+      this.uploads.set(message.id, { head: message, parts: [] });
+      return;
+    }
+    if (message.t === 'chunk') {
+      this.uploads.get(message.id)?.parts.push(base64ToBytes(message.data));
+      return;
+    }
+    if (message.t === 'end') {
+      const upload = this.uploads.get(message.id);
+      if (!upload) return;
+      this.uploaded.push(decoder.decode(Uint8Array.from(upload.parts.flatMap((part) => Array.from(part)))));
+      this.send({ t: 'res', id: message.id, status: 201, headers: {} });
+      this.send({ t: 'end', id: message.id });
+      return;
+    }
     if (message.t !== 'req') return;
     if (message.path === '/stream') {
       this.send({ t: 'res', id: message.id, status: 200, headers: { 'content-type': 'text/event-stream' } });
@@ -154,7 +173,7 @@ function gateJoins(roomId: string, gate: FakeGate) {
   room.phone?.onmessage?.({ data: JSON.stringify({ t: 'peer', present: true }) });
 }
 
-function setup(mode: { pairing?: boolean; refuse?: boolean } = {}) {
+function setup(mode: { pairing?: boolean; refuse?: boolean } = {}, pauses: number[] = []) {
   const gateKeys = generateKeyPair();
   const roomId = 'ab'.repeat(32);
   const profile: RelayProfile = {
@@ -166,7 +185,17 @@ function setup(mode: { pairing?: boolean; refuse?: boolean } = {}) {
   };
   const gate = new FakeGate(gateKeys, () => rooms.get(roomId)?.phone ?? null, mode);
   rooms.set(roomId, { gate });
-  const client = new RelayClient(profile, { WebSocketImpl: FakeSocket, acceptTimeoutMs: 50, readyTimeoutMs: 200 });
+  const client = new RelayClient(profile, {
+    WebSocketImpl: FakeSocket,
+    acceptTimeoutMs: 50,
+    readyTimeoutMs: 250,
+    // The pause between bursts is counted, and not waited out.
+    setTimer: (callback, ms) => {
+      if (ms !== 200) return setTimeout(callback, ms);
+      pauses.push(ms);
+      return setTimeout(callback, 5);
+    },
+  });
   const states: RelaySnapshot[] = [];
   client.subscribe((snapshot) => states.push(snapshot));
   return { client, gate, roomId, profile, states };
@@ -264,6 +293,59 @@ describe('RelayClient', () => {
     await until(() => client.state === 'confirm', 'confirm');
     gate.send({ t: 'pair', state: 'revoked' });
     await until(() => client.state === 'refused', 'refused');
+    client.close();
+  });
+
+  it('sends a body too big for one message in pieces, and the PC gets it whole', async () => {
+    const { client, gate } = setup();
+    client.connect();
+    await until(() => client.state === 'ready', 'ready');
+    const photo = 'é' + 'x'.repeat(200_000);
+
+    const response = await client.fetch('https://x.relay.versutus.invalid/v1/chat/completions', { method: 'POST', body: photo });
+
+    expect(response.status).toBe(201);
+    expect(gate.uploaded).toEqual([photo]);
+    const [head, ...rest] = gate.requests;
+    expect(head).toMatchObject({ t: 'req', method: 'POST', streaming: true });
+    expect(head.body).toBeUndefined();
+    expect(rest.map((frame) => frame.t)).toEqual([...Array(7).fill('chunk'), 'end']);
+    client.close();
+  });
+
+  it('paces a long send, and lets one finish before the next, so the relay never sees a flood', async () => {
+    const pauses: number[] = [];
+    const { client, gate } = setup({}, pauses);
+    client.connect();
+    await until(() => client.state === 'ready', 'ready');
+    const first = 'a'.repeat(3_000_000);
+    const second = 'b'.repeat(100_000);
+
+    await Promise.all([first, second].map((body) =>
+      client.fetch('https://x.relay.versutus.invalid/v1/x', { method: 'POST', body })));
+
+    expect(gate.uploaded).toEqual([first, second]);
+    expect(pauses).toEqual([200, 200]);
+    const chunks = gate.requests.filter((frame) => frame.t === 'chunk').map((frame) => frame.id);
+    expect(chunks.lastIndexOf(chunks[0])).toBeLessThan(chunks.indexOf(chunks[chunks.length - 1]));
+    client.close();
+  });
+
+  it('stops sending a long body once the request is aborted', async () => {
+    const { client, gate } = setup();
+    client.connect();
+    await until(() => client.state === 'ready', 'ready');
+    const stop = new AbortController();
+    const sending = client.fetch('https://x.relay.versutus.invalid/v1/x', { method: 'POST', body: 'a'.repeat(5_000_000), signal: stop.signal });
+    await until(() => gate.requests.length > 1, 'the first pieces');
+    stop.abort();
+
+    await expect(sending).rejects.toMatchObject({ name: 'AbortError' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const frames = gate.requests.map((frame) => frame.t);
+    expect(frames.filter((t) => t === 'chunk').length).toBeLessThanOrEqual(40);
+    expect(frames).toContain('cancel');
+    expect(frames).not.toContain('end');
     client.close();
   });
 

@@ -92,6 +92,12 @@ export function relayHostKey(url: string): string | null {
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
 
+/** Raw bytes in one frame: 32 KiB is about 43 KiB of base64, inside one Noise message. The Gate's tunnel cuts its answers the same way. */
+const CHUNK_BYTES = 32 * 1024;
+/** The relay closes a phone that sends over 400 frames in a second, so a long body goes in bursts. */
+const BURST_FRAMES = 40;
+const BURST_PAUSE_MS = 200;
+
 type Stream = {
   resolve: (response: RelayResponse) => void;
   reject: (error: Error) => void;
@@ -164,14 +170,14 @@ function headersObject(init: HeadersInit | undefined): Record<string, string> {
   return out;
 }
 
-async function bodyBase64(body: unknown): Promise<string | undefined> {
+function bodyBytes(body: unknown): Uint8Array | undefined {
   if (body === undefined || body === null) return undefined;
-  if (typeof body === 'string') return bytesToBase64(new TextEncoder().encode(body));
-  if (body instanceof Uint8Array) return bytesToBase64(body);
-  if (body instanceof ArrayBuffer) return bytesToBase64(new Uint8Array(body));
-  if (ArrayBuffer.isView(body)) return bytesToBase64(new Uint8Array(body.buffer, body.byteOffset, body.byteLength));
+  if (typeof body === 'string') return new TextEncoder().encode(body);
+  if (body instanceof Uint8Array) return body;
+  if (body instanceof ArrayBuffer) return new Uint8Array(body);
+  if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
   if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
-    return bytesToBase64(new TextEncoder().encode(body.toString()));
+    return new TextEncoder().encode(body.toString());
   }
   throw new TypeError('This request body cannot go through the relay yet.');
 }
@@ -530,13 +536,35 @@ export class RelayClient {
     try { this.channel?.sendMessage({ t: 'cancel', id }); } catch { /* channel gone */ }
   }
 
+  private sending: Promise<void> = Promise.resolve();
+
+  /**
+   * A body too big for one message, in pieces. One body at a time, so two
+   * bursts never add up to more than the relay allows; short requests go
+   * between the pieces. Stops when the request is over: aborted, answered and
+   * closed, or the channel gone.
+   */
+  private sendInPieces(id: string, stream: Stream, channel: InitiatorChannel, bytes: Uint8Array) {
+    const wanted = () => this.streams.get(id) === stream && this.channel === channel;
+    this.sending = this.sending.then(async () => {
+      for (let offset = 0, sent = 1; offset < bytes.length && wanted(); offset += CHUNK_BYTES, sent += 1) {
+        channel.sendMessage({ t: 'chunk', id, data: bytesToBase64(bytes.subarray(offset, offset + CHUNK_BYTES)) });
+        if (sent % BURST_FRAMES === 0) await new Promise<void>((resume) => { this.setTimer(resume, BURST_PAUSE_MS); });
+      }
+      if (wanted()) channel.sendMessage({ t: 'end', id });
+    }).catch((error: unknown) => {
+      if (this.streams.delete(id)) stream.reject(networkError(error instanceof Error ? error.message : 'the request could not be sent'));
+    });
+  }
+
   /** `fetch` for a URL under this Gate's relay base URL. */
   async fetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<RelayResponse> {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const signal = init.signal ?? null;
     if (signal?.aborted) throw abortError();
     const parsed = new URL(url);
-    const body = await bodyBase64(init.body);
+    const body = bodyBytes(init.body);
+    const long = body !== undefined && body.length > CHUNK_BYTES;
     await this.whenReady(signal);
     const channel = this.channel;
     if (!channel?.established) throw networkError('the relay channel is not open');
@@ -560,8 +588,9 @@ export class RelayClient {
           method: (init.method ?? 'GET').toUpperCase(),
           path: `${parsed.pathname}${parsed.search}`,
           headers: headersObject(init.headers),
-          ...(body !== undefined ? { body } : {}),
+          ...(long ? { streaming: true } : body !== undefined ? { body: bytesToBase64(body) } : {}),
         });
+        if (long) this.sendInPieces(id, stream, channel, body);
       } catch (error) {
         this.streams.delete(id);
         reject(networkError(error instanceof Error ? error.message : 'the request could not be sent'));
