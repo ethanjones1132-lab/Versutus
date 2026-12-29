@@ -115,7 +115,6 @@ import { createBriefComposer } from './brief/brief.mjs';
 import { ALERT_WRITE_SCOPES, createAlertHandler, isAlertRoute } from './routes/alerts.mjs';
 import { createResults } from './results/service.mjs';
 import { createResultsHandler, isResultsRoute, RESULTS_WRITE_SCOPES } from './routes/results.mjs';
-import { readBotScopedRows } from './bot-scoped-read.mjs';
 import { createHeldActivity } from './activity-held.mjs';
 import { curateModels } from './model-curation.mjs';
 import { backendUpstreamRefusal } from './upstream-refusal.mjs';
