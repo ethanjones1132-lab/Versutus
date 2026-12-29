@@ -116,6 +116,7 @@ import { ALERT_WRITE_SCOPES, createAlertHandler, isAlertRoute } from './routes/a
 import { createResults } from './results/service.mjs';
 import { createResultsHandler, isResultsRoute, RESULTS_WRITE_SCOPES } from './routes/results.mjs';
 import { createHeldActivity } from './activity-held.mjs';
+import { createPcHealth } from './pc-health.mjs';
 import { curateModels } from './model-curation.mjs';
 import { backendUpstreamRefusal } from './upstream-refusal.mjs';
 import * as openaiFlavor from '../flavors/openai.mjs';
@@ -888,6 +889,8 @@ const DEVICE_ACT_SCOPES = [
   { method: 'POST', path: /^\/v1\/terminal\/close$/, scope: 'terminal:use', action: 'open a shell' },
   // Files in the agents' folders: a phone that may open a shell can already
   // read and write them, so the same grant covers it (workspace-files.mjs).
+  // What the PC is busy with: a shell could read it.
+  { method: 'GET', path: /^\/v1\/system\/health$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'GET', path: /^\/v1\/folders$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'PUT', path: /^\/v1\/folders$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'PUT', path: /^\/v1\/folders\/[^/]+$/, scope: 'terminal:use', action: 'open a shell' },
@@ -1976,6 +1979,8 @@ export async function createGate(config = {}) {
     turnsDir,
     usageService: injectedUsageService,
     usageAlerts: injectedUsageAlerts,
+    // Injected by tests so a reading never starts a program on the PC.
+    pcHealth: injectedPcHealth,
     alerts: injectedAlerts,
   } = config;
 
@@ -2211,6 +2216,7 @@ export async function createGate(config = {}) {
     listPushDevices: () => pushTokens.listRegistered(),
   });
   void usageAlerts.start?.();
+  const pcHealth = injectedPcHealth ?? createPcHealth();
   const routineRegistry = createRoutineRegistry({
     directory: join(gateHome, 'routines'),
     listEnvironments: () => environmentStore.list(),
@@ -3456,6 +3462,7 @@ export async function createGate(config = {}) {
         (pathname === '/v1/folders' && (method === 'GET' || method === 'PUT')) ||
         (method === 'PUT' && /^\/v1\/folders\/[^/]+$/.test(pathname)) ||
         (pathname === '/v1/work' && method === 'GET') ||
+        (pathname === '/v1/system/health' && method === 'GET') ||
         (pathname === '/v1/files/write' && method === 'PUT') ||
         (pathname === '/v1/terminal/history' && method === 'GET') ||
         (pathname === '/v1/skills' && method === 'GET') ||
@@ -4745,6 +4752,18 @@ export async function createGate(config = {}) {
         } catch (error) {
           res.writeHead(error.status ?? 500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: error?.message ?? 'Could not read PC work', code: error?.code ?? 'work_read_failed' } }));
+        }
+        return;
+      }
+
+      if (pathname === '/v1/system/health' && method === 'GET') {
+        try {
+          const reading = await pcHealth.read();
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(reading));
+        } catch {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'Could not read this PC', code: 'health_read_failed' } }));
         }
         return;
       }

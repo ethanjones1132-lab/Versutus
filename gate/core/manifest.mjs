@@ -144,6 +144,8 @@ export function buildManifest({
       // implementation is child_process on every OS.
       commandRuns: '/v1/commands/runs',
       folders: '/v1/folders',
+      // How busy this PC is, for the Tools page.
+      systemHealth: '/v1/system/health',
       // Chats across every allowed folder and every CLI tool, read only.
       work: '/v1/work',
       terminal: '/v1/terminal/stream',
