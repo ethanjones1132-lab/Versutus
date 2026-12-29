@@ -16,9 +16,13 @@ jest.mock('@/components/ui', () => {
   return {
     Text: ({ children }: { children: ReactNode }) => React.createElement(Native.Text, null, children),
     // The kit field, reduced to the props this view passes.
-    TextField: (props: Record<string, unknown>) => React.createElement(Native.View, { ...props, testID: 'terminal-keys' }),
+    TextField: (props: Record<string, unknown>) => {
+      React.useImperativeHandle(props.inputRef as React.Ref<unknown>, () => ({ focus: mockFocus, blur: () => {}, isFocused: () => false }));
+      return React.createElement(Native.View, { ...props, testID: 'terminal-keys' });
+    },
   };
 });
+const mockFocus = jest.fn();
 
 // eslint-disable-next-line import/first
 import { FullTerminal, keysFromFieldText } from '@/components/terminal/full-terminal';
@@ -64,6 +68,31 @@ describe('the full terminal view', () => {
     act(() => input().props.onChangeText(' c'));
     expect(onKeys.mock.calls.map(([data]) => data)).toEqual(['ls', '\r', '\x7f', '\x1b[A', '\x1b', '\x03']);
     act(() => renderer.unmount());
+  });
+
+  it('brings up the keyboard once, when the PC’s screen is live', () => {
+    jest.useFakeTimers();
+    mockFocus.mockClear();
+    const screen = emptyScreen(20, 3);
+    const props = { screen, onKeys: jest.fn(), onResize: jest.fn() };
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(createElement(FullTerminal, { ...props, connected: false }));
+    });
+    const connected = (value: boolean) => {
+      act(() => renderer.update(createElement(FullTerminal, { ...props, connected: value })));
+      act(() => { jest.advanceTimersByTime(1000); });
+    };
+    act(() => { jest.advanceTimersByTime(1000); });
+    expect(mockFocus).not.toHaveBeenCalled();
+    connected(true);
+    expect(mockFocus).toHaveBeenCalledTimes(1);
+    // Put away by hand, it stays away when the connection drops and returns.
+    connected(false);
+    connected(true);
+    expect(mockFocus).toHaveBeenCalledTimes(1);
+    act(() => renderer.unmount());
+    jest.useRealTimers();
   });
 
   it('reads typing and Backspace from the field around its placeholder character', () => {
@@ -112,6 +141,8 @@ describe('the full terminal view', () => {
     const renderer = render(jest.fn());
     const input = () => renderer.root.findAll((node) => node.props.testID === 'terminal-keys')[0];
     expect(input().props.submitBehavior).toBe('submit');
+    // The one that raises the keyboard on opening goes first.
+    act(() => { jest.runOnlyPendingTimers(); });
     act(() => input().props.onSubmitEditing());
     // Nothing is queued to take focus back, because it was never lost.
     expect(jest.getTimerCount()).toBe(0);

@@ -252,7 +252,6 @@ routine run by each, and Usage showing what each program itself reports.
   ignores recent pace (`src/lib/usage/forecast.ts`).
 - Files still has the older look, and long routine names are cut short.
 - The model picker shows some technical provider names, and search order is poor.
-- The terminal opens without the keyboard.
 - The plan sheet offers only plans that the current tool's models reach.
 - The last usage reading is kept in memory only, so the drawer shows a plain
   icon until Usage or Tools has been opened once.
@@ -293,6 +292,7 @@ routine run by each, and Usage showing what each program itself reports.
 - **Notifications:** answering a question or an approval from the notice.
 - **Alerts:** the five notices in item 1, with the app closed.
 - **Morning brief:** the notice and page in item 6.
+- **Terminal keyboard:** opening the terminal brings the keyboard up.
 - **Large text:** every page at 200% text size.
 
 ## Held or blocked

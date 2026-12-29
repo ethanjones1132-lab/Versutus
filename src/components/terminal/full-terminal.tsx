@@ -63,6 +63,9 @@ export function initialTerminalSize(): { cols: number; rows: number } {
 
 type KeyName = keyof typeof KEY_SEQUENCES;
 
+/** Just past the 420 ms the full page takes to arrive. */
+const KEYBOARD_AFTER_MS = 450;
+
 const KEY_BAR: { label: string; key?: KeyName; ctrl?: true; text?: string; a11y: string }[] = [
   { label: 'esc', key: 'esc', a11y: 'Escape' },
   { label: 'ctrl', ctrl: true, a11y: 'Control, applies to the next key' },
@@ -196,6 +199,18 @@ export function FullTerminal({ screen, connected, onKeys, onResize, loadHistory,
     if (Platform.OS === 'android' && !Keyboard.isVisible() && field?.isFocused()) field.blur();
     field?.focus();
   }, []);
+
+  // The page opens to be typed on. Once, when the PC's screen is live, and after
+  // the page has arrived: Android shows nothing for a field focused on the way in.
+  const raised = useRef(false);
+  useEffect(() => {
+    if (!connected || raised.current) return undefined;
+    const timer = setTimeout(() => {
+      raised.current = true;
+      openKeyboard();
+    }, KEYBOARD_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [connected, openKeyboard]);
 
   const rows = screen.lines.map((runs, y) => (y === screen.cursor.y && screen.cursor.visible && connected ? withCursor(runs, screen.cursor.x) : runs));
 
