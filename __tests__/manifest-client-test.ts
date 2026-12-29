@@ -1839,6 +1839,34 @@ describe('ManifestClient.authorizedFetch', () => {
     expect(signals[0]?.aborted).toBe(true);
   });
 
+  test('an answer to a request with a stop signal can still be read whole', async () => {
+    (globalThis as { fetch: unknown }).fetch = jest.fn(async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"a":1}'));
+          controller.close();
+        },
+      });
+      // As the phone's and the browser's own answers do: once someone holds the
+      // body, `json()` and `text()` refuse.
+      const read = async () => {
+        if (body.locked) throw new TypeError('Response body is already used.');
+        return '{"a":1}';
+      };
+      return { ok: true, status: 200, body, text: read, json: async () => JSON.parse(await read()) } as unknown as Response;
+    });
+    const client = new ManifestClient(PROFILE, IDENTITY, {});
+    const caller = new AbortController();
+    const removed = jest.spyOn(caller.signal, 'removeEventListener');
+
+    const response = await client.authorizedFetch('/v1/x', { signal: caller.signal });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(await response.json()).toEqual({ a: 1 });
+    // Read whole, so the listener on the caller's signal is let go.
+    expect(removed).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+
   test('the headers timer does not fire once headers arrive', async () => {
     jest.useFakeTimers();
     const signals: AbortSignal[] = [];

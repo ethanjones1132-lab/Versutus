@@ -94,6 +94,9 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- On a direct or Tailscale connection, an answer from the Gate can be read when the
+  request could be stopped. A reply whose record was gone could switch off picking
+  replies back up. Found in a test, not seen on a phone.
 - A photo or file in chat can be sent over the relay. Anything over about 48 KB was
   refused on the phone as too large; it now goes in pieces. Needs only the new app.
 - Codex asks on Ask even when the PC’s own Codex settings say never to. Auto answers

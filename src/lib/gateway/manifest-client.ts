@@ -123,8 +123,10 @@ function interpolatePath(path: string, vars: Record<string, string>): string {
  * response body — a cancel after headers must still stop the reader — so it
  * cannot be dropped at headers, and a session-long caller signal accumulated one
  * closure per finished turn. The passthrough releases on close/error/cancel,
- * keeping the wiring without the growth. A runtime that will not let the body be
- * shimmed is left byte-for-byte as before, except for the cleanup.
+ * and so do the whole-body readers, keeping the wiring without the growth. It
+ * takes the body only when something reads it: taking it any sooner made
+ * `json()` and `text()` refuse as already used. A runtime that will not let the
+ * body be shimmed is left byte-for-byte as before, except for the cleanup.
  */
 function releaseWhenBodySettles(response: Response, release: () => void): Response {
   const body = response.body;
@@ -160,8 +162,13 @@ function releaseWhenBodySettles(response: Response, release: () => void): Respon
       finish();
       return reader ? reader.cancel(reason) : undefined;
     },
-  });
+    // Nothing is pulled until a read asks.
+  }, { highWaterMark: 0 });
   try {
+    for (const name of ['arrayBuffer', 'blob', 'json', 'text'] as const) {
+      const whole = (response[name] as (() => Promise<unknown>) | undefined)?.bind(response);
+      if (whole) Object.defineProperty(response, name, { value: () => whole().finally(finish), configurable: true });
+    }
     Object.defineProperty(response, 'body', { value: stream, configurable: true });
   } catch {
     // The runtime owns the body; leave it usable and release what we can.
