@@ -17,8 +17,12 @@ export function claudeChange(tool, input = {}) {
   return { kind: 'other' };
 }
 
-/** Codex: the approval method and its params. */
-export function codexChange(method, params = {}) {
+/**
+ * Codex: the approval method and its params. Its request to edit names no file,
+ * so `files` carries the ones the item announced just before it. With none
+ * known the edit names nothing and is asked about.
+ */
+export function codexChange(method, params = {}, files = []) {
   const name = String(method ?? '');
   if (/command|exec/i.test(name)) return { kind: 'command' };
   if (/filechange|patch/i.test(name)) {
@@ -26,7 +30,9 @@ export function codexChange(method, params = {}) {
     const paths = Array.isArray(changes)
       ? strings(changes.map((change) => change?.path))
       : changes && typeof changes === 'object' ? Object.keys(changes) : [];
-    return { kind: 'edit', paths: strings([...paths, params.path]) };
+    const named = strings([...paths, params.path, ...files]);
+    // A request to write under a folder for the rest of the chat counts it too.
+    return { kind: 'edit', paths: named.length ? strings([...named, params.grantRoot]) : [] };
   }
   return { kind: 'other' };
 }

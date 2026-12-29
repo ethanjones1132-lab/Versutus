@@ -40,6 +40,22 @@ async function harness(t) {
   return { dir, journal, approvals, questions };
 }
 
+test('a step tells the Bot nobody is there to answer for it', async (t) => {
+  const { journal, approvals, questions } = await harness(t);
+  let asked = null;
+  const backend = {
+    async createSession() { return { id: 'sess-2' }; },
+    async sendMessage(_sessionId, input) { asked = input; return { text: 'Done.' }; },
+  };
+  const turns = createAutomationTurns({
+    journal, approvals, questions,
+    resolveBackend: async () => ({ backend, backendId: 'codex-local' }),
+  });
+  await turns.start({ backendId: 'codex-local', title: 'Nightly', text: 'Sort it', turnId: 'turn-2' });
+  await until(() => asked);
+  assert.equal(asked.unattended, true);
+});
+
 test('a step is journaled before the Bot is asked, and the answer is the same turn', async (t) => {
   const { journal, approvals, questions } = await harness(t);
   let release = () => {};

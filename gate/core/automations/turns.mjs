@@ -110,6 +110,7 @@ export function createAutomationTurns({
       .then(() => runTurn(backend, sessionId, { text }, {
         signal: controller.signal,
         onChunk: (data) => handle.append(data),
+        unattended: true,
       }))
       .then((outcome) => {
         if (outcome?.aborted || controller.signal.aborted) handle.finish('cancelled');

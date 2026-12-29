@@ -696,3 +696,35 @@ test('a chat leaving Planning gets back the sandbox it had, even after a restart
   assert.equal(sandbox.networkAccess, true, 'the chat’s own policy, not a new one');
   assert.equal(kept.size, 0);
 });
+
+test('a chat’s turn tells Codex to ask, whatever its own config says; a routine’s does not', async () => {
+  const handlers = new Set();
+  const turns = [];
+  const rpc = {
+    request: async (method, params) => {
+      if (method === 'turn/start') {
+        turns.push(params);
+        setTimeout(() => {
+          for (const handler of handlers) handler({ method: 'turn/completed', params: { threadId: params.threadId } });
+        }, 1);
+        return { turnId: 'turn-1' };
+      }
+      if (method === 'model/list') return { data: [] };
+      return {};
+    },
+  };
+  const subscribe = (handler) => { handlers.add(handler); return () => handlers.delete(handler); };
+  const backend = createCodexBackend({ rpc, cwd: 'C:\\ws', subscribe, planningOf: (id) => id === 'th_plan' });
+  await backend.sendMessage('th_ask', { text: 'do it' });
+  await backend.sendMessage('th_plan', { text: 'plan it' });
+  await backend.sendMessage('th_routine', { text: 'nightly', unattended: true });
+  const seen = turns.map((turn) => [turn.threadId, turn.approvalPolicy ?? null, turn.approvalsReviewer ?? null]);
+  assert.deepEqual(seen, [
+    // Ask and Auto: every command and edit comes to the Gate, which answers by the chat’s mode.
+    ['th_ask', 'untrusted', 'user'],
+    // Planning stays quiet: the read-only sandbox blocks the writes, and reading still works.
+    ['th_plan', 'never', null],
+    // Nobody is there to answer a routine, so Codex keeps its own setting.
+    ['th_routine', null, null],
+  ]);
+});

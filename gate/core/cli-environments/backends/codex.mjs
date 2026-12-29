@@ -457,7 +457,7 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
       return typeof limit === 'number' ? (limit === 0 ? [] : mapped.slice(-limit)) : mapped;
     },
 
-    sendMessage: trackSend(async (sessionId, { text, model, effort, signal, source, includesHandoff, voiceDeviceId, voiceGate, images, files } = {}) => {
+    sendMessage: trackSend(async (sessionId, { text, model, effort, signal, source, includesHandoff, voiceDeviceId, voiceGate, images, files, unattended } = {}) => {
       const voice = source === 'voice';
       if (voice) {
         signal?.throwIfAborted();
@@ -514,6 +514,18 @@ export function createCodexBackend({ rpc, cwd, attachmentRoot, onApproval, subsc
         params.sandboxPolicy = { type: 'readOnly' };
       } else if (held) {
         params.sandboxPolicy = held;
+      }
+      // Codex's own config can say never to ask, with full access, which left
+      // the chat's mode as words only. So a chat's turn names the rule, every
+      // time, since Codex keeps it for the turns after. Under Ask and Auto each
+      // command and edit comes to the Gate, which answers by the mode. Planning
+      // asks nothing: the read-only sandbox blocks writes and lets it read. A
+      // routine has nobody to answer, so it keeps Codex's own setting.
+      if (planning) {
+        params.approvalPolicy = 'never';
+      } else if (planningOf && !unattended) {
+        params.approvalPolicy = 'untrusted';
+        params.approvalsReviewer = 'user';
       }
       // Plain sends preserve start-then-interrupt even if Stop already arrived.
       if (voice || includesHandoff) signal?.throwIfAborted();

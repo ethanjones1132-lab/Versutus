@@ -2222,6 +2222,7 @@ export async function createGate(config = {}) {
       const result = await runBackendTurn(backend, sessionId, { text: prompt }, {
         onDelta: (delta) => { output += delta; },
         stallTimeoutMs: 0,
+        unattended: true,
       });
       if (!result.hasContent) throw new Error('Backend completed the routine without a reply');
       return { output };

@@ -156,10 +156,10 @@ after Planning.
 
 **Still open after that check.**
 
-- **Ask does not ask in Codex when the PC's own Codex settings turn asking off**
-  (`approval_policy = "never"`). The Gate sends no approval policy, so the mode
-  sheet's "Asks before it edits a file or runs a command" is then untrue. Either
-  send a policy for Ask or word the sheet by what the Gate knows.
+- **Codex now asks whatever the PC's Codex settings say** (ADR 0028). Check on a
+  phone, after a Gate restart: on Ask, an edit and `git status` each put a card
+  up; on Auto the same go through with a line under the reply; on Planning it
+  reads and changes nothing.
 - Claude Code and OpenCode modes.
 - The keyboard covers part of the comment editor's buttons.
 

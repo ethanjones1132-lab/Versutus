@@ -12,6 +12,39 @@ import { createOpenCodeQuestionBridge } from './opencode-questions.mjs';
 // timeout again on every follow-up request, for a server that is simply absent.
 const BACKOFF_STEPS_MS = [5_000, 15_000, 60_000, 300_000];
 
+/** Codex announces an edit's files on the item, not on its request to make it. */
+function noteFileEdit(edits, { method, params } = {}) {
+  const item = params?.item;
+  if (item?.type !== 'fileChange') return;
+  if (method === 'item/completed') edits.delete(item.id);
+  if (method !== 'item/started') return;
+  edits.set(item.id, (Array.isArray(item.changes) ? item.changes : [])
+    .flatMap((change) => [change?.path, change?.kind?.move_path ?? change?.kind?.movePath])
+    .filter((path) => typeof path === 'string' && path));
+}
+
+/** Windows runs every Codex command through its PowerShell, which says nothing. */
+const POWERSHELL_WRAPPER = /^(?:"[A-Za-z]:\\+Windows\\+System32\\+WindowsPowerShell\\+v1\.0\\+powershell\.exe"|powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+-Command\s+([\s\S]+)$/i;
+
+/** What the phone's card and the chat's ruling line say a Codex request is. */
+function codexSummary(method, params, change) {
+  const oneLine = (text) => text.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
+  const command = Array.isArray(params.command) ? params.command.join(' ') : params.command;
+  if (typeof command === 'string' && command) {
+    const inner = POWERSHELL_WRAPPER.exec(command)?.[1]?.trim();
+    const said = !inner ? command
+      : /^'[\s\S]*'$/.test(inner) ? inner.slice(1, -1).replaceAll("''", "'") : inner;
+    return oneLine(said).slice(0, 160);
+  }
+  const files = change.kind === 'edit' ? change.paths : [];
+  if (files.length) {
+    const said = oneLine(files.length > 1 ? `${files[0]} and ${files.length - 1} more` : files[0]);
+    // A long path keeps its end, where the file's name is.
+    return said.length > 160 ? `…${said.slice(-159)}` : said;
+  }
+  return oneLine(typeof params.reason === 'string' && params.reason ? params.reason : method).slice(0, 160);
+}
+
 /**
  * Resolves an environment id to a live backend — the native server that owns
  * that platform's sessions, models and tools.
@@ -309,6 +342,8 @@ export function createBackendManager({
       // HTTP servers can be shared with an operator's own instance; a stdio
       // server is bound to its pipe and is always ours.
       const factory = createServer ?? (isStdio ? createStdioServer : createNativeServer);
+      // The files each Codex edit touches, from its item, until it ends.
+      const fileEdits = new Map();
       server = factory({
         record,
         adapter,
@@ -317,7 +352,10 @@ export function createBackendManager({
         buildEnvironment,
         onDiagnostic,
         ...(isStdio ? {
-          onNotification: (message) => fanOut(environmentId, message),
+          onNotification: (message) => {
+            noteFileEdit(fileEdits, message);
+            fanOut(environmentId, message);
+          },
           onServerRequest: async ({ method, params = {} } = {}) => {
             // An ACP agent asks in its own protocol's words (ADR 0017).
             if (record.adapterId === 'acp') {
@@ -357,20 +395,15 @@ export function createBackendManager({
             if (!isApprovalRequest(method)) return {};
             if (!approvals) throw new Error('codex: no approval handler is connected');
 
-            const command = Array.isArray(params.command) ? params.command.join(' ') : params.command;
-            const rawSummary = typeof command === 'string' && command
-              ? command
-              : typeof params.reason === 'string' && params.reason
-                ? params.reason
-                : method;
-            const summary = rawSummary.replace(/[\r\n\u2028\u2029]+/g, ' ').trim().slice(0, 160);
+            const change = codexChange(method, params, fileEdits.get(params.itemId));
+            const summary = codexSummary(method, params, change);
             const normalized = await approvals.normalize({
               type: 'workspace_write',
               runId: threadId,
               environmentId: record.id,
               operation: method,
               summary,
-              change: codexChange(method, params),
+              change,
             });
 
             let ruling = normalized;

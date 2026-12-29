@@ -218,3 +218,69 @@ test('an approval that does not offer accept is declined', async () => {
   await wait();
   assert.deepEqual(reply(child, 61).result, { decision: 'decline' });
 });
+
+test('an edit’s request names no file, so the Gate takes the names from the item before it', async () => {
+  const approvals = new ApprovalService();
+  const asked = [];
+  approvals.chatRuling = async (request) => { asked.push(request); return null; };
+  const { manager, child: childOf } = codexManager({ approvals });
+  await manager.get('codex-local');
+  const child = childOf();
+  emit(child, { method: 'item/started', params: { threadId: 'th_1', item: {
+    type: 'fileChange', id: 'item-1',
+    changes: [{ path: 'C:\\ws\\a.txt', kind: { type: 'update', move_path: 'C:\\elsewhere\\a.txt' } }],
+  } } });
+  emit(child, { id: 61, method: 'item/fileChange/requestApproval', params: { threadId: 'th_1', itemId: 'item-1', reason: null } });
+  await wait();
+  assert.deepEqual(asked[0].change, { kind: 'edit', paths: ['C:\\ws\\a.txt', 'C:\\elsewhere\\a.txt'] });
+  assert.equal(approvals.list()[0].summary, 'C:\\ws\\a.txt and 1 more');
+});
+
+test('a request to write under a new folder counts that folder, and unnamed files still ask', async () => {
+  const approvals = new ApprovalService();
+  const asked = [];
+  approvals.chatRuling = async (request) => { asked.push(request); return null; };
+  const { manager, child: childOf } = codexManager({ approvals });
+  await manager.get('codex-local');
+  const child = childOf();
+  emit(child, { method: 'item/started', params: { threadId: 'th_1', item: {
+    type: 'fileChange', id: 'item-2', changes: [{ path: 'C:\\ws\\a.txt', kind: { type: 'add' } }],
+  } } });
+  emit(child, { id: 62, method: 'item/fileChange/requestApproval', params: { threadId: 'th_1', itemId: 'item-2', grantRoot: 'C:\\elsewhere' } });
+  await wait();
+  emit(child, { id: 64, method: 'item/fileChange/requestApproval', params: { threadId: 'th_1', itemId: 'never-seen', grantRoot: 'C:\\ws' } });
+  await wait();
+  assert.deepEqual(asked.map((request) => request.change), [
+    { kind: 'edit', paths: ['C:\\ws\\a.txt', 'C:\\elsewhere'] },
+    { kind: 'edit', paths: [] },
+  ]);
+});
+
+test('a command is shown without the PowerShell that wraps it', async () => {
+  const { manager, approvals, child: childOf } = codexManager();
+  await manager.get('codex-local');
+  emit(childOf(), { id: 63, method: 'item/commandExecution/requestApproval', params: {
+    threadId: 'th_1',
+    command: '"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command \'git status\'',
+  } });
+  await wait();
+  assert.equal(approvals.list()[0].summary, 'git status');
+});
+
+test('the wrapper comes off with its backslashes doubled, as Codex sends it, and only Windows’ own', async () => {
+  const { manager, approvals, child: childOf } = codexManager();
+  await manager.get('codex-local');
+  const child = childOf();
+  emit(child, { id: 65, method: 'item/commandExecution/requestApproval', params: {
+    threadId: 'th_1', command: '"C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -Command Get-ChildItem',
+  } });
+  await wait();
+  emit(child, { id: 66, method: 'item/commandExecution/requestApproval', params: {
+    threadId: 'th_2', command: '"C:\\Temp\\powershell.exe" -Command Get-ChildItem',
+  } });
+  await wait();
+  assert.deepEqual(approvals.list().map((row) => row.summary), [
+    'Get-ChildItem',
+    '"C:\\Temp\\powershell.exe" -Command Get-ChildItem',
+  ]);
+});

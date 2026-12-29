@@ -35,6 +35,23 @@ lines stay after the chat goes back to Ask. Grok Build and Antigravity keep aski
 (ADR 0026), so Auto answers their requests rather than letting them skip it,
 and the watch that stops an unasked change still holds.
 
+Codex's own config can say never to ask, with full access (`approval_policy =
+"never"`, `sandbox_mode = "danger-full-access"`), and the Gate then heard of
+nothing, whatever the chat's mode said. So a chat's turn now names the rule,
+every time: `untrusted`, reviewed by the user, on Ask and Auto, and `never` with
+the read-only sandbox on Planning. The PC's config file is not touched. Tried on
+Windows with Codex 0.172 and that config on 2026-12-29: under `untrusted` it
+asked before an edit and before every command, `git status` included, and wrote
+nothing that was declined; under read-only with `never` it read a file and both
+a command and an edit that write were blocked.
+
+Codex's request to edit names no file. The Gate keeps the names from the item
+Codex announces just before, so Auto can tell inside the chat's folder from
+outside. With no names it asks.
+
+Routines and automations are not chats anyone is watching, so their turns send
+no rule and Codex keeps its own setting, as before.
+
 The mode is offered for the tools whose requests the Gate settles. Hermes
 settles its own, so a Hermes chat has no Mode line.
 
@@ -44,9 +61,9 @@ kept with the chat's mode, so leaving Planning works after a restart.
 
 ## What is not yet known
 
-- Codex's `sandboxPolicy: { type: 'readOnly' }` and OpenCode's per-message
-  `tools` switch are written from their documented shapes and have not been
-  tried against the live tools.
+- OpenCode's per-message `tools` switch is written from its documented shape and
+  has not been tried against the live tool.
+- How a PC without Codex's Windows sandbox treats a read-only turn.
 - A Planning turn on OpenCode sets a Bot's own agent aside for that turn, and
   relies on the `plan` agent asking before it runs a command. If its
   permissions were changed to allow commands unasked, the Gate is not asked and
