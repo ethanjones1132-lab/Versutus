@@ -88,6 +88,7 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- The opening reads your Bots again by itself once Hermes is back.
 - The terminal opens with the keyboard up.
 - A Bot’s sheet and page name the model you last picked for it, not the one set on the PC.
 - If the PC cannot read its saved alerts, the app now says alerts have stopped instead of showing

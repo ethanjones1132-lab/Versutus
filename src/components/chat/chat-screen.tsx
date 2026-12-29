@@ -819,6 +819,17 @@ export function ChatScreen() {
   const rosterOwned = !rosterGatewayId || rosterGatewayId === activeGateway?.id;
   const openingBots = rosterOwned ? rosterBots : NO_BOTS;
   const openingLoading = !rosterOwned || rosterLoading || Boolean(hermesDown && rosterError && !openingBots.length);
+  // A list of Bots that could not be read while Hermes was down is read again
+  // once it is back: nothing else asks until the line is tapped.
+  const hermesWasDown = useRef(false);
+  const rosterUnread = Boolean(rosterError) && openingBots.length === 0;
+  useEffect(() => {
+    if (hermesDown) hermesWasDown.current = true;
+    else if (pc.now && hermesWasDown.current) {
+      hermesWasDown.current = false;
+      if (rosterUnread) void refreshRoster();
+    }
+  }, [hermesDown, pc.now, rosterUnread, refreshRoster]);
   const manifestAlternatives = useMemo<PublicBot[]>(() => hermesDown && openingLoading ? (backends ?? []).flatMap(backend => {
     const runtime = backend.adapterId;
     if ((runtime !== 'claude-code' && runtime !== 'codex') || (backend.state !== 'ready' && backend.state !== 'busy')) return [];

@@ -185,6 +185,11 @@ jest.mock('@/context/gateway-provider', () => ({
   useGateway: () => mockEnv.gateway,
   useChatSurface: () => ({ messages: [], isSending: false, isCommandRunning: false }),
 }));
+const mockPc = {
+  now: null as unknown, settings: null, saving: false,
+  hermesFor: () => undefined, startHermes: jest.fn(), save: jest.fn(), setFinished: jest.fn(),
+};
+jest.mock('@/context/pc-health-provider', () => ({ usePcHealth: () => mockPc }));
 jest.mock('@/context/handsfree-voice-provider', () => ({
   useHandsfreeVoice: () => ({ active: false, canStart: false, end: jest.fn() }),
 }));
@@ -777,4 +782,17 @@ test('the opening names the connected PC, not a saved address', async () => {
   const line = renderer!.root.findByType('OpeningLine' as never).props.line as string;
   expect(line).toContain('Studio');
   expect(line).not.toContain('Ethanspc');
+});
+
+test('the opening reads the Bots again once Hermes is back', async () => {
+  const hermes = (state: 'up' | 'down') => ({ hermes: [{ id: 'h', label: 'Hermes', state, due: 0, wontStart: false }], missed: new Map() });
+  mockPc.now = hermes('down');
+  // Not a connection error, so the list's own retries leave it alone.
+  mockEnv.listBots.mockReset().mockRejectedValueOnce(new Error('Hermes is not answering')).mockResolvedValue([bot('writer')]);
+  await mount();
+  expect(mockEnv.listBots).toHaveBeenCalledTimes(1);
+  mockPc.now = hermes('up');
+  await redraw({});
+  expect(mockEnv.listBots).toHaveBeenCalledTimes(2);
+  mockPc.now = null;
 });
