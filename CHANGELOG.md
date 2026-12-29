@@ -88,6 +88,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- If the PC cannot read its saved alerts, the app now says alerts have stopped instead of showing
+  switches that do nothing.
 - A model typed by its own name, such as `/model gpt-5`, is now found, and sends on it no
   longer wait while the PC reads its model list. If two providers offer the name, the app asks
   which. A model typed that way before this fix needs picking once more.

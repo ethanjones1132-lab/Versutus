@@ -83,3 +83,15 @@ test('a save from the last PC never shows on this one', async () => {
   expect(seen.settings?.failed).toBe(true);
   expect(seen.now?.hermes).toEqual([]);
 });
+
+test('a PC that cannot read its alert file says so and drops the switches', async () => {
+  const readPcNow = jest.fn().mockResolvedValueOnce(down).mockResolvedValue({ ...down, unreadable: true });
+  const readAlertSettings = jest.fn().mockResolvedValue(settings);
+  mockGateway.pcAlerts = { readPcNow, readAlertSettings };
+  await mount();
+  expect(seen.settings).toEqual(settings);
+  await act(async () => { await jest.advanceTimersByTimeAsync(41_000); });
+  expect(seen.now?.unreadable).toBe(true);
+  expect(seen.settings).toBeNull();
+  expect(readAlertSettings).toHaveBeenCalledTimes(1);
+});

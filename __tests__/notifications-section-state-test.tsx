@@ -33,6 +33,8 @@ jest.mock('@/components/ui', () => ({
   TextField: 'TextField',
 }));
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
+const mockPc: { now: unknown; settings: null } = { now: null, settings: null };
+jest.mock('@/context/pc-health-provider', () => ({ usePcHealth: () => mockPc }));
 jest.mock('@/context/gateway-provider', () => ({
   useGateway: () => ({
     activeGateway: { kind: 'custom' },
@@ -383,4 +385,12 @@ test('an old Gate shows today’s page', async () => {
   expect(screen()).not.toContain('Start Hermes again by itself');
   expect(field('Quiet hours start, HH:MM').props.value).toBe('22:00');
   expect(control('Push notifications from this Gate').props.value).toBe(true);
+});
+
+test('a PC that cannot read its alert file says alerts have stopped', async () => {
+  mockPc.now = { hermes: [], missed: new Map(), unreadable: true };
+  await mount();
+  expect(errorCard()?.props.cause).toContain('can’t read its saved alert file');
+  expect(errorCard()?.props.affected).toContain('morning brief');
+  mockPc.now = null;
 });

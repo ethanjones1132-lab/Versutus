@@ -95,8 +95,8 @@ export function PcHealthProvider({ children }: { children: ReactNode }) {
       const now = await connection.client.readPcNow!();
       if (!connection.alive || revision !== connection.revision) return;
       const failed = connection.reading.now?.hermes.some(h => h.state === 'starting' && now.hermes.find(n => n.id === h.id)?.state === 'down');
-      publish(connection, { now, ...(failed ? { startError: 'Hermes couldn’t start. Try again.' } : now.hermes.every(h => h.state === 'up') ? { startError: undefined } : {}) });
-      if (!connection.reading.saving && connection.client.readAlertSettings &&
+      publish(connection, { now, ...(now.unreadable ? { settings: null } : {}), ...(failed ? { startError: 'Hermes couldn’t start. Try again.' } : now.hermes.every(h => h.state === 'up') ? { startError: undefined } : {}) });
+      if (!now.unreadable && !connection.reading.saving && connection.client.readAlertSettings &&
         (!connection.reading.settings || Date.now() - connection.settingsAt >= 20000)) {
         const settingsRevision = connection.settingsRevision;
         const settings = await connection.client.readAlertSettings();

@@ -175,7 +175,8 @@ export function createAlerts({
     }));
     const missed = Object.entries(state?.routines ?? {}).filter(([, row]) => row.missedDue != null)
       .map(([key, row]) => ({ key, due: row.missedDue }));
-    return { hermes, missed };
+    // A file that cannot be read stops every check: said here, or nothing says it.
+    return { hermes, missed, ...(state ? {} : { unreadable: true }) };
   }
 
   async function savedChange(fn) {
@@ -222,7 +223,9 @@ export function createAlerts({
     },
     async get(id) {
       const state = await store.read();
-      return settings(state, state?.phones[id]);
+      // The defaults would claim switches nobody set, on alerts that are stopped.
+      if (!state) fail(500, 'Could not read alerts');
+      return settings(state, state.phones[id]);
     },
     async put(id, body) {
       if (!SWITCHES.every((key) => typeof body?.[key] === 'boolean')) fail(400, 'Choose on or off for each notice.');

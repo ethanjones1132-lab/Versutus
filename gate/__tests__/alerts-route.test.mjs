@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, copyFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, copyFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,7 @@ async function harness(t) {
   const starts = [];
   const alerts = createAlerts({
     gateHome, listEnvironments: async () => [{ id: 'hermes', adapterId: 'hermes', enabled: true }],
-    manager: { start: (id) => { starts.push(id); return new Promise(() => {}); } },
+    manager: { start: (id) => { starts.push(id); return new Promise(() => {}); }, isStarting: () => false, isAnswering: async () => true },
     phones: { listRegistered: async () => [] },
   });
   const gate = await createGate({
@@ -35,7 +35,7 @@ async function harness(t) {
     });
     return { status: response.status, body: await response.json() };
   }
-  return { call, a, b, starts };
+  return { call, a, b, starts, gateHome };
 }
 test('a phone reads and changes only its own switches', async (t) => {
   const { call, b } = await harness(t);
@@ -59,4 +59,17 @@ test('an id that is not Hermes is a 404', async (t) => {
   const { call, starts } = await harness(t);
   assert.equal((await call('/v1/alerts/start', 'POST', { id: 'other' })).status, 404);
   assert.deepEqual(starts, []);
+});
+test('a saved file that cannot be read is said, and no switches are made up', async (t) => {
+  const { call, gateHome } = await harness(t);
+  // Read through /v1/alerts first: /now keeps its answer for two seconds.
+  assert.equal((await call('/v1/alerts')).status, 200);
+  await mkdir(join(gateHome, 'alerts'), { recursive: true });
+  await writeFile(join(gateHome, 'alerts', 'state.json'), '{"version":1,', 'utf8');
+  const now = await call('/v1/alerts/now');
+  assert.equal(now.status, 200);
+  assert.equal(now.body.unreadable, true);
+  const settings = await call('/v1/alerts');
+  assert.equal(settings.status, 500);
+  assert.equal(settings.body.hermes, undefined);
 });

@@ -6,7 +6,8 @@ export type BriefChoice = { on: boolean; at: number };
 /** `brief` is absent on a Gate that cannot write one. */
 export type AlertSettings = { hermes: boolean; failed: boolean; missed: boolean; finished: string[]; autoStart: boolean; brief?: BriefChoice };
 export type HermesNow = { id: string; label: string; state: 'up' | 'starting' | 'down'; since?: number; due: number; wontStart: boolean };
-export type PcNow = { hermes: HermesNow[]; missed: ReadonlyMap<string, number> };
+/** `unreadable`: the PC cannot read its alert file, so no check is running. */
+export type PcNow = { hermes: HermesNow[]; missed: ReadonlyMap<string, number>; unreadable?: boolean };
 export type NoticeSwitches = Pick<AlertSettings, 'hermes' | 'failed' | 'missed'>;
 
 function record(value: unknown): Record<string, unknown> {
@@ -47,7 +48,7 @@ export function parsePcNow(value: unknown): PcNow {
     const row = record(value);
     if (typeof row.key === 'string' && typeof row.due === 'number' && Number.isFinite(row.due)) missed.set(row.key, row.due);
   }
-  return { hermes, missed };
+  return { hermes, missed, ...(raw.unreadable === true ? { unreadable: true } : {}) };
 }
 
 export function hermesForBot(now: PcNow | null, bot: PublicBot): HermesNow | undefined {

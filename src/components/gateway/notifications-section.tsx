@@ -245,6 +245,15 @@ function NotificationSettings() {
         />
       ) : null}
 
+      {pc.now?.unreadable ? (
+        <ErrorCard
+          title="Alerts have stopped"
+          cause="The PC can’t read its saved alert file."
+          affected="Hermes and routine notices, and the morning brief."
+          next="On the PC, move alerts/state.json out of the Gate’s folder, then choose your alerts again."
+        />
+      ) : null}
+
       {!pc.settings ? master() : null}
 
       {loading ? (
