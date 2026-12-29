@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { link, rm, writeFile, lstat, open, readdir, realpath, stat } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { writeFileAtomic } from './atomic-file.mjs';
 
@@ -23,6 +23,8 @@ import { writeFileAtomic } from './atomic-file.mjs';
 export const MAX_TEXT_BYTES = 1024 * 1024;
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_ENTRIES = 2000;
+/** A photo or file sent from the phone. */
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const SNIFF_BYTES = 8192;
 // Errors that mean this volume cannot create hard links (FAT/exFAT, SMB
 // shares, restricted containers), rather than a collision on the target.
@@ -35,6 +37,20 @@ export class FilesError extends Error {
     this.code = code;
     this.status = status;
   }
+}
+
+const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
+
+/** The last part of what the phone called it, made into a name Windows will take. */
+export function safeFileName(input) {
+  let name = String(input ?? '').split(/[\\/]/).pop()
+    .replace(/[\u0000-\u001f<>:"|?*]/g, '_').replace(/[. ]+$/, '').trim();
+  if (name.length > 120) {
+    const ext = extname(name).slice(0, 20);
+    name = name.slice(0, 120 - ext.length) + ext;
+  }
+  if (!name) return 'file';
+  return DEVICE_NAME.test(name) ? '_' + name : name;
 }
 
 const notFound = (what = 'That file or folder') => new FilesError('not_found', `${what} does not exist.`, 404);
@@ -171,6 +187,31 @@ export function createWorkspaceFiles({ listEnvironments, folders, linkImpl = lin
     },
 
     /** Every environment's folders, by index, for the phone's folder picker. */
+    /**
+     * A new file in one of My folders, from the phone. Never over another: a
+     * name that is taken gets a number. Only My folders, never a Bot's own.
+     */
+    async receive(environmentId, name, bytes) {
+      if (!String(environmentId).startsWith('folder:')) throw notFound('That folder');
+      const { realRoot, rootPath } = await locate(environmentId, 0, '');
+      const wanted = safeFileName(name);
+      const ext = extname(wanted);
+      const stem = wanted.slice(0, wanted.length - ext.length);
+      for (let number = 1; number <= 1000; number += 1) {
+        const candidate = number === 1 ? wanted : `${stem} (${number})${ext}`;
+        const path = join(realRoot, candidate);
+        if (await lstat(path).then(() => true, () => false)) continue;
+        try {
+          await createExclusive(path, bytes, linkImpl);
+        } catch (error) {
+          if (error.code === 'conflict') continue;
+          throw error;
+        }
+        return { name: candidate, folder: basename(rootPath), size: bytes.length };
+      }
+      throw conflict();
+    },
+
     async roots() {
       const records = await listEnvironments();
       return records

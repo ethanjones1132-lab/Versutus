@@ -19,7 +19,7 @@ import { foldersFor } from './folders.mjs';
 import { createWorkHandler, createSendGuard } from './routes/work.mjs';
 import { createDesk } from './work/desk.mjs';
 import { createCopies } from './work/copies.mjs';
-import { createWorkspaceFiles, FilesError } from './workspace-files.mjs';
+import { createWorkspaceFiles, FilesError, MAX_UPLOAD_BYTES } from './workspace-files.mjs';
 import { getSecret } from './capabilities/secrets.mjs';
 import { buildManifest } from './manifest.mjs';
 import { tailnetIpv4FromInterfaces } from './reachability.mjs';
@@ -894,6 +894,7 @@ const DEVICE_ACT_SCOPES = [
   { method: 'GET', path: /^\/v1\/folders$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'PUT', path: /^\/v1\/folders$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'PUT', path: /^\/v1\/folders\/[^/]+$/, scope: 'terminal:use', action: 'open a shell' },
+  { method: 'POST', path: /^\/v1\/folders\/[^/]+\/files$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'GET', path: /^\/v1\/files\/(?:roots|list|read)$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'PUT', path: /^\/v1\/files\/write$/, scope: 'terminal:use', action: 'open a shell' },
   // Discarding an agent's changes writes in its folder, as Files does.
@@ -3387,7 +3388,7 @@ export async function createGate(config = {}) {
     // Count bytes as they arrive and stop at the limit: an unauthenticated
     // caller must never be able to exhaust memory (or disk) by streaming a
     // body no route could ever use.
-    async function readJsonBody(req, { maxBytes } = {}) {
+    async function readBytesBody(req, { maxBytes } = {}) {
       const chunks = [];
       let total = 0;
       let exceeded = false;
@@ -3402,7 +3403,11 @@ export async function createGate(config = {}) {
       if (exceeded) {
         throw bodyTooLarge;
       }
-      const text = Buffer.concat(chunks).toString('utf8');
+      return Buffer.concat(chunks);
+    }
+
+    async function readJsonBody(req, { maxBytes } = {}) {
+      const text = (await readBytesBody(req, { maxBytes })).toString('utf8');
       // Bodyless Routine actions are valid; nonempty invalid JSON is not.
       if (text.length === 0) return null;
       try {
@@ -3461,6 +3466,7 @@ export async function createGate(config = {}) {
         (/^\/v1\/files\/(?:roots|list|read)$/.test(pathname) && method === 'GET') ||
         (pathname === '/v1/folders' && (method === 'GET' || method === 'PUT')) ||
         (method === 'PUT' && /^\/v1\/folders\/[^/]+$/.test(pathname)) ||
+        (method === 'POST' && /^\/v1\/folders\/[^/]+\/files$/.test(pathname)) ||
         (pathname === '/v1/work' && method === 'GET') ||
         (pathname === '/v1/system/health' && method === 'GET') ||
         (pathname === '/v1/files/write' && method === 'PUT') ||
@@ -4764,6 +4770,23 @@ export async function createGate(config = {}) {
         } catch {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: 'Could not read this PC', code: 'health_read_failed' } }));
+        }
+        return;
+      }
+
+      // A photo or file from the phone into one of My folders. The body is the
+      // bytes themselves.
+      const upload = method === 'POST' ? /^\/v1\/folders\/([^/]+)\/files$/.exec(pathname) : null;
+      if (upload) {
+        const bytes = await readBytesBody(req, { maxBytes: MAX_UPLOAD_BYTES });
+        try {
+          const saved = await filesFor(callerId).receive(`folder:${upload[1]}`, url.searchParams.get('name'), bytes);
+          res.writeHead(201, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(saved));
+        } catch (error) {
+          if (!(error instanceof FilesError)) throw error;
+          res.writeHead(error.status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: error.message, code: error.code } }));
         }
         return;
       }

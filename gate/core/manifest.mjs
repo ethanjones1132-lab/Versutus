@@ -144,6 +144,8 @@ export function buildManifest({
       // implementation is child_process on every OS.
       commandRuns: '/v1/commands/runs',
       folders: '/v1/folders',
+      // A photo or file from the phone into one of My folders.
+      folderUpload: '/v1/folders/{id}/files',
       // How busy this PC is, for the Tools page.
       systemHealth: '/v1/system/health',
       // Chats across every allowed folder and every CLI tool, read only.

@@ -28,5 +28,13 @@ export async function workbench(t, options = {}) {
     });
     return { status: response.status, ...await response.json() };
   }
-  return { root, request };
+  /** A request whose body is the bytes themselves. */
+  async function sendBytes(path, bytes, id = 'one') {
+    const response = await fetch('http://127.0.0.1:' + gate.port + path, {
+      method: 'POST', body: bytes,
+      headers: { 'Content-Type': 'application/octet-stream', Authorization: 'Bearer ' + devices[id] },
+    });
+    return { status: response.status, ...await response.json() };
+  }
+  return { root, request, sendBytes };
 }
