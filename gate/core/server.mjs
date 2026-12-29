@@ -1769,6 +1769,7 @@ export async function runVoiceTurn(backendManager, session, text, handlers = {},
   // it the backend answers on its own default, so a call in a thread pinned to
   // one model was answered by another.
   const model = voiceThreadModel(session?.thread);
+  const effort = await voiceEffort(session, resolved.backend, model);
   const voiceGate = {
     approvals, backendId: resolved.scope.backendId,
     botId: session?.thread?.botId ?? resolved.backend.bot ?? null,
@@ -1779,7 +1780,9 @@ export async function runVoiceTurn(backendManager, session, text, handlers = {},
     ...voiceGate, deviceId: session?.deviceId, onApproval: handlers.onApproval, signal: handlers.signal,
   });
   try {
-    return await runBackendTurn(resolved.backend, session?.thread?.sessionId, { text, ...(model ? { model } : {}) }, {
+    return await runBackendTurn(resolved.backend, session?.thread?.sessionId, {
+      text, ...(model ? { model } : {}), ...(effort ? { effort } : {}),
+    }, {
       ...handlers,
       source: 'voice',
       voiceDeviceId: session?.deviceId,
@@ -1797,6 +1800,21 @@ export function voiceThreadModel(thread) {
   const named = typeof thread?.model === 'string' ? thread.model.trim() : '';
   if (!named || named.length > 256) return undefined;
   return parseQualifiedModel(named);
+}
+
+/**
+ * The effort a call's turns go out with, checked against the backend's models
+ * once a call: reading that list before every spoken turn would be heard. One
+ * that cannot be used is left off, because the words matter more.
+ */
+const callEfforts = new WeakMap();
+function voiceEffort(session, backend, model) {
+  const asked = session?.thread?.effort;
+  if (typeof asked !== 'string' || !asked) return undefined;
+  if (!callEfforts.has(session)) {
+    callEfforts.set(session, effortForTurn(backend, model, asked).catch(() => undefined));
+  }
+  return callEfforts.get(session);
 }
 
 /** Whether the mark is the tunnel's own, and the relay room it names. */

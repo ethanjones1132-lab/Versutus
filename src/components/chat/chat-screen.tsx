@@ -2268,6 +2268,7 @@ export function ChatScreen() {
         // backend and the same model a send from the composer would name.
         backendId: surface.kind === 'configurable' ? selectedBackendId : undefined,
         model: resolveSendModel(activeGateway, selectedBackendId, selectedBotId).model,
+        effort: chatModel?.effort,
         label: callTargetLabel,
         voice: botVoice ?? {},
         transport,
@@ -2315,7 +2316,7 @@ export function ChatScreen() {
       setCallPreparing(false);
       setCallBusy(false);
     }
-  }, [activeGateway, botVoice, adoptThreadSession, callOfferHidden, callTargetLabel, draftThread, fetchCallChatSession, handsfree, prepareCallSession, selectedBackendId, selectedBotId, surface]);
+  }, [activeGateway, botVoice, adoptThreadSession, callOfferHidden, callTargetLabel, chatModel?.effort, draftThread, fetchCallChatSession, handsfree, prepareCallSession, selectedBackendId, selectedBotId, surface]);
 
   // Which open of the sheet a `voice.capabilities` answer belongs to. Opening the
   // sheet twice inside one request's latency left both reads live: the slower

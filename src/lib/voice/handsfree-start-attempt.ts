@@ -60,6 +60,7 @@ export type OpenGateVoiceSessionInput = {
     backendId?: string;
     /** The model the thread's typed turns run on, as a typed turn names it. */
     model?: string;
+    effort?: string;
   };
   device: { deviceId: string };
   gatewayRequest: (method: string, params: Record<string, unknown>) => Promise<unknown>;
@@ -277,6 +278,7 @@ export async function openGateVoiceSession(
           // environment that may hold no Bots.
           ...(input.target.botId || !input.target.backendId ? {} : { backendId: input.target.backendId }),
           ...(input.target.model ? { model: input.target.model } : {}),
+          ...(input.target.effort ? { effort: input.target.effort } : {}),
         },
         disclosureAcceptedAt: (input.now ?? (() => new Date().toISOString()))(),
         ...input.device,

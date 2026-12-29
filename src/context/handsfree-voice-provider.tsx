@@ -151,6 +151,8 @@ export type HandsfreeCallTarget = {
   backendId?: string;
   /** The model the thread's typed turns run on; the call runs on it too. */
   model?: string;
+  /** The chat's kept effort; the Gate drops one the model has no name for. */
+  effort?: string;
   label: string;
   voice: { voiceIdentifier?: string; rate?: number; pitch?: number };
   /**
@@ -1748,6 +1750,7 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
           botId: target.botId,
           backendId: target.backendId,
           model: target.model,
+          effort: target.effort,
         },
         device,
         // The same one-shot budget, so the identity read and the whole chain

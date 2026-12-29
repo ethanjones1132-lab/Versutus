@@ -252,7 +252,9 @@ routine run by each, and Usage showing what each program itself reports.
 - Files still has the older look, and long routine names are cut short.
 - The plan sheet names plans that another tool reaches but cannot carry on there.
   A new chat would not have this chat's history, so this needs Ethan's choice.
-- Voice calls do not take an effort setting.
+- An effort kept for a Bot on its default model looks like it is refused on
+  typed turns: the phone sends the effort with no model, and the Gate cannot
+  check it. Read from the code, not seen on a PC.
 
 **Tools, second round**
 

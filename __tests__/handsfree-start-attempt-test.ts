@@ -16,6 +16,24 @@ const grant = {
 };
 
 describe('openGateVoiceSession against a fake Gate', () => {
+  test('the chat’s effort goes with the thread', async () => {
+    const threads: unknown[] = [];
+    await openGateVoiceSession({
+      gatewayUrl: 'http://127.0.0.1:8760',
+      gatewayToken: 'tok',
+      target: { ...target, model: 'opus', effort: 'high' },
+      device: { deviceId: 'phone-abc12345' },
+      gatewayRequest: async (method, params) => {
+        if (method === 'voice.session.start') threads.push((params as { thread: unknown }).thread);
+        return grant;
+      },
+      startSession: async () => 'started',
+      startGateMedia: async () => true,
+      log: () => undefined,
+    });
+    expect(threads).toEqual([expect.objectContaining({ model: 'opus', effort: 'high' })]);
+  });
+
   test('a ready local engine opens a call even when this phone has no recognizer', async () => {
     const calls: { method: string; params: Record<string, unknown> }[] = [];
     const media: { url: string; token: string; voiceSessionId: string }[] = [];

@@ -20,7 +20,7 @@ function backendNamed(kind, sent = []) {
   return {
     kind,
     async sendMessage(sessionId, input) {
-      sent.push({ kind, sessionId, text: input.text, model: input.model });
+      sent.push({ kind, sessionId, text: input.text, model: input.model, effort: input.effort });
       return { text: `answered by ${kind}` };
     },
   };
@@ -372,4 +372,28 @@ test('a plain rate limit stays transient, and a Gate-held key stays the Gate\'s 
     describeTurnFailure(new Error('claude-code: 401 Unauthorized'), { backend: 'claude-code' }).code,
     'backend_signed_out',
   );
+});
+
+test('a spoken turn carries the thread’s effort, checked once for the call', async () => {
+  const { manager, sent } = twoEnvironments();
+  const backend = await manager.get('opencode-local');
+  let reads = 0;
+  backend.listModels = async () => {
+    reads += 1;
+    return [{ providerId: 'opencode-go', modelId: 'deepseek-v4', efforts: ['low', 'high'] }];
+  };
+  const thread = {
+    kind: 'configurable', sessionId: 'ses_1', backendId: 'opencode-local',
+    model: 'opencode-go/deepseek-v4', effort: 'high',
+  };
+  const session = { thread };
+  await runVoiceTurn(manager, session, 'one', {}, { selection });
+  await runVoiceTurn(manager, session, 'two', {}, { selection });
+  assert.deepEqual(sent.map((entry) => entry.effort), ['high', 'high']);
+  assert.equal(reads, 1, 'the model list is not read before every spoken turn');
+
+  // An effort this model has no name for is left off; the turn still goes.
+  await runVoiceTurn(manager, { thread: { ...thread, effort: 'max' } }, 'three', {}, { selection });
+  assert.equal(sent[2].effort, undefined);
+  assert.equal(sent.length, 3);
 });
