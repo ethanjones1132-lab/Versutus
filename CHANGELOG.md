@@ -88,6 +88,9 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- A model typed by its own name, such as `/model gpt-5`, is now found, and sends on it no
+  longer wait while the PC reads its model list. If two providers offer the name, the app asks
+  which. A model typed that way before this fix needs picking once more.
 - A Bot no longer drops off the list when one backend is slow to answer.
 - The "Could not reach the gateway" card clears itself once the connection is back.
 - With the keyboard open, Back closes the keyboard first and keeps the sheet.

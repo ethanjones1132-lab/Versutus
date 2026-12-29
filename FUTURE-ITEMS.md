@@ -253,8 +253,6 @@ routine run by each, and Usage showing what each program itself reports.
 - Files still has the older look, and long routine names are cut short.
 - The Bots card shows the configured model, not the one last chosen.
 - The model picker shows some technical provider names, and search order is poor.
-- A typed bare model name reads the live catalogue on each send (about four seconds).
-- `/model <bare name>` can say a model is absent from the live catalogue when it is there.
 - The terminal opens without the keyboard.
 - The plan sheet offers only plans that the current tool's models reach.
 - The last usage reading is kept in memory only, so the drawer shows a plain

@@ -165,6 +165,64 @@ describe('/model set override', () => {
   });
 });
 
+describe('a bare model name', () => {
+  const row = (providerId: string, modelId: string, available = true) => (
+    { id: `${providerId}/${modelId}`, providerId, modelId, available }
+  );
+  const catalogue = {
+    object: 'list',
+    data: [
+      row('openai', 'gpt-5'),
+      row('anthropic', 'opus'), row('azure', 'opus'),
+      row('one', 'solo'), row('two', 'solo', false),
+    ],
+  };
+  const run = async (command: string) => {
+    const setModelOverride = jest.fn();
+    const result = await executeGatewaySlashCommand(command, {
+      hello: null,
+      gatewayRequest: jest.fn().mockResolvedValue(catalogue),
+      runAgentCommand: jest.fn(),
+      setModelOverride,
+    });
+    return { result, setModelOverride };
+  };
+
+  // Saved bare, every later send made the Gate read the whole catalogue to find
+  // the provider.
+  test('is found, and saved with its full id and provider', async () => {
+    const { result, setModelOverride } = await run('/model GPT-5');
+    expect(setModelOverride).toHaveBeenCalledWith('openai/gpt-5', 'openai');
+    expect(result.text).toContain('Model override set to openai/gpt-5');
+    expect(result.text).not.toMatch(/not found/i);
+  });
+
+  test('offered by two providers sets nothing and names both', async () => {
+    const { result, setModelOverride } = await run('/model opus');
+    expect(setModelOverride).not.toHaveBeenCalled();
+    expect(result.text).toContain('/model anthropic/opus');
+    expect(result.text).toContain('/model azure/opus');
+  });
+
+  test('takes the one provider that can answer over one signed out', async () => {
+    const { setModelOverride } = await run('/model solo');
+    expect(setModelOverride).toHaveBeenCalledWith('one/solo', 'one');
+  });
+
+  test('is found by /model set as well', async () => {
+    const preview = await run('/model set gpt-5');
+    expect(preview.result.text).toContain('Catalog: openai/gpt-5');
+    const confirmed = await run('/model set gpt-5 --confirm');
+    expect(confirmed.setModelOverride).toHaveBeenCalledWith('openai/gpt-5', 'openai');
+  });
+
+  test('two providers under /model set asks for the full id', async () => {
+    const { result, setModelOverride } = await run('/model set opus --confirm');
+    expect(setModelOverride).not.toHaveBeenCalled();
+    expect(result.text).toContain('/model set azure/opus --confirm');
+  });
+});
+
 const SPEND_LIST = {
   object: 'list',
   data: [

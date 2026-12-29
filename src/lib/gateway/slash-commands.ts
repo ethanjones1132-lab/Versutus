@@ -1157,28 +1157,32 @@ async function runModelCommand(args: string[], context: SlashCommandContext): Pr
     // Hermes / Gate: no remote config REST. Prefer the same per-request
     // profile override the model picker uses, instead of config.get/patch.
     if (context.setModelOverride) {
+      const pick = await resolveTypedModel(modelId, context);
+      if (pick.rivals) {
+        return textResult(rivalModelsCopy(modelId, pick.rivals, (id) => `/model set ${id} --confirm`), '/model set');
+      }
       if (!confirmed) {
         return textResult(
           [
-            `Set model override to ${modelId}`,
-            modelCatalogValidationCopy(validation),
+            `Set model override to ${pick.modelId}`,
+            modelCatalogValidationCopy(pick.validation),
             '',
-            `Confirm: /model set ${modelId} --confirm${validation.state === 'missing' ? ' --force' : ''}`,
+            `Confirm: /model set ${pick.modelId} --confirm${pick.validation.state === 'missing' ? ' --force' : ''}`,
           ].join('\n'),
           '/model set',
-          compactJson(validation.matched ?? validation.catalog),
+          compactJson(pick.validation.matched ?? pick.validation.catalog),
         );
       }
-      if (validation.state === 'missing' && !force) {
+      if (pick.validation.state === 'missing' && !force) {
         return textResult(
           `Model not found in catalog: ${modelId}\nRun /models or confirm with override:\n/model set ${modelId} --confirm --force`,
           '/model set',
-          compactJson(validation.catalog),
+          compactJson(pick.validation.catalog),
         );
       }
-      const next = await overrideModel(modelId, validation, context.setModelOverride);
+      const next = await overrideModel(pick.modelId, pick.validation, context.setModelOverride);
       return textResult(
-        `Model override set to ${modelId}.\n${next}`,
+        `Model override set to ${pick.modelId}.\n${next}`,
         '/model set',
       );
     }
@@ -1310,11 +1314,12 @@ async function overrideModel(
  */
 async function applyModelIdDirect(modelId: string, context: SlashCommandContext): Promise<SlashCommandResult> {
   if (context.setModelOverride) {
-    const validation = await validateModelId(modelId, context);
-    const next = await overrideModel(modelId, validation, context.setModelOverride);
-    const warning = validation.state === 'missing' ? `\n${modelCatalogValidationCopy(validation)}` : '';
+    const pick = await resolveTypedModel(modelId, context);
+    if (pick.rivals) return textResult(rivalModelsCopy(modelId, pick.rivals, (id) => `/model ${id}`), '/model');
+    const next = await overrideModel(pick.modelId, pick.validation, context.setModelOverride);
+    const warning = pick.validation.state === 'missing' ? `\n${modelCatalogValidationCopy(pick.validation)}` : '';
     return textResult(
-      `Model override set to ${modelId}\n${next}${warning}`,
+      `Model override set to ${pick.modelId}\n${next}${warning}`,
       '/model',
     );
   }
@@ -2851,6 +2856,44 @@ async function validateModelId(modelId: string, context: SlashCommandContext): P
       error: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/**
+ * The catalogue row a name typed for this chat means. `/v1/models` files a
+ * model under `provider/model`, so a bare name is a row's `modelId`, and it is
+ * the full id that gets saved: a bare one makes the Gate look the provider up
+ * again on every send. Several providers that can answer are not chosen
+ * between, which is the rule the Gate holds too (`withProvider`).
+ */
+async function resolveTypedModel(
+  typed: string,
+  context: SlashCommandContext,
+): Promise<{ modelId: string; validation: ModelValidation; rivals?: string[] }> {
+  const validation = await validateModelId(typed, context);
+  const wanted = typed.toLowerCase();
+  const rows = readModelItems(validation.catalog).filter(isRecord);
+  const byId = rows.find((row) => readString(row, 'id')?.toLowerCase() === wanted);
+  const named = byId ? [byId] : rows.filter((row) => (
+    modelIdentifiers(row).includes(wanted) || readString(row, 'modelId')?.toLowerCase() === wanted
+  ));
+  if (named.length === 0) return { modelId: typed, validation };
+  const ready = named.filter((row) => readModelAvailable(row) !== false);
+  const pool = ready.length > 0 ? ready : named;
+  const ids = [...new Set(pool.map((row) => readString(row, 'id') ?? typed))];
+  if (ids.length > 1) return { modelId: typed, validation, rivals: ids };
+  return {
+    modelId: ids[0],
+    validation: {
+      state: readModelAvailable(pool[0]) === false ? 'locked' : 'available',
+      label: ids[0],
+      matched: pool[0],
+      catalog: validation.catalog,
+    },
+  };
+}
+
+function rivalModelsCopy(typed: string, ids: string[], command: (id: string) => string): string {
+  return [`More than one provider offers ${typed}. Nothing was changed. Pick one:`, ...ids.map(command)].join('\n');
 }
 
 function readModelItems(catalog: unknown): unknown[] {
