@@ -213,6 +213,14 @@ describe('DayTimeline', () => {
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'turn:two' }));
   });
 
+  test('a long routine name has two lines in the caption', async () => {
+    draw({ marks: marksOf([turn('two', 'writer', at(14, 10), at(14, 14))]) });
+    layout(600);
+    await tap(x(at(14, 12)));
+    const names = renderer.root.findAll((node) => node.props?.numberOfLines === 2);
+    expect(names.length).toBeGreaterThan(0);
+  });
+
   test('the same spot again steps through the marks drawn in one bar', async () => {
     const marks = marksOf([turn('one', 'writer', at(9), at(9, 10)), turn('two', 'writer', at(9, 10), at(9, 20))]);
     draw({ marks });

@@ -39,6 +39,10 @@ jest.mock('@/components/ui', () => {
     ListRow: ({ title, subtitle, onPress }: { title: string; subtitle?: string; onPress?: () => void }) =>
       React.createElement(Native.Pressable, { accessibilityLabel: title, onPress }, text(title), text(subtitle)),
     Icon: () => null,
+    AppHeader: ({ variant = 'page', title, leading, trailing }: { variant?: string; title?: string; leading?: ReactNode; trailing?: ReactNode }) =>
+      React.createElement(Native.View, { testID: `app-header-${variant}` }, leading, text(title), trailing),
+    PressableScale: ({ children, onPress, accessibilityLabel }: { children?: ReactNode; onPress?: () => void; accessibilityLabel?: string }) =>
+      React.createElement(Native.Pressable, { accessibilityLabel, onPress }, children),
     TextField: (props: Record<string, unknown>) => React.createElement(Native.View, { ...props, testID: String(props.accessibilityLabel) }),
     EmptyState: ({ title }: { title: string }) => text(title),
     ErrorCard: ({ title, cause, onRetry, retryLabel }: { title: string; cause: string; onRetry?: () => void; retryLabel?: string }) =>
@@ -129,6 +133,21 @@ describe('the Files view', () => {
     expect(allText(renderer)).toContain('The file changed on the PC');
     await act(async () => { press(renderer, 'Reload'); await flush(); });
     expect(allText(renderer)).toContain('code:agent wrote this\n');
+    act(() => renderer.unmount());
+  });
+
+  it('wears the header the other pages wear, and a smaller one over an open file', async () => {
+    const gate = fakeGate();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(createElement(FilesPane, { gatewayFetch: gate.fetchGate, connected: true, onClose: jest.fn() }));
+      await flush();
+    });
+    const headers = (variant: string) => renderer.root.findAll((n) => n.props.testID === `app-header-${variant}`).length;
+    expect(headers('page')).toBeGreaterThan(0);
+    await act(async () => { press(renderer, 'notes.md'); await flush(); });
+    expect(headers('compact')).toBeGreaterThan(0);
+    expect(headers('page')).toBe(0);
     act(() => renderer.unmount());
   });
 

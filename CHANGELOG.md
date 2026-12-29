@@ -91,6 +91,7 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- Files has the header and colour wash the other pages have, and a long routine name on Activity gets two lines.
 - Voice calls use the chat’s effort setting, as typed messages do. Needs the Gate restarted.
 - When a plan is out, the sheet also says where else you have room, and on which tool. It does
   not move the chat there.

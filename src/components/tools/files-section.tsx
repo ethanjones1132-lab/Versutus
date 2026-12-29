@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Modal, ScrollView, Switch, View, Pressable } from 'react-native';
 import { BaseSheet, Button, ConfirmSheet, Icon, Screen, Text } from '@/components/ui';
+import { Wash } from '@/components/material/wash';
 import { FilesPane, type FilesPaneHandle } from '@/components/terminal/files-pane';
 import { useGateway } from '@/context/gateway-provider';
 import { useTools } from '@/context/tools-provider';
@@ -148,7 +149,9 @@ function FilesBody() {
       )}
       {page && (
         <Modal visible onRequestClose={() => (pane.current ? pane.current.back(done) : done())}>
-          <Screen>
+          {/* Lit as Tools is, the page this one opens from. */}
+          <Screen ambient={false}>
+            <Wash ink={tone} at="50% 40%" reach="110% 40%" strength={0.46} />
             <FilesPane
               ref={pane}
               onClose={done}

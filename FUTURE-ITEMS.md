@@ -249,7 +249,6 @@ routine run by each, and Usage showing what each program itself reports.
 
 **Finish what is there**
 
-- Files still has the older look, and long routine names are cut short.
 - The plan sheet names plans that another tool reaches but cannot carry on there.
   A new chat would not have this chat's history, so this needs Ethan's choice.
 - An effort kept for a Bot on its default model looks like it is refused on

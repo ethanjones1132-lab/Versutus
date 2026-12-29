@@ -678,6 +678,9 @@ describe('earlier', () => {
     );
     await draw();
     expect(titles('earlier-row')).toHaveLength(5);
+    // A routine’s name has two lines before it is cut.
+    expect(root().findAll((node) => node.props.testID === 'earlier-row')[0]
+      .findAll((node) => node.props.numberOfLines === 2).length).toBeGreaterThan(0);
     expect(root().findAllByType('Chip' as never)).toHaveLength(0);
 
     await press('Show more');

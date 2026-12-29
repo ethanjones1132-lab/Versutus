@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useState, useRef, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useState, useRef, type Ref } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { visibleEntries, noteRecentFile, forgetRecentFile } from '@/lib/files/recents';
@@ -6,7 +6,8 @@ import type {RunFolder} from '@/lib/terminal/typed-command';
 import { useDiscardGuard } from '@/components/tools/use-discard-guard';
 import { CodeBlock } from '@/components/chat/markdown/code-block';
 import { ChipRow, ChoiceChip, field, SHEET_PAD } from '@/components/tools/tool-controls';
-import { EmptyState, ErrorCard, Icon, Text, TextField } from '@/components/ui';
+import { BACK, HeaderIcon } from '@/components/nav/header-icon';
+import { AppHeader, EmptyState, ErrorCard, Icon, Text, TextField } from '@/components/ui';
 import type { IconName } from '@/components/ui/Icon';
 import { FontFamily, Palette, Spacing } from '@/constants/tokens';
 import { since } from '@/lib/tools/buttons';
@@ -75,7 +76,7 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
   const toList = () => setOpen(null);
   // Offline there is no list to go back to, so Back leaves the page.
   useImperativeHandle(ref, () => ({ back: (close) => (open && connected ? guard.leave(toList) : guard.leave(close)) }));
-  const toTools = onClose && <RoundBack label="Back to Tools" onPress={() => guard.leave(onClose)} />;
+  const toTools = onClose && <HeaderIcon name={BACK} label="Back to Tools" onPress={() => guard.leave(onClose)} />;
 
   useEffect(() => {
     if (!connected) return;
@@ -167,7 +168,7 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
   if (!connected) {
     return (
       <View style={styles.page}>
-        <Header title="Files" back={toTools} />
+        <AppHeader title="Files" inset={SHEET_PAD} leading={toTools} />
         <EmptyState icon={{ ios: 'folder', android: 'folder', web: 'folder' }} title="Connect to your PC to see its files" />
         {guard.sheet}
       </View>
@@ -176,7 +177,7 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
   if (environments && environments.length === 0) {
     return (
       <View style={styles.page}>
-        <Header title="Files" back={toTools} />
+        <AppHeader title="Files" inset={SHEET_PAD} leading={toTools} />
         <EmptyState
           icon={{ ios: 'folder', android: 'folder', web: 'folder' }}
           title="No agent folders yet"
@@ -191,12 +192,20 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
     const editing = open.draft !== null;
     return (
       <View style={styles.page}>
-        <Header title={file.path.split('/').pop() ?? file.path} back={<RoundBack label="Back" onPress={() => guard.leave(toList)} />}>
-          {file.kind === 'text' && !editing ? <Pill label="Edit" onPress={() => setOpen({ ...open, draft: file.text })} /> : null}
-          {file.kind === 'text' && editing ? (
-            <Pill label={open.saving ? 'Saving…' : 'Save'} disabled={open.saving} onPress={() => void save()} />
-          ) : null}
-        </Header>
+        <AppHeader
+          variant="compact"
+          inset={SHEET_PAD - Spacing.two}
+          title={file.path.split('/').pop() ?? file.path}
+          leading={<HeaderIcon name={BACK} label="Back" onPress={() => guard.leave(toList)} />}
+          trailing={
+            file.kind !== 'text' ? undefined : (
+              <View style={styles.lineUp}>
+                {editing ? <Pill label={open.saving ? 'Saving…' : 'Save'} disabled={open.saving} onPress={() => void save()} />
+                  : <Pill label="Edit" onPress={() => setOpen({ ...open, draft: file.text })} />}
+              </View>
+            )
+          }
+        />
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text color="secondary" style={styles.path}>
             {file.kind === 'text' && !editing ? `${file.path} · ${formatSize(file.size)} · read from the PC` : file.path}
@@ -239,9 +248,12 @@ export function FilesPane({gatewayFetch,connected,scope,start,newFile,mine=NO_FO
   const rows = visibleEntries(listing?.entries ?? [], filter);
   return (
     <View style={styles.page}>
-      <Header title="Files" back={toTools}>
-        <Pill label="New file" onPress={() => setNewName('')} />
-      </Header>
+      <AppHeader
+        title="Files"
+        inset={SHEET_PAD}
+        leading={toTools}
+        trailing={<View style={styles.lineUp}><Pill label="New file" onPress={() => setNewName('')} /></View>}
+      />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {environments && environments.length > 0 ? (
           <ChipRow radios>
@@ -341,28 +353,6 @@ const shortDate = (at: string | null) => {
   return Number.isFinite(when) ? since(when) : '';
 };
 
-function Header({ title, back, children }: { title: string; back?: ReactNode; children?: ReactNode }) {
-  return (
-    <View style={styles.header}>
-      {back}
-      <View accessible accessibilityRole="header" style={styles.grow}>
-        <Text variant="title" numberOfLines={1} style={styles.title}>{title}</Text>
-      </View>
-      {children}
-    </View>
-  );
-}
-
-function RoundBack({ label, onPress }: { label: string; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.back}>
-      <View style={styles.backCircle}>
-        <Icon name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={18} color="textSecondary" />
-      </View>
-    </Pressable>
-  );
-}
-
 /** A quiet 40 high control whose target reaches 44. */
 function Pill({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
@@ -382,13 +372,11 @@ function Pill({ label, onPress, disabled }: { label: string; onPress: () => void
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  header: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: SHEET_PAD },
-  back: { width: 44, height: 44, marginLeft: -8, alignItems: 'center', justifyContent: 'center' },
-  backCircle: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff0f' },
-  title: { fontSize: 26, lineHeight: 32 },
   pill: { minHeight: 40, minWidth: 44, paddingHorizontal: 16, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff0f' },
   pillLabel: { fontFamily: FontFamily.sansSemiBold, fontSize: 14.5, lineHeight: 20 },
   off: { opacity: 0.4 },
+  // The header pulls its controls 8 out for bare icons; a filled pill stays on the list's edge.
+  lineUp: { marginRight: Spacing.two },
   content: { gap: Spacing.two, paddingHorizontal: SHEET_PAD, paddingBottom: Spacing.six },
   row: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
   grow: { flex: 1 },

@@ -15,6 +15,7 @@ import { type ActivityItem, type ActivityState } from '@/lib/gateway/activity-fe
 import type { ActivityRun } from '@/lib/gateway/runs';
 import type { TurnMeta } from '@/lib/gateway/turns';
 import { haptics } from '@/lib/haptics';
+import { nameToWrap } from '@/lib/routines/day-words';
 import { HOME_BOT } from '@/lib/routines/routine-list';
 
 const FIRST = 5;
@@ -264,7 +265,7 @@ export function FinishedList({
                 style={styles.row}>
                 <Face botId={face} mark={book.mark(row.backendId)} size={44} />
                 <View style={styles.text}>
-                  <Text numberOfLines={1} style={styles.title}>{title}</Text>
+                  <Text numberOfLines={2} style={styles.title}>{nameToWrap(title)}</Text>
                   {ending || detail ? (
                     <Text color="secondary" numberOfLines={1} style={styles.sub}>
                       {ending ? (

@@ -26,6 +26,7 @@ import {
   type DrawnBar,
 } from '@/lib/activity/day-spans';
 import type { BotCrestTone } from '@/lib/bot-avatar';
+import { nameToWrap } from '@/lib/routines/day-words';
 import type { PublicBot } from '@/lib/gateway/bots';
 import { haptics } from '@/lib/haptics';
 import { hexAlpha } from '@/lib/stage/composer-light';
@@ -351,7 +352,7 @@ export function DayTimeline({ now, marks, bots, backends, focused, loading, jour
       {picked && caption ? (
         <View style={styles.caption}>
           <View accessible accessibilityLabel={`${caption}: ${title}`} style={styles.captionText}>
-            <Text numberOfLines={1} style={styles.captionTitle}>{title}</Text>
+            <Text numberOfLines={2} style={styles.captionTitle}>{nameToWrap(title ?? '')}</Text>
             <Text color="secondary" style={styles.captionLine}>{caption}</Text>
           </View>
           {canOpen(picked) ? (
