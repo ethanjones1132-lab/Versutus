@@ -778,7 +778,10 @@ export class ManifestClient implements PortalClient {
     if (options?.source === 'voice') this.requireVoiceTurnPolicy();
     const path = this.requireEndpoint('chat');
     const backendId = this.backendId;
-    const model = options?.model || this.defaultModelId();
+    // Only a turn with nowhere else to go borrows the Gate's first model. A
+    // tool or a Bot has its own default, and naming a provider's model here
+    // made Codex ask its account for one it cannot run.
+    const model = options?.model || (backendId || this.botId ? undefined : this.defaultModelId());
     // A backend supplies its own model catalog and default, so a turn routed to
     // one does not need the app to have picked a model first. When the Gate
     // advertises backends but none was chosen, the turn goes unpinned and the

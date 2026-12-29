@@ -11,8 +11,8 @@ jest.mock('@/components/ui', () => {
   return {
     BaseSheet: ({ children, title, note }: { children: ReactNode; title: string; note?: string }) =>
       React.createElement(Native.View, null, React.createElement(Native.Text, null, title), note ? React.createElement(Native.Text, null, note) : null, children),
-    ListRow: ({ title, subtitle, onPress, selected }: { title: string; subtitle?: string; onPress?: () => void; selected?: boolean }) =>
-      React.createElement(Native.Pressable, { accessibilityLabel: title, onPress, accessibilityState: { selected } },
+    ListRow: ({ title, subtitle, subtitleLines, onPress, selected }: { title: string; subtitle?: string; subtitleLines?: number; onPress?: () => void; selected?: boolean }) =>
+      React.createElement(Native.Pressable, { accessibilityLabel: title, onPress, accessibilityState: { selected }, ...({ subtitleLines } as object) },
         React.createElement(Native.Text, null, title), React.createElement(Native.Text, null, subtitle)),
     Text: ({ children }: { children: ReactNode }) => React.createElement(Native.Text, null, children),
   };
@@ -32,6 +32,8 @@ test('the three modes, with what each lets the agent do; the chosen one cannot b
   expect(words).toContain('New chats always start on Ask');
   expect(words).toContain('Edits files in this chat’s folder and runs commands without asking.');
   expect(words).toContain('Reads and plans. Changes nothing.');
+  // Read whole: a cut line hides what Auto runs.
+  for (const name of ['Ask', 'Auto', 'Planning']) expect(row(name).props.subtitleLines).toBe(3);
   expect(row('Ask').props.onPress).toBeUndefined();
   expect(row('Ask').props.accessibilityState.selected).toBe(true);
   await act(async () => { row('Auto').props.onPress(); });

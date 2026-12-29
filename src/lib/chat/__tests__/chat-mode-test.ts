@@ -13,8 +13,9 @@ test('only a mode the PC offers is read', () => {
 });
 
 test('a chat that is not on Ask says so in its header', () => {
-  expect(chatModeHeaderLine('auto')).toBe('Auto: acts without asking');
-  expect(chatModeHeaderLine('planning')).toBe('Planning: changes nothing');
+  // The header has room for about 18 characters; a cut “changes…” reads as the opposite.
+  expect(chatModeHeaderLine('auto')).toBe('Auto: no asking');
+  expect(chatModeHeaderLine('planning')).toBe('Planning only');
   expect(chatModeHeaderLine('ask')).toBeUndefined();
   expect(chatModeHeaderLine(null)).toBeUndefined();
 });

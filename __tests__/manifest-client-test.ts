@@ -512,6 +512,50 @@ describe('ManifestClient.streamChat', () => {
     expect(capturedBody?.providerId).toBeUndefined();
   });
 
+  /** A Gate that fronts a tool AND lists a provider's models, as a real one does. */
+  async function sentBody(backends: boolean, scope: (client: ManifestClient) => void) {
+    let capturedBody: Record<string, unknown> | undefined;
+    (globalThis as { fetch: unknown }).fetch = jest.fn((input: unknown, init?: RequestInit) => {
+      if (!String(input).endsWith('/v1/chat/completions')) return Promise.resolve(jsonResponse({}));
+      capturedBody = JSON.parse(String(init?.body));
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+          controller.close();
+        },
+      });
+      return Promise.resolve({ ok: true, status: 200, body } as unknown as Response);
+    });
+    const client = new ManifestClient(PROFILE, {
+      ...IDENTITY,
+      manifest: {
+        ...IDENTITY.manifest!,
+        providers: [{ id: 'hosted', label: 'Hosted', models: ['vendor/first-model'] }],
+        ...(backends ? { backends: [{ id: 'codex-local', label: 'Codex', kind: 'environment' }] } : {}),
+      },
+    } as unknown as GatewayIdentity, {});
+    scope(client);
+    await client.streamChat([{ role: 'user', content: 'hi' }], () => undefined);
+    return capturedBody;
+  }
+
+  test('a tool chat with no model picked is not given a provider’s model', async () => {
+    const body = await sentBody(true, (client) => client.setBackendId('codex-local'));
+    expect(body?.backendId).toBe('codex-local');
+    expect(body?.model).toBeUndefined();
+  });
+
+  test('a Bot with no model picked answers on its own', async () => {
+    const body = await sentBody(true, (client) => client.setBotId('codex'));
+    expect(body?.bot).toBe('codex');
+    expect(body?.model).toBeUndefined();
+  });
+
+  test('a models-only Gate still gets its first model, having nowhere else to send', async () => {
+    const body = await sentBody(false, () => undefined);
+    expect(body?.model).toBe('vendor/first-model');
+  });
+
   test('a selected backend with no remembered model leaves the model for its own default', async () => {
     let capturedBody: Record<string, unknown> | undefined;
     (globalThis as { fetch: unknown }).fetch = jest.fn((input: unknown, init?: RequestInit) => {

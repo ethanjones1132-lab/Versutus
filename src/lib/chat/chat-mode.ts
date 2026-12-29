@@ -23,8 +23,9 @@ export function parseChatMode(value: unknown): ChatMode | null {
 
 /** The header's line for a chat that is not on Ask, so a wider mode is never out of sight. */
 export function chatModeHeaderLine(mode: ChatMode | null | undefined): string | undefined {
-  if (mode === 'auto') return 'Auto: acts without asking';
-  if (mode === 'planning') return 'Planning: changes nothing';
+  // Short enough to be read whole beside the call and chats buttons.
+  if (mode === 'auto') return 'Auto: no asking';
+  if (mode === 'planning') return 'Planning only';
   return undefined;
 }
 

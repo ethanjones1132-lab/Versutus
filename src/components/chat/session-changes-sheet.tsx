@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { CodeBlock } from '@/components/chat/markdown/code-block';
@@ -35,6 +35,7 @@ export function SessionChangesSheet({
   onRestore?: (sessionId: string, copyId: string) => Promise<void>;
 }) {
   const tokens = useTokens();
+  const scrollRef = useRef<ScrollView>(null);
   const [result, setResult] = useState<SessionChanges | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -171,7 +172,7 @@ export function SessionChangesSheet({
           disabled={sending}
         />
       ) : undefined}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {loading ? <Text color="tertiary">Loading session changes…</Text> : null}
         {error ? <Text color="secondary">Could not load session changes: {error}</Text> : null}
         {said ? <Text color="statusDisconnected">{said}</Text> : null}
@@ -240,7 +241,10 @@ export function SessionChangesSheet({
             ) : null}
             {selected && canDiscard(selected) ? (
               confirming === selected.path ? (
-                <View style={[styles.confirm, { borderColor: tokens.border }]}>
+                // It opens under a diff that already fills the sheet: go to it.
+                <View
+                  onLayout={() => scrollRef.current?.scrollToEnd({ animated: true })}
+                  style={[styles.confirm, { borderColor: tokens.border }]}>
                   <Text variant="callout">{`Discard the changes to ${selected.path}? It goes back to its last commit. A copy is kept on your PC for 7 days, so you can bring it back.`}</Text>
                   <View style={styles.keys}>
                     <Button label="Keep" size="sm" variant="secondary" onPress={() => setConfirming(null)} disabled={working} />

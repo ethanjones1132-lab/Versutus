@@ -28,6 +28,7 @@ export function ChatModeSheet({
             key={entry.mode}
             title={entry.name}
             subtitle={entry.says}
+            subtitleLines={3}
             selected={entry.mode === mode}
             chevron={false}
             onPress={busy || entry.mode === mode ? undefined : () => onChoose(entry.mode)}

@@ -4,6 +4,7 @@ import { BaseSheet, Button, ConfirmSheet, Icon, Screen, Text } from '@/component
 import { FilesPane, type FilesPaneHandle } from '@/components/terminal/files-pane';
 import { useGateway } from '@/context/gateway-provider';
 import { useTools } from '@/context/tools-provider';
+import { useTokens } from '@/hooks/use-tokens';
 import { useDeskWork } from '@/hooks/use-desk-work';
 import { useRecentFiles } from '@/lib/files/recents';
 import type { FileLocation } from '@/lib/files/client';
@@ -20,6 +21,7 @@ export function FilesSection() {
 }
 function FilesBody() {
   const { gatewayFetch, setFolderChats } = useGateway();
+  const tokens = useTokens();
   const t = useTools();
   const { tone } = useFrontBot();
   const [page, show] = useState<{ start?: FileLocation; newFile?: boolean }>();
@@ -120,7 +122,8 @@ function FilesBody() {
                         accessibilityLabel={`Chats can work here, ${f.label}`}
                         value={on}
                         onValueChange={(next) => allowChats(id, next)}
-                        trackColor={{ true: tone.from }}
+                        trackColor={{ true: tone.from, false: tokens.controlTrackOff }}
+                        thumbColor={tokens.textPrimary}
                       />
                     </View>
                   ) : null}

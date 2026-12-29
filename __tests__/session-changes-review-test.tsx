@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from 'react';
-import { Text as RNText } from 'react-native';
+import { ScrollView, Text as RNText } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 // Commenting on lines, sending the comments as one message, and discarding a
@@ -140,4 +140,15 @@ test('a refused discard says the Gate’s reason and keeps the file listed', asy
   await press('Discard');
   expect(text()).toContain('The file changed since it was shown. Open Changes again.');
   expect(text()).not.toContain('Discarded app.ts');
+});
+
+test('the discard confirmation is scrolled into view under a long diff', async () => {
+  await mount({ loadChanges: jest.fn(async () => listed('f'.repeat(64))), onDiscard: jest.fn() });
+  const sheet = renderer.root.findByType(ScrollView).instance as { scrollToEnd: jest.Mock };
+  sheet.scrollToEnd = jest.fn();
+  await press('Discard changes to this file');
+  const box = renderer.root.findAll((node) => typeof node.type === 'string' && typeof node.props.onLayout === 'function');
+  expect(box).toHaveLength(1);
+  await act(async () => { box[0].props.onLayout(); });
+  expect(sheet.scrollToEnd).toHaveBeenCalled();
 });
