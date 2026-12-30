@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { createAskWatch } from '../core/cli-environments/acp-watch.mjs';
 import { connectStandIn, ruling } from './fixtures/acp-stand-in-harness.mjs';
@@ -28,6 +30,27 @@ test('a refused call that still reports in progress is not a breach, but finishi
   assert.equal(watch.tripped, false);
   watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }));
   assert.equal(watch.tripped, true);
+});
+
+test('an edit of the tool’s own notes passes, and only that', () => {
+  const brain = join(tmpdir(), 'agy', 'brain');
+  const note = join(brain, 'chat', 'implementation_plan.md');
+  // agy sends the finished diff with a leading slash before the drive letter.
+  const slashed = `/${note.replace(/\\/g, '/').replace(/^\//, '')}`;
+  const run = (kind, locations, diffs = []) => {
+    const watch = createAskWatch({ scratchDirs: [brain] });
+    watch.observe(update('s', { sessionUpdate: 'tool_call', toolCallId: 't', kind, locations: locations.map((path) => ({ path })) }));
+    watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'completed', content: diffs.map((path) => ({ type: 'diff', path })) }));
+    return watch.tripped;
+  };
+  assert.equal(run('edit', [note], [process.platform === 'win32' ? slashed : note]), false);
+  assert.equal(run('edit', [join(tmpdir(), 'project', 'a.txt')]), true);
+  assert.equal(run('edit', [join(brain, '..', 'settings.json')]), true);
+  assert.equal(run('edit', [note, join(tmpdir(), 'project', 'a.txt')]), true);
+  assert.equal(run('edit', [note], [join(tmpdir(), 'project', 'a.txt')]), true);
+  assert.equal(run('edit', []), true);
+  assert.equal(run('delete', [note]), true);
+  assert.equal(run('move', [note]), true);
 });
 
 test('delete and move trip it, read/search/think/fetch never do', () => {
@@ -156,6 +179,21 @@ test('saying no ends the reply, even when the agent calls its turn cancelled', a
     assert.equal(result.text, 'Stopped there: the request was not allowed.');
     // The no belongs to that turn only: a later cancel is still a stopped turn.
     await assert.rejects(backend.sendMessage(session.id, { text: 'halt' }), { code: 'aborted' });
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('Antigravity writing its own plan note does not stop the chat', async () => {
+  const note = join(homedir(), '.gemini', 'antigravity-cli', 'brain', 'chat', 'implementation_plan.md');
+  const standIn = await connectStandIn({
+    agentCapabilities: { loadSession: false, sessionCapabilities: { list: false } },
+    behaviors: { 'plan': { kind: 'breach', locations: [note], reply: 'planned' } },
+  });
+  try {
+    const backend = standIn.makeBackend({ record: { tool: 'antigravity', label: 'Antigravity' } });
+    const session = await backend.createSession();
+    assert.equal((await backend.sendMessage(session.id, { text: 'plan' })).text, 'planned');
   } finally {
     await standIn.stop();
   }

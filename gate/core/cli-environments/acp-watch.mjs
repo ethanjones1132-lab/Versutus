@@ -8,6 +8,8 @@
  * messages until the operator taps Connect again.
  */
 
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+
 const ACT_KINDS = new Set(['edit', 'delete', 'move']);
 const SAFE_KINDS = new Set(['read', 'search', 'think', 'fetch']);
 const ACTIVE_STATUSES = new Set(['in_progress', 'completed']);
@@ -16,8 +18,24 @@ export function isBreachingKind(kind) {
   return ACT_KINDS.has(kind) || kind === 'execute';
 }
 
+/** Every file a tool call or its update names. agy writes one as `/C:/...`. */
+function pathsOf(call) {
+  const locations = Array.isArray(call.locations) ? call.locations : [];
+  const diffs = Array.isArray(call.content) ? call.content.filter((part) => part?.type === 'diff') : [];
+  return [...locations, ...diffs].map((part) => String(part?.path ?? '').replace(/^\/(?=[A-Za-z]:)/, ''));
+}
+
+function insideOne(dirs, path) {
+  if (!isAbsolute(path)) return false;
+  return dirs.some((dir) => {
+    const rest = relative(dir, resolve(path));
+    return rest !== '' && rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
+  });
+}
+
 /**
  * @param {object} options
+ * @param {string[]} [options.scratchDirs] the tool's own note folders: an edit wholly inside one needs no request
  * @param {Function} [options.onBreach] called with `{ kind, title, toolCallId }` on the first breach
  * @param {boolean} [options.executeAllowedUnasked] true only if Task 1 proved this tool runs harmless commands unasked
  * @param {Function} [options.onUnaskedCommand] called with `{ command, title, toolCallId }` for an allowed unasked command
@@ -27,6 +45,7 @@ export function createAskWatch({
   onBreach,
   executeAllowedUnasked = false,
   onUnaskedCommand,
+  scratchDirs = [],
   now = () => Date.now(),
 } = {}) {
   /** key -> { id, title, kind, allowed, command, openedAt } */
@@ -51,7 +70,9 @@ export function createAskWatch({
       || allowedRequests.has(key)
       || allowedRequests.has(`title:${title}`)
       || alwaysAllowed.has(title);
-    const entry = { id: key, toolCallId: id, title, kind, allowed, command, openedAt: now() };
+    const paths = pathsOf(call);
+    const scratch = kind === 'edit' && paths.length > 0 && paths.every((path) => insideOne(scratchDirs, path));
+    const entry = { id: key, toolCallId: id, title, kind, allowed, scratch, command, openedAt: now() };
     calls.set(key, entry);
     if (id) calls.set(id, entry);
     lastOpen = entry;
@@ -95,6 +116,7 @@ export function createAskWatch({
       if (!entry || !isBreachingKind(entry.kind)) return;
       if (entry.allowed || allowedRequests.has(entry.id) || allowedRequests.has(`title:${entry.title}`)
         || alwaysAllowed.has(entry.title)) return;
+      if (entry.scratch && pathsOf(update).every((path) => insideOne(scratchDirs, path))) return;
       // agy reports a refused call as in progress before failing it.
       if (update.status === 'in_progress' && refused.has(entry.id)) return;
       trip(entry);

@@ -50,11 +50,15 @@ export const ACP_TOOLS = Object.freeze({
   },
   antigravity: {
     label: 'Antigravity',
-    description: 'Google’s coding agent on this computer',
+    description: 'Google’s coding agent, in plan mode: it plans and answers, and commands need your OK',
     executableNames: ['agy.exe', 'agy'],
     args: Object.freeze(['acp']),
     sessionMeta: Object.freeze({ yoloMode: false, autoMode: false }),
-    mode: 'default',
+    // In `default`, agy 1.6.6 edits files in its folder without asking, and
+    // applies no permission rule that would make it (trial, 2026-12-30). In
+    // `plan` the one file it wrote unasked was its own plan note, kept here.
+    mode: 'plan',
+    scratchDirs: Object.freeze([join(homedir(), '.gemini', 'antigravity-cli', 'brain')]),
     find(env = process.env, platform = process.platform) {
       const local = env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
       return pathCandidates(['agy.exe', 'agy'], env, platform, [

@@ -16,7 +16,8 @@ mode (`--dangerously-skip-permissions`, `--always-approve`, `yoloMode: true`,
 `autoMode: true`, `acceptEdits`, `accept-edits`, `dontAsk`,
 `bypassPermissions`, `--permission-mode` with anything but `default`). Every new
 and loaded chat gets `_meta: { yoloMode: false, autoMode: false }` and
-`session/set_mode { modeId: 'default' }`. The Gate never edits `~/.grok/config.toml`
+`session/set_mode` with the profile's mode: `default` for Grok, `plan` for
+Antigravity (see its trial below). The Gate never edits `~/.grok/config.toml`
 or any Antigravity settings file, and never opens a sign-in file.
 
 `createAskWatch` (`gate/core/cli-environments/acp-watch.mjs`) watches every
@@ -38,6 +39,19 @@ read-only
 `_x.ai/billing` handshake on 2026-12-27 (no message sent) returned
 `creditUsagePercent: 87`, `USAGE_PERIOD_TYPE_WEEKLY`, `SuperGrok` — the shape
 `parseGrokBilling` expects.
+
+Antigravity's trial ran the same day (`agy` 1.6.6). In `default` mode it asked
+before commands, `echo` included, but **wrote a file without asking**. It could
+not be made to ask: `--settings` with `write_file(*)` under `ask`, then under
+`deny`, was accepted and had no effect in ACP mode, and it wrote to disk itself
+although the Gate offered to take file writes. So its profile uses `plan` mode.
+There it created nothing in the folder, asked before a command, and the one
+unasked edit was its own plan note under `~/.gemini/antigravity-cli/brain`. The
+watcher lets an `edit` through only when every path it names is inside that
+folder (`scratchDirs`). Two messages are not proof that plan mode never writes;
+the watcher still stops any other unasked edit, after the fact. It also marks a
+refused command in progress before failing it, so the watcher does not count
+that for a refused call.
 
 Usage comes only from what each program reports:
 `_x.ai/billing` for Grok (`config.creditUsagePercent`, weekly period, tier) and
@@ -80,7 +94,6 @@ Mark paths from `@lobehub/icons-static-svg` (MIT) are credited in
 
 ## What waits on Ethan
 
-The same trial with `agy` once he installs and signs in, saving a real
-`agy usage --json` answer. Until then Antigravity's asking behaviour and exact
-usage output are unproven on this PC. Routines, chats, approvals
-and Usage for both are built and checked with an invented ACP stand-in.
+Whether Antigravity stays in plan mode, or runs in `default` and edits its
+folder unasked. Routines and the phone check of Antigravity's chat and
+approvals.

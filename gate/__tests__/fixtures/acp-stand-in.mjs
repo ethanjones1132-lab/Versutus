@@ -140,6 +140,7 @@ async function runPrompt(id, { sessionId, prompt: blocks = [] }) {
       title: behavior.title ?? 'Rename 5 folders',
       kind: behavior.toolKind ?? (kind === 'execute_unasked' ? 'execute' : 'edit'),
       ...(behavior.command ? { command: behavior.command } : {}),
+      ...(behavior.locations ? { locations: behavior.locations.map((path) => ({ path })) } : {}),
     };
     update(sessionId, { sessionUpdate: 'tool_call', ...toolCall, status: 'pending' });
     let allowed = false;

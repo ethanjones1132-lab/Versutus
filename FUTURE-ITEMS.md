@@ -29,7 +29,7 @@ House rules for every item:
 | 4 | [Pick up PC work from the phone](#4-pick-up-pc-work-from-the-phone) | Continue any project or open session | Built, UI wiring and phone check open |
 | 5 | [Review code changes](#5-review-code-changes) | Comment on, discard and set limits on an agent's work | Built, phone check and live trials open |
 | 6 | [Reach](#6-reach) | A morning brief, a usage widget, app stores, iPhone | Brief built, phone check open |
-| 7 | [Antigravity and Grok Build](#7-antigravity-and-grok-build) | Two more agents to chat with, and how much of each plan is left | Grok is live; `agy` open |
+| 7 | [Antigravity and Grok Build](#7-antigravity-and-grok-build) | Two more agents to chat with, and how much of each plan is left | Grok and Antigravity connected; phone check of `agy` open |
 
 ### 1. Alerts
 
@@ -207,10 +207,13 @@ PC, and on the phone it answers, asks before an edit, takes Deny as the end of
 the reply and shows its plan on Usage. It runs a harmless command without
 asking, so its watcher does not stop those.
 
-**Open:** Antigravity: install `agy` 1.5.22 or later, sign in, run the asking
-trial, save a real `agy usage --json` answer and connect it. Its plan stays off
-Usage until then. For Grok: Approve and a routine on the phone, and the Usage
-number against what Grok itself shows.
+**Antigravity is connected (2026-12-30), in plan mode**, because in its asking
+mode it writes files without asking. It answers and plans, commands need an OK,
+and its plan is on Usage.
+
+**Open:** the phone check of an Antigravity chat and approval; Ethan's choice on
+plan mode; Grok's Approve and a routine on the phone, and its Usage number
+against what Grok itself shows.
 
 **Problem.** Versutus reaches Hermes, Claude Code, Codex and OpenCode, but not
 Google's Antigravity or xAI's Grok Build. The Usage page covers ChatGPT, Claude

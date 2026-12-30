@@ -236,6 +236,7 @@ export function createAcpBackend({
   const watch = suppliedWatch ?? (profile ? createAskWatch({
     executeAllowedUnasked: executeAllowedUnasked ?? profile.executeAllowedUnasked === true,
     onUnaskedCommand,
+    scratchDirs: profile.scratchDirs,
     onBreach: () => {
       breachReject?.(actedWithoutAsking(label));
       for (const [sessionId, controller] of running.entries()) {
