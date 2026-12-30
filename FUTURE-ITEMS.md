@@ -156,11 +156,11 @@ after Planning.
 
 **Still open after that check.**
 
-- **Codex now asks whatever the PC's Codex settings say** (ADR 0028). Check on a
-  phone, after a Gate restart: on Ask, an edit and `git status` each put a card
-  up; on Auto the same go through with a line under the reply; on Planning it
-  reads and changes nothing.
-- Claude Code and OpenCode modes.
+- **Codex now asks whatever the PC's Codex settings say** (ADR 0028). Checked on
+  a phone 2026-12-29: on Ask, a command that writes a file put a card up in the
+  chat and ran only after Approve. Left: `git status` on Ask; on Auto the same go
+  through with a line under the reply; on Planning it reads and changes nothing.
+- Claude Code and OpenCode modes, and Claude Code's request card in the chat.
 - The keyboard covers part of the comment editor's buttons.
 
 **Done when.** On a phone: comment on two lines, see the agent act on both,
@@ -181,9 +181,9 @@ Four pieces that can ship separately:
    the wheel has only been run in tests.
 2. **Usage widget.** **Built 2026-12-29** as a second Android widget, Versutus
    Plans (`VersutusPlansWidget.kt`), fed from the same payload as the status
-   card (v4 adds `plans` and `plansAt`). Left: a build on a real phone, since
-   the Kotlin has not been compiled; reading usage while the app is closed; an
-   iPhone version.
+   card (v4 adds `plans` and `plansAt`). It compiled in the release build of
+   2026-12-29. Left: see it on a phone's home screen; reading usage while the app
+   is closed; an iPhone version.
 3. **Google Play open testing.** The build and the checklist are ready
    ([release plan](docs/release/RELEASE-PLAN.md)). Left: the Play account,
    signing, the store listing and the account owner's declarations.
@@ -260,9 +260,11 @@ routine run by each, and Usage showing what each program itself reports.
 - **Screen:** one picture of the PC's screen on request, with its own permission
   and no copy kept.
 
-PC health, Send to PC and Made today are built. Check on a phone after a Gate
-restart: the bars move; a photo and a file arrive in the chosen folder over the
-relay; after a chat turn that writes a file it is listed, opens and shares.
+PC health, Send to PC and Made today are built. Checked on a phone 2026-12-29:
+PC health shows live readings; a text file sent with Send to PC arrived
+identical; a file a Codex chat wrote is listed in Made today, opens and shares;
+a 247 KB photo sent in a chat over the relay arrived. Left: a photo through
+Send to PC.
 
 Made today does not look after a routine's or a Run's turn by a Bot (no folder,
 and no phone whose My folders to look in), or after tool runs that are not chat
