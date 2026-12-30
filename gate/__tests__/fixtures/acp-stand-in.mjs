@@ -165,12 +165,14 @@ async function runPrompt(id, { sessionId, prompt: blocks = [] }) {
         ? { content: [{ type: 'content', content: { type: 'text', text: 'done' } }] }
         : {}),
     });
-    if (kind !== 'execute_unasked') {
+    // Grok ends its turn as cancelled, saying nothing more, when told no.
+    const gaveUp = behavior.stopWhenRefused === true && !allowed;
+    if (kind !== 'execute_unasked' && !gaveUp) {
       const reply = behavior.reply ?? (allowed ? `allowed (${optionId})` : 'denied');
       update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } });
       session.messages.push({ role: 'assistant', text: reply });
     }
-    send({ id, result: { stopReason: 'end_turn' } });
+    send({ id, result: { stopReason: gaveUp ? 'cancelled' : 'end_turn' } });
     return;
   }
 

@@ -253,6 +253,8 @@ export function createAcpBackend({
   let options = Array.isArray(agentInfo?.configOptions) ? agentInfo.configOptions : [];
   /** A chat opened only to discover options, reused as the next new chat. */
   let spareSessionId = null;
+  /** Chats whose running turn had a request refused. */
+  const refused = new Set();
 
   function optionWith(predicate) {
     return options.find((option) => option && typeof option === 'object' && predicate(option)) ?? null;
@@ -299,9 +301,9 @@ export function createAcpBackend({
     displayName: label,
     routable: true,
     routingIssue: null,
-    description: agentInfo?.agentInfo?.name
+    description: profile?.description ?? (agentInfo?.agentInfo?.name
       ? `${agentInfo.agentInfo.name}${agentInfo.agentInfo.version ? ` ${agentInfo.agentInfo.version}` : ''} over the Agent Client Protocol`
-      : 'An agent on this computer, over the Agent Client Protocol',
+      : 'An agent on this computer, over the Agent Client Protocol'),
     model: null,
     // The app reads the text after `acp:` as the runtime's name (bots.ts).
     runtime: `acp:${label}`,
@@ -528,6 +530,7 @@ export function createAcpBackend({
     const attachments = readAttachments({ images, files });
     const controller = new AbortController();
     running.set(sessionId, controller);
+    refused.delete(sessionId);
     const userAt = now();
     session.messages.push({ id: `u-${userAt}-${session.messages.length}`, role: 'user', content: [{ type: 'text', text: [text, ...(attachments.length ? [`Attached: ${attachments.map((entry) => entry.name).join(', ')}`] : [])].filter(Boolean).join('\n') }], timestamp: userAt });
     session.lastActive = userAt;
@@ -574,11 +577,17 @@ export function createAcpBackend({
         promptRequest.then(resolve, reject);
       }).finally(() => { breachReject = null; });
       if (watch?.tripped) throw actedWithoutAsking(label);
-      const stopReason = result?.stopReason;
+      let stopReason = result?.stopReason;
       if (controller.signal.aborted) throw stoppedTurn();
       if (idled) {
         const seconds = Math.max(1, Math.round(turnIdleMs / 1000));
         throw new Error(`acp: the agent said nothing for ${seconds}s and the turn was stopped — ask again`);
+      }
+      // Grok ends its turn as cancelled when told no. That is the operator's
+      // answer, not a failure.
+      if (stopReason === 'cancelled' && refused.has(sessionId)) {
+        stopReason = 'end_turn';
+        reply ||= 'Stopped there: the request was not allowed.';
       }
       if (stopReason === 'cancelled') throw stoppedTurn();
       if (stopReason === 'refusal') throw new Error(`${label} refused to answer this prompt.`);
@@ -703,8 +712,9 @@ export function createAcpBackend({
       try { rpc.notify('session/cancel', { sessionId }); } catch { /* the agent is gone */ }
     },
 
-    /** The manager calls this when the operator allows an ACP permission. */
+    /** The manager calls this with what was answered to an ACP permission. */
     observePermission(params, optionKind) {
+      if (!String(optionKind ?? '').startsWith('allow') && params?.sessionId) refused.add(params.sessionId);
       watch?.notePermission(params, optionKind);
     },
 

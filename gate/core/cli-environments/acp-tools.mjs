@@ -25,6 +25,7 @@ function signedOutError(error) {
 export const ACP_TOOLS = Object.freeze({
   grok: {
     label: 'Grok Build',
+    description: 'xAI’s coding agent on this computer',
     executableNames: ['grok.exe', 'grok'],
     args: Object.freeze(['--permission-mode', 'default', 'agent', '--no-leader', 'stdio']),
     sessionMeta: Object.freeze({ yoloMode: false, autoMode: false }),
@@ -49,6 +50,7 @@ export const ACP_TOOLS = Object.freeze({
   },
   antigravity: {
     label: 'Antigravity',
+    description: 'Google’s coding agent on this computer',
     executableNames: ['agy.exe', 'agy'],
     args: Object.freeze(['acp']),
     sessionMeta: Object.freeze({ yoloMode: false, autoMode: false }),

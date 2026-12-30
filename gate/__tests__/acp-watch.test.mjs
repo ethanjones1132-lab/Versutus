@@ -118,6 +118,36 @@ test('a command run unasked passes for Grok, as its trial showed, and stops the 
   }
 });
 
+test('saying no ends the reply, even when the agent calls its turn cancelled', async () => {
+  let backend = null;
+  const standIn = await connectStandIn({
+    agentCapabilities: { loadSession: false, sessionCapabilities: { list: false } },
+    behaviors: {
+      'ask': { kind: 'permission', title: 'Edit notes.txt', toolKind: 'edit', stopWhenRefused: true },
+      'halt': { chunks: ['half'], stopReason: 'cancelled' },
+    },
+  }, {
+    onServerRequest: async (request) => {
+      const outcome = await ruling('deny')(request);
+      backend?.observePermission?.(request.params, 'reject_once');
+      return outcome;
+    },
+  });
+  try {
+    backend = standIn.makeBackend({ record: { tool: 'grok', label: 'Grok Build' } });
+    const { data: [bot] } = await backend.listBots();
+    assert.equal(bot.description, 'xAI’s coding agent on this computer');
+    const session = await backend.createSession();
+    const result = await backend.sendMessage(session.id, { text: 'ask' });
+    assert.equal(result.stopReason, 'end_turn');
+    assert.equal(result.text, 'Stopped there: the request was not allowed.');
+    // The no belongs to that turn only: a later cancel is still a stopped turn.
+    await assert.rejects(backend.sendMessage(session.id, { text: 'halt' }), { code: 'aborted' });
+  } finally {
+    await standIn.stop();
+  }
+});
+
 test('an edit that was allowed once passes the watch', async () => {
   let backend = null;
   const standIn = await connectStandIn({

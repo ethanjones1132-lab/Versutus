@@ -101,6 +101,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- Grok Build no longer stops a chat for running a harmless command, and saying no to it ends the
+  reply instead of showing an error. Needs the Gate restarted.
 - **Claude Code and Codex requests now show in the chat.** Under Ask, a command waited
   only on the Activity tab, so from the chat it sat unseen until it expired. The chat now
   asks there with Approve and Deny, and shows the whole command (it was cut at 160
