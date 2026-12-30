@@ -24,6 +24,8 @@ export function ApprovalSheet({
   onApprove,
   onDeny,
   onLeave,
+  onPutAway,
+  noteless = false,
 }: {
   visible: boolean;
   runId?: string;
@@ -45,6 +47,10 @@ export function ApprovalSheet({
   onDeny: (feedback?: string) => void;
   /** Close a refused request without sending anything more. */
   onLeave?: () => void;
+  /** When given, closing puts the request away undecided. */
+  onPutAway?: () => void;
+  /** This kind of request can’t carry a note back. */
+  noteless?: boolean;
 }) {
   const tokens = useTokens();
   const crest = useBotCrest(bot?.id ?? '', bot?.name);
@@ -100,8 +106,8 @@ export function ApprovalSheet({
       tone={tone}
       hero={bot ? <BotAvatar botId={bot.id} name={bot.name} size={96} wake /> : <VersutusMark size={96} />}
       // Closing a refused request sends nothing: the same answer would be refused again.
-      onClose={() => void decide(refused && onLeave ? onLeave : onDeny)}
-      closeLabel={refused ? 'Close' : 'Deny'}
+      onClose={onPutAway ?? (() => void decide(refused && onLeave ? onLeave : onDeny))}
+      closeLabel={refused || onPutAway ? 'Close' : 'Deny'}
       footer={
         <View style={styles.pair}>
           {!refused || refused.approved ? (
@@ -173,7 +179,7 @@ export function ApprovalSheet({
           ) : null}
         </View>
 
-        {noting ? (
+        {noteless ? null : noting ? (
           <TextField
             value={feedback}
             onChangeText={setFeedback}

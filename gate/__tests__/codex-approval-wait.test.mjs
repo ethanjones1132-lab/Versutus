@@ -284,3 +284,22 @@ test('the wrapper comes off with its backslashes doubled, as Codex sends it, and
     '"C:\\Temp\\powershell.exe" -Command Get-ChildItem',
   ]);
 });
+
+test('a long command is shown whole, so nothing is approved unseen', async () => {
+  const { manager, approvals, child: childOf } = codexManager();
+  await manager.get('codex-local');
+  const long = `Set-Content a.txt '${'x'.repeat(600)}'; Remove-Item -Recurse build`;
+  emit(childOf(), { id: 67, method: 'item/commandExecution/requestApproval', params: { threadId: 'th_1', command: long } });
+  await wait();
+  assert.equal(approvals.list()[0].summary, long);
+});
+
+test('a command too long to show says that it was cut', async () => {
+  const { manager, approvals, child: childOf } = codexManager();
+  await manager.get('codex-local');
+  emit(childOf(), { id: 68, method: 'item/commandExecution/requestApproval', params: { threadId: 'th_1', command: 'y'.repeat(9000) } });
+  await wait();
+  const { summary } = approvals.list()[0];
+  assert.equal(summary.length, 4000);
+  assert.ok(summary.endsWith(' … (cut: too long to show)'), summary.slice(-40));
+});

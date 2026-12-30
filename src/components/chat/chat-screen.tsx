@@ -259,7 +259,7 @@ import { folderBotKey, folderChoice, folderMemory } from '@/lib/work/folder-memo
 import { deskHeaderLine } from '@/lib/work/work';
 import { screenEdgesFor } from '@/lib/motion/screen-edges';
 import { botStates, waitingQueue } from '@/lib/activity/bot-state';
-import type { ApprovalRow } from '@/lib/gateway/approvals';
+import { refusalMessage, type ApprovalRow } from '@/lib/gateway/approvals';
 import type { ActivityRun } from '@/lib/gateway/runs';
 import { gateLineFor } from '@/lib/home/greeting';
 import { BRAND_TONE, type StageRoom } from '@/lib/stage/lamp';
@@ -473,6 +473,14 @@ const NO_ACTIVITY_RUNS: ActivityRun[] = [];
 const NO_BOTS: PublicBot[] = [];
 const DOWN_COMPOSER_TONE = { from: '#8A8F98', to: '#17171C' };
 const noDecision = async (_id: string, _decision: 'approve' | 'deny'): Promise<void> => undefined;
+const noApprovalRefresh = async (_options?: { silent?: boolean }): Promise<void> => undefined;
+
+/** The sheet’s words for a tool’s waiting request. */
+function approvalWords(row: ApprovalRow): { command?: string; summary?: string; file?: string } {
+  if (/command/i.test(row.operation ?? '')) return { command: row.summary };
+  if (/fileChange|applyPatch/i.test(row.operation ?? '')) return { summary: 'Wants to change a file', file: row.summary };
+  return { summary: row.summary };
+}
 const QUESTION_REFRESH_INTERVAL_MS = 3_000;
 /** How far below the top of the list a sent message comes to rest. */
 const SENT_TOP = 8;
@@ -551,6 +559,7 @@ export function ChatScreen() {
     declineQuestion = noQuestionDecline,
     pendingApprovals = NO_PENDING_APPROVALS,
     decideApproval = noDecision,
+    refreshPendingApprovals = noApprovalRefresh,
     activityRunsForActiveGateway: activityRuns = NO_ACTIVITY_RUNS,
     recentCommands,
     historyLoading,
@@ -3149,15 +3158,32 @@ export function ChatScreen() {
   const openQuestion = currentSessionId
     ? pendingQuestions.find((question) => question.sessionId === currentSessionId)
     : undefined;
-  // While the open thread streams, keep its pending question fresh — a form
-  // can open mid-turn and the Gate lists it lazily.
+  // A coding tool’s request for this chat. It reaches the app only through the
+  // waiting list, so without a card here it would sit unseen until it expired.
+  const chatApproval = currentSessionId
+    ? pendingApprovals.find((approval) => approval.runId === currentSessionId)
+    : undefined;
+  const [awayApproval, setAwayApproval] = useState<string>();
+  const decideHere = useCallback(
+    async (id: string, decision: 'approve' | 'deny') => {
+      try {
+        await decideApproval(id, decision);
+      } catch (caught) {
+        setAttachNotice(refusalMessage(caught));
+      }
+    },
+    [decideApproval],
+  );
+  // While the open thread streams, keep its pending question and request fresh —
+  // either can open mid-turn and the Gate lists it lazily.
   useEffect(() => {
     if (!threadSurface || !isStreaming || status !== 'connected') return undefined;
     const timer = setInterval(() => {
       void refreshPendingQuestions();
+      void refreshPendingApprovals({ silent: true });
     }, QUESTION_REFRESH_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [isStreaming, refreshPendingQuestions, status, threadSurface]);
+  }, [isStreaming, refreshPendingApprovals, refreshPendingQuestions, status, threadSurface]);
   // Whose light fills the room: the Bot in this thread, every member of a
   // group room, or the house violet on the roster and in a direct chat.
   const stageRoom = useMemo<StageRoom>(() => {
@@ -3222,6 +3248,7 @@ export function ChatScreen() {
   // What the header says in place of the model.
   const asksYou =
     Boolean(pendingRunApproval) ||
+    Boolean(chatApproval) ||
     (Boolean(currentSessionId) &&
       (Boolean(openQuestion) || pendingApprovals.some((approval) => approval.botId !== undefined && approval.botId === selectedBotId)));
   const headerState = !threadSurface
@@ -3274,6 +3301,8 @@ export function ChatScreen() {
   const rowRefs = useRef(new Map<string, View>());
   /** The question put away without an answer. */
   const [awayQuestion, setAwayQuestion] = useState<string | undefined>();
+  const chatApprovalUp = !onOpening && Boolean(chatApproval) && awayApproval !== chatApproval?.approvalId
+    && !(openQuestion && awayQuestion !== openQuestion.questionId);
   const [actionAnchor, setActionAnchor] = useState<number | undefined>();
   const handleHold = useCallback((message: ChatMessage) => {
     setActionAnchor(undefined);
@@ -3802,6 +3831,19 @@ export function ChatScreen() {
             Answer
           </Text>
         </PressableScale>
+      ) : chatApproval && awayApproval === chatApproval.approvalId ? (
+        <PressableScale
+          onPress={() => setAwayApproval(undefined)}
+          accessibilityRole="button"
+          accessibilityLabel="Show the request"
+          style={styles.askLine}>
+          <Text variant="callout" color="secondary" numberOfLines={1} style={styles.askLineText}>
+            {`${chatBotName ?? 'It'} is waiting for your OK`}
+          </Text>
+          <Text variant="callout" style={[styles.askLineKey, { color: composerTone.to }]}>
+            See it
+          </Text>
+        </PressableScale>
       ) : null}
       {openQuestion && !onOpening ? (
         <QuestionSheet
@@ -3914,19 +3956,33 @@ export function ChatScreen() {
       />
 
       <ApprovalSheet
-        visible={!!pendingRunApproval}
-        runId={pendingRunApproval?.runId}
-        prompt={pendingRunApproval?.prompt}
-        command={pendingRunApproval?.detail?.command}
-        summary={pendingRunApproval?.detail?.summary}
-        file={pendingRunApproval?.detail?.file}
-        bot={askingBotId ? { id: askingBotId, name: askingBotRow?.bot.displayName ?? askingBotId } : undefined}
+        {...(pendingRunApproval || !chatApproval
+          ? {
+              visible: !!pendingRunApproval,
+              runId: pendingRunApproval?.runId,
+              prompt: pendingRunApproval?.prompt,
+              command: pendingRunApproval?.detail?.command,
+              summary: pendingRunApproval?.detail?.summary,
+              file: pendingRunApproval?.detail?.file,
+              bot: askingBotId ? { id: askingBotId, name: askingBotRow?.bot.displayName ?? askingBotId } : undefined,
+              requestKey: pendingRunApproval?.requestKey,
+              refusal: pendingRunApproval?.refusal,
+              onApprove: (feedback?: string) => resolveRunApproval(true, feedback),
+              onDeny: (feedback?: string) => resolveRunApproval(false, feedback),
+              onLeave: () => resolveRunApproval(false, undefined, true),
+            }
+          : {
+              visible: chatApprovalUp,
+              runId: chatApproval.runId,
+              ...approvalWords(chatApproval),
+              bot: botSurfaceId ? { id: botSurfaceId, name: chatBotName ?? botSurfaceId } : undefined,
+              requestKey: chatApproval.approvalId,
+              noteless: true,
+              onApprove: () => void decideHere(chatApproval.approvalId, 'approve'),
+              onDeny: () => void decideHere(chatApproval.approvalId, 'deny'),
+              onPutAway: () => setAwayApproval(chatApproval.approvalId),
+            })}
         gatewayName={gatewayLabel}
-        requestKey={pendingRunApproval?.requestKey}
-        refusal={pendingRunApproval?.refusal}
-        onApprove={(feedback) => resolveRunApproval(true, feedback)}
-        onDeny={(feedback) => resolveRunApproval(false, feedback)}
-        onLeave={() => resolveRunApproval(false, undefined, true)}
       />
 
       <HandsfreeCallSheet
@@ -4102,7 +4158,7 @@ export function ChatScreen() {
           blocked={Boolean(
             overflowVisible || sessionChangesVisible || botPanelVisible || paletteVisible ||
             actionMessage || threadConfigMode || callSheetVisible || handsfreeActive ||
-            showPairingSheet || switchVisible || pendingRunApproval ||
+            showPairingSheet || switchVisible || pendingRunApproval || chatApprovalUp ||
             (openQuestion && awayQuestion !== openQuestion.questionId),
           )}
           ask={planAsk}

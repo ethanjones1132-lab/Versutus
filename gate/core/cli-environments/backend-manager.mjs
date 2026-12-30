@@ -27,6 +27,11 @@ function noteFileEdit(edits, { method, params } = {}) {
 const POWERSHELL_WRAPPER = /^(?:"[A-Za-z]:\\+Windows\\+System32\\+WindowsPowerShell\\+v1\.0\\+powershell\.exe"|powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+-Command\s+([\s\S]+)$/i;
 
 /** What the phone's card and the chat's ruling line say a Codex request is. */
+// The phone approves from these words, so a command is shown whole. One too long
+// for a card is cut, and says so.
+const SHOWN_MAX = 4000;
+const CUT = ' … (cut: too long to show)';
+
 function codexSummary(method, params, change) {
   const oneLine = (text) => text.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
   const command = Array.isArray(params.command) ? params.command.join(' ') : params.command;
@@ -34,7 +39,8 @@ function codexSummary(method, params, change) {
     const inner = POWERSHELL_WRAPPER.exec(command)?.[1]?.trim();
     const said = !inner ? command
       : /^'[\s\S]*'$/.test(inner) ? inner.slice(1, -1).replaceAll("''", "'") : inner;
-    return oneLine(said).slice(0, 160);
+    const whole = oneLine(said);
+    return whole.length > SHOWN_MAX ? whole.slice(0, SHOWN_MAX - CUT.length) + CUT : whole;
   }
   const files = change.kind === 'edit' ? change.paths : [];
   if (files.length) {

@@ -606,3 +606,39 @@ test('with nothing said yet, the voice hint is left to say it', async () => {
   await open({ status: 'disconnected' }, { ...cut, interrupted: false });
   expect(composer().lossSaid).toBe(false);
 });
+
+const waitingApproval = {
+  approvalId: 'a1', cls: 'workspace_write' as const, runId: 'sess-1', environmentId: 'codex-local',
+  operation: 'item/commandExecution/requestApproval', summary: 'Set-Content a.txt hello',
+};
+const approvalSheet = () => find('ApprovalSheet' as ElementType).props;
+const approvalLine = () => renderer.root.findAll((n) => n.props.accessibilityLabel === 'Show the request' && (n.type as unknown) === 'PressableScale');
+
+test('a tool that asks in this chat puts the request on the sheet and approves it', async () => {
+  const decideApproval = jest.fn(async () => undefined);
+  await open({ status: 'connected', decideApproval, pendingQuestions: [], pendingApprovals: [waitingApproval] });
+  expect(approvalSheet().visible).toBe(true);
+  expect(approvalSheet().command).toBe('Set-Content a.txt hello');
+  expect(approvalSheet().noteless).toBe(true);
+  await act(async () => approvalSheet().onApprove());
+  expect(decideApproval).toHaveBeenCalledWith('a1', 'approve');
+});
+
+test('denying it sends a deny, and another chat’s request stays off this one', async () => {
+  const decideApproval = jest.fn(async () => undefined);
+  await open({ status: 'connected', decideApproval, pendingQuestions: [], pendingApprovals: [{ ...waitingApproval, runId: 'sess-other' }] });
+  expect(approvalSheet().visible).toBe(false);
+  await open({ status: 'connected', decideApproval, pendingQuestions: [], pendingApprovals: [waitingApproval] });
+  await act(async () => approvalSheet().onDeny());
+  expect(decideApproval).toHaveBeenCalledWith('a1', 'deny');
+});
+
+test('closing it decides nothing and leaves a line that brings it back', async () => {
+  const decideApproval = jest.fn(async () => undefined);
+  await open({ status: 'connected', decideApproval, pendingQuestions: [], pendingApprovals: [waitingApproval] });
+  await act(async () => approvalSheet().onPutAway());
+  expect(approvalSheet().visible).toBe(false);
+  expect(decideApproval).not.toHaveBeenCalled();
+  await act(async () => approvalLine()[0].props.onPress());
+  expect(approvalSheet().visible).toBe(true);
+});

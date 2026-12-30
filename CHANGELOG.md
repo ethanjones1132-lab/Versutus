@@ -101,6 +101,10 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- **Claude Code and Codex requests now show in the chat.** Under Ask, a command waited
+  only on the Activity tab, so from the chat it sat unseen until it expired. The chat now
+  asks there with Approve and Deny, and shows the whole command (it was cut at 160
+  characters). Needs the Gate restarted for the whole command.
 - On a direct or Tailscale connection, an answer from the Gate can be read when the
   request could be stopped. A reply whose record was gone could switch off picking
   replies back up. Found in a test, not seen on a phone.
