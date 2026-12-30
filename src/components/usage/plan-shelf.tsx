@@ -95,7 +95,7 @@ export function PlanShelf({
           ...glass,
         }));
         return (
-          <View key={rowIndex} style={{ width, height: rowPicture + LABEL * k }}>
+          <View key={rowIndex} style={{ width, minHeight: rowPicture + LABEL * k }}>
             <View style={styles.picture}>
               <LiquidShelf glasses={glasses} width={width} height={rowPicture} active rise fadeTop={ABOVE} />
             </View>

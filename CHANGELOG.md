@@ -101,6 +101,7 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Fixed
 
+- With four or more plans on Usage, a long label on the top shelf is no longer cut off.
 - Grok Build no longer stops a chat for running a harmless command, and saying no to it ends the
   reply instead of showing an error. Needs the Gate restarted.
 - **Claude Code and Codex requests now show in the chat.** Under Ask, a command waited

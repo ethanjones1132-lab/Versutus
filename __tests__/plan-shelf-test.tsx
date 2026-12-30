@@ -89,6 +89,21 @@ describe('the shelves of glasses', () => {
     expect(tree).toContain('"width":92,"height":157');
   });
 
+  test('a shelf grows with its labels, so a two-line one is not cut off by the shelf below', () => {
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(createElement(PlanShelf, {
+        plans: FIVE, now: NOW, locale: 'en-US', onOpenPlan: () => undefined,
+      }));
+    });
+    const tree = renderer.toJSON() as unknown as { children: { props: { style: { height?: number; minHeight?: number } } }[] };
+    expect(tree.children).toHaveLength(2);
+    for (const shelf of tree.children) {
+      expect(shelf.props.style.height).toBeUndefined();
+      expect(shelf.props.style.minHeight).toBeGreaterThan(0);
+    }
+  });
+
   test('at 200 percent text names stay full width so they wrap inside their column', () => {
     act(() => { Dimensions.set({ window: { width: 393, height: 852, scale: 3, fontScale: 2 } }); });
     let renderer!: ReturnType<typeof create>;
