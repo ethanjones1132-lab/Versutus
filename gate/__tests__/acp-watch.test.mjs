@@ -100,6 +100,24 @@ test('a tool that acts without asking stops the turn and refuses the next messag
   }
 });
 
+test('a command run unasked passes for Grok, as its trial showed, and stops the others', async () => {
+  const standIn = await connectStandIn({
+    agentCapabilities: { loadSession: false, sessionCapabilities: { list: false } },
+    behaviors: { 'peek': { kind: 'execute_unasked', title: 'echo probe' } },
+  });
+  try {
+    const grok = standIn.makeBackend({ record: { tool: 'grok', label: 'Grok Build' } });
+    const chat = await grok.createSession();
+    await grok.sendMessage(chat.id, { text: 'peek' });
+
+    const antigravity = standIn.makeBackend({ record: { tool: 'antigravity', label: 'Antigravity' } });
+    const other = await antigravity.createSession();
+    await assert.rejects(antigravity.sendMessage(other.id, { text: 'peek' }), { code: 'acted_without_asking' });
+  } finally {
+    await standIn.stop();
+  }
+});
+
 test('an edit that was allowed once passes the watch', async () => {
   let backend = null;
   const standIn = await connectStandIn({

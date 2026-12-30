@@ -26,8 +26,15 @@ request behind its `toolCallId` (or matching open title) cancels the turn with
 `acted_without_asking`, and refuses further messages until the operator taps
 Connect again. `read`, `search`, `think` and `fetch` never trip it; `execute`
 trips it unless a live trial proves this tool runs harmless commands unasked.
-Task 1 (the live Grok trial) has **not** been run yet, so `approvesAll` is never
-claimed on the card and `executeAllowedUnasked` stays false. A read-only
+
+Grok's trial ran on 2026-12-30 (`scripts/spikes/acp-asks.mjs`, Grok 1.0.116,
+with `permission_mode = "always-approve"` in its own config): it asked before an
+edit and before a shell command that writes a file, nothing was created when
+rejected, and it ran `echo` unasked. So Grok's profile sets
+`executeAllowedUnasked`. A command Grok judged harmless and was not would run
+without stopping the chat; it shows in the chat as a tool it used. Grok reports
+nothing that says approvals are off, so `approvesAll` is never claimed. A
+read-only
 `_x.ai/billing` handshake on 2026-12-27 (no message sent) returned
 `creditUsagePercent: 87`, `USAGE_PERIOD_TYPE_WEEKLY`, `SuperGrok` — the shape
 `parseGrokBilling` expects.
@@ -73,9 +80,7 @@ Mark paths from `@lobehub/icons-static-svg` (MIT) are credited in
 
 ## What waits on Ethan
 
-Task 1 sends one real message on Grok's plan to prove it actually asks before
-acting, and later repeats the trial with `agy` once he installs and signs in,
-saving a real `agy usage --json` answer. Until then Grok's own asking behaviour
-and Antigravity's exact usage output are unproven on this PC, and the app never
-offers a Connect button for a tool it has not proved. Routines, chats, approvals
+The same trial with `agy` once he installs and signs in, saving a real
+`agy usage --json` answer. Until then Antigravity's asking behaviour and exact
+usage output are unproven on this PC. Routines, chats, approvals
 and Usage for both are built and checked with an invented ACP stand-in.

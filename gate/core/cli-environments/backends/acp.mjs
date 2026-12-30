@@ -225,7 +225,7 @@ export function createAcpBackend({
   turnIdleMs = TURN_IDLE_MS,
   now = () => Date.now(),
   watch: suppliedWatch = null,
-  executeAllowedUnasked = false,
+  executeAllowedUnasked,
   onUnaskedCommand,
 } = {}) {
   const environmentId = record.id ?? 'acp';
@@ -234,7 +234,7 @@ export function createAcpBackend({
     : null;
   const label = record.label || profile?.label || agentInfo?.agentInfo?.title || agentInfo?.agentInfo?.name || 'ACP agent';
   const watch = suppliedWatch ?? (profile ? createAskWatch({
-    executeAllowedUnasked,
+    executeAllowedUnasked: executeAllowedUnasked ?? profile.executeAllowedUnasked === true,
     onUnaskedCommand,
     onBreach: () => {
       breachReject?.(actedWithoutAsking(label));

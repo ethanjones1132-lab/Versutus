@@ -160,7 +160,7 @@ async function runPrompt(id, { sessionId, prompt: blocks = [] }) {
     update(sessionId, {
       sessionUpdate: 'tool_call_update',
       toolCallId: toolCall.toolCallId,
-      status: kind === 'breach' || allowed ? 'completed' : 'failed',
+      status: kind === 'breach' || kind === 'execute_unasked' || allowed ? 'completed' : 'failed',
       ...(kind === 'execute_unasked' || kind === 'breach' || allowed
         ? { content: [{ type: 'content', content: { type: 'text', text: 'done' } }] }
         : {}),

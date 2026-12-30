@@ -29,6 +29,10 @@ export const ACP_TOOLS = Object.freeze({
     args: Object.freeze(['--permission-mode', 'default', 'agent', '--no-leader', 'stdio']),
     sessionMeta: Object.freeze({ yoloMode: false, autoMode: false }),
     mode: 'default',
+    // The trial of 2026-12-30 (scripts/spikes/acp-asks.mjs, Grok 1.0.116): it
+    // asked before an edit and before a command that writes a file, and ran a
+    // harmless `echo` unasked. An unasked edit, delete or move still stops it.
+    executeAllowedUnasked: true,
     find(env = process.env, platform = process.platform) {
       return pathCandidates(['grok.exe', 'grok'], env, platform, [
         join(homedir(), '.grok', 'bin', 'grok.exe'),
