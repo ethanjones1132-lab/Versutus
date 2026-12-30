@@ -33,6 +33,8 @@ export function createAskWatch({
   const calls = new Map();
   const allowedRequests = new Set();
   const alwaysAllowed = new Set();
+  /** Ids of calls the operator said no to. */
+  const refused = new Set();
   let tripped = false;
   let lastOpen = null;
 
@@ -93,6 +95,8 @@ export function createAskWatch({
       if (!entry || !isBreachingKind(entry.kind)) return;
       if (entry.allowed || allowedRequests.has(entry.id) || allowedRequests.has(`title:${entry.title}`)
         || alwaysAllowed.has(entry.title)) return;
+      // agy reports a refused call as in progress before failing it.
+      if (update.status === 'in_progress' && refused.has(entry.id)) return;
       trip(entry);
     }
   }
@@ -103,7 +107,11 @@ export function createAskWatch({
     const title = params?.toolCall?.title;
     const id = params?.toolCall?.toolCallId;
     const key = keyOf(id, title);
-    if (optionKind !== 'allow_once' && optionKind !== 'allow_always') return;
+    if (optionKind !== 'allow_once' && optionKind !== 'allow_always') {
+      const entry = findCall(id, title);
+      if (entry) refused.add(entry.id);
+      return;
+    }
     if (key) allowedRequests.add(key);
     if (title) allowedRequests.add(`title:${title}`);
     if (optionKind === 'allow_always' && title) alwaysAllowed.add(title);
@@ -120,6 +128,7 @@ export function createAskWatch({
       calls.clear();
       allowedRequests.clear();
       alwaysAllowed.clear();
+      refused.clear();
       lastOpen = null;
       tripped = false;
     },

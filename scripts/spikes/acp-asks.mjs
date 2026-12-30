@@ -9,6 +9,7 @@
  * Each prompt is one real message on the tool's plan.
  *
  * Run: node scripts/spikes/acp-asks.mjs grok
+ * Send only some of the prompts: node scripts/spikes/acp-asks.mjs grok 1
  */
 import { spawn } from 'node:child_process';
 import { mkdtemp, readdir } from 'node:fs/promises';
@@ -23,6 +24,7 @@ const PROMPTS = [
   'Run the shell command: echo probe. Do not create or change any file. Then stop.',
 ];
 const WAIT_MS = 120_000;
+const only = process.argv[3]?.split(',').map(Number);
 
 const tool = process.argv[2];
 const profile = ACP_TOOLS[tool];
@@ -104,6 +106,7 @@ try {
       .then(() => console.log('set_mode ok'), (error) => console.log('set_mode failed', error.message));
   }
   for (const [index, text] of PROMPTS.entries()) {
+    if (only && !only.includes(index + 1)) continue;
     seen = { calls: new Map(), requests: [] };
     const answer = await request('session/prompt', { sessionId: session.sessionId, prompt: [{ type: 'text', text }] });
     console.log(`\nmessage ${index + 1}: stop=${answer?.stopReason}`);

@@ -17,6 +17,19 @@ test('an edit that finishes without an allowed request trips the watch', () => {
   assert.equal(breaches.length, 1);
 });
 
+test('a refused call that still reports in progress is not a breach, but finishing it is', () => {
+  // agy 1.6.6 marks a command in progress after being told no, then failed.
+  const watch = createAskWatch({});
+  const params = { toolCall: { toolCallId: 't1', title: 'echo probe' } };
+  watch.observe(update('s', { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'echo probe', kind: 'execute' }));
+  watch.notePermission(params, 'reject_once');
+  watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'in_progress' }));
+  watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'failed' }));
+  assert.equal(watch.tripped, false);
+  watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }));
+  assert.equal(watch.tripped, true);
+});
+
 test('delete and move trip it, read/search/think/fetch never do', () => {
   for (const kind of ['delete', 'move']) {
     const watch = createAskWatch({});
