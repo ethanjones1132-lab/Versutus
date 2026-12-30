@@ -257,13 +257,20 @@ routine run by each, and Usage showing what each program itself reports.
 
 **Tools, second round**
 
-- **Made today:** files and pictures the Bots produced, with preview and
-  sharing. The Gate must record which run wrote each file.
 - **Screen:** one picture of the PC's screen on request, with its own permission
   and no copy kept.
 
-PC health and Send to PC are built. Check on a phone after a Gate restart: the
-bars move, and a photo and a file arrive in the chosen folder over the relay.
+PC health, Send to PC and Made today are built. Check on a phone after a Gate
+restart: the bars move; a photo and a file arrive in the chosen folder over the
+relay; after a chat turn that writes a file it is listed, opens and shares.
+
+Made today does not look after a routine's or a Run's turn by a Bot (no folder,
+and no phone whose My folders to look in), or after tool runs that are not chat
+turns. Binary and very large files are listed but cannot be fetched yet.
+
+The screen picture is not built. Windows antivirus blocked the capture script as
+malicious on 2026-12-29; the rest of the work is in a git stash, waiting for
+Ethan's choice. Do not disguise the script to get it past.
 
 **Later, from the comparison with other apps**
 

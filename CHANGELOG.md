@@ -10,6 +10,10 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **Made today, on Tools.** Files that changed while a Bot or tool was working, with
+  who and when. Open a picture or text file and share it. The Gate keeps the name,
+  who and when for a week, never the contents. A Bot reports no folder of its own,
+  so for one only My folders are looked in. Needs the Gate restarted.
 - **Send to PC, on Tools.** A photo or file from the phone into one of My folders,
   up to 25 MB. A file with the same name is kept and yours gets a number. Needs the
   Gate restarted.

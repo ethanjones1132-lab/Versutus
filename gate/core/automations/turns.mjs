@@ -111,6 +111,7 @@ export function createAutomationTurns({
         signal: controller.signal,
         onChunk: (data) => handle.append(data),
         unattended: true,
+        noteAs: { environmentId: resolved.backendId ?? backendId, botId: resolved.botId ?? botId, owner: callerId },
       }))
       .then((outcome) => {
         if (outcome?.aborted || controller.signal.aborted) handle.finish('cancelled');

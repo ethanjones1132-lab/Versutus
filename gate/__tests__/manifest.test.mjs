@@ -142,6 +142,7 @@ test('advertises design-spec transport, endpoints, and capabilities', () => {
     folders: '/v1/folders',
     folderUpload: '/v1/folders/{id}/files',
     systemHealth: '/v1/system/health',
+    filesRecent: '/v1/files/recent',
     work: '/v1/work',
   });
   // One entry per endpoint above. Claiming only chat+models made the Gate

@@ -261,6 +261,21 @@ export function createWorkspaceFiles({ listEnvironments, folders, linkImpl = lin
       return { path: relPath(realRoot, real), entries, truncated: dirents.length > MAX_ENTRIES };
     },
 
+    /**
+     * The size of a file that is still there and may still be opened; null when
+     * it is gone, or its folder is no longer the one it was.
+     */
+    async size(environmentId, rootIndex, path, rootPath) {
+      try {
+        const located = await locate(environmentId, rootIndex, path);
+        if (located.rootPath !== rootPath) return null;
+        const info = await stat(located.real);
+        return info.isFile() ? info.size : null;
+      } catch {
+        return null;
+      }
+    },
+
     async read(environmentId, rootIndex, path, { image = false } = {}) {
       const { realRoot, real } = await locate(environmentId, rootIndex, path);
       const info = await stat(real);

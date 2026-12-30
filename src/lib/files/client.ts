@@ -62,6 +62,14 @@ export async function readWorkspaceFile(fetchGate: GatewayFetch, location: FileL
   return json<FileRead>(await fetchGate(`/v1/files/read?${query(location)}`));
 }
 
+/** As `readWorkspaceFile`, but a picture comes back as a picture. */
+export async function readFileToShow(
+  fetchGate: GatewayFetch,
+  location: FileLocation,
+): Promise<FileRead | { kind: 'image'; path: string; size: number; mime: string; data: string }> {
+  return json(await fetchGate(`/v1/files/read?${query(location)}&image=1`));
+}
+
 /**
  * Where a picture a reply names could be: a relative path in any of the agent's
  * folders, an absolute one only inside the folder that holds it. The Gate still

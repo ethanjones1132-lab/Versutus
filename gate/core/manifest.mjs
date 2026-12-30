@@ -144,6 +144,8 @@ export function buildManifest({
       // implementation is child_process on every OS.
       commandRuns: '/v1/commands/runs',
       folders: '/v1/folders',
+      // Files that changed while a Bot or tool was working (made-today.mjs).
+      filesRecent: '/v1/files/recent',
       // A photo or file from the phone into one of My folders.
       folderUpload: '/v1/folders/{id}/files',
       // How busy this PC is, for the Tools page.

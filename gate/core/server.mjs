@@ -117,6 +117,7 @@ import { createResults } from './results/service.mjs';
 import { createResultsHandler, isResultsRoute, RESULTS_WRITE_SCOPES } from './routes/results.mjs';
 import { createHeldActivity } from './activity-held.mjs';
 import { createPcHealth } from './pc-health.mjs';
+import { createMadeToday } from './made-today.mjs';
 import { curateModels } from './model-curation.mjs';
 import { backendUpstreamRefusal } from './upstream-refusal.mjs';
 import * as openaiFlavor from '../flavors/openai.mjs';
@@ -895,7 +896,7 @@ const DEVICE_ACT_SCOPES = [
   { method: 'PUT', path: /^\/v1\/folders$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'PUT', path: /^\/v1\/folders\/[^/]+$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'POST', path: /^\/v1\/folders\/[^/]+\/files$/, scope: 'terminal:use', action: 'open a shell' },
-  { method: 'GET', path: /^\/v1\/files\/(?:roots|list|read)$/, scope: 'terminal:use', action: 'open a shell' },
+  { method: 'GET', path: /^\/v1\/files\/(?:roots|list|read|recent)$/, scope: 'terminal:use', action: 'open a shell' },
   { method: 'PUT', path: /^\/v1\/files\/write$/, scope: 'terminal:use', action: 'open a shell' },
   // Discarding an agent's changes writes in its folder, as Files does.
   { method: 'POST', path: /^\/v1\/sessions\/[^/]+\/changes\/(?:discard|restore)$/, scope: 'terminal:use', action: 'open a shell' },
@@ -1755,6 +1756,7 @@ export async function resolveVoiceTurnBackend(backendManager, thread, {
  * backendId does.
  */
 export async function runVoiceTurn(backendManager, session, text, handlers = {}, {
+  noted = (backend, who, turn) => turn(),
   selection, locate, approvals, approvalTimeoutMs,
 } = {}) {
   const resolved = await resolveVoiceTurnBackend(backendManager, session?.thread, {
@@ -1783,7 +1785,7 @@ export async function runVoiceTurn(backendManager, session, text, handlers = {},
     ...voiceGate, deviceId: session?.deviceId, onApproval: handlers.onApproval, signal: handlers.signal,
   });
   try {
-    return await runBackendTurn(resolved.backend, session?.thread?.sessionId, {
+    return await noted(resolved.backend, { environmentId: resolved.scope.backendId, botId: voiceGate.botId, owner: session?.deviceId }, () => runBackendTurn(resolved.backend, session?.thread?.sessionId, {
       text, ...(model ? { model } : {}), ...(effort ? { effort } : {}),
     }, {
       ...handlers,
@@ -1792,7 +1794,7 @@ export async function runVoiceTurn(backendManager, session, text, handlers = {},
       voiceGate,
       onApproval: mirror.open,
       backendId: resolved.descriptor,
-    });
+    }));
   } finally {
     mirror.close();
   }
@@ -2218,19 +2220,40 @@ export async function createGate(config = {}) {
   });
   void usageAlerts.start?.();
   const pcHealth = injectedPcHealth ?? createPcHealth();
+  const madeToday = createMadeToday({
+    gateHome,
+    places: async (environmentId, owner) => {
+      const record = (await environmentStore.list()).find((entry) => entry?.id === environmentId);
+      const mine = owner ? await foldersFor(gateHome, owner).list() : [];
+      return {
+        label: record?.label,
+        roots: (record?.workspacePolicy?.roots ?? []).map((path, root) => ({ environmentId, root, path })),
+        mine: mine.map((row) => ({ environmentId: `folder:${row.id}`, root: 0, path: row.path })),
+      };
+    },
+  });
+  // Runs a turn, then notes what changed in its folder. The reply never waits.
+  async function noted(backend, who, turn) {
+    const since = Date.now();
+    try {
+      return await turn();
+    } finally {
+      void madeToday.note({ ...who, workFolder: backend?.workFolder, since });
+    }
+  }
   const routineRegistry = createRoutineRegistry({
     directory: join(gateHome, 'routines'),
     listEnvironments: () => environmentStore.list(),
     getBackend: (environmentId) => backendManager.get(environmentId),
     now: config.routineNow,
     setTimer: config.routineSetTimer,
-    runTurn: async (backend, sessionId, prompt) => {
+    runTurn: async (backend, sessionId, prompt, { environmentId, botId } = {}) => {
       let output = '';
-      const result = await runBackendTurn(backend, sessionId, { text: prompt }, {
+      const result = await noted(backend, { environmentId, botId }, () => runBackendTurn(backend, sessionId, { text: prompt }, {
         onDelta: (delta) => { output += delta; },
         stallTimeoutMs: 0,
         unattended: true,
-      });
+      }));
       if (!result.hasContent) throw new Error('Backend completed the routine without a reply');
       return { output };
     },
@@ -2855,11 +2878,11 @@ export async function createGate(config = {}) {
         deviceId: deviceId ?? 'bootstrap:phone-chat',
       };
       if (body.stream === true) {
-        await streamBackendTurn(backend, sessionId, { text, model, ...(effort ? { effort } : {}) }, res, {
+        await noted(backend, { environmentId, botId: voiceGate.botId, owner: callerId }, () => streamBackendTurn(backend, sessionId, { text, model, ...(effort ? { effort } : {}) }, res, {
           callerId, turnId, backendId: environmentId, botId: located.botId, inFlightTurns, journal: turnJournal,
           keepaliveIntervalMs, detachedTurnMaxMs, detachedStallMs, detachedTurnLimit, voiceGate,
           peekUsage: () => usageService.peek(),
-        });
+        }));
         return;
       }
       let reply = '';
@@ -2868,11 +2891,11 @@ export async function createGate(config = {}) {
       const mirror = mirrorVoiceApprovals({ ...voiceGate, sessionId, backendId: environmentId, signal: controller.signal });
       let result;
       try {
-        result = await runBackendTurn(backend, sessionId, { text, model, ...(effort ? { effort } : {}) }, {
+        result = await noted(backend, { environmentId, botId: voiceGate.botId, owner: callerId }, () => runBackendTurn(backend, sessionId, { text, model, ...(effort ? { effort } : {}) }, {
           source: 'voice', voiceGate, voiceDeviceId: voiceGate.deviceId, signal: controller.signal,
           onDelta: (delta) => { reply += delta; },
           onApproval: mirror.open,
-        });
+        }));
       } finally {
         mirror.close();
       }
@@ -3326,6 +3349,7 @@ export async function createGate(config = {}) {
   // chat uses, under a Gate-owned caller, so a step's approval or question
   // reaches the phone the way a chat's does.
   const automationTurns = createAutomationTurns({
+    runTurn: (backend, sessionId, input, options) => noted(backend, options.noteAs, () => runBackendTurn(backend, sessionId, input, options)),
     journal: turnJournal,
     approvals: environmentService.approvals,
     questions,
@@ -3463,7 +3487,7 @@ export async function createGate(config = {}) {
         (pathname === '/v1/terminal/resize' && method === 'POST') ||
         (pathname === '/v1/terminal/sessions' && method === 'GET') ||
         (pathname === '/v1/terminal/close' && method === 'POST') ||
-        (/^\/v1\/files\/(?:roots|list|read)$/.test(pathname) && method === 'GET') ||
+        (/^\/v1\/files\/(?:roots|list|read|recent)$/.test(pathname) && method === 'GET') ||
         (pathname === '/v1/folders' && (method === 'GET' || method === 'PUT')) ||
         (method === 'PUT' && /^\/v1\/folders\/[^/]+$/.test(pathname)) ||
         (method === 'POST' && /^\/v1\/folders\/[^/]+\/files$/.test(pathname)) ||
@@ -4794,7 +4818,7 @@ export async function createGate(config = {}) {
       if ((pathname === '/v1/folders' && (method === 'GET' || method === 'PUT')) ||
         (method === 'PUT' && /^\/v1\/folders\/[^/]+$/.test(pathname)) ||
         (pathname.startsWith('/v1/files/') && (
-        (method === 'GET' && /^\/v1\/files\/(?:roots|list|read)$/.test(pathname))
+        (method === 'GET' && /^\/v1\/files\/(?:roots|list|read|recent)$/.test(pathname))
         || (method === 'PUT' && pathname === '/v1/files/write')))) {
         try {
           let result;
@@ -4806,6 +4830,8 @@ export async function createGate(config = {}) {
             const body = (await readJsonBody(req, { maxBytes: 256 * 1024 })) ?? {};
             const store = foldersFor(gateHome, callerId);
             result = { folders: await store.setChats(decodeURIComponent(pathname.slice('/v1/folders/'.length)), body.chats === true) };
+          } else if (pathname === '/v1/files/recent') {
+            result = { files: await madeToday.list(workspaceFiles) };
           } else if (pathname === '/v1/files/roots') {
             result = { environments: await workspaceFiles.roots() };
           } else if (method === 'GET') {
@@ -6026,7 +6052,7 @@ export async function createGate(config = {}) {
             }
 
             if (body.stream === true) {
-              const streamed = await streamBackendTurn(backend, sessionId, {
+              const streamed = await noted(backend, { environmentId, botId: botForTurn, owner: callerId }, () => streamBackendTurn(backend, sessionId, {
                 text, model, images, files, ...(chosenEffort ? { effort: chosenEffort } : {}),
               }, res, {
                 callerId,
@@ -6054,7 +6080,7 @@ export async function createGate(config = {}) {
                   turnId: turnId ?? nextTurnId(stoppedIn),
                   text: `stopped: ${reason}`,
                 }),
-              });
+              }));
               // A completed turn reports as a Bot reply (a cron routine
               // session classifies to `routine` inside the notifier). A turn
               // the phone stopped stays silent; a turn it walked away from
@@ -6074,7 +6100,7 @@ export async function createGate(config = {}) {
               return;
             }
 
-            const result = await voiceHandoff.sendTyped(
+            const result = await noted(backend, { environmentId, botId: botForTurn, owner: callerId }, () => voiceHandoff.sendTyped(
               { backend, environmentId, botId: botForTurn, sessionId },
               text,
               (input, includesHandoff) => backend.sendMessage(sessionId, {
@@ -6088,7 +6114,7 @@ export async function createGate(config = {}) {
               (answer) => !backendUpstreamRefusal(answer?.text) && (
                 Boolean(answer?.text?.trim()) || Boolean(answer?.message?.tool_calls?.length)
               ),
-            );
+            ));
             // A turn that failed upstream arrives as a NORMAL completion whose
             // whole assistant text is the error (backendUpstreamRefusal).
             // Answering it 200 would render the error as the Bot's speech;
@@ -6533,6 +6559,7 @@ export async function createGate(config = {}) {
       selection: defaultBackendSelection,
       locate: locateCallThread,
       approvals: environmentService.approvals,
+      noted,
     }),
     allowSpeculativeTurns: false,
     // A turn whose phone went away runs to the end and its reply is pushed, the

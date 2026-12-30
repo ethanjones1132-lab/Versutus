@@ -30,6 +30,7 @@ jest.mock('@/components/tools/run-output-sheet', () => ({ RunOutputSheet: 'RunOu
 jest.mock('@/components/tools/bot-tools', () => ({ BotTools: 'BotTools' }));
 jest.mock('@/components/tools/council-panel', () => ({ CouncilPanel: 'CouncilPanel', COUNCIL_NOTE: '' }));
 jest.mock('@/components/tools/files-section', () => ({ FilesSection: 'FilesSection' }));
+jest.mock('@/components/tools/made-today', () => ({ MadeToday: 'MadeToday' }));
 jest.mock('@/components/tools/usage-card', () => ({ UsageCard: 'UsageCard' }));
 jest.mock('@/components/tools/use-front-bot', () => ({ useFrontBot: () => ({ tone: {} }) }));
 jest.mock('@/components/nav/drawer-menu-button', () => ({ DrawerMenuButton: 'DrawerMenuButton' }));

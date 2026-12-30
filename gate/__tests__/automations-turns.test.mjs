@@ -56,6 +56,19 @@ test('a step tells the Bot nobody is there to answer for it', async (t) => {
   assert.equal(asked.unattended, true);
 });
 
+test('a step says which tool and Bot ran it, so what it changed can be listed', async (t) => {
+  const { journal, approvals, questions } = await harness(t);
+  let asked = null;
+  const turns = createAutomationTurns({
+    journal, approvals, questions,
+    resolveBackend: async () => ({ backend: { async createSession() { return { id: 's' }; } }, backendId: 'codex-local', botId: 'ada' }),
+    async runTurn(_backend, _sessionId, _input, options) { asked = options; return { hasContent: true, text: 'Done.' }; },
+  });
+  await turns.start({ title: 'Nightly', text: 'Sort it', turnId: 'turn-note' });
+  await until(() => asked);
+  assert.deepEqual(asked.noteAs, { environmentId: 'codex-local', botId: 'ada', owner: AUTOMATION_CALLER_ID });
+});
+
 test('a step is journaled before the Bot is asked, and the answer is the same turn', async (t) => {
   const { journal, approvals, questions } = await harness(t);
   let release = () => {};
