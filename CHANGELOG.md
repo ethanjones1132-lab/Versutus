@@ -10,9 +10,9 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
-- **Antigravity, in plan mode.** It answers and plans, commands need your OK, and
-  it does not edit your files: in its asking mode it wrote them without asking.
-  Needs the Gate restarted.
+- **Antigravity.** Each chat is on Planning, where it starts, or Auto. It has no
+  Ask: in its asking mode it wrote files without asking. Its "% left" beside a
+  model is read from that model's limits. Needs the Gate restarted.
 - **Made today, on Tools.** Files that changed while a Bot or tool was working, with
   who and when. Open a picture or text file and share it. The Gate keeps the name,
   who and when for a week, never the contents. A Bot reports no folder of its own,

@@ -3,11 +3,13 @@ import { StyleSheet, View } from 'react-native';
 
 import { BaseSheet, ListRow, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
-import { CHAT_MODES, type ChatMode } from '@/lib/chat/chat-mode';
+import { CHAT_MODES, chatModeName, type ChatMode } from '@/lib/chat/chat-mode';
 
 export function ChatModeSheet({
   visible,
   mode,
+  modes,
+  start = 'ask',
   busy,
   error,
   onChoose,
@@ -15,15 +17,18 @@ export function ChatModeSheet({
 }: {
   visible: boolean;
   mode: ChatMode;
+  /** The modes this chat's tool offers; all three when not said. */
+  modes?: readonly ChatMode[];
+  start?: ChatMode;
   busy?: boolean;
   error?: string | null;
   onChoose: (mode: ChatMode) => void;
   onClose: () => void;
 }) {
   return (
-    <BaseSheet visible={visible} title="Mode for this chat" note="New chats always start on Ask" onClose={onClose} closeLabel="Done">
+    <BaseSheet visible={visible} title="Mode for this chat" note={start === 'ask' ? 'New chats always start on Ask' : `New chats start on ${chatModeName(start)}`} onClose={onClose} closeLabel="Done">
       <View style={styles.rows}>
-        {CHAT_MODES.map((entry) => (
+        {CHAT_MODES.filter((entry) => !modes || modes.includes(entry.mode)).map((entry) => (
           <ListRow
             key={entry.mode}
             title={entry.name}

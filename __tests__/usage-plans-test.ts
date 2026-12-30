@@ -1,4 +1,4 @@
-import { planOfModel } from '@/lib/usage/plans';
+import { limitsForModel, planOfModel } from '@/lib/usage/plans';
 
 describe('which plan a model draws on', () => {
   test('Codex and OpenCode’s signed-in OpenAI models are ChatGPT', () => {
@@ -23,4 +23,17 @@ describe('which plan a model draws on', () => {
     expect(planOfModel({ providerId: 'anthropic', modelId: 'claude-sonnet' }, 'hermes-local')).toBeNull();
     expect(planOfModel(undefined, 'opencode-local')).toBeNull();
   });
+});
+
+test('Antigravity’s plan is read for the group of the model in use', () => {
+  const limit = (group: string, percent: number) => ({ id: group, name: 'Week', percent, minutes: 10080, out: false, group });
+  const plan = { id: 'antigravity' as const, state: 'ok' as const, limits: [limit('Gemini models', 21), limit('Claude and GPT models', 48)] };
+  const groups = (model: string | undefined) => limitsForModel(plan, model).limits.map((row) => row.group);
+  expect(groups('gemini-3-pro')).toEqual(['Gemini models']);
+  expect(groups('claude-sonnet-5')).toEqual(['Claude and GPT models']);
+  expect(groups('gpt-oss-120b')).toEqual(['Claude and GPT models']);
+  // With no model known, every limit counts and the tightest is shown.
+  expect(groups(undefined)).toEqual(['Gemini models', 'Claude and GPT models']);
+  const grok = { id: 'grok' as const, state: 'ok' as const, limits: [limit('any', 1)] };
+  expect(limitsForModel(grok, 'gemini').limits).toHaveLength(1);
 });

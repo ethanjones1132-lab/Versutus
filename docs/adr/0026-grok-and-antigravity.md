@@ -16,8 +16,9 @@ mode (`--dangerously-skip-permissions`, `--always-approve`, `yoloMode: true`,
 `autoMode: true`, `acceptEdits`, `accept-edits`, `dontAsk`,
 `bypassPermissions`, `--permission-mode` with anything but `default`). Every new
 and loaded chat gets `_meta: { yoloMode: false, autoMode: false }` and
-`session/set_mode` with the profile's mode: `default` for Grok, `plan` for
-Antigravity (see its trial below). The Gate never edits `~/.grok/config.toml`
+`session/set_mode` with the profile's mode: `default` for Grok; for
+Antigravity `plan` or `default`, by the chat's own mode (see below). The Gate
+never edits `~/.grok/config.toml`
 or any Antigravity settings file, and never opens a sign-in file.
 
 `createAskWatch` (`gate/core/cli-environments/acp-watch.mjs`) watches every
@@ -44,14 +45,23 @@ Antigravity's trial ran the same day (`agy` 1.6.6). In `default` mode it asked
 before commands, `echo` included, but **wrote a file without asking**. It could
 not be made to ask: `--settings` with `write_file(*)` under `ask`, then under
 `deny`, was accepted and had no effect in ACP mode, and it wrote to disk itself
-although the Gate offered to take file writes. So its profile uses `plan` mode.
-There it created nothing in the folder, asked before a command, and the one
-unasked edit was its own plan note under `~/.gemini/antigravity-cli/brain`. The
-watcher lets an `edit` through only when every path it names is inside that
-folder (`scratchDirs`). Two messages are not proof that plan mode never writes;
-the watcher still stops any other unasked edit, after the fact. It also marks a
-refused command in progress before failing it, so the watcher does not count
-that for a refused call.
+although the Gate offered to take file writes. It also marks a refused command
+in progress before failing it, so the watcher does not count that for a refused
+call.
+
+So an Antigravity chat has no Ask (Ethan, 2026-12-30: "plan and auto"). It is on
+ADR 0028's **Planning**, where every chat starts, or **Auto**:
+
+- Planning runs `agy` in `plan` mode. In the trial it created nothing in the
+  folder, asked before a command (which the Gate refuses), and the one unasked
+  edit was its own plan note under `~/.gemini/antigravity-cli/brain`, which the
+  watcher lets through (`scratchDirs`). Two messages are not proof that plan
+  mode never writes; the watcher still stops any other unasked edit, after the
+  fact.
+- Auto runs `agy` in `default` mode, not its own `auto` mode. What it asks about,
+  the Gate approves and lists in the chat. Edits, deletes and moves it makes
+  unasked inside the chat's folder pass the watcher; outside it they still stop
+  the chat.
 
 Usage comes only from what each program reports:
 `_x.ai/billing` for Grok (`config.creditUsagePercent`, weekly period, tier) and
@@ -94,6 +104,4 @@ Mark paths from `@lobehub/icons-static-svg` (MIT) are credited in
 
 ## What waits on Ethan
 
-Whether Antigravity stays in plan mode, or runs in `default` and edits its
-folder unasked. Routines and the phone check of Antigravity's chat and
-approvals.
+The phone check of an Antigravity chat in each mode, and a routine for each tool.

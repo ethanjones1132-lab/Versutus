@@ -70,3 +70,14 @@ export function shelves(plans: readonly UsagePlan[]): UsagePlan[][] {
   const first = Math.min(3, ordered.length - 2);
   return [ordered.slice(0, first), ordered.slice(first)];
 }
+
+/**
+ * Antigravity keeps one set of limits for Gemini and another for the rest, so
+ * a figure shown beside a model is read from that model's set.
+ */
+export function limitsForModel<P extends Pick<UsagePlan, 'id' | 'limits'>>(plan: P, model: string | null | undefined): P {
+  if (plan.id !== 'antigravity' || !model) return plan;
+  const group = /gemini/i.test(model) ? 'Gemini models' : 'Claude and GPT models';
+  const limits = plan.limits.filter((limit) => limit.group === group);
+  return limits.length > 0 ? { ...plan, limits } : plan;
+}

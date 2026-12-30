@@ -227,6 +227,8 @@ export function createAcpBackend({
   watch: suppliedWatch = null,
   executeAllowedUnasked,
   onUnaskedCommand,
+  // The chat's own mode (chat-modes.mjs), for a tool that offers its own set.
+  modeOf,
 } = {}) {
   const environmentId = record.id ?? 'acp';
   const profile = typeof record.tool === 'string' && Object.hasOwn(ACP_TOOLS, record.tool)
@@ -237,6 +239,7 @@ export function createAcpBackend({
     executeAllowedUnasked: executeAllowedUnasked ?? profile.executeAllowedUnasked === true,
     onUnaskedCommand,
     scratchDirs: profile.scratchDirs,
+    autoRoot: profile.chatModes && modeOf ? (sessionId) => (modeOf(sessionId) === 'auto' ? cwd : null) : undefined,
     onBreach: () => {
       breachReject?.(actedWithoutAsking(label));
       for (const [sessionId, controller] of running.entries()) {
@@ -429,10 +432,11 @@ export function createAcpBackend({
     };
   }
 
-  /** Explicitly ask before acting, on new and loaded chats alike. */
+  /** Set the agent's mode for this chat: asking, or what the chat was put on. */
   async function enforceAsking(sessionId) {
-    if (!profile?.mode) return;
-    await rpc.request('session/set_mode', { sessionId, modeId: profile.mode }, { timeoutMs: 15_000 });
+    const modeId = profile?.chatModes?.[modeOf?.(sessionId)] ?? profile?.mode;
+    if (!modeId) return;
+    await rpc.request('session/set_mode', { sessionId, modeId }, { timeoutMs: 15_000 });
   }
 
   /** Open one empty chat to learn the agent's options before any real chat exists. */
@@ -528,6 +532,7 @@ export function createAcpBackend({
       throw error;
     }
     const modelFellBack = await applyOptions(session, { model, effort });
+    if (profile?.chatModes) await enforceAsking(sessionId);
     const attachments = readAttachments({ images, files });
     const controller = new AbortController();
     running.set(sessionId, controller);
@@ -619,6 +624,12 @@ export function createAcpBackend({
   const backend = {
     kind: 'acp',
     supportsContentParts: true,
+    ...(profile?.chatModes ? {
+      modeChoices: {
+        modes: Object.keys(profile.chatModes),
+        start: Object.keys(profile.chatModes).find((name) => profile.chatModes[name] === profile.mode),
+      },
+    } : {}),
     ensureSession,
 
     async listSessions(limit = 50) {

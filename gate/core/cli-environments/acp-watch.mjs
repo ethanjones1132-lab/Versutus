@@ -36,6 +36,8 @@ function insideOne(dirs, path) {
 /**
  * @param {object} options
  * @param {string[]} [options.scratchDirs] the tool's own note folders: an edit wholly inside one needs no request
+ * @param {Function} [options.autoRoot] `(sessionId)` → the chat's folder while it is on Auto, else null.
+ *   There, edits, deletes and moves inside it and commands need no request.
  * @param {Function} [options.onBreach] called with `{ kind, title, toolCallId }` on the first breach
  * @param {boolean} [options.executeAllowedUnasked] true only if Task 1 proved this tool runs harmless commands unasked
  * @param {Function} [options.onUnaskedCommand] called with `{ command, title, toolCallId }` for an allowed unasked command
@@ -46,6 +48,7 @@ export function createAskWatch({
   executeAllowedUnasked = false,
   onUnaskedCommand,
   scratchDirs = [],
+  autoRoot,
   now = () => Date.now(),
 } = {}) {
   /** key -> { id, title, kind, allowed, command, openedAt } */
@@ -59,20 +62,23 @@ export function createAskWatch({
 
   const keyOf = (id, title) => (typeof id === 'string' && id ? id : title ? `title:${title}` : '');
 
-  function openCall(call) {
+  function openCall(call, sessionId) {
     const id = typeof call.toolCallId === 'string' ? call.toolCallId : '';
     const title = typeof call.title === 'string' ? call.title : '';
     const key = keyOf(id, title) || `anon-${now()}-${calls.size}`;
     const kind = typeof call.kind === 'string' ? call.kind : 'other';
     const command = typeof call.command === 'string' ? call.command : '';
+    const root = autoRoot?.(sessionId) ?? null;
     const allowed = SAFE_KINDS.has(kind)
-      || (kind === 'execute' && executeAllowedUnasked)
+      || (kind === 'execute' && (executeAllowedUnasked || Boolean(root)))
       || allowedRequests.has(key)
       || allowedRequests.has(`title:${title}`)
       || alwaysAllowed.has(title);
+    // Where this call may write unasked: the tool's notes, and on Auto the folder.
+    const dirs = [...(kind === 'edit' ? scratchDirs : []), ...(root && ACT_KINDS.has(kind) ? [root] : [])];
     const paths = pathsOf(call);
-    const scratch = kind === 'edit' && paths.length > 0 && paths.every((path) => insideOne(scratchDirs, path));
-    const entry = { id: key, toolCallId: id, title, kind, allowed, scratch, command, openedAt: now() };
+    const freeDirs = paths.length > 0 && paths.every((path) => insideOne(dirs, path)) ? dirs : null;
+    const entry = { id: key, toolCallId: id, title, kind, allowed, freeDirs, command, openedAt: now() };
     calls.set(key, entry);
     if (id) calls.set(id, entry);
     lastOpen = entry;
@@ -108,7 +114,7 @@ export function createAskWatch({
     const update = message.params?.update;
     if (!update || typeof update !== 'object') return;
     if (update.sessionUpdate === 'tool_call') {
-      openCall(update);
+      openCall(update, message.params?.sessionId);
       return;
     }
     if (update.sessionUpdate === 'tool_call_update' && ACTIVE_STATUSES.has(update.status)) {
@@ -116,7 +122,7 @@ export function createAskWatch({
       if (!entry || !isBreachingKind(entry.kind)) return;
       if (entry.allowed || allowedRequests.has(entry.id) || allowedRequests.has(`title:${entry.title}`)
         || alwaysAllowed.has(entry.title)) return;
-      if (entry.scratch && pathsOf(update).every((path) => insideOne(scratchDirs, path))) return;
+      if (entry.freeDirs && pathsOf(update).every((path) => insideOne(entry.freeDirs, path))) return;
       // agy reports a refused call as in progress before failing it.
       if (update.status === 'in_progress' && refused.has(entry.id)) return;
       trip(entry);

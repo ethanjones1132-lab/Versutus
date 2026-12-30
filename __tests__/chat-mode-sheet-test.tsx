@@ -19,6 +19,7 @@ jest.mock('@/components/ui', () => {
 });
 
 import { ChatModeSheet } from '@/components/chat/chat-mode-sheet';
+import { parseModeChoices } from '@/lib/chat/chat-mode';
 
 let renderer: ReactTestRenderer;
 const row = (name: string) => renderer.root.findAll((node) => node.props.accessibilityLabel === name && 'accessibilityState' in node.props)[0];
@@ -48,4 +49,24 @@ test('while the PC is changing it, nothing else can be chosen, and a refusal is 
   });
   expect(row('Planning').props.onPress).toBeUndefined();
   expect(renderer.root.findAllByType(RNText).map((node) => String(node.props.children))).toContain('The PC didn’t change the mode.');
+});
+
+test('a tool with no Ask offers only its own modes, and says where a chat starts', async () => {
+  await act(async () => {
+    renderer = create(createElement(ChatModeSheet, {
+      visible: true, mode: 'planning', modes: ['planning', 'auto'], start: 'planning', onChoose: jest.fn(), onClose: jest.fn(),
+    }));
+  });
+  expect(row('Ask')).toBeUndefined();
+  expect(row('Auto')).toBeDefined();
+  expect(row('Planning').props.accessibilityState.selected).toBe(true);
+  const words = renderer.root.findAllByType(RNText).map((node) => String(node.props.children)).join('\n');
+  expect(words).toContain('New chats start on Planning');
+  expect(words).not.toContain('always start on Ask');
+});
+
+test('what the PC offers is read, and an older PC’s answer means all three', () => {
+  expect(parseModeChoices({ modes: ['planning', 'auto', 'everything'], start: 'planning' }))
+    .toEqual({ modes: ['auto', 'planning'], start: 'planning' });
+  expect(parseModeChoices({})).toEqual({ modes: ['ask', 'auto', 'planning'], start: 'ask' });
 });

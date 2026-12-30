@@ -50,14 +50,17 @@ export const ACP_TOOLS = Object.freeze({
   },
   antigravity: {
     label: 'Antigravity',
-    description: 'Google’s coding agent, in plan mode: it plans and answers, and commands need your OK',
+    description: 'Google’s coding agent on this computer. Each chat is on Planning or Auto',
     executableNames: ['agy.exe', 'agy'],
     args: Object.freeze(['acp']),
     sessionMeta: Object.freeze({ yoloMode: false, autoMode: false }),
     // In `default`, agy 1.6.6 edits files in its folder without asking, and
-    // applies no permission rule that would make it (trial, 2026-12-30). In
-    // `plan` the one file it wrote unasked was its own plan note, kept here.
+    // applies no permission rule that would make it (trial, 2026-12-30). So it
+    // has no Ask: a chat is on Planning (`plan`, where the one file it wrote
+    // unasked was its own plan note) or on Auto, where the Gate approves what
+    // `default` asks about.
     mode: 'plan',
+    chatModes: Object.freeze({ planning: 'plan', auto: 'default' }),
     scratchDirs: Object.freeze([join(homedir(), '.gemini', 'antigravity-cli', 'brain')]),
     find(env = process.env, platform = process.platform) {
       const local = env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');

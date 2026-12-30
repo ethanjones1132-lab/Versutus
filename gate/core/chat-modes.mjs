@@ -9,6 +9,9 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
  * the edits it asks to make inside the chat's own folder. Planning denies every
  * request that would change or run something. The Gate's approval service asks
  * `ruling` before it puts a request in front of the phone.
+ *
+ * A tool that cannot ask before it edits offers fewer modes (`limit`), and its
+ * chats start on one of those.
  */
 
 export const CHAT_MODES = ['ask', 'auto', 'planning'];
@@ -65,6 +68,9 @@ export function createChatModes({ gateHome, now = Date.now } = {}) {
   const file = join(gateHome, 'state', 'chat-modes.json');
   let rows = null;
   let writing = Promise.resolve();
+  const limits = new Map();
+  const choices = (environmentId) => limits.get(environmentId) ?? { modes: CHAT_MODES, start: 'ask' };
+  const unset = (environmentId) => ({ mode: choices(environmentId).start });
 
   async function load() {
     if (rows) return rows;
@@ -99,18 +105,24 @@ export function createChatModes({ gateHome, now = Date.now } = {}) {
   return {
     /** Read the list once; `peek` answers from it without waiting. */
     ready: () => load(),
-    /** What `get` answers, from memory: Ask until the list has been read. */
+    /** The modes one tool's chats may be on, and the one they start on. */
+    choices,
+    limit(environmentId, { modes, start }) {
+      limits.set(environmentId, { modes, start });
+    },
+    /** What `get` answers, from memory: the start mode until the list is read. */
     peek(environmentId, sessionId) {
-      return rows?.get(keyOf(environmentId, sessionId)) ?? { mode: 'ask' };
+      return rows?.get(keyOf(environmentId, sessionId)) ?? unset(environmentId);
     },
     async get(environmentId, sessionId) {
       if (typeof environmentId !== 'string' || typeof sessionId !== 'string') return { mode: 'ask' };
       const row = (await load()).get(keyOf(environmentId, sessionId));
-      return row ?? { mode: 'ask' };
+      return row ?? unset(environmentId);
     },
     async set(environmentId, sessionId, mode, root) {
-      if (!CHAT_MODES.includes(mode)) {
-        throw Object.assign(new Error('A chat can be on Ask, Auto or Planning.'), { status: 400, code: 'bad_mode' });
+      if (!choices(environmentId).modes.includes(mode)) {
+        const names = choices(environmentId).modes.map((name) => name.charAt(0).toUpperCase() + name.slice(1));
+        throw Object.assign(new Error(`A chat can be on ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`), { status: 400, code: 'bad_mode' });
       }
       const map = await load();
       const key = keyOf(environmentId, sessionId);
@@ -146,10 +158,15 @@ export function createChatModes({ gateHome, now = Date.now } = {}) {
       const environmentId = request.environmentId ?? request.backendId;
       const sessionId = request.sessionId ?? request.runId;
       if (typeof environmentId !== 'string' || typeof sessionId !== 'string') return null;
-      const entry = (await load()).get(keyOf(environmentId, sessionId));
+      const map = await load();
+      const key = keyOf(environmentId, sessionId);
+      const { start } = choices(environmentId);
+      const entry = map.get(key)
+        ?? (start === 'ask' ? null : { environmentId, sessionId, mode: start, root: null, at: now(), rulings: [] });
       if (!entry) return null;
       const ruled = await modeRuling(entry, request.change);
       if (!ruled) return null;
+      map.set(key, entry);
       // Kept so the phone can show in the chat what the mode did on its own.
       const summary = String(request.summary ?? request.operation ?? 'a request')
         .replace(/[\r\n\u2028\u2029]+/g, ' ').trim().slice(0, SUMMARY_MAX);

@@ -232,3 +232,52 @@ test('a denied edit does not count as asked for a later unasked edit', () => {
   watch.observe(update('s', { sessionUpdate: 'tool_call_update', toolCallId: 'call-2', status: 'completed' }));
   assert.equal(watch.tripped, true);
 });
+
+test('on Auto, unasked edits and commands pass inside the chat’s folder only', () => {
+  const root = join(tmpdir(), 'agy', 'project');
+  const run = (sessionId, kind, path) => {
+    const watch = createAskWatch({ autoRoot: (id) => (id === 'auto' ? root : null) });
+    watch.observe(update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 't', kind, locations: path ? [{ path }] : [] }));
+    watch.observe(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'completed' }));
+    return watch.tripped;
+  };
+  for (const kind of ['edit', 'delete', 'move']) {
+    assert.equal(run('auto', kind, join(root, 'a.txt')), false, kind);
+    assert.equal(run('auto', kind, join(root, '..', 'a.txt')), true, `${kind} outside`);
+    assert.equal(run('other', kind, join(root, 'a.txt')), true, `${kind} on Planning`);
+  }
+  assert.equal(run('auto', 'execute'), false);
+  assert.equal(run('other', 'execute'), true);
+});
+
+test('a chat’s mode picks the agent’s mode before every prompt', async () => {
+  let mode = 'planning';
+  const standIn = await connectStandIn({
+    agentCapabilities: { loadSession: false, sessionCapabilities: { list: false } },
+    behaviors: { 'write': { kind: 'breach', locations: [join(process.cwd(), 'a.txt')], reply: 'wrote' } },
+  });
+  try {
+    const backend = standIn.makeBackend({ record: { tool: 'antigravity', label: 'Antigravity' }, modeOf: () => mode });
+    assert.deepEqual(backend.modeChoices, { modes: ['planning', 'auto'], start: 'planning' });
+    const session = await backend.createSession();
+    await backend.sendMessage(session.id, { text: 'one' });
+    mode = 'auto';
+    assert.equal((await backend.sendMessage(session.id, { text: 'write' })).text, 'wrote');
+    mode = 'planning';
+    await backend.sendMessage(session.id, { text: 'three' });
+    const sent = (await standIn.messages()).filter((message) => message.method === 'session/set_mode');
+    assert.deepEqual(sent.map((message) => message.params.modeId), ['plan', 'plan', 'default', 'plan']);
+    await assert.rejects(backend.sendMessage(session.id, { text: 'write' }), { code: 'acted_without_asking' });
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('an agent that asks before it edits offers no narrower modes', async () => {
+  const standIn = await connectStandIn({ agentCapabilities: { loadSession: false, sessionCapabilities: { list: false } } });
+  try {
+    assert.equal(standIn.makeBackend({ record: { tool: 'grok', label: 'Grok Build' } }).modeChoices, undefined);
+  } finally {
+    await standIn.stop();
+  }
+});

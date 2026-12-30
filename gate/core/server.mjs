@@ -13,7 +13,7 @@ import { createGatewayMethods } from './capabilities/gateway-methods.mjs';
 import { createTerminalSessions } from './cli-environments/terminal.mjs';
 import { createPtySessions, loadPtyRuntime } from './cli-environments/pty-terminal.mjs';
 import { restoreGitDiscard } from './cli-environments/git-changes.mjs';
-import { CHAT_MODES, createChatModes } from './chat-modes.mjs';
+import { createChatModes } from './chat-modes.mjs';
 import { createCommandRunner, CommandError } from './commands/runner.mjs';
 import { foldersFor } from './folders.mjs';
 import { createWorkHandler, createSendGuard } from './routes/work.mjs';
@@ -5618,9 +5618,12 @@ export async function createGate(config = {}) {
           return;
         }
         if (method === 'GET') {
+          const { modes, start } = chatModes.choices(scope.environmentId);
           answer(200, {
             mode: (await chatModes.get(scope.environmentId, sessionId)).mode,
-            modes: CHAT_MODES,
+            modes,
+            // Named only for a tool whose chats start on something else.
+            ...(start !== 'ask' ? { start } : {}),
             // What Auto approved and Planning refused here, for the chat to show.
             rulings: await chatModes.rulings(scope.environmentId, sessionId),
           });

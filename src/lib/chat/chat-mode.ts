@@ -21,6 +21,16 @@ export function parseChatMode(value: unknown): ChatMode | null {
   return value === 'ask' || value === 'auto' || value === 'planning' ? value : null;
 }
 
+/**
+ * The modes the PC offers for one chat, and the one new chats start on. A tool
+ * that cannot ask before it edits has no Ask; an older PC names neither.
+ */
+export function parseModeChoices(body: { modes?: unknown; start?: unknown } | null | undefined): { modes: ChatMode[]; start: ChatMode } {
+  const named = Array.isArray(body?.modes) ? body.modes : [];
+  const modes = CHAT_MODES.map((entry) => entry.mode).filter((mode) => named.length === 0 || named.includes(mode));
+  return { modes, start: parseChatMode(body?.start) ?? 'ask' };
+}
+
 /** The header's line for a chat that is not on Ask, so a wider mode is never out of sight. */
 export function chatModeHeaderLine(mode: ChatMode | null | undefined): string | undefined {
   // Short enough to be read whole beside the call and chats buttons.

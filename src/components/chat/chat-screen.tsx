@@ -12,7 +12,7 @@ import { PlanOutHost } from '@/components/chat/plan-out-host';
 import { SignedOutDock } from '@/components/chat/signed-out-dock';
 import { usePlansRead } from '@/hooks/use-plans-read';
 import { latestOutage } from '@/lib/usage/carry';
-import { planOfModel } from '@/lib/usage/plans';
+import { limitsForModel, planOfModel } from '@/lib/usage/plans';
 import { fullest, leftWords, wholeLeft } from '@/lib/usage/forecast';
 import { effortLabel, signInCommand } from '@/lib/usage/plan-look';
 import { subscribeUsage, usageSlot } from '@/lib/usage/reading-store';
@@ -50,6 +50,7 @@ import {
   chatModeHeaderLine,
   chatModeName,
   parseChatMode,
+  parseModeChoices,
   parseModeRulings,
   withModeRulings,
   type ChatMode,
@@ -736,7 +737,9 @@ export function ChatScreen() {
     await postChange(sessionId, 'restore', { copyId });
   }, [postChange]);
   // ── What the agent may do without asking here: Ask, Auto or Planning (ADR 0028) ──
-  const [chatMode, setChatMode] = useState<{ key: string; mode: ChatMode; rulings: ModeRuling[] } | null>(null);
+  const [chatMode, setChatMode] = useState<
+    { key: string; mode: ChatMode; rulings: ModeRuling[]; modes: ChatMode[]; start: ChatMode } | null
+  >(null);
   /** Bumped to read the chat's mode again, and with it what the mode decided. */
   const [modeReads, setModeReads] = useState(0);
   const [choosingMode, setChoosingMode] = useState(false);
@@ -753,9 +756,15 @@ export function ChatScreen() {
       .then(() => gatewayFetch(`/v1/sessions/${encodeURIComponent(currentSessionId)}/mode${query ? `?${query}` : ''}`))
       .then(async (response) => {
         // An older Gate has no modes: the control stays hidden.
-        const body = response.ok ? ((await response.json()) as { mode?: unknown; rulings?: unknown }) : null;
+        const body = response.ok
+          ? ((await response.json()) as { mode?: unknown; rulings?: unknown; modes?: unknown; start?: unknown })
+          : null;
         const mode = parseChatMode(body?.mode);
-        if (current) setChatMode(mode ? { key: modeKey, mode, rulings: parseModeRulings(body?.rulings) } : null);
+        if (current) {
+          setChatMode(mode
+            ? { key: modeKey, mode, rulings: parseModeRulings(body?.rulings), ...parseModeChoices(body) }
+            : null);
+        }
       })
       .catch(() => {
         // A read that failed keeps what was shown; only a new chat starts empty.
@@ -785,7 +794,9 @@ export function ChatScreen() {
         throw new Error(typeof message === 'string' ? message : 'The PC didn’t change the mode.');
       }
       // Said only once the PC has it.
-      setChatMode((prev) => ({ key: modeKey, mode: set, rulings: prev?.key === modeKey ? prev.rulings : [] }));
+      setChatMode((prev) => (prev?.key === modeKey
+        ? { ...prev, mode: set }
+        : { key: modeKey, mode: set, rulings: [], ...parseModeChoices(null) }));
       setChoosingMode(false);
     } catch (cause) {
       setModeError(cause instanceof Error ? cause.message : 'The PC didn’t change the mode.');
@@ -1647,7 +1658,7 @@ export function ChatScreen() {
   const runsOnPlanRow = runsOnPlanId
     ? usageReading?.plans.find((plan) => plan.id === runsOnPlanId && plan.state === 'ok')
     : undefined;
-  const runsOnPlanLimit = runsOnPlanRow ? fullest(runsOnPlanRow) : undefined;
+  const runsOnPlanLimit = runsOnPlanRow ? fullest(limitsForModel(runsOnPlanRow, threadModel)) : undefined;
   const runsOnPlan = runsOnPlanLimit
     ? `${wholeLeft(runsOnPlanLimit)}% left ${leftWords(runsOnPlanLimit)}`
     : undefined;
@@ -4087,6 +4098,8 @@ export function ChatScreen() {
         <ChatModeSheet
           visible={choosingMode}
           mode={thisChatMode}
+          modes={chatMode?.modes}
+          start={chatMode?.start}
           busy={modeBusy}
           error={modeError}
           onChoose={(mode) => void chooseChatMode(mode)}

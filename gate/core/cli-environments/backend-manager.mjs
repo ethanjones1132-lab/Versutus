@@ -525,6 +525,8 @@ export function createBackendManager({
           // One connection multiplexes every thread, so the backend needs the
           // raw stream to await its own turn.
           subscribe: (handler) => subscribe(environmentId, handler),
+          ...(record.adapterId === 'acp' && chatModes
+            ? { modeOf: (sessionId) => chatModes.peek(environmentId, sessionId).mode } : {}),
           ...(record.adapterId === 'codex' && chatModes
             ? { planningOf: (threadId) => chatModes.peek(environmentId, threadId).mode === 'planning', planMemory: planMemoryOf(environmentId) } : {}),
           ...(record.adapterId === 'codex' && approvals?.authorize ? {
@@ -565,6 +567,7 @@ export function createBackendManager({
           ...(record.adapterId === 'opencode' && chatModes
             ? { planningOf: (sessionId) => chatModes.peek(environmentId, sessionId).mode === 'planning', planMemory: planMemoryOf(environmentId) } : {}),
         });
+    if (backend.modeChoices && chatModes) chatModes.limit(environmentId, backend.modeChoices);
     backends.set(environmentId, { key, backend });
     return backend;
   }

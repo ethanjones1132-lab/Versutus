@@ -207,13 +207,12 @@ PC, and on the phone it answers, asks before an edit, takes Deny as the end of
 the reply and shows its plan on Usage. It runs a harmless command without
 asking, so its watcher does not stop those.
 
-**Antigravity is connected (2026-12-30), in plan mode**, because in its asking
-mode it writes files without asking. It answers and plans, commands need an OK,
-and its plan is on Usage.
+**Antigravity is connected (2026-12-30)** with **Planning** and **Auto** per
+chat and no Ask, because in its asking mode it writes files without asking. Its
+plan is on Usage.
 
-**Open:** the phone check of an Antigravity chat and approval; Ethan's choice on
-plan mode; Grok's Approve and a routine on the phone, and its Usage number
-against what Grok itself shows.
+**Open:** the phone check of an Antigravity chat in each mode; Grok's Approve and
+a routine on the phone, and its Usage number against what Grok itself shows.
 
 **Problem.** Versutus reaches Hermes, Claude Code, Codex and OpenCode, but not
 Google's Antigravity or xAI's Grok Build. The Usage page covers ChatGPT, Claude

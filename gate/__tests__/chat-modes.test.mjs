@@ -139,3 +139,20 @@ test('what a chat must be put back to after Planning outlives a restart, and Ask
   await third.ready();
   assert.equal(third.held('env', 'c1'), undefined);
 });
+
+test('a tool that cannot ask offers only its own modes, and starts on one of them', async (t) => {
+  const { root } = await folder(t);
+  const modes = createChatModes({ gateHome: root });
+  modes.limit('agy', { modes: ['planning', 'auto'], start: 'planning' });
+  assert.deepEqual(modes.choices('agy'), { modes: ['planning', 'auto'], start: 'planning' });
+  assert.deepEqual(modes.choices('cl'), { modes: ['ask', 'auto', 'planning'], start: 'ask' });
+  assert.equal((await modes.get('agy', 's1')).mode, 'planning');
+  assert.equal(modes.peek('agy', 's1').mode, 'planning');
+  await assert.rejects(modes.set('agy', 's1', 'ask'), { code: 'bad_mode' });
+  const command = { environmentId: 'agy', runId: 's1', summary: 'dir', change: { kind: 'command' } };
+  // A chat nobody has set is on Planning, so a command is refused, not asked about.
+  assert.deepEqual(await modes.ruling(command), { decision: 'deny', mode: 'planning' });
+  assert.equal((await modes.rulings('agy', 's1')).length, 1);
+  await modes.set('agy', 's1', 'auto', root);
+  assert.deepEqual(await modes.ruling(command), { decision: 'approve', mode: 'auto' });
+});

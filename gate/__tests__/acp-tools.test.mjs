@@ -23,6 +23,8 @@ test('each profile owns the exact arguments that start it asking', () => {
   // Antigravity edits unasked in its asking mode (trial, 2026-12-30), so it
   // runs in plan mode, where the only file it writes is its own plan note.
   assert.equal(ACP_TOOLS.antigravity.mode, 'plan');
+  assert.deepEqual({ ...ACP_TOOLS.antigravity.chatModes }, { planning: 'plan', auto: 'default' });
+  assert.equal(ACP_TOOLS.grok.chatModes, undefined);
   assert.deepEqual([...ACP_TOOLS.antigravity.scratchDirs], [join(homedir(), '.gemini', 'antigravity-cli', 'brain')]);
   assert.equal(ACP_TOOLS.grok.scratchDirs, undefined);
   assert.deepEqual(ACP_TOOLS.grok.sessionMeta, { yoloMode: false, autoMode: false });
