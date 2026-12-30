@@ -29,7 +29,7 @@ House rules for every item:
 | 4 | [Pick up PC work from the phone](#4-pick-up-pc-work-from-the-phone) | Continue any project or open session | Built, UI wiring and phone check open |
 | 5 | [Review code changes](#5-review-code-changes) | Comment on, discard and set limits on an agent's work | Built, phone check and live trials open |
 | 6 | [Reach](#6-reach) | A morning brief, a usage widget, app stores, iPhone | Brief built, phone check open |
-| 7 | [Antigravity and Grok Build](#7-antigravity-and-grok-build) | Two more agents to chat with, and how much of each plan is left | Built, live trials and `agy` open |
+| 7 | [Antigravity and Grok Build](#7-antigravity-and-grok-build) | Two more agents to chat with, and how much of each plan is left | Grok is live; `agy` open |
 
 ### 1. Alerts
 
@@ -202,12 +202,15 @@ messages until Connect is tapped again. Usage reads `_x.ai/billing` and
 `agy usage --json`; a new shape reads as "Could not be read", never a guess.
 Five plans stand on two shelves in a fixed order.
 
-**Open:** the live asking trial on Ethan's Grok plan (Task 1), the same trial
-plus a real `agy usage --json` answer once Ethan installs `agy` 1.5.22 or later
-and signs in, and the phone check of a chat, an approval, a routine and the
-Usage numbers against each program on the PC. Until those pass, the app does
-not offer Connect for a tool it has not proved, and Antigravity's plan stays
-off Usage.
+**Grok is live (2026-12-30).** Its asking trial passed, it is connected on the
+PC, and on the phone it answers, asks before an edit, takes Deny as the end of
+the reply and shows its plan on Usage. It runs a harmless command without
+asking, so its watcher does not stop those.
+
+**Open:** Antigravity: install `agy` 1.5.22 or later, sign in, run the asking
+trial, save a real `agy usage --json` answer and connect it. Its plan stays off
+Usage until then. For Grok: Approve and a routine on the phone, and the Usage
+number against what Grok itself shows.
 
 **Problem.** Versutus reaches Hermes, Claude Code, Codex and OpenCode, but not
 Google's Antigravity or xAI's Grok Build. The Usage page covers ChatGPT, Claude
