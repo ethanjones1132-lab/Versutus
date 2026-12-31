@@ -153,8 +153,8 @@ export function isAutoApprovable(cls: ApprovalClass): boolean {
 /** The per-Bot opt-in's line; the toggle is the only way to turn it on. */
 export function approvalPolicyCopy(enabled: boolean): string {
   return enabled
-    ? 'Read-only commands run without a card for this Bot. Everything else still asks.'
-    : 'This Bot asks before every command.';
+    ? 'Read-only requests are approved for you. Everything else waits for your answer.'
+    : 'Requests from this Bot wait for your answer.';
 }
 
 /**

@@ -108,7 +108,7 @@ describe('POL-1 approval policy switch', () => {
     });
   });
 
-  test('a refused save rolls the copy back to asking before every command', async () => {
+  test('a refused save rolls the copy back to waiting for your answer', async () => {
     mockSetItem.mockRejectedValue(new Error('disk full'));
     let renderer!: ReactTestRenderer;
     await act(async () => {
@@ -118,7 +118,7 @@ describe('POL-1 approval policy switch', () => {
       await Promise.resolve();
     });
 
-    expect(collectText(renderer.root)).toContain('This Bot asks before every command.');
+    expect(collectText(renderer.root)).toContain('Requests from this Bot wait for your answer.');
 
     const toggle = renderer.root.findByType(Switch);
     await act(async () => {
@@ -130,8 +130,8 @@ describe('POL-1 approval policy switch', () => {
 
     expect(mockSetItem).toHaveBeenCalled();
     expect(mockSetItem.mock.calls[0][0]).toBe(APPROVAL_POLICIES_STORAGE_KEY);
-    expect(collectText(renderer.root)).toContain('This Bot asks before every command.');
-    expect(collectText(renderer.root)).not.toMatch(/without a card/);
+    expect(collectText(renderer.root)).toContain('Requests from this Bot wait for your answer.');
+    expect(collectText(renderer.root)).not.toMatch(/approved for you/);
     renderer.unmount();
   });
 });

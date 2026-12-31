@@ -423,11 +423,12 @@ export function createAcpBackend({
     await enforceAsking(sessionId);
     updateOptions(result);
     const at = now();
+    // No `timestamp`: ACP replays a chat without one, and stamping the moment it
+    // was reopened made an old chat read as written today.
     const messages = collectAcpTranscript(replayed, { addedCommand: profile?.planCommand }).map((entry, index) => ({
       id: `r-${at}-${index}`,
       role: entry.role,
       content: [{ type: 'text', text: entry.text }],
-      timestamp: at,
     }));
     const existing = sessions.get(sessionId);
     if (existing) {

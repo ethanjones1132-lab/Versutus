@@ -74,6 +74,9 @@ test('a chat loaded from the agent joins replayed chunks into whole messages, qu
       ['user', 'Check the garden'],
       ['assistant', 'It is fine.'],
     ]);
+    // The replay carries no times, and the hour it was reopened is not one: a
+    // message with none gets no day line on the phone.
+    assert.deepEqual(messages.map((message) => message.timestamp), [undefined, undefined]);
     // Nothing was streamed as a new reply and no notification was sent to the phone.
     const events = [];
     const controller = new AbortController();

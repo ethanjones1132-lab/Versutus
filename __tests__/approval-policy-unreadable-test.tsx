@@ -133,7 +133,7 @@ describe('POL-1 approval policy switch', () => {
     });
   });
 
-  test('a refused save rolls the copy back to asking before every command', async () => {
+  test('a refused save rolls the copy back to waiting for your answer', async () => {
     mockSetItem.mockRejectedValue(new Error('disk full'));
     let renderer!: ReactTestRenderer;
     await act(async () => {
@@ -143,7 +143,7 @@ describe('POL-1 approval policy switch', () => {
       await Promise.resolve();
     });
 
-    expect(collectText(renderer.root)).toContain('This Bot asks before every command.');
+    expect(collectText(renderer.root)).toContain('Requests from this Bot wait for your answer.');
 
     const toggle = renderer.root.findByType(Switch);
     await act(async () => {
@@ -155,8 +155,8 @@ describe('POL-1 approval policy switch', () => {
 
     expect(mockSetItem).toHaveBeenCalled();
     expect(mockSetItem.mock.calls[0][0]).toBe(APPROVAL_POLICIES_STORAGE_KEY);
-    expect(collectText(renderer.root)).toContain('This Bot asks before every command.');
-    expect(collectText(renderer.root)).not.toMatch(/without a card/);
+    expect(collectText(renderer.root)).toContain('Requests from this Bot wait for your answer.');
+    expect(collectText(renderer.root)).not.toMatch(/approved for you/);
     renderer.unmount();
   });
 
@@ -168,7 +168,7 @@ describe('POL-1 approval policy switch', () => {
     );
 
     const renderer = await mountRow('forge');
-    expect(collectText(renderer.root)).toContain('This Bot asks before every command.');
+    expect(collectText(renderer.root)).toContain('Requests from this Bot wait for your answer.');
 
     await flip(renderer, true);
 
@@ -179,7 +179,7 @@ describe('POL-1 approval policy switch', () => {
     >;
     expect(saved[otherKey]).toEqual({ autoApproveRead: true });
     expect(saved[approvalPolicyKey('gw-1', 'forge')]).toEqual({ autoApproveRead: true });
-    expect(collectText(renderer.root)).toMatch(/without a card/);
+    expect(collectText(renderer.root)).toMatch(/approved for you/);
     renderer.unmount();
   });
 
@@ -192,7 +192,7 @@ describe('POL-1 approval policy switch', () => {
     );
 
     const renderer = await mountRow('forge');
-    expect(collectText(renderer.root)).toMatch(/without a card/);
+    expect(collectText(renderer.root)).toMatch(/approved for you/);
 
     await flip(renderer, false);
 
@@ -212,13 +212,13 @@ describe('POL-1 approval policy switch', () => {
     mockGetItem.mockRejectedValue(new Error('storage unavailable'));
 
     const renderer = await mountRow('forge');
-    expect(collectText(renderer.root)).toContain('This Bot asks before every command.');
+    expect(collectText(renderer.root)).toContain('Requests from this Bot wait for your answer.');
 
     await flip(renderer, true);
 
     expect(mockSetItem).not.toHaveBeenCalled();
     expect(mockStore.get(APPROVAL_POLICIES_STORAGE_KEY)).toBe(storedBlob);
-    expect(collectText(renderer.root)).toContain('This Bot asks before every command.');
+    expect(collectText(renderer.root)).toContain('Requests from this Bot wait for your answer.');
     renderer.unmount();
   });
 
@@ -228,14 +228,14 @@ describe('POL-1 approval policy switch', () => {
     mockStore.set(APPROVAL_POLICIES_STORAGE_KEY, storedBlob);
 
     const renderer = await mountRow('forge');
-    expect(collectText(renderer.root)).toMatch(/without a card/);
+    expect(collectText(renderer.root)).toMatch(/approved for you/);
 
     mockGetItem.mockRejectedValue(new Error('storage unavailable'));
     await flip(renderer, false);
 
     expect(mockSetItem).not.toHaveBeenCalled();
     expect(mockStore.get(APPROVAL_POLICIES_STORAGE_KEY)).toBe(storedBlob);
-    expect(collectText(renderer.root)).toMatch(/without a card/);
+    expect(collectText(renderer.root)).toMatch(/approved for you/);
     renderer.unmount();
   });
 
@@ -243,13 +243,13 @@ describe('POL-1 approval policy switch', () => {
     mockStore.set(APPROVAL_POLICIES_STORAGE_KEY, '{not json');
 
     const renderer = await mountRow('forge');
-    expect(collectText(renderer.root)).toContain('This Bot asks before every command.');
+    expect(collectText(renderer.root)).toContain('Requests from this Bot wait for your answer.');
 
     await flip(renderer, true);
 
     expect(mockSetItem).not.toHaveBeenCalled();
     expect(mockStore.get(APPROVAL_POLICIES_STORAGE_KEY)).toBe('{not json');
-    expect(collectText(renderer.root)).toContain('This Bot asks before every command.');
+    expect(collectText(renderer.root)).toContain('Requests from this Bot wait for your answer.');
     renderer.unmount();
   });
 

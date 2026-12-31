@@ -65,7 +65,10 @@ describe('approvalPolicyDecision', () => {
 
   it('names what the opt-in does, and what it never covers', () => {
     expect(approvalPolicyCopy(true)).toMatch(/Read-only/);
-    expect(approvalPolicyCopy(false)).toMatch(/asks before every command/);
+    expect(approvalPolicyCopy(false)).toBe('Requests from this Bot wait for your answer.');
+    // Whether a Bot asks at all is its own tool's rule, so neither line says it does.
+    expect(approvalPolicyCopy(false)).not.toMatch(/asks/);
+    expect(approvalPolicyCopy(true)).not.toMatch(/asks/);
   });
 
   it('never auto-approves a destructive class, even when opted in', () => {

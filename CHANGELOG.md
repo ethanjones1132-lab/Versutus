@@ -10,6 +10,10 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **A reopened Grok or Antigravity chat no longer says "Today".** Those tools
+  replay a chat without times, so it now has no day line.
+- **The Approvals switch no longer says every Bot asks.** Whether a tool asks is
+  its own rule.
 - **A Bot's soul and memory are read from its own tool.** Opening a Claude Code,
   Codex or OpenCode Bot asked Hermes, so the soul "could not be read".
 - **OpenCode has a Bot of its own,** like Claude Code and Codex. Chats run by its
