@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **Delete tells the truth for Grok and Antigravity.** It said the chat would be
+  deleted from your PC; those tools keep their copy.
 - **Earlier Grok and Antigravity chats are back.** After a restart on the PC
   only chats made since were listed. The empty chat the PC opens to read the
   model list no longer shows as "Untitled". A chat you delete stays deleted.

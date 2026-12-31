@@ -40,6 +40,13 @@ export function chatRowStates(
   return marked;
 }
 
+/** Grok and Antigravity (ACP) have no delete: the chat only leaves these lists. */
+export function deleteWords(chat: AllChat): string {
+  return chat.scope.botId?.startsWith('acp:')
+    ? `“${chat.title}” will leave your lists. Its copy on your PC is kept.`
+    : `“${chat.title}” will be deleted from your PC.`;
+}
+
 /** Days and times are told from when the list last changed or came to the front. */
 export function useListNow(chats: unknown, open: boolean): number {
   const [now, setNow] = useState(() => Date.now());
@@ -134,7 +141,7 @@ export function useChatActions(input: {
       <ConfirmSheet
         visible={deleting !== null && deleting.gatewayId === gatewayId}
         title="Delete chat?"
-        message={`“${deleting?.chat.title ?? ''}” will be deleted from your PC.`}
+        message={deleting ? deleteWords(deleting.chat) : ''}
         confirmLabel="Delete"
         onCancel={() => setDeleting(null)}
         onConfirm={() => deleting && void remove(deleting)}

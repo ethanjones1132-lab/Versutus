@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BotChatsSheet } from '@/components/chat/bot-chats-sheet';
+import { deleteWords } from '@/components/chat/chat-actions';
 import type { SessionItem } from '@/lib/gateway/session-list';
 
 // The chats of the Bot on screen, or your own: what the old sessions list did.
@@ -453,4 +454,10 @@ test('New chat says which folder it will work in before it starts, and the folde
   expect(words()).toMatch(/home \| \/home \| ▣ \| orchard \| \/orchard \| ✓/);
   expect(words()).toMatch(/Add a folder/);
   expect(words()).not.toMatch(/Works in orchard/);
+});
+
+test('delete says what happens: Grok and Antigravity keep their copy', () => {
+  const chat = (botId: string) => ({ id: 'c', title: 'Beds', lastActive: 0, pinned: false, scope: { backendId: 'b', botId } });
+  expect(deleteWords(chat('acp:grok-local'))).toBe('“Beds” will leave your lists. Its copy on your PC is kept.');
+  expect(deleteWords(chat('forge'))).toBe('“Beds” will be deleted from your PC.');
 });
