@@ -40,6 +40,17 @@ function dayOf(now) {
   return new Date(now).toISOString().slice(0, 10);
 }
 
+/** A socket's frames are written to storage after this many, this much or this long. */
+const FLUSH_FRAMES = 500;
+const FLUSH_BYTES = 1024 * 1024;
+const FLUSH_MS = 30_000;
+
+/** What a socket has counted today and not yet written. */
+function pendingOf(socket, day) {
+  const held = socket.deserializeAttachment?.();
+  return held?.day === day ? held : { day, bytes: 0, frames: 0, since: 0 };
+}
+
 /**
  * One room: at most one Gate socket and one phone socket. A newer socket for a
  * role replaces the older one, so a phone that reconnects after losing signal
@@ -65,7 +76,7 @@ export class Room {
     const [client, server] = Object.values(pair);
     const replaced = this.state.getWebSockets(route.role);
     for (const old of replaced) {
-      try { old.close(4000, 'replaced by a newer connection'); } catch { /* already closed */ }
+      await this.end(old, 4000, 'replaced by a newer connection');
       this.window.delete(old);
     }
     this.state.acceptWebSocket(server, [route.role]);
@@ -89,9 +100,53 @@ export class Room {
     }
   }
 
-  async usage() {
+  /** What storage holds for today. */
+  async written() {
     const stored = (await this.state.storage.get('usage')) ?? { day: dayOf(this.now()), bytes: 0 };
     return stored.day === dayOf(this.now()) ? stored : { day: dayOf(this.now()), bytes: 0 };
+  }
+
+  /** Today's bytes: what was written, and what the open sockets still hold. */
+  async usage() {
+    const stored = await this.written();
+    const pending = this.state.getWebSockets()
+      .reduce((sum, socket) => sum + pendingOf(socket, stored.day).bytes, 0);
+    return { day: stored.day, bytes: stored.bytes + pending };
+  }
+
+  /**
+   * Count a frame against the room's day. A call sends about a hundred frames a
+   * second and a storage write for each would spend the Free plan's daily
+   * writes in minutes, so the count rides on the socket, which survives
+   * hibernation, and is written now and then.
+   */
+  async count(socket, size) {
+    const day = dayOf(this.now());
+    const held = pendingOf(socket, day);
+    const next = {
+      day,
+      bytes: held.bytes + size,
+      frames: held.frames + 1,
+      since: held.frames ? held.since : this.now(),
+    };
+    socket.serializeAttachment(next);
+    if (next.frames >= FLUSH_FRAMES || next.bytes >= FLUSH_BYTES || this.now() - next.since >= FLUSH_MS) {
+      await this.flush(socket);
+    }
+  }
+
+  /** Write what a socket holds before closing it: its close may never be heard. */
+  async end(socket, code, reason) {
+    await this.flush(socket);
+    try { socket.close(code, reason); } catch { /* already closed */ }
+  }
+
+  async flush(socket) {
+    const stored = await this.written();
+    const { bytes } = pendingOf(socket, stored.day);
+    if (!bytes) return;
+    socket.serializeAttachment({ day: stored.day, bytes: 0, frames: 0, since: 0 });
+    await this.state.storage.put('usage', { day: stored.day, bytes: stored.bytes + bytes });
   }
 
   async touch() {
@@ -124,15 +179,15 @@ export class Room {
       return;
     }
     if (!this.allowFrame(socket)) {
-      socket.close(4004, 'too many frames');
+      await this.end(socket, 4004, 'too many frames');
       return;
     }
     const usage = await this.usage();
     if (usage.bytes + size > this.dailyBytes) {
-      socket.close(4005, 'daily limit reached for this room');
+      await this.end(socket, 4005, 'daily limit reached for this room');
       return;
     }
-    await this.state.storage.put('usage', { day: usage.day, bytes: usage.bytes + size });
+    await this.count(socket, size);
     const [role] = this.state.getTags(socket);
     const peerRole = role === 'gate' ? 'phone' : 'gate';
     const peers = this.state.getWebSockets(peerRole);
@@ -149,6 +204,7 @@ export class Room {
 
   async webSocketClose(socket) {
     this.window.delete(socket);
+    await this.flush(socket);
     try { socket.close(1000, 'closed'); } catch { /* already closed */ }
     // A replaced socket closing must not tell the other side its peer left.
     const [role] = this.state.getTags(socket);

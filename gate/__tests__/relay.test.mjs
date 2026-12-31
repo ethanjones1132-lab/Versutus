@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { WebSocketServer } from 'ws';
 import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { generateKeyPairSync, sign } from 'node:crypto';
@@ -266,6 +267,90 @@ test('the tunnel replays requests to the Gate as a non-loopback host and streams
   }
 });
 
+/** A stand-in for the Gate's voice socket: echoes, and says what it was asked with. */
+async function upstreamVoiceSocket() {
+  const seen = [];
+  const closes = [];
+  const server = createServer();
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (req, socket, head) => {
+    if (req.headers.authorization !== 'Bearer device') {
+      socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      return;
+    }
+    seen.push({ url: req.url, headers: req.headers });
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      ws.on('message', (data, isBinary) => {
+        if (isBinary) ws.send(Buffer.from(data).reverse(), { binary: true });
+        else if (String(data) === 'bye') ws.close(1000, 'user');
+        else ws.send(`heard ${data}`);
+      });
+      ws.on('close', (code) => closes.push(code));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { server, seen, closes, port: server.address().port };
+}
+
+const VOICE_PATH = '/v1/voice/stream?voiceSessionId=abc&protocol=2';
+
+test('the tunnel carries the voice socket both ways, marked as the relay', async (t) => {
+  const upstream = await upstreamVoiceSocket();
+  t.after(() => upstream.server.close());
+  const out = collector();
+  const tunnel = createTunnel({ port: upstream.port, send: out.send });
+  t.after(() => tunnel.closeAll());
+
+  tunnel.handle({ t: 'ws', id: 'v', path: VOICE_PATH, headers: { authorization: 'Bearer device', host: '127.0.0.1' } });
+  await until(() => out.byId('v').some((f) => f.t === 'wso'), { what: 'socket open' });
+  assert.equal(upstream.seen[0].url, VOICE_PATH);
+  assert.equal(upstream.seen[0].headers.host, RELAY_HOST);
+  assert.equal(upstream.seen[0].headers[RELAY_MARK_HEADER], RELAY_MARK);
+
+  tunnel.handle({ t: 'wsd', id: 'v', text: 'hello' });
+  tunnel.handle({ t: 'wsd', id: 'v', data: Buffer.from([1, 2, 3]).toString('base64') });
+  await until(() => out.byId('v').length >= 3, { what: 'both echoes' });
+  const [, text, audio] = out.byId('v');
+  assert.deepEqual(text, { t: 'wsd', id: 'v', text: 'heard hello' });
+  assert.deepEqual([...Buffer.from(audio.data, 'base64')], [3, 2, 1]);
+
+  // The Gate's own close reaches the phone with its code and reason.
+  tunnel.handle({ t: 'wsd', id: 'v', text: 'bye' });
+  await until(() => out.byId('v').some((f) => f.t === 'wsx'), { what: 'close' });
+  assert.deepEqual(out.byId('v').at(-1), { t: 'wsx', id: 'v', code: 1000, reason: 'user' });
+  assert.equal(tunnel.openSockets, 0);
+});
+
+test('the tunnel opens sockets for voice only, reports a refusal, and drops them with the phone', async (t) => {
+  const upstream = await upstreamVoiceSocket();
+  t.after(() => upstream.server.close());
+  const out = collector();
+  const tunnel = createTunnel({ port: upstream.port, send: out.send });
+  t.after(() => tunnel.closeAll());
+  const auth = { authorization: 'Bearer device' };
+
+  tunnel.handle({ t: 'ws', id: 'other', path: '/v1/terminal', headers: auth });
+  tunnel.handle({ t: 'ws', id: 'trick', path: '//elsewhere/v1/voice/stream', headers: auth });
+  assert.deepEqual(out.frames.map((f) => [f.id, f.t]), [['other', 'wsx'], ['trick', 'wsx']]);
+  assert.equal(upstream.seen.length, 0);
+
+  tunnel.handle({ t: 'ws', id: 'nokey', path: VOICE_PATH, headers: {} });
+  await until(() => out.byId('nokey').some((f) => f.t === 'wsx'), { what: 'refusal' });
+  assert.equal(out.byId('nokey')[0].reason, 'the PC refused the audio link (401)');
+
+  tunnel.handle({ t: 'ws', id: 'v', path: VOICE_PATH, headers: auth });
+  await until(() => out.byId('v').some((f) => f.t === 'wso'), { what: 'socket open' });
+  // A third live socket is more than one phone on one call ever needs.
+  tunnel.handle({ t: 'ws', id: 'v2', path: VOICE_PATH, headers: auth });
+  tunnel.handle({ t: 'ws', id: 'v3', path: VOICE_PATH, headers: auth });
+  assert.equal(out.byId('v3')[0].t, 'wsx');
+
+  // The phone left: the Gate sees a lost link (1006), so it holds the call for a resume.
+  tunnel.closeAll();
+  await until(() => upstream.closes.includes(1006), { what: 'lost link' });
+  assert.equal(tunnel.openSockets, 0);
+});
+
 test('the tunnel refuses the pairing page, bad paths and floods, and cancels cleanly', async (t) => {
   const upstream = await upstreamServer();
   t.after(() => upstream.server.close());
@@ -302,6 +387,8 @@ class FakeSocket {
   close(code, reason) { this.closed ??= { code, reason }; }
   controls() { return this.sent.filter((d) => typeof d === 'string').map((d) => JSON.parse(d)); }
   binary() { return this.sent.filter((d) => typeof d !== 'string'); }
+  serializeAttachment(value) { this.attachment = structuredClone(value); }
+  deserializeAttachment() { return this.attachment ?? null; }
 }
 
 function fakeState() {
@@ -381,7 +468,7 @@ test('a room passes binary frames between the two sides and tells each whether t
   assert.deepEqual(gate.binary(), [frame]);
   await room.webSocketMessage(gate, frame);
   assert.deepEqual(phone.binary(), [frame]);
-  assert.equal(state.store.get('usage').bytes, 9, 'a frame with nobody to take it still counts');
+  assert.equal((await room.usage()).bytes, 9, 'a frame with nobody to take it still counts');
 
   // A reconnecting phone replaces the old socket, and the old one's close does
   // not tell the Gate its phone has gone.
@@ -425,6 +512,32 @@ test('a room closes sockets that send text, oversized frames, floods or past the
 
   clock += 24 * 60 * 60 * 1000;
   assert.equal((await room.usage()).bytes, 0, 'a new UTC day starts from zero');
+});
+
+test('a room writes its usage now and then, not once per frame', async (t) => {
+  withWorkerGlobals(t);
+  const state = fakeState();
+  let writes = 0;
+  const put = state.storage.put;
+  state.storage.put = async (key, value) => { if (key === 'usage') writes += 1; await put(key, value); };
+  let clock = 1_700_000_000_000;
+  const room = new Room(state, {}, { now: () => clock });
+  const gate = await joinRoom(room, state, 'gate');
+  await joinRoom(room, state, 'phone');
+  // Ten seconds of a call: 100 frames a second, 1 KiB each.
+  for (let i = 0; i < 1000; i += 1) {
+    clock += 10;
+    await room.webSocketMessage(gate, new ArrayBuffer(1024));
+  }
+  assert.ok(writes >= 1 && writes <= 5, `${writes} writes for 1000 frames`);
+  assert.equal((await room.usage()).bytes, 1000 * 1024, 'unwritten bytes still count');
+
+  // A new object after hibernation reads the same total off the sockets and storage.
+  assert.equal((await new Room(state, {}, { now: () => clock }).usage()).bytes, 1000 * 1024);
+
+  await room.webSocketClose(gate);
+  gate.close(1000);
+  assert.equal(state.store.get('usage').bytes, 1000 * 1024, 'closing writes what was left');
 });
 
 test('a room nobody used for 30 days forgets what it stored', async (t) => {
