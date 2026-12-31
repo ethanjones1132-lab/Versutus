@@ -600,9 +600,13 @@ test('reading one Bot asks the environment that owns it, over rpc as over REST',
   const { gate } = await makeGate();
   try {
     // "offline" cannot be messaged, and still has a soul to read.
-    for (const [method, id] of [['bots.get', 'rook'], ['bots.get', 'offline'], ['bots.memory', 'rook']]) {
+    // The phone adds the open chat's own scope to the call; it names the chat's tool, not this Bot's.
+    for (const [method, id, scope] of [
+      ['bots.get', 'rook', {}], ['bots.get', 'offline', {}], ['bots.memory', 'rook', {}],
+      ['bots.get', 'rook', { backendId: 'aaa-plain' }], ['bots.memory', 'rook', { bot: 'default' }],
+    ]) {
       const response = await fetch(`${base(gate)}/v1/capabilities/rpc`, {
-        method: 'POST', headers: auth(gate), body: JSON.stringify({ method, params: { id } }),
+        method: 'POST', headers: auth(gate), body: JSON.stringify({ method, params: { id, ...scope } }),
       });
       const body = await response.json();
       assert.equal(body.result?.id, id, `${method} ${id}: ${JSON.stringify(body)}`);

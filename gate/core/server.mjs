@@ -3006,12 +3006,11 @@ export async function createGate(config = {}) {
         // to whichever environment sorts first.
         // A Bot's own record is read and written unscoped: one that cannot be
         // messaged still has a soul and memory.
-        if (!backendId && botId && BOT_RECORD_METHODS.has(method)) {
+        if (botId && BOT_RECORD_METHODS.has(method)) {
           const owner = await findBotOwner(botId);
           if (owner) return backendManager.get(owner);
-        } else if (backendId || botId) {
-          return (await resolveConversationScopeOrThrow(backendId, botId)).backend;
         }
+        if (backendId || botId) return (await resolveConversationScopeOrThrow(backendId, botId)).backend;
         const entries = await backendManager.list();
         // No scope named: same rule as the REST routes, prefer a backend that
         // can answer rather than whichever happens to be attached first.

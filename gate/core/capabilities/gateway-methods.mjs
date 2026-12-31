@@ -35,9 +35,10 @@ const DEFAULT_SESSION_SEARCH_BOUND_MS = 8000;
  */
 /**
  * The pick for a call about one Bot. Its `id` names the Bot, so it goes to the
- * environment that owns it, not to the first one that answers the method.
+ * environment that owns it. A phone adds its open chat's scope to every call;
+ * that names the chat's tool, not this Bot's, so it is left out.
  */
-const botNamed = (params) => ({ backendId: params?.backendId, bot: params?.id });
+const botNamed = (params) => ({ bot: params?.id });
 
 async function via(getBackend, params, name, call) {
   const backend = await getBackend(params?.backendId, params?.bot, name);
