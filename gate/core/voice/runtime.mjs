@@ -391,6 +391,9 @@ function firstAuditTimestamp(text) {
   return null;
 }
 
+/** End reasons that are not failures. */
+const NOT_ERRORS = new Set(['user', 'unspecified']);
+
 /**
  * Today's voice use, from the end of the audit log: minutes per engine and the
  * most recent error in that window. The read starts at the file's tail — the
@@ -421,9 +424,9 @@ export function readVoiceUsage({ paths, now = () => new Date(), windowBytes = AU
     } catch {
       continue;
     }
-    if (typeof entry.error === 'string' && entry.error && entry.error !== 'user') {
-      // The audit's error field carries the end reason; a hang-up the
-      // operator asked for is not an error and must not read as one.
+    if (typeof entry.error === 'string' && entry.error && !NOT_ERRORS.has(entry.error)) {
+      // The audit's error field carries the end reason. A hang-up the operator
+      // asked for, or an end with no reason given, must not read as an error.
       lastError = entry.error;
     }
     if (typeof entry.ts !== 'string' || !entry.ts.startsWith(today)) continue;

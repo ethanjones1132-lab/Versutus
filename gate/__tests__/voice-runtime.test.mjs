@@ -266,6 +266,8 @@ test("voice usage comes from today's audit lines and never invents minutes", () 
       JSON.stringify({ ts: '2026-09-13T01:00:00.000Z', engine: 'local', secondsListening: 60, secondsSpeaking: 60, error: null }),
       JSON.stringify({ ts: '2026-09-13T02:00:00.000Z', engine: 'codex', secondsListening: 30, secondsSpeaking: 30, error: 'network' }),
       JSON.stringify({ ts: '2026-09-13T03:00:00.000Z', engine: 'local', secondsListening: 10, secondsSpeaking: 5, error: 'user' }),
+      // A call that ended with no reason given did not fail either.
+      JSON.stringify({ ts: '2026-09-13T04:00:00.000Z', engine: 'local', secondsListening: 0, secondsSpeaking: 0, error: 'unspecified' }),
       JSON.stringify({ ts: '2026-09-12T02:00:00.000Z', engine: 'local', secondsListening: 600, secondsSpeaking: 600 }),
     ].join('\n')}\n`,
   );

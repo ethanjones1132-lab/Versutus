@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **Voice settings no longer report "Last error: unspecified."** A call that
+  ended with no reason given is not an error.
 - **Long Bot names fit in the drawer.** "Antigravity" broke as "Antigravit" and
   "y" under its gem.
 - **A long message no longer turns the composer into an oval.** The box keeps
