@@ -61,6 +61,8 @@ export const ACP_TOOLS = Object.freeze({
     // `default` asks about.
     mode: 'plan',
     chatModes: Object.freeze({ planning: 'plan', auto: 'default' }),
+    // agy 1.6.6 writes this in front of a Planning message when it replays one.
+    planCommand: '/plan',
     scratchDirs: Object.freeze([join(homedir(), '.gemini', 'antigravity-cli', 'brain')]),
     find(env = process.env, platform = process.platform) {
       const local = env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');

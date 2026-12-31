@@ -113,6 +113,32 @@ test('two callers reopening one chat at once share a single load', async () => {
   }
 });
 
+test('a reopened Antigravity chat does not show the /plan the tool added itself', async () => {
+  // agy 1.6.6 replays a Planning message as two chunks: "/plan", then the words.
+  const standIn = await connectStandIn({
+    ...LISTING,
+    sessions: [{
+      ...LISTING.sessions[0],
+      messages: [
+        { role: 'user', text: '/plan' },
+        { role: 'user', text: ' Check the garden' },
+        { role: 'assistant', text: 'Planned.' },
+        { role: 'user', text: '/plan the beds, please' },
+        { role: 'assistant', text: 'Done.' },
+      ],
+    }],
+  });
+  try {
+    const backend = standIn.makeBackend({ record: { tool: 'antigravity' } });
+    const messages = await backend.listMessages('old-1');
+    assert.deepEqual(messages.map((message) => message.content[0].text),
+      // What the person typed themselves stays as typed.
+      ['Check the garden', 'Planned.', '/plan the beds, please', 'Done.']);
+  } finally {
+    await standIn.stop();
+  }
+});
+
 test('a chat that cannot be loaded says so in one sentence', async () => {
   const standIn = await connectStandIn(LISTING);
   try {

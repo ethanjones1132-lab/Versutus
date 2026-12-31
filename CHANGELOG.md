@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **Reopened Antigravity chats read as you typed them.** A message sent on
+  Planning came back with "/plan" in front of it.
 - **A reopened chat no longer repeats itself.** After a restart on the PC, the
   next reply from Antigravity or Grok could begin with every earlier answer.
 - **Antigravity can run commands.** Every command failed with "%AppData% is not

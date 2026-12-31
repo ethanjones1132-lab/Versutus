@@ -69,8 +69,12 @@ function isQuietAcpNotification(message) {
   return typeof message?.method === 'string' && message.method.startsWith('_');
 }
 
-/** Join replayed `session/update` chunks into whole messages, in order. */
-export function collectAcpTranscript(notifications) {
+/**
+ * Join replayed `session/update` chunks into whole messages, in order.
+ * `addedCommand` is a command the tool writes in front of the person's message
+ * as a chunk of its own; it is not something they said.
+ */
+export function collectAcpTranscript(notifications, { addedCommand } = {}) {
   const joined = [];
   let current = null;
   for (const message of Array.isArray(notifications) ? notifications : []) {
@@ -83,11 +87,13 @@ export function collectAcpTranscript(notifications) {
     if (!text) continue;
     if (current && current.role === role) current.text += text;
     else {
-      current = { role, text };
+      current = { role, text, added: role === 'user' && text === addedCommand };
       joined.push(current);
     }
   }
-  return joined;
+  return joined
+    .map(({ role, text, added }) => ({ role, text: added ? text.slice(addedCommand.length).trimStart() : text }))
+    .filter((entry) => entry.text);
 }
 
 /**
@@ -408,7 +414,7 @@ export function createAcpBackend({
     await enforceAsking(sessionId);
     updateOptions(result);
     const at = now();
-    const messages = collectAcpTranscript(replayed).map((entry, index) => ({
+    const messages = collectAcpTranscript(replayed, { addedCommand: profile?.planCommand }).map((entry, index) => ({
       id: `r-${at}-${index}`,
       role: entry.role,
       content: [{ type: 'text', text: entry.text }],
