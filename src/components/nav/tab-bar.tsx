@@ -157,6 +157,8 @@ function Light({ index, step, color }: { index: number; step: number; color: str
     if (!still) at.value = withTiming(index, { duration: 500, easing: Easing.bezier(0.22, 0.8, 0.24, 1) });
   }, [at, focused, index, still]);
   const place = useAnimatedStyle(() => ({ transform: [{ translateX: at.value * step }] }));
+  // Android gives a radial gradient one radius, so a wider one is cut flat at the bar's top.
+  const reach = Math.min(step * 0.46, TAB_LIGHT.reach);
   return (
     <Animated.View pointerEvents="none" style={[styles.light, { width: step }, place]}>
       <Svg width="100%" height="100%">
@@ -166,8 +168,8 @@ function Light({ index, step, color }: { index: number; step: number; color: str
             gradientUnits="userSpaceOnUse"
             cx={step / 2}
             cy={TAB_LIGHT.centre}
-            rx={step * 0.46}
-            ry={TAB_LIGHT.reach}
+            rx={reach}
+            ry={reach}
             fx={step / 2}
             fy={TAB_LIGHT.centre}>
             <Stop offset="0" stopColor={color} stopOpacity={0.3} />

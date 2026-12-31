@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **The glows fade out.** The light behind a tab was cut flat along the bar's top,
+  and the results line showed a box round its halo.
 - **The model list names the Bot in front.** After a Grok Build chat, the Hermes
   Bot's list said it was what Grok Build thinks with.
 - **Delete tells the truth for Grok and Antigravity.** It said the chat would be

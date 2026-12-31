@@ -209,6 +209,8 @@ describe('Task 7 — ResultLine and DayLine', () => {
     const live = readSource('src', 'components', 'material', 'liquid-live.tsx');
     expect(live).toContain('LINE_SKSL_SOURCE');
     expect(live).toContain('export function LiveLine');
+    // The line's light ends at nothing inside its canvas, or the canvas shows as a box.
+    expect(live).toContain('smoothstep(0.0, ${LINE_BLEED}.0, e.x) * smoothstep(0.0, ${LINE_BLEED}.0, e.y)');
     expect(live).toContain('NOISE_SKSL');
     expect(live).toContain('GLASS_SKSL');
     expect(live).toContain('LIQUID_SKSL');

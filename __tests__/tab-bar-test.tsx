@@ -133,3 +133,9 @@ test('the light sits behind the tab and stays inside the bar', () => {
   // Nothing falls on the phone's own buttons below.
   expect(TAB_LIGHT.centre + TAB_LIGHT.reach).toBeLessThanOrEqual(TAB_BAR_HEIGHT);
 });
+
+test('the light is round and fits the bar: Android draws it with one radius', () => {
+  const light = show({ active: 'activity' }).findAll((node) => String(node.props.id ?? '').startsWith('beam'))[0];
+  expect(light.props.rx).toBe(light.props.ry);
+  expect(light.props.cy - light.props.rx).toBeGreaterThanOrEqual(0);
+});

@@ -312,7 +312,9 @@ half4 main(float2 pixel) {
   float3 deep = deepAt(t);
   if (d < -px) {
     float3 g = mix(deep, lit, 0.35) * exp(-max(-d, 0.0) * 2.0) * 0.09;
-    return lightOf(g * smoothstep(0.0, 0.45, max(-d - 0.05, 0.0)), at);
+    float2 e = uSize * 0.5 + float2(${LINE_BLEED}.0) - abs(at - uSize * 0.5);
+    float fade = smoothstep(0.0, ${LINE_BLEED}.0, e.x) * smoothstep(0.0, ${LINE_BLEED}.0, e.y);
+    return lightOf(g * smoothstep(0.0, 0.45, max(-d - 0.05, 0.0)) * fade, at);
   }
   float2 n = normalize(float2(q.x * 2.0, clamp(q.y / -b.y, -1.0, 1.0)) + 1e-6);
   float3 col = deep * (0.045 + 0.05 * (q.x + 0.5)) + mix(deep, lit, 0.3) * exp(-max(d, 0.0) * 9.0) * 0.10;

@@ -58,7 +58,7 @@ export const TUBE_BLEED = 8;
 
 /** The day line's thickness, matching the ring's rounded glass. */
 export const LINE_THICK = 14;
-export const LINE_BLEED = 6;
+export const LINE_BLEED = 14;
 
 export type DayRingProps = {
   /** The box the ring's light may use, and the ring's place in it. */
