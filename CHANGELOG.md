@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **A long message no longer turns the composer into an oval.** The box keeps
+  its corners as it grows, and **+** stays inside it.
 - **Reopened Antigravity chats read as you typed them.** A message sent on
   Planning came back with "/plan" in front of it.
 - **A reopened chat no longer repeats itself.** After a restart on the PC, the

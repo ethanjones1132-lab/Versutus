@@ -44,12 +44,16 @@ function styleBlock(src: string, key: string): string {
 test('the dock renders one rounded pill and no chip row above it', () => {
   const src = readComposerSource();
   const pill = styleBlock(src, 'pill');
-  expect(pill).toMatch(/borderRadius: Radius\.full/);
+  // A fixed corner: a pill at one line, a rounded box at several. A full
+  // radius grew a long message into an oval with the `+` on its edge.
+  expect(pill).toMatch(/borderRadius: CARD_CORNER/);
+  expect(src).toContain('corner={CARD_CORNER}\n          style={styles.lens}>');
+  expect(src).toContain('<GlassDepth corner={CARD_CORNER} />');
   // The Lens wraps the pill and owns its inset from the screen edge, so the
   // halo and rim trace the glass exactly.
   const lens = styleBlock(src, 'lens');
   expect(lens).toMatch(/marginHorizontal: Spacing\.four/);
-  expect(lens).toMatch(/borderRadius: Radius\.full/);
+  expect(lens).toMatch(/borderRadius: CARD_CORNER/);
   expect(src).toContain('style={styles.lens}>');
   // Exactly one Card in the whole file: the pill. The quick-action chip row
   // and the floating browse button that used to sit above it are gone.

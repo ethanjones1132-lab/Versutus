@@ -708,12 +708,12 @@ export const ChatComposer = memo(function ChatComposer({
           listening={listening}
           keystrokes={keystrokes}
           sweeps={sweeps}
-          corner={card ? CARD_CORNER : undefined}
+          corner={CARD_CORNER}
           style={styles.lens}>
         <Card variant="hero" padding={card ? 0 : Spacing.one} style={[styles.pill, { backgroundColor: tokens.backgroundRaised }, card && styles.card]}>
           {/* The glass's own depth: a faint lift of light at the top of the
               body, falling to nothing, so the pill reads as curved glass. */}
-          <GlassDepth corner={card ? CARD_CORNER : Radius.full} />
+          <GlassDepth corner={CARD_CORNER} />
           {canOpenMenu ? (
             // The one control on the left: borderless, and the door to the
             // affordances the pill has no room to draw inline (attach, call,
@@ -974,13 +974,15 @@ const styles = StyleSheet.create({
   // its, so the halo and the rim wrap the glass exactly.
   lens: {
     marginHorizontal: Spacing.four,
-    borderRadius: Radius.full,
+    borderRadius: CARD_CORNER,
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: Spacing.half,
-    borderRadius: Radius.full,
+    // Fixed, not full: at one line it still reads as a pill, and a long
+    // message keeps straight sides instead of growing into an oval.
+    borderRadius: CARD_CORNER,
     borderWidth: 0,
     paddingHorizontal: Spacing.one,
     // Not clipped: the ring a message lets go leaves the glass. The depth
@@ -1000,7 +1002,6 @@ const styles = StyleSheet.create({
   // tree is the pill's own, so the field keeps its words and the cursor when
   // the conversation opens and the card becomes the pill.
   card: {
-    borderRadius: CARD_CORNER,
     paddingTop: Spacing.one,
     paddingBottom: 50,
   },
