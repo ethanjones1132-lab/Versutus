@@ -38,6 +38,10 @@ test('models and efforts come from the agent with its own descriptions', async (
         ['grok-4.7-fast', 'Grok 4.7 Fast', '2x the price'],
       ]);
     assert.deepEqual((await standIn.backend.listEfforts()).map((effort) => effort.id), ['low', 'high']);
+    // The model list is headed by this name; without one the phone shows the id.
+    for (const model of await standIn.backend.listModels()) {
+      assert.ok(model.provider && !model.provider.startsWith('acp:'), `no name on ${model.modelId}`);
+    }
   } finally {
     await standIn.stop();
   }

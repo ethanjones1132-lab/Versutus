@@ -770,6 +770,7 @@ export function createAcpBackend({
       return entriesOf(modelOption()).map((entry) => ({
         id: entry.value,
         providerId: `acp:${environmentId}`,
+        provider: label,
         modelId: entry.value,
         label: entry.name,
         available: true,
