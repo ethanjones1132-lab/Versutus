@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import WebSocket from 'ws';
 
 import { writeFileAtomic } from '../atomic-file.mjs';
 import { loadGateIdentity } from '../gate-identity.mjs';
@@ -35,6 +36,9 @@ const MAX_JOINS = 10;
 const CONFIRMED_CODE_MS = 60_000;
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 60_000;
+// How often each relay link is asked whether it is still there. An unanswered
+// ping at the next one drops the link, so a dead one lasts under two of these.
+const HEARTBEAT_MS = 20_000;
 
 const b64u = (buffer) => Buffer.from(buffer).toString('base64url');
 const fromB64u = (text) => Buffer.from(String(text ?? ''), 'base64url');
@@ -87,23 +91,25 @@ async function readJson(path, fallback) {
  * @param {string} options.relayUrl        the relay's base URL (VERSUTUS_RELAY_URL)
  * @param {Function} options.getPort       the Gate's own listening port, once it listens
  * @param {object} [options.pairing]       the Gate's PairingStore, for the single-use code
- * @param {Function} [options.WebSocketImpl] a WHATWG WebSocket constructor (Node 22's global by default)
+ * @param {Function} [options.WebSocketImpl] the `ws` client, or one shaped like it: a WHATWG
+ *   socket with `ping`, `terminate` and `on('pong')`, which Node's global one lacks
+ * @param {number} [options.heartbeatMs]   how often each link is pinged
  */
 export function createRelayService({
   home,
   relayUrl,
   getPort,
   pairing = null,
-  WebSocketImpl = globalThis.WebSocket,
+  WebSocketImpl = WebSocket,
   now = () => Date.now(),
   log = (line) => console.log(line),
   setTimer = setTimeout,
   clearTimer = clearTimeout,
   codeFor = shortAuthenticationCode,
+  heartbeatMs = HEARTBEAT_MS,
 } = {}) {
   const base = normalizeRelayUrl(relayUrl);
   if (!base) throw new Error('VERSUTUS_RELAY_URL must be an https:// or wss:// relay address');
-  if (typeof WebSocketImpl !== 'function') throw new Error('this Node has no WebSocket client; use Node 22 or newer');
   const directory = join(home, 'relay');
   const identityPath = join(directory, 'identity.json');
   const pairingsPath = join(directory, 'pairings.json');
@@ -227,7 +233,8 @@ export function createRelayService({
       if (room.closed) return;
       let socket;
       try {
-        socket = new WebSocketImpl(`${base}/v1/rooms/${roomId}/gate`);
+        // Frames are ciphertext: compressing them would only add delay.
+        socket = new WebSocketImpl(`${base}/v1/rooms/${roomId}/gate`, [], { perMessageDeflate: false });
       } catch (error) {
         log(`relay: could not open room ${roomId.slice(0, 8)}: ${error.message}`);
         schedule();
@@ -242,7 +249,30 @@ export function createRelayService({
         onMessage: (message) => received(room, message),
         onFailure: () => { room.tunnel?.closeAll(); room.tunnel = null; },
       });
-      socket.addEventListener('open', () => { room.delay = RECONNECT_MIN_MS; });
+      // A link can die with neither end being told: the PC slept, the network
+      // changed. So ask, and dial again when the last question went unanswered.
+      // Cloudflare answers a ping itself, without waking the room or billing it.
+      // A dial that never finishes is given up the same way.
+      let answered = true;
+      let beat = null;
+      const check = () => {
+        if (!answered) {
+          log(`relay: room ${roomId.slice(0, 8)} stopped answering, dialling again`);
+          socket.terminate();
+          return;
+        }
+        answered = false;
+        if (socket.readyState === 1) socket.ping();
+        beat = setTimer(check, heartbeatMs);
+        beat?.unref?.();
+      };
+      beat = setTimer(check, heartbeatMs);
+      beat?.unref?.();
+      socket.on('pong', () => { answered = true; });
+      socket.addEventListener('open', () => {
+        answered = true;
+        room.delay = RECONNECT_MIN_MS;
+      });
       socket.addEventListener('message', (event) => {
         if (typeof event.data === 'string') {
           // The relay's own word on whether the phone is there.
@@ -263,6 +293,7 @@ export function createRelayService({
         void room.channel.receive(Buffer.from(event.data));
       });
       socket.addEventListener('close', () => {
+        clearTimer(beat);
         departed(room);
         resetChannel();
         if (room.socket === socket) room.socket = null;

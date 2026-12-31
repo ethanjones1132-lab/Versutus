@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import { WebSocketServer } from 'ws';
 import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
@@ -583,6 +584,8 @@ function fakeRelay() {
         announce(room);
       });
     }
+    // The `ws` client's own event style, which it uses for pongs.
+    on(name, listener) { this.addEventListener(name, listener); }
     send(data) {
       if (this.readyState !== 1) return;
       const peer = rooms.get(this.roomId)?.[this.role === 'gate' ? 'phone' : 'gate'];
@@ -1354,4 +1357,60 @@ test('the page\'s list says which phones have a known device, never which', asyn
   await fx.service.noteDevice(target.roomId, 'phone-1');
   assert.equal(fx.service.listPairings()[0].known, true);
   assert.ok(!JSON.stringify(fx.service.listPairings()).includes('phone-1'));
+});
+
+/** A Gate service on the real WebSocket client, dialling a relay that runs here. */
+async function dialledService(t, relay) {
+  await new Promise((resolve) => relay.listen(0, '127.0.0.1', resolve));
+  const logs = [];
+  const service = createRelayService({
+    home: await mkdtemp(join(tmpdir(), 'gate-relay-')),
+    relayUrl: `http://127.0.0.1:${relay.address().port}`,
+    getPort: () => 1,
+    heartbeatMs: 50,
+    log: (line) => logs.push(line),
+  });
+  t.after(async () => {
+    await service.stop();
+    relay.close();
+  });
+  await service.start();
+  await service.openPairing();
+  return { service, logs };
+}
+
+function webSocketRelay(options) {
+  const http = createServer();
+  const sockets = new WebSocketServer({ server: http, ...options });
+  const seen = { joins: 0, pings: 0 };
+  sockets.on('connection', (socket) => {
+    seen.joins += 1;
+    socket.on('ping', () => { seen.pings += 1; });
+  });
+  http.on('close', () => { for (const socket of sockets.clients) socket.terminate(); });
+  return { http, seen };
+}
+
+test('a relay link that stops answering is dropped and dialled again', async (t) => {
+  const relay = webSocketRelay({ autoPong: false });
+  t.after(() => { relay.http.closeAllConnections(); });
+  const { logs } = await dialledService(t, relay.http);
+  await until(() => relay.seen.joins >= 2, { what: 'a second dial' });
+  assert.ok(logs.some((line) => /stopped answering/.test(line)));
+});
+
+test('a relay link that answers the ping is left alone', async (t) => {
+  const relay = webSocketRelay();
+  t.after(() => { relay.http.closeAllConnections(); });
+  await dialledService(t, relay.http);
+  await until(() => relay.seen.pings >= 6, { what: 'six pings' });
+  assert.equal(relay.seen.joins, 1);
+});
+
+test('a dial that never finishes is given up and tried again', async (t) => {
+  const held = [];
+  const silent = createTcpServer((socket) => { socket.on('error', () => {}); held.push(socket); });
+  t.after(() => { for (const socket of held) socket.destroy(); });
+  await dialledService(t, silent);
+  await until(() => held.length >= 2, { what: 'a second dial' });
 });

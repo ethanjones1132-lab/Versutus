@@ -413,6 +413,23 @@ describe('RelayClient', () => {
     client.close();
   });
 
+  it('starts over when the PC dials in again without having left', async () => {
+    const { client, gate, roomId } = setup();
+    client.connect();
+    await until(() => client.state === 'ready');
+    const hanging = await client.fetch('https://x.relay.versutus.invalid/hang');
+    const read = hanging.body.getReader().read();
+
+    // The relay gives the PC's new socket the old one's place, with no "left" first.
+    const again = new FakeGate(gate.keyPair, () => rooms.get(roomId)?.phone ?? null);
+    gateJoins(roomId, again);
+    await expect(read).rejects.toThrow(/PC reconnected/);
+    await until(() => again.transport !== null && client.state === 'ready', 'a channel with the new socket');
+    expect((await client.fetch('https://x.relay.versutus.invalid/v1/x')).status).toBe(201);
+    expect(again.requests).toHaveLength(1);
+    client.close();
+  });
+
   it('turns a Gate error into a network error, and an abort into AbortError with a cancel sent', async () => {
     const { client, gate } = setup();
     await expect(client.fetch('https://x.relay.versutus.invalid/broken')).rejects.toThrow(/ECONNREFUSED/);

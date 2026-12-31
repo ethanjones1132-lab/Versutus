@@ -368,7 +368,10 @@ export class RelayClient {
     try { message = JSON.parse(text); } catch { return; }
     if (message.t !== 'peer') return;
     if (message.present) {
-      if (!this.channel && this.snapshot.state !== 'refused') this.startHandshake();
+      // With a channel already up, this is the PC on a new socket that took the
+      // old one's place. The old channel's keys mean nothing to it.
+      if (this.channel) this.dropChannel('your PC reconnected');
+      if (this.snapshot.state !== 'refused') this.startHandshake();
     } else {
       this.dropChannel('your PC left the relay');
       if (this.snapshot.state !== 'refused' && this.socket) this.set('waiting');

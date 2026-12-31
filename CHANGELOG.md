@@ -10,6 +10,9 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **A dead relay link is noticed.** After the PC slept or changed networks, its
+  link to the relay could look fine and reach nothing. It is now checked every
+  20 seconds and dialled again, and the app starts over with the new link.
 - **No beep during a call.** The old send sound still played on a call through
   your PC; it is now the same tap you feel on the other kind.
 - **The call voice stops naming signs.** Emoji, arrows, slashes, `#`, `~` and
