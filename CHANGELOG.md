@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **Long Bot names fit in the drawer.** "Antigravity" broke as "Antigravit" and
+  "y" under its gem.
 - **A long message no longer turns the composer into an oval.** The box keeps
   its corners as it grows, and **+** stays inside it.
 - **Reopened Antigravity chats read as you typed them.** A message sent on

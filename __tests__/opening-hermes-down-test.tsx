@@ -55,3 +55,14 @@ test('no Hermes Bot reads Ready, Finished or Working while it is down in the dra
   expect(tree.root.findByProps({ accessibilityLabel: 'Chat with b, waiting on you' })).toBeTruthy();
   expect(tree.root.findByProps({ accessibilityLabel: 'Chat with c, Hermes is starting' })).toBeTruthy();
 });
+
+test('a one-word Bot name in the drawer shrinks to fit and never breaks in the middle', () => {
+  const bots = ['Antigravity', 'Claude Code'].map(name => ({ id: name, displayName: name, routable: true }));
+  let tree!: ReturnType<typeof create>;
+  act(() => { tree = create(<DrawerBots bots={bots} hint={false} teach={false} note={null}
+    states={new Map()} onPressBot={jest.fn()} onHoldBot={jest.fn()} onRetry={jest.fn()} />); });
+  const label = (name: string) => tree.root.findAllByType('Text' as never)
+    .find(node => node.props.children === name)!.props;
+  expect(label('Antigravity')).toMatchObject({ numberOfLines: 1, adjustsFontSizeToFit: true });
+  expect(label('Claude Code')).toMatchObject({ numberOfLines: 2, adjustsFontSizeToFit: false });
+});

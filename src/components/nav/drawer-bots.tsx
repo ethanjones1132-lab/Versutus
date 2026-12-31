@@ -87,7 +87,15 @@ const DrawerBotGem = memo(function DrawerBotGem({
         ) : null}
       </View>
       <View style={styles.words}>
-        <Text variant="caption" color="secondary" numberOfLines={2} style={styles.label}>
+        {/* Two words take two lines. One word would break in the middle, so it
+            shrinks to fit instead. */}
+        <Text
+          variant="caption"
+          color="secondary"
+          numberOfLines={name.includes(' ') ? 2 : 1}
+          adjustsFontSizeToFit={!name.includes(' ')}
+          minimumFontScale={0.75}
+          style={styles.label}>
           {name}
         </Text>
         {state === 'down' || state === 'starting' ? (
