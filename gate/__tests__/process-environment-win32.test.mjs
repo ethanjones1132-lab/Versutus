@@ -29,6 +29,18 @@ test('win32 children keep Windows variables under the names the OS gave them', (
   assert.equal(child.SYSTEMROOT, undefined);
 });
 
+test('win32 children get the two AppData folders', () => {
+  // Antigravity looks up its settings and cache folders through these before it
+  // runs a command, and refuses with "%AppData% is not defined" without them.
+  const folders = {
+    APPDATA: 'C:\\Users\\sam\\AppData\\Roaming',
+    LOCALAPPDATA: 'C:\\Users\\sam\\AppData\\Local',
+  };
+  const child = buildCliEnvironment(folders, request, { platform: 'win32' });
+  assert.equal(child.APPDATA, folders.APPDATA);
+  assert.equal(child.LOCALAPPDATA, folders.LOCALAPPDATA);
+});
+
 test('win32 still strips provider secrets and unlisted variables', () => {
   const child = buildCliEnvironment(windowsParent, request, { platform: 'win32' });
   assert.equal(child.OPENAI_API_KEY, undefined);

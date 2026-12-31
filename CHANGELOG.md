@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **Antigravity can run commands.** Every command failed with "%AppData% is not
+  defined". Tools on Windows now get the two AppData folder paths.
 - **The glow on the opening is whole.** The big figure's light and floor
   reflection were cut off in a faint square around it.
 - **OpenCode Bots no longer go missing.** A list read while OpenCode was still

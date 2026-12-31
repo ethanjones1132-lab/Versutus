@@ -8,6 +8,9 @@ const ALLOWED = new Set([
   'LANG',
   'LC_ALL',
   'USERPROFILE',
+  // Folder paths, not secrets. Without them Antigravity runs no command.
+  'APPDATA',
+  'LOCALAPPDATA',
   'HOMEDRIVE',
   'HOMEPATH',
   'COMSPEC',
