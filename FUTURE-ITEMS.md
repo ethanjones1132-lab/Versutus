@@ -211,8 +211,19 @@ asking, so its watcher does not stop those.
 chat and no Ask, because in its asking mode it writes files without asking. Its
 plan is on Usage.
 
-**Open:** the phone check of an Antigravity chat in each mode; Grok's Approve and
-a routine on the phone, and its Usage number against what Grok itself shows.
+**Checked on the A54 (2026-12-30):** Grok's Approve and Deny, and Antigravity
+in Auto and in Planning. Earlier chats of both are listed with names and dates,
+and one deleted on the phone stays deleted. Delete only takes a chat off the
+lists, because neither tool can delete one, and the dialog says so.
+
+**Open:**
+
+- A routine run by each.
+- Grok's Usage number against what Grok itself shows.
+- A reopened Grok or Antigravity chat has no tool lines and shows the time it
+  was reloaded: the replay sends neither.
+- The link to Antigravity's plan file does nothing on the phone.
+- The mode sheet does not mark the mode the chat is in.
 
 **Problem.** Versutus reaches Hermes, Claude Code, Codex and OpenCode, but not
 Google's Antigravity or xAI's Grok Build. The Usage page covers ChatGPT, Claude
@@ -306,7 +317,8 @@ Ethan's choice. Do not disguise the script to get it past.
 - **Terminal keyboard:** opening the terminal brings the keyboard up.
 - **Activity speed:** with the Gate restarted, the day draws at once and newer
   chats arrive a few seconds later. A tool starting cold after a reboot can still
-  hold the page.
+  hold the page. On 2026-12-30 one first open took over a minute on "Reading the
+  day…".
 - **Large text:** every page at 200% text size.
 
 ## Held or blocked
