@@ -372,8 +372,24 @@ export function createAcpBackend({
     return error;
   }
 
+  /**
+   * Chats being reopened. What the agent sends for one of them now is its
+   * history, so no listener for a reply may hear it, and a second caller waits
+   * for the same reopen instead of starting another replay.
+   */
+  const loading = new Map();
+
+  function loadSession(sessionId) {
+    let pending = loading.get(sessionId);
+    if (!pending) {
+      pending = replaySession(sessionId).finally(() => loading.delete(sessionId));
+      loading.set(sessionId, pending);
+    }
+    return pending;
+  }
+
   /** Replay a chat from the agent and turn its chunks into a transcript. */
-  async function loadSession(sessionId) {
+  async function replaySession(sessionId) {
     const replayed = [];
     const unsubscribe = subscribe ? subscribe((message) => {
       watch?.observe(message);
@@ -616,6 +632,7 @@ export function createAcpBackend({
   function scopedHandler(sessionId, onEvent) {
     return (message) => {
       if (sessionId && message?.params?.sessionId && message.params.sessionId !== sessionId) return;
+      if (loading.has(message?.params?.sessionId)) return;
       const normalized = normalizeAcpEvent(message);
       if (normalized) onEvent(normalized);
     };

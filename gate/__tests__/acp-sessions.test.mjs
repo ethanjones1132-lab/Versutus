@@ -82,6 +82,37 @@ test('a chat loaded from the agent joins replayed chunks into whole messages, qu
   }
 });
 
+test('reopening a chat while the reply is being listened for sends none of its history', async () => {
+  // A streamed turn starts listening before it sends, and after a Gate restart
+  // the send reopens the chat, so the agent's replay arrives in between.
+  const standIn = await connectStandIn(LISTING);
+  try {
+    const said = [];
+    const controller = new AbortController();
+    const feed = standIn.backend.streamEvents('old-1', (event) => {
+      if (event.type === 'message.delta') said.push(event.payload.text);
+    }, controller.signal);
+    const result = await standIn.backend.sendMessage('old-1', { text: 'hi' });
+    controller.abort();
+    await feed;
+    assert.equal(said.join(''), result.text);
+    assert.doesNotMatch(said.join(''), /It is fine\./);
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('two callers reopening one chat at once share a single load', async () => {
+  const standIn = await connectStandIn(LISTING);
+  try {
+    await Promise.all([standIn.backend.listMessages('old-1'), standIn.backend.listMessages('old-1')]);
+    const loads = (await standIn.messages()).filter((message) => message.method === 'session/load');
+    assert.equal(loads.length, 1);
+  } finally {
+    await standIn.stop();
+  }
+});
+
 test('a chat that cannot be loaded says so in one sentence', async () => {
   const standIn = await connectStandIn(LISTING);
   try {

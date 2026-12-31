@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **A reopened chat no longer repeats itself.** After a restart on the PC, the
+  next reply from Antigravity or Grok could begin with every earlier answer.
 - **Antigravity can run commands.** Every command failed with "%AppData% is not
   defined". Tools on Windows now get the two AppData folder paths.
 - **The glow on the opening is whole.** The big figure's light and floor
