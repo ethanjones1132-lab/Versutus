@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **Back closes the + menu.** It left the chat and carried the menu to the next
+  screen. The menu now closes on Back, and whenever the chat under it changes.
 - **Voice settings no longer report "Last error: unspecified."** A call that
   ended with no reason given is not an error.
 - **Long Bot names fit in the drawer.** "Antigravity" broke as "Antigravit" and

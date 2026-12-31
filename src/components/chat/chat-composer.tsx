@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import {
+  BackHandler,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -199,6 +200,12 @@ export const ChatComposer = memo(function ChatComposer({
   // one borderless control on the pill's left, so the dock keeps no chip row
   // and no floating terminal on the thread.
   const [menuOpen, setMenuOpen] = useState(false);
+  // The composer outlives the thread under it, so the menu closes with it.
+  const [menuFor, setMenuFor] = useState(recipientName);
+  if (menuFor !== recipientName) {
+    setMenuFor(recipientName);
+    setMenuOpen(false);
+  }
   const [micDevice, setMicDevice] = useState({
     available: false,
     permissionAskable: false,
@@ -262,6 +269,18 @@ export const ChatComposer = memo(function ChatComposer({
       (quickActions.length > 0 && !isStreaming && !draft.trim()) ||
       (dockUtilities.includes('browse-commands') && onBrowseCommands),
   );
+
+  // The menu is drawn in place, not in a Modal, so Android's Back has to be
+  // taken here or it leaves the chat with the menu still open.
+  const menuShown = menuOpen && canOpenMenu;
+  useEffect(() => {
+    if (!menuShown) return undefined;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setMenuOpen(false);
+      return true;
+    });
+    return () => back.remove();
+  }, [menuShown]);
 
   const handleAction = async () => {
     if (waitForHermes) return;

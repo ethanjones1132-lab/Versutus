@@ -168,7 +168,7 @@ jest.mock('@/components/chat/mic-disclosure-sheet', () => {
 });
 
 import { createElement } from 'react';
-import { StyleSheet } from 'react-native';
+import { BackHandler, StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatComposer } from '@/components/chat/chat-composer';
@@ -274,4 +274,39 @@ test('the opening’s model is a key that opens the choice of it', async () => {
   const renderer = await mount({ ...spies(), isStreaming: false, draft: '', onChangeText: jest.fn(), modelLabel: 'hy4-flash', onModelPress });
   await press(renderer, 'Model: hy4-flash. Change model.');
   expect(onModelPress).toHaveBeenCalledTimes(1);
+});
+
+const openMenu = async (renderer: ReactTestRenderer) => press(renderer, 'Add image or command');
+const menuShown = (renderer: ReactTestRenderer) => labelled(renderer, 'Attach an image').length > 0;
+const menuProps = { isStreaming: false, draft: '', onChangeText: jest.fn(), onAttach: jest.fn() };
+
+test('Back closes the + menu, and the press goes no further', async () => {
+  const listeners = new Set<Parameters<typeof BackHandler.addEventListener>[1]>();
+  const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, listener) => {
+    listeners.add(listener);
+    return { remove: () => void listeners.delete(listener) };
+  });
+  const renderer = await mount({ ...spies(), ...menuProps });
+  expect(listeners.size).toBe(0);
+  await openMenu(renderer);
+  expect(menuShown(renderer)).toBe(true);
+  let taken: boolean | null | undefined;
+  await act(async () => {
+    taken = [...listeners].at(-1)?.({} as never);
+  });
+  expect(taken).toBe(true);
+  expect(menuShown(renderer)).toBe(false);
+  // Nothing left to catch, so the screen's own Back works again.
+  expect(listeners.size).toBe(0);
+  spy.mockRestore();
+});
+
+test('the + menu does not follow you into another chat', async () => {
+  const props = { canSend: true, status: 'connected', ...spies(), ...menuProps, recipientName: 'Grok Build' };
+  const renderer = await mount(props);
+  await openMenu(renderer);
+  await act(async () => {
+    renderer.update(createElement(ChatComposer, { ...props, recipientName: 'default' } as never));
+  });
+  expect(menuShown(renderer)).toBe(false);
 });
