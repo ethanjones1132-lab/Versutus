@@ -205,3 +205,23 @@ test('replayed transcript assembly joins adjacent chunks of the same role only',
     { role: 'user', text: 'Again' },
   ]);
 });
+
+test('a reply that stopped to use a tool keeps its two parts apart', () => {
+  const chunk = (sessionUpdate, text) => ({
+    method: 'session/update',
+    params: { update: { sessionUpdate, content: { type: 'text', text } } },
+  });
+  const tool = { method: 'session/update', params: { update: { sessionUpdate: 'tool_call', toolCallId: 't1' } } };
+  assert.deepEqual(collectAcpTranscript([
+    chunk('user_message_chunk', 'write it'),
+    tool,
+    chunk('agent_message_chunk', 'I will write '),
+    chunk('agent_message_chunk', 'the file.'),
+    tool,
+    tool,
+    chunk('agent_message_chunk', 'Done.'),
+  ]), [
+    { role: 'user', text: 'write it' },
+    { role: 'assistant', text: 'I will write the file.\n\nDone.' },
+  ]);
+});

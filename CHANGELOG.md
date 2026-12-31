@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **A reopened reply keeps its paragraphs.** Words written before and after a
+  tool ran came back glued together.
 - **Back closes the + menu.** It left the chat and carried the menu to the next
   screen. The menu now closes on Back, and whenever the chat under it changes.
 - **Voice settings no longer report "Last error: unspecified."** A call that

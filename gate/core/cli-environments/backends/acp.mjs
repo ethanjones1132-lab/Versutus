@@ -72,24 +72,29 @@ function isQuietAcpNotification(message) {
 /**
  * Join replayed `session/update` chunks into whole messages, in order.
  * `addedCommand` is a command the tool writes in front of the person's message
- * as a chunk of its own; it is not something they said.
+ * as a chunk of its own; it is not something they said. A reply that stopped to
+ * use a tool goes on in a new paragraph.
  */
 export function collectAcpTranscript(notifications, { addedCommand } = {}) {
   const joined = [];
   let current = null;
+  let paused = false;
   for (const message of Array.isArray(notifications) ? notifications : []) {
     if (message?.method !== 'session/update') continue;
     const update = message.params?.update;
+    if (update?.sessionUpdate === 'tool_call') paused = true;
     const role = update?.sessionUpdate === 'user_message_chunk' ? 'user'
       : update?.sessionUpdate === 'agent_message_chunk' ? 'assistant' : null;
     if (!role) continue;
     const text = blockText(update.content);
     if (!text) continue;
-    if (current && current.role === role) current.text += text;
-    else {
+    if (current && current.role === role) {
+      current.text += paused && role === 'assistant' ? `\n\n${text}` : text;
+    } else {
       current = { role, text, added: role === 'user' && text === addedCommand };
       joined.push(current);
     }
+    paused = false;
   }
   return joined
     .map(({ role, text, added }) => ({ role, text: added ? text.slice(addedCommand.length).trimStart() : text }))
