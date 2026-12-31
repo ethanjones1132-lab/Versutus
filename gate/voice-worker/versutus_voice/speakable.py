@@ -12,6 +12,7 @@ actually says. The result must never contain a fence or an ``http`` URL.
 """
 
 import re
+import unicodedata
 
 CODE_NOTE = "I've put the code in the chat."
 
@@ -40,6 +41,23 @@ _ORDERED = re.compile(r"^\s*\d+[.)]\s+")
 _INLINE_CODE = re.compile(r"`+")
 _TABLE_SEPARATOR = re.compile(r"^[\s|:-]+$")
 _WHITESPACE = re.compile(r"\s+")
+
+# The phonemizer says a sign's name: "right arrow", "tilde", "hash",
+# "backslash". Signs that stand for a word become the word; the rest go.
+_SHARP = re.compile(r"(?<![A-Za-z])([CF])#")
+_SIGNS = (
+    (re.compile(r"\s*(?:->|=>|[\u2192\u21d2\u27f6\u2794\u279c])\s*"), " to "),
+    (re.compile(r"~\s*(?=\d)"), "about "),
+    (re.compile(r"#(?=\d)"), "number "),
+    (re.compile(r"(?<=\d)\s*\*\s*(?=\d)"), " times "),
+    # A slash between two digits is a fraction or a date and is read as one.
+    (re.compile(r"(?<!\d)/|/(?!\d)|\\"), " "),
+    # What is left of markup whose other half went to another chunk, and of
+    # list bullets written mid-line.
+    (re.compile(r"[*`|^{}#~\u2022\u00b7\u2023\u25aa\u25e6]"), " "),
+)
+# Invisible parts of a composed emoji.
+_EMOJI_JOINERS = "\ufe0f\u200d\u20e3"
 
 
 def _linked(match):
@@ -75,6 +93,16 @@ def _plain_lines(text):
     return "\n".join(lines)
 
 
+def _without_symbols(text):
+    """Drop emoji and pictographs; the degree sign is a word people want."""
+    return "".join(
+        char
+        for char in text
+        if char == "\u00b0"
+        or (char not in _EMOJI_JOINERS and unicodedata.category(char) != "So")
+    )
+
+
 def speakable(text):
     """Return ``text`` as plain speech: no fences, markup or raw URLs."""
     if not text:
@@ -88,6 +116,10 @@ def speakable(text):
     cleaned = _plain_lines(cleaned)
     # Inline code keeps its words; the backticks were only a font choice.
     cleaned = _INLINE_CODE.sub("", cleaned)
+    cleaned = _SHARP.sub(r"\1 sharp", cleaned)
+    for pattern, replacement in _SIGNS:
+        cleaned = pattern.sub(replacement, cleaned)
+    cleaned = _without_symbols(cleaned)
     # speak() is fed streamed deltas ("One. ", "Two. "): the edges of a chunk
     # are where sentences meet, so they are kept exactly and only the inside
     # is collapsed.

@@ -689,3 +689,14 @@ describe('iOS state is read on the queue that writes it', () => {
     expect(swift).toMatch(/AsyncFunction\("setMuted"\)[\s\S]*?self\.audioQueue\.async \{[\s\S]*?self\.isMuted = muted/);
   });
 });
+
+describe('a call is felt, not beeped', () => {
+  test('nothing the Gate says makes the Android service play a sound', () => {
+    const service = readSource(
+      'modules', 'handsfree-voice', 'android', 'src', 'main', 'java',
+      'com', 'versutus', 'handsfreevoice', 'HandsfreeCallService.kt',
+    );
+    // The Gate's commit frame used to play the send beep on top of the call.
+    expect(service).not.toMatch(/gateCommitCue/i);
+  });
+});

@@ -463,6 +463,48 @@ def test_speech_resuming_during_a_hold_keeps_one_utterance_and_sends_nothing():
 
 
 
+def test_the_first_word_after_a_held_pause_is_not_clipped():
+    # A phone sends 20 ms frames, so the VAD's 250 ms onset count spans a dozen
+    # of them before it declares speech. They are the start of the next word
+    # ("day" in "what day is it") and belong to the utterance.
+    events = []
+    seen = {}
+
+    def transcribe(pcm, beam_size):
+        seen[beam_size] = bytes(pcm)
+        return "what day is it"
+
+    calls = {"n": 0}
+
+    def scorer(_window):
+        calls["n"] += 1
+        return 0.1 if calls["n"] == 1 else 0.9
+
+    pipeline = VoicePipeline(
+        vad=VadSegmenter(is_speech=_energy, warmup_ms=0, start_ms=250),
+        transcriber=PartialTranscriber(transcribe),
+        turn_judge=TurnJudge(is_complete=scorer),
+        synthesizer=SpeechSynthesizer(lambda text: [text.encode("ascii")]),
+        emit=lambda method, params: events.append((method, params)),
+        spawn=lambda fn: fn(),
+    )
+    pipeline.open({"voiceSessionId": "vs-1"})
+
+    def say(pcm):
+        for start in range(0, len(pcm), 640):
+            pipeline.pushAudio({"chunk": encode_chunk(pcm[start : start + 640], 16000)})
+
+    say(_tone(500))
+    say(_silence(600))
+    say(_tone(600))
+    say(_silence(900))
+
+    assert [method for method, _params in events].count("voice.final") == 1
+    spoken = sum(1 for i in range(0, len(seen[5]), 2) if seen[5][i : i + 2] != b"\x00\x00")
+    # Both bursts, less at most one window at each VAD edge.
+    assert spoken >= 16 * (500 + 600) - 2 * 576
+
+
 # Round 3: the live-call repro. A sentence with a 2 s mid-sentence pause must
 # arrive as ONE turn ("there is no option to continue talking"), a cough is
 # not a turn, and a real stop completes. The scripted scorers stand in for

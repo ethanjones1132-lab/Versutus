@@ -96,7 +96,6 @@ class HandsfreeCallService : Service() {
   private var earconId = 0
   private var earconReady = false
   private var pendingEarconAtMs: Long? = null
-  private val gateCommitCue = GateCommitCue(::playCommitCueOnMain)
 
   private var audioFocusRequest: AudioFocusRequest? = null
   private var focused = false
@@ -465,7 +464,6 @@ class HandsfreeCallService : Service() {
     override fun onGateFrame(frame: GateFrame) {
       mainHandler.post {
         if (destroyed) return@post
-        gateCommitCue.accept(frame)
         HandsfreeCallNotification.wordForGateFrame(frame)?.let { gateWord = it }
         if (frame is GateFrame.Speech) {
           if (frame.state == "start") playbackGap = false

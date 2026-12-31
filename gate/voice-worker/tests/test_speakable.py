@@ -133,3 +133,30 @@ def test_pending_approval_uses_the_same_cleanup_before_synthesis():
         "Jarvis wants to edit draft with token=[redacted]. ",
         "Tap Approve or Deny on your phone.",
     ]
+
+
+def test_emoji_and_bullets_are_not_named_aloud():
+    # Kokoro's phonemizer says "white heavy check mark" and "rocket".
+    assert speakable("Shipped ✅ and 🚀 done • one · two.") == (
+        "Shipped and done one two."
+    )
+    assert speakable("Warm ⚠️ today, 20°.") == "Warm today, 20°."
+
+
+def test_arrows_and_shorthand_are_said_as_words():
+    assert speakable("Done → next, then a -> b.") == "Done to next, then a to b."
+    assert speakable("Up ~5% on #3 in C# now.") == "Up about 5% on number 3 in C sharp now."
+
+
+def test_slashes_are_not_read_out_but_fractions_keep_theirs():
+    assert speakable("Use and/or in C:\\Projects\\app, not /reset.") == (
+        "Use and or in C: Projects app, not reset."
+    )
+    assert speakable("About 3/4 done.") == "About 3/4 done."
+
+
+def test_markers_left_behind_by_a_split_sentence_are_dropped():
+    # Bold that spans two sentences reaches the cleaner half at a time.
+    assert speakable("**Heads up. ") == "Heads up. "
+    assert speakable("It expires.** ") == "It expires. "
+    assert speakable("Grid is 3*4 ^ today.") == "Grid is 3 times 4 today."

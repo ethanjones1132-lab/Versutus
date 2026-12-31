@@ -408,7 +408,7 @@ class VoicePipeline:
         self._speaking = True
         self._last_partial = 0
         self._utterance += 1
-        self._buffer = bytearray(held) + (b"" if held else before) + pcm
+        self._buffer = bytearray(held) + before + pcm
         self._preroll = bytearray()
         # The person is talking, whatever the PC is doing. While a reply is
         # audible that is the barge-in above; while a turn is still being
