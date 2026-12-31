@@ -36,7 +36,7 @@ describe('chat-screen session and model derivations', () => {
     // plus the model locks the 2026-09-16 turn-failure feature reads, and the
     // pinned model, because a row the Gate hid is still this thread's row.
     expect(screen).toMatch(
-      /\[modelCatalog, selectedBackendId, threadModel, activeGateway\?\.modelLocks\]/,
+      /\[modelCatalog, frontBackendId, threadModel, activeGateway\?\.modelLocks\]/,
     );
     // The prop reads the memoized array by name.
     expect(screen).toMatch(/models=\{\s*modelRows\s*\}/);

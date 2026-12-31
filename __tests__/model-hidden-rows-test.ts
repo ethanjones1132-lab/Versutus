@@ -157,7 +157,7 @@ describe('the chat screen wiring', () => {
     expect(rows).toMatch(
       /visibleModelRows\(catalog, threadModel\)\.map\(\(model: Record<string, unknown>\) => \(\{/,
     );
-    expect(screen).toMatch(/\[modelCatalog, selectedBackendId, threadModel/);
+    expect(screen).toMatch(/\[modelCatalog, frontBackendId, threadModel/);
   });
 
   test('the Gate’s reason rides the locked-row slot the sheet already renders', () => {

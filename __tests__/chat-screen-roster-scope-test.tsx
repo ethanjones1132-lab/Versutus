@@ -796,3 +796,24 @@ test('the opening reads the Bots again once Hermes is back', async () => {
   expect(mockEnv.listBots).toHaveBeenCalledTimes(2);
   mockPc.now = null;
 });
+
+describe('the model picker names the Bot in front, not the last tool used', () => {
+  test('on the opening, after a Grok Build chat', async () => {
+    mockEnv.listBots.mockResolvedValue([{ ...bot('Hermes'), backendId: 'hermes' }]);
+    await mount({
+      selectedBackendId: 'grok',
+      modelPicker: { mode: 'default', visible: true, agentId: undefined },
+      modelCatalog: [{ id: 'ds', backendId: 'hermes' }],
+      modelCatalogLoaded: true,
+      backends: [
+        { id: 'hermes', label: 'Hermes Agent', adapterId: 'hermes', kind: 'cli', state: 'ready' },
+        { id: 'grok', label: 'Grok Build', adapterId: 'acp', kind: 'cli', state: 'ready' },
+      ],
+    });
+
+    const sheet = surface<{ bot?: { name: string }; backendLabel?: string; models: { id: string }[] }>('ThreadConfigSheet')!;
+    expect(sheet.bot?.name).toBe('Hermes');
+    expect(sheet.backendLabel).toBe('Hermes Agent');
+    expect(sheet.models.map((row) => row.id)).toEqual(['ds']);
+  });
+});

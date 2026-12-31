@@ -1617,6 +1617,10 @@ export function ChatScreen() {
   const threadModel = effectiveModel(activeGateway, selectedBackendId, selectedBotId) ?? botOwnModel;
   // The header's name for the thread, and This chat's.
   const sessionLabel = useChatTitle(currentSession?.title);
+  // A Bot brings its own tool. The last one picked for direct chat stays
+  // selected behind it, and must not name or narrow the Bot's sheets.
+  const frontBot = onOpening ? openingBot : activeBotRow;
+  const frontBackendId = frontBot ? frontBot.backendId ?? undefined : selectedBackendId;
   // The model SectionList in the config sheet re-renders its visible rows on
   // every new array identity, so memoize on `modelCatalog`; a row the Gate
   // flagged is dropped before it is mapped, except the row this thread is
@@ -1625,9 +1629,9 @@ export function ChatScreen() {
     () =>
       scopeModelsToBackend(
         catalogueRows(modelCatalog, threadModel, activeGateway?.modelLocks),
-        selectedBackendId,
+        frontBackendId,
       ),
-    [modelCatalog, selectedBackendId, threadModel, activeGateway?.modelLocks],
+    [modelCatalog, frontBackendId, threadModel, activeGateway?.modelLocks],
   );
 
   const modelLabel = threadModel ? modelPickerName({ id: threadModel }) : 'Default model';
@@ -1638,7 +1642,7 @@ export function ChatScreen() {
   // fallback that used to be here labelled the chip "Claude Code" whenever the
   // selection had not resolved — the same lie the Gate setup screen told, and
   // the reason the UI could not be trusted about what a send would hit.
-  const activeBackend = backends.find((backend) => backend.id === selectedBackendId);
+  const activeBackend = backends.find((backend) => backend.id === frontBackendId);
   const backendLabel = activeBackend?.label;
   // Runs-on details come from the Gate's own lists and its last Usage reading;
   // absent means the sheet shows no model, effort or plan line at all.
@@ -1719,6 +1723,9 @@ export function ChatScreen() {
     surface.kind === 'bot'
       ? { id: surface.botId, name: activeBotRow?.displayName ?? surface.botId }
       : undefined;
+  // The opening's model sheet is for the Bot standing in front.
+  const sheetBot =
+    onOpening && openingBot ? { id: openingBot.id, name: openingBot.displayName } : chatBot;
   const askingBotId = pendingRunApproval
     ? activityRunsForActiveGateway?.find((run) => run.id === pendingRunApproval.runId)?.botId
     : undefined;
@@ -4183,7 +4190,7 @@ export function ChatScreen() {
 
       <ThreadConfigSheet
         mode={threadConfigMode === 'sessions' ? null : threadConfigMode}
-        bot={chatBot}
+        bot={sheetBot}
         keepDrafts={overflowVisible}
         onBack={trail.fromThisChat
           ? () => {
