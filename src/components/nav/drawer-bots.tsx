@@ -94,7 +94,6 @@ const DrawerBotGem = memo(function DrawerBotGem({
           color="secondary"
           numberOfLines={name.includes(' ') ? 2 : 1}
           adjustsFontSizeToFit={!name.includes(' ')}
-          minimumFontScale={0.75}
           style={styles.label}>
           {name}
         </Text>
