@@ -25,6 +25,7 @@ import { useBotHome } from '@/lib/gateway/bot-home-store';
 import { humanizeGatewayError } from '@/lib/gateway/error-humanizer';
 import type { TurnMeta } from '@/lib/gateway/turns';
 import { awayLine } from '@/lib/home/greeting';
+import { underBot } from '@/lib/gateway/bots';
 import { gatewayName } from '@/lib/gateway/gateway-name';
 
 const NO_TURNS: TurnMeta[] = [];
@@ -64,11 +65,16 @@ export function ActivityPage({
   const bots = roster.gatewayId && roster.gatewayId !== gatewayId ? [] : roster.bots;
   const { defaultId } = useBotHome(gatewayId);
   const connected = status === 'connected';
-  const feed = day.activity.feed;
+  // Work no Bot claims is its tool's own Bot's, so no row goes faceless.
+  const read = day.activity.feed;
+  const feed = useMemo(
+    () => read && { ...read, items: read.items.map((item) => (item.kind === 'session' ? underBot(item, bots) : item)) },
+    [read, bots],
+  );
   const { routines: known } = useRoutines();
   const routineState = useMemo(() => withGateRoutines(day.routines, known), [day.routines, known]);
   const routines = routineState.feed;
-  const turns = withFeedBots(day.turns ?? NO_TURNS, feed?.items ?? []);
+  const turns = withFeedBots(day.turns ?? NO_TURNS, feed?.items ?? []).map((turn) => underBot(turn, bots));
   const now = useNow(30_000, focused, day.away ?? day.activity.feed ?? day.turns);
 
   const nameOf = (botId?: string) =>
@@ -211,7 +217,7 @@ export function ActivityPage({
 
       <FinishedList
         runs={runs}
-        activity={day.activity}
+        activity={{ ...day.activity, feed }}
         turns={liveTurns}
         now={now}
         connected={connected}

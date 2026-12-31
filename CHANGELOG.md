@@ -10,6 +10,9 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **OpenCode has a Bot of its own,** like Claude Code and Codex. Chats run by its
+  `build`, `explore` and other helpers sit under it, not under made-up Bots, and
+  Activity gives every chat its tool's Bot in place of a two-letter circle.
 - **The glows fade out.** The light behind a tab was cut flat along the bar's top,
   and the results line showed a box round its halo.
 - **The model list names the Bot in front.** After a Grok Build chat, the Hermes

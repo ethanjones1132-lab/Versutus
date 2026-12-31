@@ -153,6 +153,21 @@ export function renderAgentFile({ description, providerId, modelId, soul }) {
   return `${lines.join('\n')}\n${body}${body ? '\n' : ''}`;
 }
 
+/**
+ * OpenCode itself, as the Claude Code and Codex Bots are. It holds every chat
+ * that no agent of the operator's ran: OpenCode records `build`, `explore` and
+ * the rest on a session, and none of those is a Bot.
+ */
+export const OPENCODE_BOT = Object.freeze({
+  id: 'opencode',
+  displayName: 'OpenCode',
+  routable: true,
+  routingIssue: null,
+  description: 'OpenCode on this computer',
+  model: null,
+  runtime: 'opencode',
+});
+
 /** The roster row. Same shape as a Hermes Bot, plus the runtime it lives on. */
 export function toPublicAgentBot(agent) {
   const model = agent.model?.modelID

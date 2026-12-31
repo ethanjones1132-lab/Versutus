@@ -214,3 +214,9 @@ describe('parsing a bots.get payload', () => {
     expect(botSoulReadFromUnknown({ soul: 42 })).toEqual({ ok: false });
   });
 });
+
+test('a tool’s own Bot offers no editing', () => {
+  const bot = { id: 'opencode', displayName: 'OpenCode', routable: true, runtime: 'opencode' };
+  expect(describeBotDetail(bot).editable).toBe(false);
+  expect(describeBotDetail({ ...bot, id: 'scout' }).editable).toBe(true);
+});

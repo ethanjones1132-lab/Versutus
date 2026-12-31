@@ -1,3 +1,4 @@
+import { OPENCODE_BOT } from '../core/cli-environments/opencode-agents.mjs';
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -110,7 +111,7 @@ test('204, 205 and an empty 200 body are still a success that carries nothing', 
   ]) {
     const { baseUrl } = await startFakeOpenCode(answer);
     const roster = await createOpenCodeBackend({ baseUrl }).listBots();
-    assert.deepEqual(roster, { object: 'list', data: [] });
+    assert.deepEqual(roster, { object: 'list', data: [{ ...OPENCODE_BOT }] });
   }
 });
 
@@ -123,7 +124,7 @@ test('a JSON array roster is delivered byte-identically', async () => {
   const roster = await createOpenCodeBackend({ baseUrl }).listBots();
   assert.deepEqual(roster, {
     object: 'list',
-    data: [{
+    data: [{ ...OPENCODE_BOT }, {
       id: 'scout',
       displayName: 'scout',
       routable: true,

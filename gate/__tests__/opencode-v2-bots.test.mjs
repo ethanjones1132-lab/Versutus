@@ -71,7 +71,7 @@ test('a 2.x server lists its own agent files as Bots, read from /api/agent', asy
   const { requests, fetchImpl } = v2Server();
   const backend = createOpenCodeBackend({ baseUrl: 'http://127.0.0.1:4096', fetchImpl, password: 'test-only' });
   const roster = await backend.listBots();
-  assert.deepEqual(roster.data.map((bot) => bot.id), ['reviewer', 'helper']);
+  assert.deepEqual(roster.data.map((bot) => bot.id), ['opencode', 'reviewer', 'helper']);
   assert.ok(requests.some((request) => request.path.startsWith('/api/agent')));
   assert.equal(requests.some((request) => request.path === '/agent'), false, 'the v1 route is the web app on 2.x');
   const reviewer = roster.data.find((bot) => bot.id === 'reviewer');

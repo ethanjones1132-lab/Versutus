@@ -785,6 +785,21 @@ describe('backends told apart', () => {
     expect(name.props.numberOfLines).toBe(2);
   });
 
+  test('work no Bot claims is its tool’s own Bot’s, never a monogram', async () => {
+    mockBots.push(
+      { id: 'opencode', displayName: 'OpenCode', routable: true, backendId: 'opencode-local', runtime: 'opencode' } as never,
+      { id: 'claude-code', displayName: 'Claude Code', routable: true, backendId: 'claude-code', runtime: 'claude-code' } as never,
+      { id: 'claude-code:scout', displayName: 'scout', routable: true, backendId: 'claude-code', runtime: 'claude-code' } as never,
+    );
+    mockGateway.activityFeed.readActivity.mockResolvedValue(
+      activity([unnamed('a', 'opencode-local'), unnamed('b', 'claude-code')], { backends }),
+    );
+    mockGateway.activityFeed.readTurns.mockResolvedValue([turn({ botId: null, backendId: 'opencode-local', sessionId: 'x' })]);
+    await draw();
+    expect(monograms()).toEqual([]);
+    mockBots.splice(mockBots.length - 3, 3);
+  });
+
   test('a Hermes routine with no Bot named wears the first Bot’s face, as Routines shows it', async () => {
     (mockGateway as { backends?: unknown }).backends = [{ id: 'hermes', adapterId: 'hermes', label: 'Hermes' }];
     mockGateway.activityFeed.readRoutines.mockResolvedValue(

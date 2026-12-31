@@ -3,6 +3,7 @@
  * Pure: no transport, no storage.
  */
 import type { AllChat } from '@/lib/gateway/all-chats';
+import { underBot } from '@/lib/gateway/bots';
 
 export type Desk = 'open' | 'working' | 'maybe';
 
@@ -116,11 +117,10 @@ export function deskRefusal(error: unknown): HeldSend['state'] | null {
   return code === 'open_at_desk' ? 'open' : code === 'maybe_at_desk' ? 'maybe' : null;
 }
 
-/** The Gate names no Bot for a coding tool's chat; the backend's only Bot has it. */
-export function withBots(chats: WorkChat[], bots: { id: string; backendId?: string | null }[]): WorkChat[] {
-  return chats.map((chat) => {
-    if (chat.botId) return chat;
-    const mine = bots.filter((bot) => bot.backendId === chat.backendId);
-    return mine.length === 1 ? { ...chat, botId: mine[0].id } : chat;
-  });
+/** A coding tool's chat the Gate names no Bot of the roster's for gets one (underBot). */
+export function withBots(
+  chats: WorkChat[],
+  bots: { id: string; backendId?: string | null; runtime?: string | null }[],
+): WorkChat[] {
+  return chats.map((chat) => underBot(chat, bots));
 }

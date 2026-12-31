@@ -671,3 +671,23 @@ export function botSoulReadFromUnknown(raw: unknown): BotSoulRead {
   if (typeof soul === 'string') return { ok: true, soul: soul.trim() ? soul : null };
   return { ok: false };
 }
+
+/**
+ * Every chat and run sits under a Bot of the roster. One that none claims, or
+ * that names a helper a tool ran for itself, goes to the tool's own Bot:
+ * Claude Code, Codex, OpenCode, the ACP agent, or a Hermes's default profile.
+ * Never to one of the operator's Bots, unless the tool has only that one.
+ */
+export function underBot<T extends { botId?: string | null; backendId?: string | null }>(
+  row: T,
+  bots: readonly { id: string; backendId?: string | null; runtime?: string | null }[],
+): T {
+  if (row.botId && bots.some((bot) => bot.id === row.botId)) return row;
+  const mine = bots.filter((bot) => bot.backendId === row.backendId);
+  const home =
+    mine.find((bot) => {
+      const family = botRuntimeFamily(bot.runtime);
+      return bot.id === 'default' || bot.id === family || family === 'acp';
+    }) ?? (mine.length === 1 ? mine[0] : undefined);
+  return home ? { ...row, botId: home.id } : row;
+}

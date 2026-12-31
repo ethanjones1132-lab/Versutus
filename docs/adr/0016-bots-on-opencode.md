@@ -30,3 +30,9 @@ OpenCode Bots have no listen key, memory files, skills or `[bot:<name>]` routine
 
 - A Gate-owned agent table (ADR 0004 option B as written): invents identity the server already holds and drifts from it.
 - A virtual backend per Bot (ADR 0009 option B): backends keep meaning CLI environments.
+
+## OpenCode's own Bot (2026-12-30)
+
+The roster lists a Bot with the id `opencode` first, as Claude Code and Codex list theirs. OpenCode records an agent on every session, including its built-ins and subagents (`build`, `explore`), which are not Bots; the app had drawn each as one. A session whose agent is not one of the operator's Bot agents now reports `bot: 'opencode'`. This Bot sends as a direct chat does (no agent named), has nothing to edit (`bot_not_editable`), and its name cannot be taken.
+
+The app applies the same rule to every tool: a chat or run that names no Bot of the roster's goes to that tool's own Bot (`underBot` in `src/lib/gateway/bots.ts`). It never creates a Bot for one.

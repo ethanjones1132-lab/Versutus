@@ -3,6 +3,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 );
 
 import { chatScopes, findChats, groupChats, mergeChats, type AllChat } from '@/lib/gateway/all-chats';
+import { underBot } from '@/lib/gateway/bots';
 import { sessionLabelKey } from '@/lib/gateway/session-labels';
 import type { HermesSession } from '@/lib/gateway/types';
 
@@ -117,4 +118,23 @@ describe('chatScopes', () => {
   test('a direct gateway or an old Gate has one unscoped list', () => {
     expect(chatScopes([], [], 'PC')).toEqual([{ scope: { backendId: '' }, name: 'PC' }]);
   });
+});
+
+test('a chat no Bot claims goes under its tool’s own Bot, never one of yours', () => {
+  const bots = [
+    { id: 'claude-code', backendId: 'cc', runtime: 'claude-code' },
+    { id: 'claude-code:scout', backendId: 'cc', runtime: 'claude-code' },
+    { id: 'opencode', backendId: 'oc', runtime: 'opencode' },
+    { id: 'disk', backendId: 'oc', runtime: 'opencode' },
+    { id: 'default', backendId: 'h' },
+    { id: 'muse', backendId: 'h' },
+    { id: 'acp:grok', backendId: 'g', runtime: 'acp:grok' },
+  ];
+  const home = (botId: string | undefined, backendId: string) => underBot({ botId, backendId }, bots).botId;
+  expect(home(undefined, 'cc')).toBe('claude-code');
+  expect(home('build', 'oc')).toBe('opencode');
+  expect(home('disk', 'oc')).toBe('disk');
+  expect(home(undefined, 'h')).toBe('default');
+  expect(home(undefined, 'g')).toBe('acp:grok');
+  expect(home(undefined, 'elsewhere')).toBeUndefined();
 });

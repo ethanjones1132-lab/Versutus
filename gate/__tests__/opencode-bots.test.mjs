@@ -135,7 +135,7 @@ test('a model is free only when both directions cost nothing and it is not retir
 test('the roster lists Bots with the same shape as a Hermes Bot, plus the runtime', async () => {
   const backend = backendFor(fakeServer({ agents: [BUILTIN, SUBAGENT, SCOUT] }));
   const roster = await backend.listBots();
-  assert.deepEqual(roster, {
+  assert.deepEqual({ ...roster, data: roster.data.filter((bot) => bot.id !== 'opencode') }, {
     object: 'list',
     data: [{
       id: 'scout',
@@ -324,4 +324,30 @@ test('createBot removes its file when the server stops answering after the reloa
   };
   await assert.rejects(backendFor(server, { fetchImpl }).createBot({ name: 'ghost' }));
   assert.equal(server.files.size, 0);
+});
+
+test('OpenCode is a Bot of its own, listed first', async () => {
+  const backend = backendFor(fakeServer({ agents: [BUILTIN, SUBAGENT, SCOUT] }));
+  const [first, ...rest] = (await backend.listBots()).data;
+  assert.deepEqual([first.id, first.displayName, first.runtime, first.model], ['opencode', 'OpenCode', 'opencode', null]);
+  assert.deepEqual(rest.map((bot) => bot.id), ['scout']);
+  assert.equal((await backend.getBot({ id: 'opencode' })).soul, null);
+  await assert.rejects(backend.createBot({ name: 'opencode' }), { code: 'bot_exists', status: 409 });
+  await assert.rejects(backend.updateBot({ id: 'opencode', soul: 'x' }), { code: 'bot_not_editable', status: 409 });
+});
+
+test('a chat no Bot agent ran belongs to the OpenCode Bot', async () => {
+  const backend = backendFor(fakeServer());
+  const all = await backend.listSessions();
+  const owner = new Map(all.map((session) => [session.id, session.bot]));
+  assert.equal(owner.get('ses_1'), 'scout');
+  for (const session of all) assert.ok(['scout', 'opencode'].includes(session.bot), `${session.id}: ${session.bot}`);
+  const mine = await (await backend.forBot('opencode')).listSessions();
+  assert.deepEqual(mine.map((session) => session.id), all.filter((session) => session.bot === 'opencode').map((session) => session.id));
+  assert.ok(mine.length > 0);
+});
+
+test('an agent file named opencode is not a second OpenCode Bot', async () => {
+  const backend = backendFor(fakeServer({ agents: [BUILTIN, { ...SCOUT, name: 'opencode' }] }));
+  assert.deepEqual((await backend.listBots()).data.map((bot) => bot.id), ['opencode']);
 });

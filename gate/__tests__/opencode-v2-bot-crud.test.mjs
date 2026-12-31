@@ -125,7 +125,7 @@ test('a 2.x Bot is created in the global config directory, reloaded, and listed'
     false,
     'no v1-only route is used on 2.x',
   );
-  assert.deepEqual((await backend.listBots()).data.map((row) => row.id), ['scribe']);
+  assert.deepEqual((await backend.listBots()).data.map((row) => row.id), ['opencode', 'scribe']);
 });
 
 test('a new 2.x Bot sits beside the operator agent files in agent/ when that is the only folder', async () => {
@@ -222,7 +222,7 @@ const SCRIBE = { [join(GLOBAL, 'agents', 'scribe.md')]: '---\nmode: primary\nmod
 
 test('a server still loading is waited for, so its Bots are not reported gone', async () => {
   const { backend, requests } = world({ files: SCRIBE, loading: 2 });
-  assert.deepEqual((await backend.listBots()).data.map((bot) => bot.id), ['scribe']);
+  assert.deepEqual((await backend.listBots()).data.map((bot) => bot.id), ['opencode', 'scribe']);
   assert.equal(requests.filter((line) => line === 'GET /api/plugin').length, 3);
   await backend.listBots();
   assert.equal(requests.filter((line) => line === 'GET /api/plugin').length, 3, 'asked once per server, not per read');
@@ -230,5 +230,5 @@ test('a server still loading is waited for, so its Bots are not reported gone', 
 
 test('a server that never says it has loaded is still answered', async () => {
   const { backend } = world({ files: SCRIBE, loading: 1_000_000, loadWaitMs: 30 });
-  assert.deepEqual((await backend.listBots()).data, []);
+  assert.deepEqual((await backend.listBots()).data.map((bot) => bot.id), ['opencode']);
 });

@@ -95,6 +95,8 @@ export function describeBotDetail(bot: PublicBot): BotDetailView {
     // boolean-only tap check: a reported routingIssue wins over a stale
     // `routable: true` here, because this surface shows the verdict itself.
     messagable: routing.next === undefined,
-    editable: bot.id !== 'default',
+    // The default profile and a tool's own Bot (its id is its runtime) are the
+    // tool itself: there is no file of theirs to edit.
+    editable: bot.id !== 'default' && bot.id !== bot.runtime,
   };
 }

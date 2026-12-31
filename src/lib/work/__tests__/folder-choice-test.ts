@@ -24,5 +24,7 @@ test('a PC row that names no Bot takes the only Bot on its backend', () => {
   const chat = { id: 'c', backendId: 'cl', title: null, last_active: 1, folder: { id: 'f1', name: 'orchard' } };
   expect(withBots([chat], [{ id: 'claude', backendId: 'cl' }])[0].botId).toBe('claude');
   expect(withBots([chat], [{ id: 'a', backendId: 'cl' }, { id: 'b', backendId: 'cl' }])[0].botId).toBeUndefined();
-  expect(withBots([{ ...chat, botId: 'z' }], [{ id: 'claude', backendId: 'cl' }])[0].botId).toBe('z');
+  // A name no Bot answers to is a tool's own helper: it goes under the Bot there is.
+  expect(withBots([{ ...chat, botId: 'z' }], [{ id: 'claude', backendId: 'cl' }])[0].botId).toBe('claude');
+  expect(withBots([{ ...chat, botId: 'a' }], [{ id: 'a', backendId: 'cl' }, { id: 'b', backendId: 'cl' }])[0].botId).toBe('a');
 });

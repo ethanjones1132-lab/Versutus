@@ -9,6 +9,7 @@ import {
   fromV2Agent,
   isBotAgent,
   isFreeModelV2,
+  OPENCODE_BOT,
   renderAgentFile,
   resolveModelPin,
   toPublicAgentBot,
@@ -1662,6 +1663,14 @@ export function createOpenCodeBackend({
     },
 
     async listSessions() {
+      const rows = await backend.sessionRows();
+      const agents = await readAgents().catch(() => []);
+      const bots = new Set(agents.filter(isBotAgent).map((agent) => agent.name));
+      return rows.map((row) => ({ ...row, bot: bots.has(row.bot) ? row.bot : OPENCODE_BOT.id }));
+    },
+
+    /** Every session, as the server names its agent. */
+    async sessionRows() {
       const { major } = await serverProfile();
       if (major >= 2) {
         const folder = folderScope.getStore();
@@ -1988,10 +1997,11 @@ export function createOpenCodeBackend({
 
     async listBots() {
       const agents = await readAgents();
-      return { object: 'list', data: agents.filter(isBotAgent).map(toPublicAgentBot) };
+      return { object: 'list', data: [{ ...OPENCODE_BOT }, ...agents.filter((agent) => isBotAgent(agent) && agent.name !== OPENCODE_BOT.id).map(toPublicAgentBot)] };
     },
 
     async getBot({ id } = {}) {
+      if (id === OPENCODE_BOT.id) return { ...OPENCODE_BOT, soul: null };
       const agent = id ? await botAgent(id) : null;
       if (!agent) throw fail(`unknown bot "${id}"`, 'unknown_bot', 404);
       return { ...toPublicAgentBot(agent), soul: typeof agent.prompt === 'string' ? agent.prompt : '' };
@@ -2002,7 +2012,7 @@ export function createOpenCodeBackend({
       if (!id) throw fail('invalid bot name', 'invalid_bot_name', 400);
       // Any agent of that name — built-in, subagent or Bot — would be shadowed
       // or shadow it, so the name is taken whatever it is.
-      if ((await readAgents()).some((entry) => entry.name === id)) {
+      if (id === OPENCODE_BOT.id || (await readAgents()).some((entry) => entry.name === id)) {
         throw fail(`bot "${id}" already exists`, 'bot_exists', 409);
       }
       const { rows, defaults } = await readModels();
@@ -2031,6 +2041,7 @@ export function createOpenCodeBackend({
     async updateBot({ id, soul, description, modelId, providerId } = {}) {
       const botId = validateBotId(id);
       if (!botId) throw fail('invalid bot name', 'invalid_bot_name', 400);
+      if (botId === OPENCODE_BOT.id) throw fail('OpenCode\'s own Bot has nothing to edit', 'bot_not_editable', 409);
       const agent = await botAgent(botId);
       if (!agent) throw fail(`unknown bot "${botId}"`, 'unknown_bot', 404);
       const { path } = await agentFile(botId);
@@ -2066,6 +2077,16 @@ export function createOpenCodeBackend({
      * that agent's own sessions.
      */
     async forBot(botId) {
+      // OpenCode's own Bot sends as a direct chat does; only its list is its own.
+      if (botId === OPENCODE_BOT.id) {
+        return {
+          ...backend,
+          bot: botId,
+          async listSessions() {
+            return (await backend.listSessions()).filter((session) => session.bot === botId);
+          },
+        };
+      }
       const id = validateBotId(botId);
       if (!id || !(await botAgent(id))) throw fail(`unknown bot "${botId}"`, 'unknown_bot', 404);
       return {
