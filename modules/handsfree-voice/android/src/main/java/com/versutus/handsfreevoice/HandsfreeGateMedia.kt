@@ -35,6 +35,8 @@ class HandsfreeGateMedia(
   private val onFrame: (String) -> Unit,
   initiallyMuted: Boolean = false,
   private val resumeLastSeq: Long? = null,
+  /** Set for a Gate reached through the relay: JS carries the link under this id. */
+  private val linkId: String? = null,
 ) {
   companion object {
     const val CAPTURE_SAMPLE_RATE = 16000
@@ -101,6 +103,9 @@ class HandsfreeGateMedia(
   init { captureState.setMuted(initiallyMuted) }
   @Volatile private var sawEnded = false
   @Volatile private var socket: WebSocket? = null
+  /** Kept after [stop], so the bridge can still hand over its last frames. */
+  @Volatile private var bridge: GateBridgeSocket? = null
+  private var bridgeDelivery: java.util.concurrent.ExecutorService? = null
   private var captureThread: Thread? = null
   private var playbackThread: Thread? = null
   private var micSource: MicSource? = null
@@ -157,9 +162,19 @@ class HandsfreeGateMedia(
       stop()
       return false
     }
-    synchronized(sendLock) { socket = client.newWebSocket(request, listener) }
+    synchronized(sendLock) { socket = openLink(request) }
     return true
   }
+
+  private fun openLink(request: Request): WebSocket {
+    if (linkId == null) return client.newWebSocket(request, listener)
+    val delivery = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "gate-bridge") }
+    bridgeDelivery = delivery
+    return GateBridgeSocket(request, listener, delivery).also { bridge = it }
+  }
+
+  /** The bridged socket JS is carrying under [id], if it is this call's. */
+  internal fun bridgeFor(id: String): GateBridgeSocket? = bridge?.takeIf { id == linkId }
 
   fun sendControl(json: String): Boolean {
     val control = try {
@@ -218,6 +233,8 @@ class HandsfreeGateMedia(
       lastMuteFrameSent = null
       readyMuteSynced = false
     }
+    bridgeDelivery?.shutdown()
+    bridgeDelivery = null
     // Both loops end on `running`, so the interrupt is only a wake-up: they
     // restore its flag and return rather than dying with it.
     captureThread?.interrupt()

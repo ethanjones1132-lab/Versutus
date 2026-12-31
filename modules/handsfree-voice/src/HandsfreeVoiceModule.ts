@@ -2,6 +2,7 @@ import { NativeModule, requireNativeModule } from 'expo';
 
 import type {
   HandsfreeAvailability,
+  HandsfreeGateLinkBatch,
   HandsfreeGateMediaOptions,
   HandsfreeSpeakOptions,
   HandsfreeStartOutcome,
@@ -52,6 +53,16 @@ export declare class HandsfreeVoiceModule extends NativeModule<HandsfreeVoiceMod
    * JSON frames down. Answers false if the options or phone audio cannot open.
    */
   startGateMedia(options: HandsfreeGateMediaOptions): Promise<boolean>;
+  /**
+   * The bridged link of a Gate reached through the relay (`startGateMedia` with
+   * a `linkId`): native asks for its frames to be sent and is told what the
+   * relay socket did. Android only; absent on builds that predate it.
+   */
+  takeGateFrames?(linkId: string): Promise<HandsfreeGateLinkBatch>;
+  gateLinkOpened?(linkId: string): void;
+  gateLinkText?(linkId: string, text: string): void;
+  gateLinkAudio?(linkId: string, data: string): void;
+  gateLinkClosed?(linkId: string, code: number, reason: string): void;
   /** Send one phone → Gate control frame (`mute` | `skip` | `bargein` | `end`). */
   sendGateControl(json: string): Promise<boolean>;
   /** Close the Gate media socket, capture and playback. */

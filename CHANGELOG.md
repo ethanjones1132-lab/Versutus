@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **Calls work through the relay.** A phone paired that way could not open the
+  call's audio link at all.
 - **A reopened Grok or Antigravity chat no longer says "Today".** Those tools
   replay a chat without times, so it now has no day line.
 - **The Approvals switch no longer says every Bot asks.** Whether a tool asks is

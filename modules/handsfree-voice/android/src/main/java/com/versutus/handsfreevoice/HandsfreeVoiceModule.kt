@@ -258,13 +258,47 @@ class HandsfreeVoiceModule : Module() {
         } catch (error: Exception) {
           android.util.Log.e("HandsfreeVoice", "gate event $n could not reach JS", error)
         }
-      }, initiallyMuted = HandsfreeGateMediaOwner.isMuted(), resumeLastSeq = lastSeq)
+      }, initiallyMuted = HandsfreeGateMediaOwner.isMuted(), resumeLastSeq = lastSeq,
+        linkId = (options["linkId"] as? String)?.takeIf { it.isNotEmpty() })
       gateMedia = media
       val started = media.start(url, token, voiceSessionId)
       // After start: start() begins with stop(), which detaches whatever the owner held.
       if (started) HandsfreeGateMediaOwner.attach(media)
       promise.resolve(started)
     }.runOnQueue(Queues.MAIN)
+
+    // ─── The bridged link (a Gate reached through the relay) ───────────────
+    // JS asks for what the call has to send, and reports what the relay socket
+    // did. An id that is not the current link's is one JS should let go of.
+    AsyncFunction("takeGateFrames") { linkId: String, promise: Promise ->
+      val socket = gateMedia?.bridgeFor(linkId)
+      if (socket == null) {
+        promise.resolve(mapOf("closed" to true, "code" to 1000, "reason" to "call ended"))
+      } else {
+        socket.take { promise.resolve(it) }
+      }
+    }
+
+    // Synchronous, so the Gate's frames arrive in the order JS heard them.
+    Function("gateLinkOpened") { linkId: String ->
+      gateMedia?.bridgeFor(linkId)?.opened()
+      Unit
+    }
+
+    Function("gateLinkText") { linkId: String, text: String ->
+      gateMedia?.bridgeFor(linkId)?.text(text)
+      Unit
+    }
+
+    Function("gateLinkAudio") { linkId: String, data: String ->
+      gateMedia?.bridgeFor(linkId)?.audio(data)
+      Unit
+    }
+
+    Function("gateLinkClosed") { linkId: String, code: Int, reason: String ->
+      gateMedia?.bridgeFor(linkId)?.closed(code, reason)
+      Unit
+    }
 
     // The count of Gate frames read (or -1 for failure), so JS can prove the
     // link even when a `gate` event never reaches it.

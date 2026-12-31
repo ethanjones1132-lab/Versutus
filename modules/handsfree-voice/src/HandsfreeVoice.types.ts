@@ -125,6 +125,20 @@ export type HandsfreeGateMediaOptions = {
    * cannot stop or replace the newer socket. Omitted on a live reconnect.
    */
   startId?: string;
+  /**
+   * Set for a Gate reached through the relay: native opens no socket, and the
+   * frames go through JS under this id.
+   */
+  linkId?: string;
+};
+
+/** What the bridged link has to send next; audio is base64. */
+export type HandsfreeGateLinkBatch = {
+  frames?: ({ text: string } | { data: string })[];
+  /** The native side is done with the link; `code` and `reason` say how. */
+  closed?: boolean;
+  code?: number;
+  reason?: string;
 };
 
 export type HandsfreeVoiceModuleEvents = {

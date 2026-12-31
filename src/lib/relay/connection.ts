@@ -106,6 +106,19 @@ type Stream = {
   url: string;
 };
 
+/** What a socket carried through the relay tells its owner. Audio is base64, as it arrived. */
+export type RelaySocketHandlers = {
+  onOpen: () => void;
+  onText: (text: string) => void;
+  onData: (data: string) => void;
+  onClose: (code: number, reason: string) => void;
+};
+
+export type RelaySocket = {
+  send: (frame: { text: string } | { data: string }) => void;
+  close: (code?: number, reason?: string) => void;
+};
+
 /**
  * Enough of `Response` for every reader in the app: status, headers, a
  * streaming body, and the text/json/arrayBuffer readers. React Native's own
@@ -206,6 +219,7 @@ export class RelayClient {
   private readonly now: () => number;
   private readonly listeners = new Set<(snapshot: RelaySnapshot) => void>();
   private readonly streams = new Map<string, Stream>();
+  private readonly sockets = new Map<string, RelaySocketHandlers>();
   private nextId = 1;
   private delay = RECONNECT_MIN_MS;
   private reconnectTimer: unknown = null;
@@ -409,6 +423,18 @@ export class RelayClient {
 
   private received(message: RelayFrameMessage) {
     switch (message.t) {
+      case 'wso':
+        this.sockets.get(String(message.id))?.onOpen();
+        return;
+      case 'wsd': {
+        const socket = this.sockets.get(String(message.id));
+        if (typeof message.text === 'string') socket?.onText(message.text);
+        else if (typeof message.data === 'string') socket?.onData(message.data);
+        return;
+      }
+      case 'wsx':
+        this.socketClosed(String(message.id), Number(message.code) || 1006, String(message.reason ?? ''));
+        return;
       case 'ready':
         this.clearTimer(this.acceptTimer);
         this.told(message);
@@ -482,6 +508,7 @@ export class RelayClient {
     this.clearTimer(this.acceptTimer);
     this.channel = null;
     this.pendingCode = null;
+    for (const id of [...this.sockets.keys()]) this.socketClosed(id, 1006, reason);
     for (const [id, stream] of this.streams) {
       this.streams.delete(id);
       const error = networkError(reason);
@@ -534,6 +561,45 @@ export class RelayClient {
   private cancel(id: string) {
     if (!this.streams.delete(id)) return;
     try { this.channel?.sendMessage({ t: 'cancel', id }); } catch { /* channel gone */ }
+  }
+
+  private socketClosed(id: string, code: number, reason: string) {
+    const socket = this.sockets.get(id);
+    if (!socket) return;
+    this.sockets.delete(id);
+    socket.onClose(code, reason);
+  }
+
+  /**
+   * A WebSocket to this Gate, carried frame for frame through the channel. The
+   * PC opens one for a call's audio and nothing else. Closing it here tells the
+   * PC and says nothing back to the handlers.
+   */
+  openSocket(url: string, headers: Record<string, string>, handlers: RelaySocketHandlers): RelaySocket {
+    const id = `s${this.nextId++}`;
+    const parsed = new URL(url);
+    const say = (message: RelayFrameMessage) => {
+      try {
+        this.channel?.sendMessage(message);
+      } catch (error) {
+        this.socketClosed(id, 1006, error instanceof Error ? error.message : 'the frame could not be sent');
+      }
+    };
+    this.sockets.set(id, handlers);
+    void this.whenReady().then(
+      () => {
+        if (this.sockets.has(id)) say({ t: 'ws', id, path: `${parsed.pathname}${parsed.search}`, headers: headersObject(headers) });
+      },
+      (error: unknown) => this.socketClosed(id, 1006, error instanceof Error ? error.message : 'the relay did not answer'),
+    );
+    return {
+      send: (frame) => {
+        if (this.sockets.has(id)) say({ t: 'wsd', id, ...frame });
+      },
+      close: (code = 1000, reason = '') => {
+        if (this.sockets.delete(id)) say({ t: 'wsx', id, code, reason });
+      },
+    };
   }
 
   private sending: Promise<void> = Promise.resolve();

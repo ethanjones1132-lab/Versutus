@@ -25,6 +25,12 @@ phone, with the WebSocket Hibernation API so idle rooms cost nothing. Each
 room is capped at 512 MiB a day and 400 frames a second (see `wrangler.toml`),
 and a room unused for 30 days forgets what it stored.
 
+A hands-free call's audio travels the same way, inside the same encryption:
+the Gate opens its own voice socket and carries it frame for frame. A room
+writes its byte count every 500 frames, 1 MiB or 30 seconds, not once per
+frame, which would spend the Free plan's daily storage writes on one long
+call. After changing the Worker, run `npx wrangler deploy` again.
+
 ## Deploy it (about five minutes, done once)
 
 You need a free Cloudflare account and Node 22 or newer.

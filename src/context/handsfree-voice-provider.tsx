@@ -47,6 +47,7 @@ import { createGateLinkProbe, isGateSocketGone, isGateTerminalFrame } from '@/li
 import { isDeviceIdentityError } from '@/lib/gateway/errors';
 import { recordFailure } from '@/lib/diagnostics/failure-log';
 import { pushDeviceParams } from '@/lib/notifications/push-registration';
+import { startGateMediaOver } from '@/lib/voice/gate-relay-link';
 import { reconnectGateMedia } from '@/lib/voice/gate-reconnect';
 import { loadHandsfreeModule, type HandsfreeNativeModule } from '@/lib/voice/handsfree-device';
 import {
@@ -953,7 +954,7 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
               grant,
               gatewayUrl: gateway.url,
               gatewayToken: gateway.token ?? '',
-              startGateMedia: (options) => moduleRef.current?.startGateMedia(options) ?? Promise.resolve(false),
+              startGateMedia: (options) => (moduleRef.current ? startGateMediaOver(moduleRef.current, options) : Promise.resolve(false)),
               lastSeq: gateLastSeqRef.current,
               armLinkProof: () => gateLinkRef.current.arm(),
               proveLink: async (budgetMs) => {
@@ -1792,7 +1793,7 @@ export function HandsfreeVoiceProvider({ children }: { children: React.ReactNode
           }
           return true;
         },
-        startGateMedia: (options) => module.startGateMedia(options),
+        startGateMedia: (options) => startGateMediaOver(module, options),
         // Armed before the socket is opened, so the Gate's own attach frames
         // prove the link even when they land before `proveLink` runs.
         armLinkProof: () => gateLinkRef.current.arm(),

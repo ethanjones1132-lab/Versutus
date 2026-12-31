@@ -307,7 +307,7 @@ export function handsfreeStartResultCopy(
     case 'session-grant-incomplete':
       return 'The PC opened a call without an audio link, so this phone could not join it. Try again.';
     case 'media-start-failed':
-      return 'This phone could not open the audio link to the PC. Stay on the same network and try again.';
+      return 'This phone could not open the audio link to the PC. Check the connection and try again.';
     case 'start-timed-out':
       // The detail names the link that went quiet — the PC, the microphone
       // prompt or the audio link — and this is the one start failure with three

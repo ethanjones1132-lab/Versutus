@@ -98,6 +98,15 @@ class FakeGate {
       this.send({ t: 'end', id: message.id });
       return;
     }
+    if (message.t === 'ws') {
+      if (message.path.startsWith('/v1/voice/stream')) this.send({ t: 'wso', id: message.id });
+      else this.send({ t: 'wsx', id: message.id, code: 1008, reason: 'not a call audio link' });
+      return;
+    }
+    if (message.t === 'wsd') {
+      this.send({ t: 'wsd', id: message.id, ...(message.text !== undefined ? { text: `heard ${message.text}` } : { data: message.data }) });
+      return;
+    }
     if (message.t !== 'req') return;
     if (message.path === '/stream') {
       this.send({ t: 'res', id: message.id, status: 200, headers: { 'content-type': 'text/event-stream' } });
@@ -173,7 +182,7 @@ function gateJoins(roomId: string, gate: FakeGate) {
   room.phone?.onmessage?.({ data: JSON.stringify({ t: 'peer', present: true }) });
 }
 
-function setup(mode: { pairing?: boolean; refuse?: boolean } = {}, pauses: number[] = []) {
+function setup(mode: { pairing?: boolean; refuse?: boolean } = {}, pauses: number[] = [], hold?: (resume: () => void) => void) {
   const gateKeys = generateKeyPair();
   const roomId = 'ab'.repeat(32);
   const profile: RelayProfile = {
@@ -193,7 +202,8 @@ function setup(mode: { pairing?: boolean; refuse?: boolean } = {}, pauses: numbe
     setTimer: (callback, ms) => {
       if (ms !== 200) return setTimeout(callback, ms);
       pauses.push(ms);
-      return setTimeout(callback, 5);
+      // A test that holds the pause decides when the next burst may go.
+      return hold ? hold(callback) : setTimeout(callback, 5);
     },
   });
   const states: RelaySnapshot[] = [];
@@ -332,18 +342,20 @@ describe('RelayClient', () => {
   });
 
   it('stops sending a long body once the request is aborted', async () => {
-    const { client, gate } = setup();
+    const held: (() => void)[] = [];
+    const { client, gate } = setup({}, [], (resume) => held.push(resume));
     client.connect();
     await until(() => client.state === 'ready', 'ready');
     const stop = new AbortController();
     const sending = client.fetch('https://x.relay.versutus.invalid/v1/x', { method: 'POST', body: 'a'.repeat(5_000_000), signal: stop.signal });
-    await until(() => gate.requests.length > 1, 'the first pieces');
+    await until(() => held.length === 1 && gate.requests.length > 40, 'the first burst');
     stop.abort();
 
     await expect(sending).rejects.toMatchObject({ name: 'AbortError' });
+    held.forEach((resume) => resume());
     await new Promise((resolve) => setTimeout(resolve, 50));
     const frames = gate.requests.map((frame) => frame.t);
-    expect(frames.filter((t) => t === 'chunk').length).toBeLessThanOrEqual(40);
+    expect(frames.filter((t) => t === 'chunk').length).toBe(40);
     expect(frames).toContain('cancel');
     expect(frames).not.toContain('end');
     client.close();
@@ -415,6 +427,61 @@ describe('RelayClient', () => {
       .rejects.toThrow(/cannot go through the relay/);
     client.close();
     expect(client.state).toBe('closed');
+  });
+});
+
+describe('a socket through the relay', () => {
+  const VOICE = 'wss://x.relay.versutus.invalid/v1/voice/stream?protocol=2&voiceSessionId=abc';
+
+  function open(client: RelayClient, url = VOICE) {
+    const seen: unknown[] = [];
+    const socket = client.openSocket(url, { authorization: 'Bearer device' }, {
+      onOpen: () => seen.push('open'),
+      onText: (text) => seen.push(['text', text]),
+      onData: (data) => seen.push(['data', data]),
+      onClose: (code, reason) => seen.push(['close', code, reason]),
+    });
+    return { socket, seen };
+  }
+
+  it('opens once the channel is up, carries text and audio both ways, and closes', async () => {
+    const { client, gate } = setup();
+    // Asked for before the channel is ready: it waits for it.
+    const { socket, seen } = open(client);
+    await until(() => seen.includes('open'), 'open');
+    expect(gate.requests[0]).toEqual({
+      t: 'ws', id: expect.any(String), path: '/v1/voice/stream?protocol=2&voiceSessionId=abc',
+      headers: { authorization: 'Bearer device' },
+    });
+
+    socket.send({ text: '{"t":"mute"}' });
+    socket.send({ data: 'AQID' });
+    await until(() => seen.length === 3, 'echoes');
+    expect(seen.slice(1)).toEqual([['text', 'heard {"t":"mute"}'], ['data', 'AQID']]);
+
+    socket.close(1000, 'call ended');
+    await until(() => gate.requests.some((m) => m.t === 'wsx'), 'close frame');
+    expect(gate.requests.at(-1)).toMatchObject({ t: 'wsx', code: 1000, reason: 'call ended' });
+    // This side closed it, so it is not told again, and sends nothing more.
+    const sent = gate.requests.length;
+    socket.send({ data: 'AQID' });
+    await flush();
+    expect(gate.requests.length).toBe(sent);
+    expect(seen.length).toBe(3);
+    client.close();
+  });
+
+  it('reports the PC refusing it, and the PC leaving, as closes', async () => {
+    const { client, roomId } = setup();
+    const refused = open(client, 'wss://x.relay.versutus.invalid/v1/terminal');
+    await until(() => refused.seen.length === 1, 'refusal');
+    expect(refused.seen).toEqual([['close', 1008, 'not a call audio link']]);
+
+    const live = open(client);
+    await until(() => live.seen.includes('open'), 'open');
+    gateLeaves(roomId);
+    expect(live.seen.at(-1)).toEqual(['close', 1006, 'your PC left the relay']);
+    client.close();
   });
 });
 
