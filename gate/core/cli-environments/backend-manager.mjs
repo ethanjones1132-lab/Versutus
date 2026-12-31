@@ -74,6 +74,8 @@ export function createBackendManager({
   // Each chat's Ask, Auto or Planning (chat-modes.mjs). Claude Code plans in
   // its own plan mode on a Planning chat.
   chatModes,
+  // Chats deleted on the phone that an ACP tool still lists (removed-chats.mjs).
+  removedChats,
   approvalTimeoutMs = 120_000,
   buildEnvironment,
   onDiagnostic,
@@ -527,6 +529,12 @@ export function createBackendManager({
           subscribe: (handler) => subscribe(environmentId, handler),
           ...(record.adapterId === 'acp' && chatModes
             ? { modeOf: (sessionId) => chatModes.peek(environmentId, sessionId).mode } : {}),
+          ...(record.adapterId === 'acp' && removedChats ? {
+            removed: {
+              has: (sessionId) => removedChats.has(environmentId, sessionId),
+              add: (sessionId) => removedChats.add(environmentId, sessionId),
+            },
+          } : {}),
           ...(record.adapterId === 'codex' && chatModes
             ? { planningOf: (threadId) => chatModes.peek(environmentId, threadId).mode === 'planning', planMemory: planMemoryOf(environmentId) } : {}),
           ...(record.adapterId === 'codex' && approvals?.authorize ? {

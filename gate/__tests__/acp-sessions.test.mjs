@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { collectAcpTranscript, normalizeAcpEvent } from '../core/cli-environments/backends/acp.mjs';
+import { createRemovedChats } from '../core/removed-chats.mjs';
 import { connectStandIn } from './fixtures/acp-stand-in-harness.mjs';
 import { keepEventLoopAlive } from './fixtures/keep-event-loop-alive.mjs';
 
@@ -224,4 +228,44 @@ test('a reply that stopped to use a tool keeps its two parts apart', () => {
     { role: 'user', text: 'write it' },
     { role: 'assistant', text: 'I will write the file.\n\nDone.' },
   ]);
+});
+
+test('chats are listed for a tool that says it can list the way the protocol does', async () => {
+  // grok 1.x and agy 1.6.6 send `list: {}`, and date each chat with `updatedAt`.
+  const standIn = await connectStandIn({
+    ...LISTING,
+    agentCapabilities: { ...LISTING.agentCapabilities, sessionCapabilities: { list: {} } },
+    sessions: [{ ...LISTING.sessions[0], updatedAt: '2026-10-22T02:18:35.393448400+00:00' }],
+  });
+  try {
+    const rows = await standIn.backend.listSessions();
+    assert.deepEqual(rows.map((row) => [row.id, row.title, row.last_active]),
+      [['old-1', 'From the desk', Date.parse('2026-10-22T02:18:35.393Z')]]);
+  } finally {
+    await standIn.stop();
+  }
+});
+
+test('a deleted chat stays off the list, though the tool still has it', async () => {
+  // ACP has no delete, so the Gate has to remember what was deleted.
+  const home = await mkdtemp(join(tmpdir(), 'versutus-removed-'));
+  const standIn = await connectStandIn(LISTING);
+  const open = async () => {
+    const kept = createRemovedChats({ gateHome: home });
+    await kept.ready();
+    return standIn.makeBackend({
+      removed: { has: (id) => kept.has('env', id), add: (id) => kept.add('env', id) },
+    });
+  };
+  try {
+    const backend = await open();
+    assert.deepEqual((await backend.listSessions()).map((row) => row.id), ['old-1']);
+    await backend.deleteSession('old-1');
+    assert.deepEqual(await backend.listSessions(), []);
+    // After a restart of the Gate, read back from disk.
+    assert.deepEqual(await (await open()).listSessions(), []);
+  } finally {
+    await standIn.stop();
+    await rm(home, { recursive: true, force: true });
+  }
 });

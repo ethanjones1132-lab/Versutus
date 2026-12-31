@@ -139,3 +139,18 @@ test('newest session/load answer wins when the agent renames its models', async 
     await standIn.stop();
   }
 });
+
+test('the empty chat opened to read the options is not listed until it is used', async () => {
+  const standIn = await connectStandIn({
+    agentCapabilities: { loadSession: false, sessionCapabilities: { list: {} } },
+    sessionNewOptions: OPTIONS,
+  });
+  try {
+    await standIn.backend.listModels();
+    assert.deepEqual(await standIn.backend.listSessions(), []);
+    const session = await standIn.backend.createSession();
+    assert.deepEqual((await standIn.backend.listSessions()).map((row) => row.id), [session.id]);
+  } finally {
+    await standIn.stop();
+  }
+});

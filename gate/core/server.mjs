@@ -14,6 +14,7 @@ import { createTerminalSessions } from './cli-environments/terminal.mjs';
 import { createPtySessions, loadPtyRuntime } from './cli-environments/pty-terminal.mjs';
 import { restoreGitDiscard } from './cli-environments/git-changes.mjs';
 import { createChatModes } from './chat-modes.mjs';
+import { createRemovedChats } from './removed-chats.mjs';
 import { createCommandRunner, CommandError } from './commands/runner.mjs';
 import { foldersFor } from './folders.mjs';
 import { createWorkHandler, createSendGuard } from './routes/work.mjs';
@@ -2187,6 +2188,8 @@ export async function createGate(config = {}) {
   const chatModes = createChatModes({ gateHome });
   await chatModes.ready();
   environmentService.approvals.chatRuling = (request) => chatModes.ruling(request);
+  const removedChats = createRemovedChats({ gateHome });
+  await removedChats.ready();
   const backendManager = createBackendManager({
     store: environmentStore,
     registry: environmentRegistry,
@@ -2194,6 +2197,7 @@ export async function createGate(config = {}) {
     questions,
     copies,
     chatModes,
+    removedChats,
     vault,
     environmentState: environmentService.environmentState,
     buildEnvironment: async ({ record, credentials }) =>

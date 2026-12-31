@@ -235,6 +235,8 @@ export function createAcpBackend({
   agentInfo = null,
   turnIdleMs = TURN_IDLE_MS,
   now = () => Date.now(),
+  // Chats deleted here; the Gate passes one that outlasts a restart.
+  removed = new Set(),
   watch: suppliedWatch = null,
   executeAllowedUnasked,
   onUnaskedCommand,
@@ -260,7 +262,9 @@ export function createAcpBackend({
     },
   }) : null);
   const canLoad = agentInfo?.agentCapabilities?.loadSession === true;
-  const canList = agentInfo?.agentCapabilities?.sessionCapabilities?.list === true;
+  // The protocol says it as `list: {}`; `true` is accepted too.
+  const listing = agentInfo?.agentCapabilities?.sessionCapabilities?.list;
+  const canList = listing === true || (typeof listing === 'object' && listing !== null);
   const promptImages = agentInfo?.agentCapabilities?.promptCapabilities?.image === true;
   const promptEmbedded = agentInfo?.agentCapabilities?.promptCapabilities?.embeddedContext === true;
 
@@ -662,19 +666,24 @@ export function createAcpBackend({
 
     async listSessions(limit = 50) {
       const rows = new Map();
+      // The chat opened only to read the options is nobody's until it is used.
+      const unused = (id) => id === spareSessionId && !sessions.get(id)?.messages.length;
       if (canList) {
         try {
           const result = await rpc.request('session/list', { cwd }, { timeoutMs: 15_000 });
           for (const entry of Array.isArray(result?.sessions) ? result.sessions : []) {
             const id = entry?.sessionId ?? entry?.id;
-            if (typeof id !== 'string' || !id) continue;
+            if (typeof id !== 'string' || !id || unused(id) || removed.has(id)) continue;
             if (!sessions.has(id)) {
-              const at = typeof entry.lastActive === 'number' ? entry.lastActive : now();
+              const at = typeof entry.lastActive === 'number' ? entry.lastActive
+                : Date.parse(entry.updatedAt) || now();
               remember(id, entry.title ?? null, {
                 createdAt: typeof entry.createdAt === 'number' ? entry.createdAt : at,
                 lastActive: at,
                 loaded: false,
               });
+            } else if (!sessions.get(id).title && entry.title) {
+              sessions.get(id).title = entry.title;
             }
             rows.set(id, sessionRow(sessions.get(id)));
           }
@@ -682,7 +691,9 @@ export function createAcpBackend({
           // An agent that fails to list is still able to talk about its own chats.
         }
       }
-      for (const session of sessions.values()) rows.set(session.id, sessionRow(session));
+      for (const session of sessions.values()) {
+        if (!unused(session.id)) rows.set(session.id, sessionRow(session));
+      }
       return [...rows.values()]
         .sort((left, right) => right.last_active - left.last_active)
         .slice(0, Math.max(0, limit));
@@ -716,6 +727,7 @@ export function createAcpBackend({
     async deleteSession(sessionId) {
       running.get(sessionId)?.abort();
       sessions.delete(sessionId);
+      await removed.add(sessionId);
     },
 
     /**

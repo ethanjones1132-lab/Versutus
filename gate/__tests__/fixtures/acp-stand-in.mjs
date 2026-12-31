@@ -38,6 +38,7 @@ for (const seed of config.sessions ?? []) {
     config: seed.config ?? {},
     mode: seed.mode ?? 'default',
     createdAt: seed.createdAt ?? 1_700_000_000_000,
+    updatedAt: seed.updatedAt,
   });
 }
 let nextSession = 1;
@@ -75,6 +76,7 @@ function sessionRow(session) {
     sessionId: session.sessionId,
     cwd: session.cwd,
     title: session.title,
+    ...(session.updatedAt ? { updatedAt: session.updatedAt } : {}),
   };
 }
 

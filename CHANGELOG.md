@@ -10,6 +10,9 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **Earlier Grok and Antigravity chats are back.** After a restart on the PC
+  only chats made since were listed. The empty chat the PC opens to read the
+  model list no longer shows as "Untitled". A chat you delete stays deleted.
 - **The model list names the tool.** Grok and Antigravity models sat under an
   internal id, "Acp:grok Local".
 - **A reopened reply keeps its paragraphs.** Words written before and after a
