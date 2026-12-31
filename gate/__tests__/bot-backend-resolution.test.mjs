@@ -62,6 +62,8 @@ function plainBackend(calls = []) {
     async abort() {},
     async replyApproval() {},
     async streamEvents() {},
+    async getBot({ id } = {}) { throw Object.assign(new Error(`unknown bot "${id}"`), { code: 'unknown_bot', status: 404 }); },
+    async getBotMemory({ id } = {}) { throw Object.assign(new Error(`unknown bot "${id}"`), { code: 'unknown_bot', status: 404 }); },
     ...runBackend(calls, 'configurable'),
   };
 }
@@ -101,6 +103,8 @@ function botsBackend(calls, reads = {}) {
   });
   return {
     ...plainBackend(calls),
+    async getBot({ id } = {}) { return { id, soul: `soul of ${id}` }; },
+    async getBotMemory({ id } = {}) { return { id, files: [] }; },
     async listBots() { calls.push('listBots'); return { object: 'list', data: [{ id: 'default', displayName: 'default', routable: true }] }; },
     async forBot(botId) {
       if (botId === 'offline') {
@@ -590,4 +594,20 @@ test('Bots with the same upstream run id keep separate archived event streams', 
       assert.match(await response.text(), new RegExp(bot));
     }
   } finally { await gate.close(); }
+});
+
+test('reading one Bot asks the environment that owns it, over rpc as over REST', async () => {
+  const { gate } = await makeGate();
+  try {
+    // "offline" cannot be messaged, and still has a soul to read.
+    for (const [method, id] of [['bots.get', 'rook'], ['bots.get', 'offline'], ['bots.memory', 'rook']]) {
+      const response = await fetch(`${base(gate)}/v1/capabilities/rpc`, {
+        method: 'POST', headers: auth(gate), body: JSON.stringify({ method, params: { id } }),
+      });
+      const body = await response.json();
+      assert.equal(body.result?.id, id, `${method} ${id}: ${JSON.stringify(body)}`);
+    }
+  } finally {
+    await gate.close();
+  }
 });

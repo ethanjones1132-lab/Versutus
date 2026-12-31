@@ -33,6 +33,12 @@ const DEFAULT_SESSION_SEARCH_BOUND_MS = 8000;
  * environments attached must not answer skills.list from whichever one happens
  * to be first.
  */
+/**
+ * The pick for a call about one Bot. Its `id` names the Bot, so it goes to the
+ * environment that owns it, not to the first one that answers the method.
+ */
+const botNamed = (params) => ({ backendId: params?.backendId, bot: params?.id });
+
 async function via(getBackend, params, name, call) {
   const backend = await getBackend(params?.backendId, params?.bot, name);
   if (typeof backend?.[name] !== 'function') {
@@ -577,17 +583,17 @@ export function createGatewayMethods({
     // One Bot, with its soul. Separate from bots.list on purpose: the roster is
     // re-read constantly and a soul can be long, so it is fetched only when a
     // Bot is opened.
-    'bots.get': (params) => via(getBackend, params, 'getBot', (b) => b.getBot({ id: params?.id })),
+    'bots.get': (params) => via(getBackend, botNamed(params), 'getBot', (b) => b.getBot({ id: params?.id })),
 
     // P2: one Bot's memory files, read on demand like its soul. The backend
     // owns which files are memory; an unknown Bot or a backend without the
     // read fails honestly instead of returning an empty memory.
-    'bots.memory': (params) => via(getBackend, params, 'getBotMemory', (b) => b.getBotMemory({ id: params?.id })),
+    'bots.memory': (params) => via(getBackend, botNamed(params), 'getBotMemory', (b) => b.getBotMemory({ id: params?.id })),
 
     // P2: write one whitelisted memory file. The phone confirms first; the
     // backend/reader still refuses any name that is not memory.
     'bots.memory.write': (params) =>
-      via(getBackend, params, 'setBotMemory', (b) =>
+      via(getBackend, botNamed(params), 'setBotMemory', (b) =>
         b.setBotMemory({ id: params?.id, name: params?.name, text: params?.text }),
       ),
   };

@@ -130,6 +130,8 @@ const FLAVOR_MODULES = { openai: openaiFlavor, anthropic: anthropicFlavor };
 // base64 images.
 const AUTH_MAX_BODY_BYTES = 64 * 1024 * 1024;
 const SESSION_PATCH_MAX_BYTES = 200 * 1024;
+/** The calls that read or write one Bot's own record, not its chats. */
+const BOT_RECORD_METHODS = new Set(['getBot', 'getBotMemory', 'setBotMemory']);
 
 // A phone that names its turn can detach from it: a backgrounded app has its
 // socket suspended or killed by Android, which says nothing about the turn
@@ -3002,7 +3004,14 @@ export async function createGate(config = {}) {
         // rules, so `bot=` routes the same way here as it does for every REST
         // route and an unroutable Bot fails by name instead of falling through
         // to whichever environment sorts first.
-        if (backendId || botId) return (await resolveConversationScopeOrThrow(backendId, botId)).backend;
+        // A Bot's own record is read and written unscoped: one that cannot be
+        // messaged still has a soul and memory.
+        if (!backendId && botId && BOT_RECORD_METHODS.has(method)) {
+          const owner = await findBotOwner(botId);
+          if (owner) return backendManager.get(owner);
+        } else if (backendId || botId) {
+          return (await resolveConversationScopeOrThrow(backendId, botId)).backend;
+        }
         const entries = await backendManager.list();
         // No scope named: same rule as the REST routes, prefer a backend that
         // can answer rather than whichever happens to be attached first.

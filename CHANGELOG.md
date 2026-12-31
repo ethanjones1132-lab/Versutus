@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **A Bot's soul and memory are read from its own tool.** Opening a Claude Code,
+  Codex or OpenCode Bot asked Hermes, so the soul "could not be read".
 - **OpenCode has a Bot of its own,** like Claude Code and Codex. Chats run by its
   `build`, `explore` and other helpers sit under it, not under made-up Bots, and
   Activity gives every chat its tool's Bot in place of a two-letter circle.
