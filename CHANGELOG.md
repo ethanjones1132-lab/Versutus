@@ -10,6 +10,8 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **The glow on the opening is whole.** The big figure's light and floor
+  reflection were cut off in a faint square around it.
 - **OpenCode Bots no longer go missing.** A list read while OpenCode was still
   starting came back without them, with no warning. The Gate now waits for it to
   finish loading. Needs the Gate restarted.

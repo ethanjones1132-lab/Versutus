@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -15,11 +15,18 @@ import { StoneStage } from '@/components/avatar/stone-stage';
 import { useFaceTracks } from '@/components/avatar/use-face-tracks';
 import { useBotLook } from '@/hooks/use-bot-look';
 import { figureAnimationPlan, type FigureMood } from '@/lib/avatar/figure-motion';
+import { STAGE_BOX } from '@/lib/avatar/stone-shader';
 import { HANDOVER_MS, firstLight, handover } from '@/lib/opening/light';
 import { BRAND_TONE } from '@/lib/stage/lamp';
 
 /** No Bot has this id. Direct chat is a stone too, in the house violet. */
 const DIRECT_SEED = 'versutus:direct';
+/**
+ * The light a stone throws reaches this far round its own box, and React Native
+ * clips a view that has any `filter`. So the view that dims the stone is as big
+ * as that light, with the stone at the same place in it.
+ */
+const [LEFT, TOP, RIGHT, BOTTOM] = STAGE_BOX;
 
 export type OpeningStoneProps = {
   botId?: string;
@@ -91,8 +98,8 @@ export function OpeningStone({
     const drawn = size * scale.get();
     return {
       opacity: there * still,
-      // No filter at all on a lit stone: an empty one still costs a layer every frame.
-      filter: dim.get() > 0 ? [{ grayscale: dim.get() * 0.88 }, { brightness: 1 - dim.get() * 0.5 }] : [],
+      // No filter at all on a lit stone: an empty one still costs a layer, and clips.
+      ...(dim.get() > 0 ? { filter: [{ grayscale: dim.get() * 0.88 }, { brightness: 1 - dim.get() * 0.5 }] } : null),
       transform: [
         { translateY: centreY.get() - size / 2 + drawn * (0.16 * (1 - there) + 0.12 * (1 - still)) },
         { scale: scale.get() * (0.9 + 0.1 * there) * (0.84 + 0.16 * still) },
@@ -106,14 +113,26 @@ export function OpeningStone({
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[styles.stone, { width: size, height: size, marginLeft: -size / 2 }, place]}>
-      <StoneStage look={look} size={size} active={live} on={lamp} joy={tracks.joy} tiltX={tiltX} tiltY={tiltY}>
-        <FaceLayer look={look} size={size} tracks={tracks} />
-      </StoneStage>
+      style={[
+        styles.stone,
+        {
+          top: TOP * size,
+          width: (RIGHT - LEFT) * size,
+          height: (BOTTOM - TOP) * size,
+          marginLeft: (LEFT - 0.5) * size,
+          transformOrigin: [(0.5 - LEFT) * size, (0.5 - TOP) * size, 0],
+        },
+        place,
+      ]}>
+      <View style={{ position: 'absolute', left: -LEFT * size, top: -TOP * size }}>
+        <StoneStage look={look} size={size} active={live} on={lamp} joy={tracks.joy} tiltX={tiltX} tiltY={tiltY}>
+          <FaceLayer look={look} size={size} tracks={tracks} />
+        </StoneStage>
+      </View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  stone: { position: 'absolute', left: '50%', top: 0 },
+  stone: { position: 'absolute', left: '50%' },
 });
