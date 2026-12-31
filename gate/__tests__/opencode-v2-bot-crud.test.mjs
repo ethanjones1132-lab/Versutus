@@ -48,7 +48,9 @@ function agentFromFile(id, text) {
   };
 }
 
-function world({ existingDirs = [], files = {}, active = {}, defaultModel = MODELS[2], configEntries, directory = WORKSPACE, serverLocation = WORKSPACE } = {}) {
+function world({ existingDirs = [], files = {}, active = {}, defaultModel = MODELS[2], configEntries, directory = WORKSPACE, serverLocation = WORKSPACE, loading, loadWaitMs } = {}) {
+  // `loading` is how many plugin reads answer empty: a server still loading.
+  let stillLoading = loading;
   const fsFiles = new Map(Object.entries(files));
   const dirs = new Set(existingDirs);
   const loaded = new Map();
@@ -82,8 +84,12 @@ function world({ existingDirs = [], files = {}, active = {}, defaultModel = MODE
     if (path === '/api/location/reload' && method === 'POST') { load(); return noContent; }
     if (path.startsWith('/api/model/default')) return json({ data: defaultModel });
     if (path.startsWith('/api/model')) return json({ data: MODELS });
+    if (path.startsWith('/api/plugin') && loading !== undefined) {
+      if (stillLoading > 0) { stillLoading -= 1; return json({ data: [] }); }
+      return json({ data: [{ id: 'core' }] });
+    }
     if (path.startsWith('/api/agent')) {
-      return json({ data: [{ id: 'build', name: 'Build', mode: 'primary', hidden: false, request: {}, permissions: [] }, ...loaded.values()] });
+      return json({ data: [{ id: 'build', name: 'Build', mode: 'primary', hidden: false, request: {}, permissions: [] }, ...(stillLoading > 0 ? [] : loaded.values())] });
     }
     return json({ name: 'NotFound' }, 404);
   };
@@ -91,6 +97,7 @@ function world({ existingDirs = [], files = {}, active = {}, defaultModel = MODE
     baseUrl: 'http://127.0.0.1:4096',
     fetchImpl,
     directory,
+    ...(loadWaitMs === undefined ? {} : { loadWaitMs }),
     writeFile: async (path, text) => { fsFiles.set(path, text); },
     readText: async (path) => {
       if (!fsFiles.has(path)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
@@ -209,4 +216,19 @@ test('a disabled model can be neither a Bot pin nor its default', async () => {
   );
   await backend.createBot({ name: 'scribe' });
   assert.doesNotMatch([...fsFiles.values()][0], /switched-off/);
+});
+
+const SCRIBE = { [join(GLOBAL, 'agents', 'scribe.md')]: '---\nmode: primary\nmodel: opencode/big-pickle\ndescription: "Notes"\n---\nYou take notes.\n' };
+
+test('a server still loading is waited for, so its Bots are not reported gone', async () => {
+  const { backend, requests } = world({ files: SCRIBE, loading: 2 });
+  assert.deepEqual((await backend.listBots()).data.map((bot) => bot.id), ['scribe']);
+  assert.equal(requests.filter((line) => line === 'GET /api/plugin').length, 3);
+  await backend.listBots();
+  assert.equal(requests.filter((line) => line === 'GET /api/plugin').length, 3, 'asked once per server, not per read');
+});
+
+test('a server that never says it has loaded is still answered', async () => {
+  const { backend } = world({ files: SCRIBE, loading: 1_000_000, loadWaitMs: 30 });
+  assert.deepEqual((await backend.listBots()).data, []);
 });

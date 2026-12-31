@@ -10,6 +10,9 @@ Entries are written for the person using the app. The commit history holds the r
 
 ### Added
 
+- **OpenCode Bots no longer go missing.** A list read while OpenCode was still
+  starting came back without them, with no warning. The Gate now waits for it to
+  finish loading. Needs the Gate restarted.
 - **Antigravity.** Each chat is on Planning, where it starts, or Auto. It has no
   Ask: in its asking mode it wrote files without asking. Its "% left" beside a
   model is read from that model's limits. Needs the Gate restarted.

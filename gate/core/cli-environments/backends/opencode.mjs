@@ -800,6 +800,8 @@ export function createOpenCodeBackend({
   idleMs = OPENCODE_IDLE_MS,
   turnCeilingMs = OPENCODE_TURN_CEILING_MS,
   readTimeoutMs = READ_TIMEOUT_MS,
+  // The longest the first Bot read waits for a server that is still loading.
+  loadWaitMs = 10_000,
   // Where agent files live. Left unset it is asked of the server (`GET /path`),
   // which knows its own config directory whoever started it.
   agentsDir,
@@ -1421,9 +1423,30 @@ export function createOpenCodeBackend({
     }
   }
 
+  /**
+   * A 2.x server answers reads before its configuration has loaded: no agents
+   * for the first half second, then only its built-ins, so its Bots looked gone
+   * (trial of opencode 2.1.4, 2026-12-30). Its plugin list stays empty until the
+   * agents are all in, so the first agent read waits for that. A server with no
+   * such list is not waited for.
+   */
+  let loaded = null;
+  function whenLoaded() {
+    loaded ??= (async () => {
+      const until = Date.now() + loadWaitMs;
+      for (;;) {
+        const plugins = await call(`/api/plugin${locationQuery()}`, {}, readTimeoutMs, 2).catch(() => null);
+        if (!Array.isArray(plugins) || plugins.length > 0 || Date.now() >= until) return;
+        await new Promise((resolve) => setTimeout(resolve, Math.min(200, loadWaitMs)));
+      }
+    })();
+    return loaded;
+  }
+
   async function readAgents() {
     const { major } = await serverProfile();
     if (major >= 2) {
+      await whenLoaded();
       // 2.x moved the list to /api/agent; its bare /agent is the web app's
       // HTML, which is why a 2.x Gate showed no OpenCode Bots at all.
       const agents = await call(`/api/agent${locationQuery()}`, {}, readTimeoutMs, 2);
