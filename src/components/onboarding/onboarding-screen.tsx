@@ -15,6 +15,7 @@ import { Icon, PressableScale, Screen, Text } from '@/components/ui';
 import { Spacing } from '@/constants/tokens';
 import { useGateway } from '@/context/gateway-provider';
 import { useTokens } from '@/hooks/use-tokens';
+import { startDemo } from '@/lib/demo/demo-mode';
 
 const DARK = { phoneCable: 'off', pcCable: 'off', pcLit: false } as const;
 
@@ -84,6 +85,16 @@ export function OnboardingScreen() {
                 accessibilityLabel="Use an address instead"
                 style={styles.link}>
                 <Text variant="callout" color="accent" style={styles.center}>Use an address instead</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  startDemo();
+                  router.replace('/');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Try the demo"
+                style={styles.link}>
+                <Text variant="callout" color="secondary" style={styles.center}>No PC yet? Try the demo</Text>
               </Pressable>
             </View>
           </ScrollView>

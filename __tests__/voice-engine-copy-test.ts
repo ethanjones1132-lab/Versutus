@@ -82,8 +82,8 @@ describe('the engine rows Settings and the start sheet share', () => {
   test('the phone summary does not claim audio never leaves the phone', () => {
     const phone = VOICE_ENGINE_ROWS.find((row) => row.id === 'phone');
     expect(phone?.summary).not.toContain('never leaves the phone');
-    expect(phone?.summary).toContain('platform speech service');
-    expect(phone?.summary).toContain('not guaranteed to stay on the phone');
+    expect(phone?.summary).toContain('speech service');
+    expect(phone?.summary).toContain('may send your voice');
   });
 
   test('an unknown preference still shows the phone disclosure, never a blank', () => {
@@ -183,4 +183,10 @@ describe('Settings renders one Voice section from these words', () => {
     expect(settings).toContain('applyVoiceRead({ ok: true, capabilities: read })');
     expect(settings).not.toContain('setVoiceCapabilities(read)');
   });
+});
+
+test('the phone summary says plainly that the phone\'s speech service may send audio away', () => {
+  const phone = VOICE_ENGINE_ROWS.find((row) => row.id === 'phone');
+  expect(phone?.summary).toMatch(/may send your voice/);
+  expect(phone?.summary).not.toMatch(/on-device/i);
 });

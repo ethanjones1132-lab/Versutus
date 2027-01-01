@@ -34,6 +34,8 @@ import { PcHealthProvider } from '@/context/pc-health-provider';
 import { RoutinesProvider } from '@/context/routines-provider';
 import { ShellProvider } from '@/context/shell-provider';
 import { isShowcaseMode } from '@/lib/demo/showcase-mode';
+import { useDemoMode } from '@/lib/demo/demo-mode';
+import { DemoBanner } from '@/components/demo/demo-banner';
 import { installGlobalFailureHandlers, recordFailure } from '@/lib/diagnostics/failure-log';
 import type { ChatSurface } from '@/lib/gateway/bots';
 import { linkUrlTarget } from '@/lib/gateway/deep-link';
@@ -735,9 +737,14 @@ function SharedTextRouter() {
 
 // Dev web only: `?showcase=1` mounts the fixed showcase fleet in place of a
 // live Gate, so the real screens can be reviewed without a connection.
-const GatewayProvider = isShowcaseMode() ? DemoGatewayProvider : LiveGatewayProvider;
+const SHOWCASE = isShowcaseMode();
 
 export default function RootLayout() {
+  // "Try the demo" mounts the same fleet in any build, for a reviewer or a
+  // tester with no PC. Swapping the provider remounts the tree under it, so no
+  // live state leaks into the demo or back out of it.
+  const demo = useDemoMode();
+  const GatewayProvider = SHOWCASE || demo ? DemoGatewayProvider : LiveGatewayProvider;
   return (
     // GatewayProvider stays outside FontProvider on purpose: FontProvider
     // withholds its children until useFonts resolves, while the provider's
@@ -773,6 +780,7 @@ export default function RootLayout() {
                <StageSignalBridge />
               <AppBootstrap>
                 <View style={styles.root}>
+                  {demo ? <DemoBanner /> : null}
                   <AnimatedSplashOverlay />
                   <AppLockGate>
                   <Stack

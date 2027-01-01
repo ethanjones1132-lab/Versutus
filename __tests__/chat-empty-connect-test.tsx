@@ -49,6 +49,7 @@ type EmptyProps = {
   onGateways: () => void;
   onSettings?: () => void;
   onSetup?: () => void;
+  onDemo?: () => void;
   attempting?: boolean;
 };
 
@@ -174,6 +175,17 @@ afterEach(async () => {
 });
 
 describe.each(PLATFORMS)('$name empty state', ({ Component }) => {
+  test('Try the demo shows only when the screen offers it, and opens it', async () => {
+    const onDemo = jest.fn();
+    const without = await mount(Component);
+    expect(control(without, 'Try the demo')).toBeUndefined();
+    await unmount(without);
+    const view = await mount(Component, { onDemo });
+    await press(view, 'Try the demo');
+    expect(onDemo).toHaveBeenCalledTimes(1);
+    await unmount(view);
+  });
+
   test('a resolving press with no observed phase ends failed and offers setup', async () => {
     mockConnect.mockResolvedValue(undefined);
     const view = await mount(Component);
@@ -338,4 +350,9 @@ test('the screen wires setup and Gateways controls to their retained routes', ()
   const empty = readChatScreen().match(/<ChatEmptyState[\s\S]*?\/>/)?.[0] ?? '';
   expect(empty).toContain("onSetup={() => router.push('/onboarding')}");
   expect(empty).toContain("onGateways={() => router.push('/gateway/setup' as Href)}");
+});
+
+test('the screen with no PC offers the demo', () => {
+  const empty = readChatScreen().match(/<ChatEmptyState[\s\S]*?\/>/)?.[0] ?? '';
+  expect(empty).toContain('onDemo={startDemo}');
 });

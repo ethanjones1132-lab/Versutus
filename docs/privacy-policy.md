@@ -11,7 +11,7 @@ with file references, is `docs/release/PRIVACY.md` in this repository.
 ## The short version
 
 - Versutus has **no account** and **no server of its own**. The publisher does not
-  receive your chats, files, voice or usage.
+  receive your chats, files, voice or usage, except a reply you choose to report by email.
 - The app talks to **your** computer, where you run the Versutus Gate or another agent
   gateway. Everything you send goes there.
 - There are **no ads, no analytics and no tracking**.
@@ -24,6 +24,7 @@ with file references, is `docs/release/PRIVACY.md` in this repository.
 | Photos, camera pictures and files you attach | Your own computer | Only when you pick them |
 | Voice on a hands-free call | Either your phone's speech service (Google on Android), or your own computer, depending on the voice setting | Only during a call or while you hold to talk |
 | A notification token | Expo's push service and Google's Firebase Cloud Messaging, so your computer can send you notifications | Only if you turn notifications on |
+| A reply you report, and what you write about it | The publisher, by email from your own mail app | Only if you tap Report on a reply and then send the email |
 
 Your computer may pass your messages on to the AI services you set it up to use, such
 as Anthropic, OpenAI or others. That traffic is between your computer and those
@@ -70,8 +71,8 @@ directed at children under 13, and it collects no information from anyone.
 
 ## Deleting your information
 
-The publisher holds no information about you, so there is nothing for the publisher to
-delete. To remove what the app stores, uninstall it or clear its storage. What your own
+The publisher holds no information about you, apart from any report email you sent. To
+have a report deleted, email the address below. To remove what the app stores, uninstall it or clear its storage. What your own
 computer and the AI services you use keep is under your control there.
 
 ## Changes

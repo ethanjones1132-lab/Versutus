@@ -46,6 +46,7 @@ import { ChatHeader } from '@/components/chat/chat-header';
 import { ChatOverflowSheet, type ChatSessionStats } from '@/components/chat/chat-overflow-sheet';
 import { SessionChangesSheet } from '@/components/chat/session-changes-sheet';
 import { ChatModeSheet } from '@/components/chat/chat-mode-sheet';
+import { startDemo } from '@/lib/demo/demo-mode';
 import {
   chatModeHeaderLine,
   chatModeName,
@@ -3438,6 +3439,7 @@ export function ChatScreen() {
           onSetup={() => router.push('/onboarding')}
           onGateways={() => router.push('/gateway/setup' as Href)}
           onSettings={() => router.push('/gateway/settings')}
+          onDemo={startDemo}
         />
         <TabBar active="chat" />
       </Screen>

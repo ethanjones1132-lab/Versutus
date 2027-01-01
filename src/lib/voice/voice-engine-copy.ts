@@ -48,7 +48,7 @@ export const VOICE_ENGINE_ROWS: VoiceEngineRow[] = [
   {
     id: 'phone',
     label: 'This phone only',
-    summary: 'On-device recognition and speech. Recognition can use the platform speech service, so audio is not guaranteed to stay on the phone.',
+    summary: "Uses your phone's own speech service. It may send your voice to Google or Apple to turn it into words.",
     disclosure: HANDSFREE_DISCLOSURE,
   },
 ];

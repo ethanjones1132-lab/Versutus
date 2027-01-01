@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,6 +13,7 @@ import { formatClockTime } from '@/lib/format';
 import { haptics } from '@/lib/haptics';
 import type { ChatMessage, CommandTranscriptEntry } from '@/lib/gateway/types';
 import { hexAlpha } from '@/lib/stage/composer-light';
+import { reportReplyLink } from '@/lib/support/report-reply';
 import type { ReplyVoice } from '@/lib/voice/speech';
 
 export type MessageActionsSheetProps = {
@@ -112,6 +113,8 @@ export function MessageActionsSheet({
   // Remove until the turn settles — a live turn ends via Stop instead.
   const isLive = shown.streaming === true || shown.command?.status === 'running';
   const canDelete = !!onDelete && !isLive;
+  // An agent's reply can be reported (Google Play's rule for AI-written content).
+  const reportLink = !yours && !command && !isLive && shown.text ? reportReplyLink(shown) : null;
   const timeLabel = shown.timestamp ? dayAndTime(shown.timestamp, formatClockTime(shown.timestamp, 'numeric')) : undefined;
   const light = lit ?? tokens.accent;
   // Where it sat, kept on screen; one taller than the screen shows its top.
@@ -164,6 +167,21 @@ export function MessageActionsSheet({
               <Text variant="caption" color="secondary" style={styles.time}>
                 {timeLabel}
               </Text>
+              {reportLink ? (
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="Report this reply"
+                  style={styles.remove}
+                  onPress={() => {
+                    void Linking.openURL(reportLink).catch(() => undefined);
+                    onClose();
+                  }}>
+                  <Icon name={{ ios: 'flag', android: 'flag', web: 'flag' }} size={17} color="textSecondary" />
+                  <Text variant="caption" color="secondary">
+                    Report
+                  </Text>
+                </PressableScale>
+              ) : null}
               {canDelete ? (
                 <PressableScale
                   accessibilityRole="button"

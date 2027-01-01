@@ -24,6 +24,7 @@ export function ChatEmptyState({
   onSetup,
   attempting,
   onChoose,
+  onDemo,
 }: {
   title: string;
   description: string;
@@ -37,6 +38,8 @@ export function ChatEmptyState({
   attempting?: boolean;
   /** Several PCs and none chosen: the first button opens the list instead. */
   onChoose?: () => void;
+  /** Opens the sample fleet, for someone with no PC yet (a Play reviewer, a tester). */
+  onDemo?: () => void;
 }) {
   const { pressing, failed, start: onConnect } = useChatEmptyConnect({
     onConnect: requestConnect,
@@ -71,6 +74,7 @@ export function ChatEmptyState({
       )}
       <Button label="Gateways" variant="ghost" onPress={onGateways} />
       {onSettings ? <Button label="Settings" variant="ghost" onPress={onSettings} /> : null}
+      {onDemo ? <Button label="Try the demo" variant="ghost" onPress={onDemo} /> : null}
     </View>
   );
 }

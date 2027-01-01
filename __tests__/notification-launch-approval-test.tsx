@@ -38,6 +38,8 @@ const mockGateway = {
   gatewayFetch: jest.fn(),
 };
 
+// The demo strip pulls the design tokens, which load reanimated; this test reads routing only.
+jest.mock('@/components/demo/demo-banner', () => ({ DemoBanner: () => null }));
 jest.mock('@/global.css', () => ({}));
 
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
