@@ -54,7 +54,9 @@ test('the work list merges tools newest first and shows one row for the usual fo
 
 test('paths compare without regard to case or slash direction, and a usual folder is not doubled', async () => {
   const usual = folder(null, 'Versutus', 'c:/projects/versutus');
-  const same = folder('abc', 'versutus', 'C:\\Projects\\Versutus');
+  // Only Windows folds case and slash direction. Elsewhere those two spellings
+  // are two folders, so the doubled folder is the same spelling twice.
+  const same = folder('abc', 'versutus', process.platform === 'win32' ? 'C:\\Projects\\Versutus' : usual.path);
   const seen = [];
   const backends = [{ id: 'b', label: 'B', async list(dir) { seen.push(dir); return [chat('s1', NOW)]; } }];
   const result = await listWork({ backends, folders: [usual, same], now: () => NOW });

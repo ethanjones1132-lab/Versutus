@@ -739,19 +739,32 @@ test('the aggregate catalogue omits an environment that cannot be read', async (
 test('a slow catalogue read is waited for, not answered as empty', async () => {
   // The bound that matters is the one the live host measured: 3.9 s for one
   // `/api/model/options`. A read that overruns the routing lookup's 5 s bound
-  // must not cost the picker its rows.
-  const { gate } = await makeGate({
-    gateOptions: { catalogueResponseTimeoutMs: 50 },
-    catalogue: 'hang',
-  });
+  // must not cost the picker its rows. The deadline is on a clock this test
+  // owns: a real 50 ms timer can fire a few ms early by `Date.now()`.
+  const clock = manualTimers();
+  const realTimers = { ...catalogueBoundTimers };
+  Object.assign(catalogueBoundTimers, clock.timers);
+  let gate;
   try {
-    const started = Date.now();
-    const response = await fetch(`${base(gate)}/v1/models?backendId=hermes-local`, { headers: auth(gate) });
-    assert.equal(response.status, 502);
-    // Waited for its own generous bound, not answered instantly.
-    assert.ok(Date.now() - started >= 50, 'the read was given its bound');
+    const made = await makeGate({
+      gateOptions: { catalogueResponseTimeoutMs: 50 },
+      catalogue: 'hang',
+    });
+    gate = made.gate;
+
+    let answered = false;
+    const request = fetch(`${base(gate)}/v1/models?backendId=hermes-local`, { headers: auth(gate) })
+      .finally(() => { answered = true; });
+    await waitFor(() => catalogueReads(made.calls) === 1);
+    await sleep(100);
+    assert.equal(answered, false, 'the read is waited for until its bound expires');
+    assert.deepEqual(clock.delays(), [50], 'on the response bound, not the short routing one');
+    assert.equal(clock.expire(), 1);
+    assert.equal((await request).status, 502);
   } finally {
-    await gate.close();
+    clock.expire();
+    Object.assign(catalogueBoundTimers, realTimers);
+    await gate?.close();
   }
 });
 
@@ -895,8 +908,7 @@ async function countMoved(calls, reads, quietMs = 80) {
  * release the slot?" owns the deadline: it expires the bound once it has
  * watched the hung read start, and lets no real millisecond decide. The
  * deadline itself — a cold read is waited for, not answered at once — is still
- * proved in real milliseconds by "a slow catalogue read is waited for, not
- * answered as empty".
+ * covered by "a slow catalogue read is waited for, not answered as empty".
  */
 function manualTimers() {
   const pending = new Set();
@@ -905,8 +917,8 @@ function manualTimers() {
     timers: {
       // The bound arms one deadline per caller. The handle is opaque and only
       // ever handed back to `clearTimeout`.
-      setTimeout(callback) {
-        const handle = { id: nextId, callback };
+      setTimeout(callback, ms) {
+        const handle = { id: nextId, callback, ms };
         nextId += 1;
         handle.unref = () => handle;
         pending.add(handle);
@@ -916,6 +928,8 @@ function manualTimers() {
         pending.delete(handle);
       },
     },
+    /** The length of every deadline still waiting. */
+    delays: () => [...pending].map((handle) => handle.ms),
     /** Expire every deadline still waiting, and say how many were waiting. */
     expire() {
       const due = [...pending];
